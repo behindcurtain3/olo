@@ -3655,11 +3655,17 @@ Clique em Fazer backup agora para criar o primeiro.
 Click a graph to see what was busy then
 Clique em um gráfico para ver o que estava ocupado naquele momento
 
+Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
+Clique em um medidor ou widget de aplicativo para abrir seu aplicativo: Activity Monitor, Token Pool ou o aplicativo de origem.
+
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Clique em um anel para abrir a pasta ou no centro para voltar. Arraste para o coletor o que quiser descartar.
 
 Click a shortcut to give it other keys.
 Clique no atalho para mudar as teclas.
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+Clique em um espaço de trabalho para acessá-lo. Arraste uma janela para outro espaço de trabalho para movê-la.
 
 Click an event to see it here; double-click it to change it.
 Clique em um evento para vê-lo aqui ou clique duas vezes para editá-lo.
@@ -21323,6 +21329,12 @@ Espaço de trabalho 8
 Workspace 9
 Espaço de trabalho 9
 
+Workspace Pager
+Visão geral dos espaços de trabalho
+
+Workspace {}
+Espaço de trabalho {}
+
 Workspace:
 Espaço de trabalho:
 
@@ -21798,6 +21810,9 @@ no máximo {}
 
 at once
 na hora
+
+at the bottom
+na parte inferior
 
 at {}
 às {}
@@ -23149,6 +23164,9 @@ menos de um minuto
 
 under a second
 menos de um segundo
+
+under the tray
+abaixo da bandeja
 
 unknown
 desconhecido

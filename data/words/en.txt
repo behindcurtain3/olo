@@ -1205,8 +1205,10 @@ Click Add Account… to add the Claude Code or Codex sign-in on this computer.
 Click Add Account… to add the Claude Code or Codex sign-in on {}, or Sync from Desktop… to bring accounts from this computer.
 Click Back Up Now to make the first.
 Click a graph to see what was busy then
+Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Click a shortcut to give it other keys.
+Click a workspace to switch to it. Drag a window to another workspace to move it.
 Click an event to see it here; double-click it to change it.
 Click and hold
 Click pressure:
@@ -7075,6 +7077,8 @@ Workspace 6
 Workspace 7
 Workspace 8
 Workspace 9
+Workspace Pager
+Workspace {}
 Workspace:
 Workspaces
 Worst
@@ -7233,6 +7237,7 @@ asleep
 at least {}
 at most {}
 at once
+at the bottom
 at {}
 at {},{}
 auto approving
@@ -7678,6 +7683,7 @@ unassigned
 unchanged: the one in the keyring
 under a minute
 under a second
+under the tray
 unknown
 unpacking
 up to

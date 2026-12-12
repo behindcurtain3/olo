@@ -419,6 +419,7 @@ pub struct IpcState {
     /// The socket file, when we made it (not olo-session).
     _file: Option<crate::sockfile::Owned>,
     subscribers: Vec<Subscriber>,
+    workspace_map: Option<Vec<olo_protocol::WorkspaceMapWindow>>,
     /// Keys other programs took (`GrabKeys`, grabs.rs): who, the id they
     /// gave, the chord.
     pub key_grabs: Vec<(Rc<Conn>, String, olo_protocol::shortcuts::Chord)>,
@@ -466,7 +467,7 @@ impl Subscriber {
         match &self.kinds {
             Some(k) => k.contains(&kind),
             // (Frames only by name: they come as often as frames do.)
-            None => !matches!(kind, EventKind::Painted | EventKind::TouchContacts | EventKind::PowerButton | EventKind::Chord | EventKind::UsableAreas | EventKind::Apps),
+            None => !matches!(kind, EventKind::Painted | EventKind::TouchContacts | EventKind::PowerButton | EventKind::Chord | EventKind::UsableAreas | EventKind::Apps | EventKind::WorkspaceMap),
         }
     }
 }
@@ -476,6 +477,17 @@ impl IpcState {
         self.subscribers.retain(|s| !Rc::ptr_eq(&s.conn, conn));
         let pid = conn.peer_pid();
         self.subscribers.push(Subscriber { conn: conn.clone(), kinds, pid, sent: None });
+    }
+
+    pub fn publish_workspace_map(&mut self, windows: Vec<olo_protocol::WorkspaceMapWindow>) {
+        if self.workspace_map.as_ref() != Some(&windows) {
+            self.workspace_map = Some(windows.clone());
+            self.broadcast(Event::WorkspaceMapChanged { windows });
+        }
+    }
+
+    pub fn clear_workspace_map(&mut self) {
+        self.workspace_map = None;
     }
 
     /// Whether anyone takes `kind` (to skip making an event no one reads).
@@ -601,6 +613,7 @@ pub fn init<B: Backend + 'static>(handle: &LoopHandle<'static, AnvilState<B>>, w
         path,
         _file: file,
         subscribers: Vec::new(),
+        workspace_map: None,
         key_grabs: Vec::new(),
         roster: Default::default(),
         owned_input: Vec::new(),
@@ -777,14 +790,20 @@ impl<B: Backend + 'static> AnvilState<B> {
             }
             Request::SubscribeTo { events } => {
                 let usable = events.contains(&EventKind::UsableAreas);
+                let map = events.contains(&EventKind::WorkspaceMap);
                 self.ipc.subscribe(conn, Some(events));
                 // Where windows go now, right after the answer, to one
                 // that asks to be told as it changes: one told only of
                 // changes missed a fold between its question and its
                 // subscription (Astra's review, 2026-11-28).
-                if usable {
+                if usable || map {
                     conn.send(&Reply::Ok);
-                    conn.send(&Reply::Event { event: Event::UsableAreasChanged { areas: self.usable_areas() } });
+                    if usable {
+                        conn.send(&Reply::Event { event: Event::UsableAreasChanged { areas: self.usable_areas() } });
+                    }
+                    if map && let Some(windows) = &self.ipc.workspace_map {
+                        conn.send(&Reply::Event { event: Event::WorkspaceMapChanged { windows: windows.clone() } });
+                    }
                     return None;
                 }
                 Reply::Ok

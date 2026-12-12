@@ -37,6 +37,7 @@ mod test_language;
 mod approve;
 mod coming;
 mod glances;
+mod pager;
 mod home;
 #[cfg(test)]
 mod return_test;
@@ -192,6 +193,7 @@ impl Power {
 
 enum Msg {
     Windows(Vec<WindowInfo>),
+    WorkspaceMap(Vec<olo_protocol::WorkspaceMapWindow>),
     /// The applications that run on with no windows, as app_server lists
     /// them (`Request::Announce`).
     Apps(Vec<olo_protocol::AppInfo>),
@@ -261,6 +263,7 @@ impl Msg {
     fn name(&self) -> &'static str {
         match self {
             Msg::Windows(_) => "windows",
+            Msg::WorkspaceMap(_) => "workspace map",
             Msg::Apps(_) => "apps",
             Msg::Workspace(..) => "workspace",
             Msg::Status(_) => "status",
@@ -598,6 +601,7 @@ struct Deskbar {
     drawing_for: Option<String>,
     outputs: Vec<OutputInfo>,
     windows: Vec<WindowInfo>,
+    workspace_map: Vec<olo_protocol::WorkspaceMapWindow>,
     /// Team keys in order of first appearance. One whose windows have
     /// gone keeps its place for a while (`GONE_KEEP`): an app that starts
     /// itself anew (it lost its GPU, or was upgraded) comes back to it.
@@ -2123,6 +2127,7 @@ impl Deskbar {
         let proxy = olo_kit::proxy();
         match m {
             Msg::Windows(w) => self.set_windows(w),
+            Msg::WorkspaceMap(windows) => self.workspace_map = windows,
             Msg::Apps(apps) => self.set_apps(apps),
             Msg::Workspace(cur, count, showing) => {
                 self.workspace = (cur, count);
@@ -3018,6 +3023,7 @@ fn open_bar(model: Model, output: Option<String>) -> WindowHandle<BarView> {
             hot: None,
             open: None,
             press: None,
+            pager_press: None,
             inbox_press: None,
             picture_press: None,
             picture_found: None,
@@ -3080,6 +3086,7 @@ struct BarView {
     /// What a menu is open from.
     open: Option<SharedString>,
     press: Option<Press>,
+    pager_press: Option<pager::Press>,
     /// Inbox footer/receipt button captured at mouse-down.
     inbox_press: Option<InboxPress>,
     /// An inbox card's picture held, to be dragged out as its file.
@@ -3790,6 +3797,7 @@ impl Deskbar {
         let model = model.clone();
         let p = theme::palette();
         let output = bar.output.as_deref();
+        let pager_press = bar.pager_press.as_ref();
         let display = self.shown_on(output);
         self.drawing_for = display.clone();
         let mut d = Drawing { paint: Vec::new(), hits: Vec::new(), animating: false, fading: false, placed: Vec::new(), retext: Vec::new() };
@@ -4509,6 +4517,9 @@ impl Deskbar {
         // shows, as buttons between the tile and the tray, sharing the
         // room; then the line where it meets the desktop.
         if let Some((on, ws, teams)) = row_teams {
+            let pager = self.live.widgets.iter().find(|w| matches!(w.measure, olo_protocol::deskbar::Measure::WorkspacePager)).map(|w| w.id);
+            let pager_width = if pager.is_some() { (self.workspace.1.clamp(1, 9) as f32 * 25.0 + 3.0).min((f32::from(tray.left()) - ROW_TILE_W).max(0.0)) } else { 0.0 };
+            let teams_right = f32::from(tray.left()) - pager_width;
             let strip = rect(ROW_TILE_W, 0.0, (f32::from(tray.left()) - ROW_TILE_W).max(0.0), BAR_ROW);
             d.paint(move |g| {
                 let p = theme::palette();
@@ -4517,7 +4528,7 @@ impl Deskbar {
                 style::vline_left_of(g, px(ROW_TILE_W), px(0.0), px(BAR_ROW), sep);
                 style::vline(g, tray.left(), px(0.0), px(BAR_ROW), sep);
             });
-            let mut end = f32::from(tray.left());
+            let mut end = teams_right;
             if let Some(width) = background
                 && let Some(r) = background_rect(end, width, teams.len())
             {
@@ -4526,6 +4537,9 @@ impl Deskbar {
             }
             for (team, button_r) in teams.iter().zip(row_team_rects(end, teams.len())) {
                 self.team_row(&mut d, &p, button_r, team, on, Some(ws), pointer, view, &model, cx);
+            }
+            if let Some(id) = pager.filter(|_| pager_width > 0.0) {
+                self.pager(&mut d, id, rect(teams_right, 0.0, pager_width, BAR_ROW), true, pager_press, view, &model);
             }
             d.paint(move |g| {
                 let p = theme::palette();
@@ -4543,9 +4557,9 @@ impl Deskbar {
         // at its foot elsewhere, then the applications, then those under
         // the tray elsewhere, just over it.)
         let mut y = if bottom {
-            self.widget_rows(&mut d, olo_protocol::deskbar::Place::Foot, 0.0, pointer, view, &model)
+            self.widget_rows(&mut d, olo_protocol::deskbar::Place::Foot, 0.0, pointer, pager_press, view, &model)
         } else {
-            self.widget_rows(&mut d, olo_protocol::deskbar::Place::Top, TILE_H + tray_height(rows), pointer, view, &model)
+            self.widget_rows(&mut d, olo_protocol::deskbar::Place::Top, TILE_H + tray_height(rows), pointer, pager_press, view, &model)
         };
         for on in self.displays_from(display.as_deref()) {
             let on = on.as_deref();
@@ -4600,7 +4614,7 @@ impl Deskbar {
 
         // The widgets at its foot, under the applications (over them
         // at the bottom, and those of the tray's under it here).
-        y = self.widget_rows(&mut d, if bottom { olo_protocol::deskbar::Place::Top } else { olo_protocol::deskbar::Place::Foot }, y, pointer, view, &model);
+        y = self.widget_rows(&mut d, if bottom { olo_protocol::deskbar::Place::Top } else { olo_protocol::deskbar::Place::Foot }, y, pointer, pager_press, view, &model);
         // At the bottom, the tray and the tile under all that: drawn
         // where the last frame said, so drawn again if that moved.
         let mut again = false;
@@ -5072,12 +5086,85 @@ impl Deskbar {
 }
 
 impl Deskbar {
+    #[allow(clippy::too_many_arguments)]
+    fn pager(&self, drawing: &mut Drawing, id: u32, bounds: Bounds<Pixels>, horizontal: bool, press: Option<&pager::Press>, view: &ViewRef<BarView>, model: &Model) {
+        let output = self.drawing_for.clone();
+        let info = output.as_ref().and_then(|name| self.outputs.iter().find(|o| &o.name == name));
+        let cells = pager::cells(bounds, horizontal, self.workspace.1, info, &self.workspace_map);
+        let current = self.showing(output.as_deref());
+        let (paint_cells, paint_press) = (cells.clone(), press.filter(|p| p.widget == id).cloned());
+        drawing.paint(move |g| pager::paint(g, &paint_cells, current, horizontal, paint_press.as_ref()));
+        let (down_view, move_view, up_view, out_view) = (*view, *view, *view, *view);
+        let down_cells = cells.clone();
+        let up_cells = cells;
+        let model = model.clone();
+        drawing.hits.push(
+            hit(view, &format!("workspace-pager:{id}"), bounds, Some(olo_kit::words::tr("Click a workspace to switch to it. Drag a window to another workspace to move it.").into()))
+                .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, cx| {
+                    if let Some(cell) = pager::cell_at(&down_cells, event.position) {
+                        let press = pager::Press { widget: id, at: event.position, position: event.position, workspace: cell.workspace, window: pager::window_at(cell, event.position) };
+                        down_view.update(cx, move |view, cx| {
+                            view.pager_press = Some(press);
+                            cx.invalidate();
+                        });
+                    }
+                })
+                .moves_matter_while_pressed()
+                .on_mouse_move(move |event: &MouseMoveEvent, cx| {
+                    let position = event.position;
+                    move_view.update(cx, move |view, cx| {
+                        if let Some(press) = &mut view.pager_press
+                            && press.widget == id
+                        {
+                            press.position = position;
+                            cx.invalidate();
+                        }
+                    });
+                })
+                .on_mouse_up(MouseButton::Left, move |event, cx| {
+                    let position = event.position;
+                    let cells = up_cells.clone();
+                    let output = output.clone();
+                    let model = model.clone();
+                    up_view.update(cx, move |view, cx| {
+                        if view.pager_press.as_ref().is_none_or(|press| press.widget != id) {
+                            return;
+                        }
+                        let Some(mut press) = view.pager_press.take() else { return };
+                        press.position = position;
+                        if let Some(target) = pager::cell_at(&cells, position) {
+                            if pager::moved(&press) {
+                                if let Some(id) = press.window
+                                    && target.workspace != press.workspace
+                                    && model.read().workspace_map.iter().any(|w| w.id == id && w.output == output && w.workspace == press.workspace && !w.all_workspaces && !w.minimized)
+                                {
+                                    pager::request(Request::MoveToWorkspace { id, index: target.workspace, output });
+                                }
+                            } else if target.workspace == press.workspace {
+                                pager::request(Request::SwitchWorkspace { index: target.workspace, output });
+                            }
+                        }
+                        cx.invalidate();
+                    });
+                })
+                .on_mouse_up_out(MouseButton::Left, move |_, cx| {
+                    out_view.update(cx, move |view, cx| {
+                        if view.pager_press.as_ref().is_some_and(|press| press.widget == id) {
+                            view.pager_press = None;
+                            cx.invalidate();
+                        }
+                    });
+                }),
+        );
+    }
+
     /// The live widgets placed at `place`, in rows from `y` down (each on
     /// its own, or beside the one before; the tray's ground under the
     /// tray, the panel's at the foot, an etched line above them): where
     /// the next thing starts. Drawn on the layer over the bar; the
     /// ground, tips and clicks here.
-    fn widget_rows(&self, d: &mut Drawing, place: olo_protocol::deskbar::Place, y: f32, pointer: &Pointer, view: &ViewRef<BarView>, model: &Model) -> f32 {
+    #[allow(clippy::too_many_arguments)]
+    fn widget_rows(&self, d: &mut Drawing, place: olo_protocol::deskbar::Place, y: f32, pointer: &Pointer, pager_press: Option<&pager::Press>, view: &ViewRef<BarView>, model: &Model) -> f32 {
         let placed: Vec<olo_protocol::deskbar::Widget> = self.live.widgets.iter().filter(|w| w.place == place).cloned().collect();
         let rows = widgets::rows(&placed);
         if rows.is_empty() {
@@ -5107,6 +5194,10 @@ impl Deskbar {
             y += h;
             let spots: Vec<widgets::Spot> = if row.len() == 1 { vec![widgets::Spot::Row(r)] } else { widgets::cells(r, row.len(), TRAY_TEXT).into_iter().map(widgets::Spot::Cell).collect() };
             for (w, spot) in row.into_iter().zip(spots) {
+                if matches!(w.measure, olo_protocol::deskbar::Measure::WorkspacePager) {
+                    self.pager(d, w.id, r, false, pager_press, view, model);
+                    continue;
+                }
                 let key = format!("widget:{}", w.id);
                 let tip_text = self.widget_tip(&w);
                 let at = match spot {
@@ -5707,8 +5798,20 @@ fn watch_connection(path: &std::path::Path, mut send: impl FnMut(Msg)) {
     // explicit kinds it does know (never the generic Subscribe, which
     // leaves out the opt-in PowerButton events). One from before
     // `SubscribeTo` itself gets the generic Subscribe, as it always did.
-    if watch.subscribe_to(&[explicit.as_slice(), &[K::Apps]].concat()).is_err() && watch.subscribe_to(&explicit).is_err() && watch.subscribe().is_err() {
+    let has_map = if watch.subscribe_to(&[explicit.as_slice(), &[K::Apps, K::WorkspaceMap]].concat()).is_ok()
+        || watch.subscribe_to(&[explicit.as_slice(), &[K::WorkspaceMap]].concat()).is_ok()
+    {
+        true
+    } else if watch.subscribe_to(&[explicit.as_slice(), &[K::Apps]].concat()).is_ok()
+        || watch.subscribe_to(&explicit).is_ok()
+        || watch.subscribe().is_ok()
+    {
+        false
+    } else {
         return;
+    };
+    if !has_map {
+        send(Msg::WorkspaceMap(Vec::new()));
     }
     let events = watch.into_subscribed_events();
     let Ok(mut c) = Client::connect_to(path) else { return };
@@ -5741,6 +5844,7 @@ fn watch_connection(path: &std::path::Path, mut send: impl FnMut(Msg)) {
     for e in events.flatten() {
         match e {
             Event::WindowsChanged { windows } => send(Msg::Windows(windows)),
+            Event::WorkspaceMapChanged { windows } => send(Msg::WorkspaceMap(windows)),
             Event::AppsChanged { apps } => send(Msg::Apps(apps)),
             Event::WorkspaceChanged { current, count, displays } => send(Msg::Workspace(current, count, displays)),
             Event::PowerChanged { status } => send(Msg::Power(status)),
@@ -5977,6 +6081,7 @@ fn main() {
             drawing_for: None,
             outputs: Vec::new(),
             windows: Vec::new(),
+            workspace_map: Vec::new(),
             order,
             gone: HashMap::new(),
             workspace: (0, 1),
@@ -6251,7 +6356,7 @@ mod tests {
         watched.join().unwrap();
     }
 
-    /// A server from before `SubscribeTo` at all refuses both explicit
+    /// A server from before `SubscribeTo` at all refuses the explicit
     /// subscriptions: Deskbar falls back to the generic Subscribe and still
     /// receives windows, workspace and power events, and clears the roster.
     #[test]
@@ -6267,6 +6372,7 @@ mod tests {
             Apps(usize),
             Windows(usize),
             Workspace(u32, u32, usize),
+            WorkspaceMap(usize),
             Power(Option<u64>),
         }
 
@@ -6285,6 +6391,9 @@ mod tests {
                 Msg::Workspace(current, count, displays) => {
                     let _ = tx.send(Seen::Workspace(current, count, displays.len()));
                 }
+                Msg::WorkspaceMap(windows) => {
+                    let _ = tx.send(Seen::WorkspaceMap(windows.len()));
+                }
                 Msg::Power(status) => {
                     let _ = tx.send(Seen::Power(status.auto_approve_until));
                 }
@@ -6295,7 +6404,7 @@ mod tests {
         events.set_read_timeout(Some(HANG_GUARD)).unwrap();
         let mut reader = BufReader::new(events.try_clone().unwrap());
         let mut line = String::new();
-        for _ in 0..2 {
+        for _ in 0..4 {
             line.clear();
             reader.read_line(&mut line).unwrap();
             assert!(matches!(serde_json::from_str::<Request>(&line).unwrap(), Request::SubscribeTo { .. }), "expected SubscribeTo first: {line}");
@@ -6316,15 +6425,19 @@ mod tests {
             };
             answer(&mut asked, &reply);
         }
-        let mut seen = vec![rx.recv_timeout(HANG_GUARD).expect("Deskbar didn't clear the roster with an old server")];
+        let mut seen = vec![
+            rx.recv_timeout(HANG_GUARD).expect("Deskbar didn't clear the workspace map with an old server"),
+            rx.recv_timeout(HANG_GUARD).expect("Deskbar didn't clear the roster with an old server"),
+        ];
         assert!(seen.iter().any(|m| matches!(m, Seen::Apps(0))), "the roster wasn't cleared: {seen:?}");
+        assert!(seen.iter().any(|m| matches!(m, Seen::WorkspaceMap(0))), "the workspace map wasn't cleared: {seen:?}");
         answer(&mut events, &Reply::Event { event: Event::WindowsChanged { windows: Vec::new() } });
         answer(&mut events, &Reply::Event { event: Event::WorkspaceChanged { current: 2, count: 4, displays: Vec::new() } });
         let mut status = olo_protocol::PowerStatus::default();
         status.auto_approve_until = Some(9);
         answer(&mut events, &Reply::Event { event: Event::PowerChanged { status } });
         let deadline = std::time::Instant::now() + HANG_GUARD;
-        while seen.len() < 4 {
+        while seen.len() < 5 {
             let msg = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())).expect("Deskbar missed an event from the old server");
             seen.push(msg);
         }

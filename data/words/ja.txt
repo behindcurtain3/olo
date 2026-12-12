@@ -3634,11 +3634,17 @@ Click Back Up Now to make the first.
 Click a graph to see what was busy then
 グラフをクリックすると、その時点で負荷の高かった項目がわかります
 
+Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
+メーターまたはアプリのウィジェットをクリックすると、Activity Monitor、Token Pool、または元のアプリが開きます。
+
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 リングをクリックするとフォルダーが開き、中央をクリックすると戻ります。不要なものはコレクターにドラッグしてください。
 
 Click a shortcut to give it other keys.
 ショートカットをクリックしてキーを変更します。
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+ワークスペースをクリックして切り替えます。ウィンドウを別のワークスペースへドラッグして移動します。
 
 Click an event to see it here; double-click it to change it.
 予定をクリックすると詳細を表示し、ダブルクリックすると編集できます。
@@ -21244,6 +21250,12 @@ Workspace 8
 Workspace 9
 ワークスペース9
 
+Workspace Pager
+ワークスペース一覧
+
+Workspace {}
+ワークスペース {}
+
 Workspace:
 ワークスペース:
 
@@ -21714,6 +21726,9 @@ at most {}
 
 at once
 すぐに
+
+at the bottom
+下部
 
 at {}
 {}時点
@@ -23049,6 +23064,9 @@ under a minute
 
 under a second
 1秒未満
+
+under the tray
+トレイの下
 
 unknown
 不明

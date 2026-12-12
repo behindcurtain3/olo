@@ -633,6 +633,7 @@ fn normalize_loaded_settings(settings: &mut Settings) {
     // and clear `folded` anywhere except TopRight.
     settings.deskbar.place = Some(settings.deskbar.spot());
     settings.deskbar.normalize_folded();
+    settings.deskbar.normalize_widgets();
     // A file from before the pointer could be chosen: Olo's own, said, so
     // that Preferences' Revert resets to it.
     settings.appearance.pointer = Some(pointer_theme_id(settings.appearance.pointer()).to_owned());
@@ -858,6 +859,7 @@ fn keep_omitted_rex_settings(settings: &mut Settings, current: &Settings) {
     // Deskbar folds only at TopRight: moving a folded Deskbar elsewhere
     // unfolds it and saved state never keeps `folded = true` off TopRight.
     settings.deskbar.normalize_folded();
+    settings.deskbar.normalize_widgets();
     if settings.rex.notify_minded_subagents_omitted.0 {
         settings.rex.notify_minded_subagents = current.rex.notify_minded_subagents;
         settings.rex.notify_minded_subagents_omitted.0 = false;
@@ -1342,6 +1344,34 @@ impl<B: Backend + 'static> AnvilState<B> {
             self.sync_toplevel_handles(&infos);
             self.last_window_infos = infos.clone();
             self.ipc.broadcast(Event::WindowsChanged { windows: infos });
+        }
+        let pager_enabled = self.settings.deskbar.widgets.iter().any(|w| matches!(w.measure, olo_protocol::deskbar::Measure::WorkspacePager));
+        if pager_enabled && self.ipc.wanted(olo_protocol::EventKind::WorkspaceMap) {
+            use smithay::desktop::space::SpaceElement;
+            let windows = self
+                .all_windows()
+                .into_iter()
+                .map(|w| {
+                    let at = self.space.element_location(&w).unwrap_or_else(|| w.meta().saved_location.get());
+                    let geometry = w.geometry();
+                    let display = self.display_of(&w);
+                    let shown =
+                        display.as_ref().filter(|o| w.meta().fullscreen.get() && crate::shell::shown_fullscreen(&self.space, o).as_ref() == Some(&w)).and_then(|o| self.space.output_geometry(o));
+                    let frame = shown.unwrap_or_else(|| smithay::utils::Rectangle::new(at, geometry.size));
+                    olo_protocol::WorkspaceMapWindow {
+                        id: w.id(),
+                        output: display.map(|o| o.name()),
+                        workspace: self.workspace_of(&w),
+                        frame: olo_protocol::Frame { x: frame.loc.x, y: frame.loc.y, width: frame.size.w, height: frame.size.h },
+                        minimized: w.meta().minimized.get(),
+                        behind: self.behind_in_group(&w),
+                        all_workspaces: w.meta().all_workspaces.get(),
+                    }
+                })
+                .collect();
+            self.ipc.publish_workspace_map(windows);
+        } else {
+            self.ipc.clear_workspace_map();
         }
         self.sight_tick();
     }

@@ -3634,11 +3634,17 @@ Click Back Up Now to make the first.
 Click a graph to see what was busy then
 点击图表查看当时哪些任务最繁忙
 
+Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
+点击仪表或应用小组件可打开对应的应用：Activity Monitor、Token Pool 或该小组件所属的应用。
+
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 点击圆环进入文件夹，点击中心返回上级；不需要的项目可以拖到收集器中。
 
 Click a shortcut to give it other keys.
 点击快捷键可重新指定按键。
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+点击工作区可切换到该工作区。将窗口拖到其他工作区即可移动。
 
 Click an event to see it here; double-click it to change it.
 点击日程在此查看，连按两下可编辑。
@@ -21244,6 +21250,12 @@ Workspace 8
 Workspace 9
 工作区 9
 
+Workspace Pager
+工作区概览
+
+Workspace {}
+工作区 {}
+
 Workspace:
 工作区：
 
@@ -21714,6 +21726,9 @@ at most {}
 
 at once
 立即
+
+at the bottom
+底部
 
 at {}
 在 {}
@@ -23049,6 +23064,9 @@ under a minute
 
 under a second
 不到一秒
+
+under the tray
+托盘下方
 
 unknown
 未知

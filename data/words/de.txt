@@ -3655,11 +3655,17 @@ Klicken Sie auf „Jetzt sichern“, um die erste zu erstellen.
 Click a graph to see what was busy then
 Klicken Sie auf einen Graphen, um zu sehen, was damals beschäftigt war
 
+Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
+Klicken Sie auf eine Anzeige oder ein App-Widget, um die zugehörige App zu öffnen: Activity Monitor, Token Pool oder die App, aus der es stammt.
+
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Klicken Sie auf einen Ring, um einen Ordner zu öffnen, auf die Mitte, um zurückzugehen; ziehen Sie Unnötiges in den Sammler.
 
 Click a shortcut to give it other keys.
 Klicken Sie auf ein Tastenkürzel, um es zu ändern.
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+Klicken Sie auf eine Arbeitsfläche, um zu ihr zu wechseln. Ziehen Sie ein Fenster auf eine andere Arbeitsfläche, um es zu verschieben.
 
 Click an event to see it here; double-click it to change it.
 Ein Klick zeigt den Termin an. Mit einem Doppelklick ändern Sie ihn.
@@ -21323,6 +21329,12 @@ Arbeitsfläche 8
 Workspace 9
 Arbeitsfläche 9
 
+Workspace Pager
+Arbeitsflächenübersicht
+
+Workspace {}
+Arbeitsfläche {}
+
 Workspace:
 Arbeitsfläche:
 
@@ -21798,6 +21810,9 @@ höchstens {}
 
 at once
 sofort
+
+at the bottom
+unten
 
 at {}
 um {}
@@ -23149,6 +23164,9 @@ unter einer Minute
 
 under a second
 unter einer Sekunde
+
+under the tray
+unter der Systemleiste
 
 unknown
 unbekannt
