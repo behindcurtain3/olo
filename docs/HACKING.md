@@ -20199,6 +20199,52 @@ Olo does with each:
 - **Camera**: "ASUS FHD webcam" (USB 3277:0059) on a fixed port, with an
   infrared camera in the same device, which Face unlock can use.
 
+## A ThinkPad T460s (20F9003GUS, 2016)
+
+Read from one on 2026-12-13 (DMI "ThinkPad T460s", BIOS N1CET90W 1.58,
+EC N1CHT32W), NixOS 26.11, kernel 6.18.67, Olo 2026.12.13. What it has,
+and what Olo does with each:
+
+- **Processors**: Intel Core i5-6300U (Skylake), 2 cores and 4 threads,
+  `intel_pstate` with HWP and EPP, 0.4 to 3.0 GHz. There is no platform
+  profile (no `/sys/firmware/acpi/platform_profile`). The owner measured
+  that EPP `power` holds every core at 800 MHz under full load.
+- **Graphics**: Intel HD 520 (8086:1916, `i915`, DMC 1.27) alone. It
+  drives eDP-1 and has two DisplayPort and two HDMI connectors besides.
+- **Panel**: LG Display LP140WF6-SPB4 (LGD 0x0521), 14", 309 × 174 mm,
+  1920 × 1080 at 60 Hz and at 48 Hz, 6 bits a colour, no HDR, no VRR.
+  The backlight is `intel_backlight` (raw, 0 to 852).
+- **Keyboard**: PS/2 ("AT Translated Set 2 keyboard") and "ThinkPad
+  Extra Buttons" (`thinkpad_acpi`). The gear, magnifier, window grid
+  and folder keys (F9 to F12) send KEY_CONFIG, KEY_SEARCH, KEY_SCALE and
+  KEY_FILE, read with `evtest` ("Power"). The mute and microphone
+  lights follow the `audio-mute` and `audio-micmute` triggers. The
+  keyboard's light is `tpacpi::kbd_backlight` (0 to 2). Fn+Space changes
+  it in the firmware and sends no key, so Olo's light key never sees it.
+- **Touchpad and TrackPoint**: "SynPS/2 Synaptics TouchPad" (PNP
+  LEN004b, firmware 8.2, board 3145). It reports positions and pressure
+  and no contact size, and libinput's own palm detection applies. The
+  kernel says it can also run over SMBus (RMI4), which it doesn't do for
+  LEN004b unless `psmouse.synaptics_intertouch=1` is set. "TPPS/2 IBM
+  TrackPoint" (firmware 0x0e) is on the pad's pass-through port.
+- **Sound**: Realtek ALC293 on the PCH's HDA, analog stereo, no UCM
+  profile or SOF firmware needed.
+- **Batteries**: two, both `thinkpad_acpi` with start and stop
+  thresholds: BAT0 (LGC 00HW022, 23.85 of 24.75 Wh) and BAT1 (SMP
+  01AV406, 14.88 of 25.08 Wh). On battery the firmware drains BAT0
+  first (9.8 W) while BAT1 stays full. Olo shows the two as one battery
+  and limits both ("Power").
+- **Fans**: `thinkpad_acpi`'s one fan and its `thinkpad` hwmon. The fan
+  takes levels only with `fan_control=1`. `olo-fans --status` reads the
+  cores' and the package's temperatures and `pch_skylake`.
+- **Sleep**: `deep` (S3) and s2idle. The lid, the sleep button, the
+  wired network and USB can wake it.
+- **Radios**: Intel 8260 (Wi-Fi, `iwlwifi`, firmware 36), Intel
+  Bluetooth (8087:0a2b, `ibt-11-5`), Intel Ethernet (`e1000e`).
+- **Camera and reader**: an RGB camera (5986:0706) with no infrared one,
+  so no Face unlock. The fingerprint reader, Validity VFS7500
+  (138a:0090), isn't supported by libfprint, so fprintd can't use it.
+
 ## Realtime threads and the kept core (`olo_app::realtime`, `olo_xdg::realtime`, `olo_system::cores`)
 
 Nothing anyone runs may hold the desktop up (Ben, 2026-11-15: "nothing
