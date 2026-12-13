@@ -13899,7 +13899,29 @@ KEY_NOTIFICATION_CENTER opens the notifications' history, as Deskbar's
 bell does; the phone keys, F10 and F11, and the star, F12, go to the
 app in front and can be shortcuts); the brightness keys act on the
 display under the pointer when its brightness can be set, else the
-built-in one.
+built-in one. Older ThinkPads' F9 to F12 (a T460s's, 2026-12-13: they
+did nothing) are the gear, the magnifier, a window grid and a folder.
+They send KEY_CONFIG (read with `evtest` on the T460s), which opens
+Preferences, KEY_SEARCH, which opens the palette as Spotlight's key
+does, KEY_SCALE, which shows the overview as Mission Control's key does,
+and KEY_FILE, which opens Tracker's home folder. A key that opens a
+program or the overview opens nothing where command shortcuts can't
+start (`keyboard_free_for`, which `commands_live` asks too). That is
+over the lock screen, in the login screen's session (`OLO_GREETER`), in
+Olo Rescue, and while an exclusive layer, an open menu or a window that
+inhibits shortcuts has the keyboard. The Palette and the emoji picker
+are exclusive layers, and over each only its own key works, so the key
+still puts it away. A login layer that shows (the greeter's,
+`power::LOGIN_LAYER`) stops them too, whether or not the session says it
+is the login screen's. A program key also lets go of a command shortcut
+of two keys that waits for its second (`chord_let_go`), as the key was
+no part of it. The brightness and volume keys work everywhere.
+`physical_key` reads the media keys before its own lock and Rescue
+guards, so `media_key` makes these checks itself (`program_key_live`).
+`input_handler::program_key_tests` presses the keys through the same
+dispatch as a keyboard's, in each of those states; under `cfg(test)`,
+`spawn_program` keeps what it was asked to start
+(`desktop::started_by_tests`) and starts nothing.
 
 **An ASUS laptop's keys** (`asus_keys.rs`; a ProArt PX13, 2026-12-11).
 Its own keyboard ("N-KEY Device", USB 0b05) sends two keys of its row as

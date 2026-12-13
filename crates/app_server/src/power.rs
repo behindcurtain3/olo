@@ -60,10 +60,18 @@ pub mod keys {
     /// The notification centre key (a ThinkPad's F9): the notifications'
     /// history.
     pub const NOTIFICATION_CENTER: u32 = 444;
-    /// Mission Control (an Apple keyboard's F3): the overview.
+    /// Mission Control (an Apple keyboard's F3): the overview. A ThinkPad
+    /// T460s's F11, the key with a window grid on it, sends it too.
     pub const SCALE: u32 = 120;
-    /// Spotlight (an Apple keyboard's F4): the command palette.
+    /// Spotlight (an Apple keyboard's F4): the command palette. A ThinkPad
+    /// T460s's F10, the magnifier key, sends it too.
     pub const SEARCH: u32 = 217;
+    /// The settings key (a ThinkPad T460s's F9, the gear key):
+    /// Preferences.
+    pub const CONFIG: u32 = 171;
+    /// The file manager key (a ThinkPad T460s's F12): Tracker's home
+    /// folder.
+    pub const FILE: u32 = 144;
     /// A sleep key (logind's to act on but for Olo's inhibitor, held so
     /// the Do Not Disturb key of Apple's row (a Magic Keyboard's, a
     /// MacBook's own), which sends it, doesn't suspend the computer):
@@ -72,6 +80,13 @@ pub mod keys {
     /// The emoji key (an ASUS ProArt PX13's F8): the emoji picker.
     pub const EMOJI_PICKER: u32 = 585;
 }
+
+/// The login screen's layer surfaces' namespace (apps/greeter's windows).
+pub(crate) const LOGIN_LAYER: &str = "login";
+/// The Palette's namespace (apps/palette), and the emoji picker's
+/// (apps/emoji-picker): each takes every key while it shows.
+pub(crate) const PALETTE_LAYER: &str = "palette";
+pub(crate) const EMOJI_PICKER_LAYER: &str = "emoji-picker";
 
 enum Job {
     /// Hold an inhibitor (also against the lid switch with `lid`), or
@@ -1385,6 +1400,8 @@ impl<B: Backend> AnvilState<B> {
             keys::NOTIFICATION_CENTER => |s| s.spawn_program("olo-notifications", &["--history"]),
             keys::SCALE => |s| s.toggle_overview(),
             keys::SEARCH => |s| s.spawn_program("olo-palette", &["--toggle"]),
+            keys::CONFIG => |s| s.spawn_program("olo-preferences", &[]),
+            keys::FILE => |s| s.spawn_program("olo-tracker", &[]),
             keys::SLEEP => |s| {
                 if s.power.jobs.is_some() {
                     s.power.send(Job::Suspend);
@@ -1407,13 +1424,35 @@ impl<B: Backend> AnvilState<B> {
             },
             _ => return false,
         };
-        // The keys that open a program open none over the lock screen
-        // (the others, brightness and volume, are as useful there).
-        let opens_a_program = matches!(key, keys::SWITCH_VIDEO_MODE | keys::EMOJI_PICKER | keys::NOTIFICATION_CENTER | keys::SCALE | keys::SEARCH);
-        if pressed && !(opens_a_program && self.lock.locked()) {
+        // The keys that open a program (or the overview) open nothing where
+        // programs mustn't open (`program_key_live`). The others,
+        // brightness and volume, are as useful there.
+        let opens_a_program = matches!(key, keys::SWITCH_VIDEO_MODE | keys::EMOJI_PICKER | keys::NOTIFICATION_CENTER | keys::SCALE | keys::SEARCH | keys::CONFIG | keys::FILE);
+        if pressed && opens_a_program {
+            // (A group of shortcuts waiting for its second key waits no
+            // more: the key was no part of it.)
+            self.chord_let_go();
+        }
+        if pressed && (!opens_a_program || self.program_key_live(key)) {
             action(self);
         }
         true
+    }
+
+    /// Whether `key` may open its program or the overview. Not where
+    /// command shortcuts can't start (`keyboard_free_for`): over the lock
+    /// screen, in the login screen's session or in Olo Rescue, nor while
+    /// a layer, a menu or a window that inhibits shortcuts has the
+    /// keyboard. The Palette's and the emoji picker's own keys still put
+    /// them away. Nor while a login layer shows, whether or not the
+    /// session says it is the login screen's.
+    fn program_key_live(&self, key: u32) -> bool {
+        let own = match key {
+            keys::SEARCH => Some(PALETTE_LAYER),
+            keys::EMOJI_PICKER => Some(EMOJI_PICKER_LAYER),
+            _ => None,
+        };
+        self.keyboard_free_for(own) && !self.space.outputs().any(|o| smithay::desktop::layer_map_for_output(o).layers().any(|l| l.namespace() == LOGIN_LAYER))
     }
 
     /// Do Not Disturb on or off (the key of Apple's row), as Deskbar's
