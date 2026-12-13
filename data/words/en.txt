@@ -3827,6 +3827,7 @@ Not applied.
 Not applied: an administrator's password is needed.
 Not asked yet
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
+Not authorized
 Not backed up yet
 Not boosted
 Not boosted (suggested)
@@ -4191,6 +4192,9 @@ Only an https:// address: one that can be listened in on could be changed on its
 Only files and pictures can be attached, not text or links.
 Only github.com repositories are supported.
 Only on battery power
+Only some batteries may have changed.
+Only some batteries may have changed. {}
+Only some of the batteries are limited. Turn on to limit them all.
 Only the active window shows, zoomed, with its dialogs over it.
 Only the latest of the same notification
 Only this computer can reach these sessions.
@@ -7220,6 +7224,7 @@ can’t be read: {}
 ceiling {}%
 changed by {} {}
 changed {}
+charging
 charging, full in {}
 command
 compact
@@ -8167,6 +8172,7 @@ Olo couldn’t restore the previous settings for {}. Check the display settings.
 {} ran out of quota ({})
 {} ran out of quota ({}). Choose an option in the terminal.
 {} read back
+{} remaining
 {} renamed the project “{}” to “{}”
 {} repeats. Change only this one, or every one of them?
 {} repositories, {} on. Packages come from those that are on.

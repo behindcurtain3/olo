@@ -11500,6 +11500,9 @@ Not asked yet
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
 未及时回到提示符，因此未输入迁移消息：{}。
 
+Not authorized
+未获授权
+
 Not backed up yet
 尚未备份
 
@@ -12591,6 +12594,15 @@ Only github.com repositories are supported.
 
 Only on battery power
 仅在电池供电时
+
+Only some batteries may have changed.
+可能只有部分电池已更改。
+
+Only some batteries may have changed. {}
+可能只有部分电池已更改。{}
+
+Only some of the batteries are limited. Turn on to limit them all.
+只有部分电池设了充电上限。开启后将全部设置。
 
 Only the active window shows, zoomed, with its dialogs over it.
 只显示活动窗口，并放大铺满，其对话框显示在上方。
@@ -21679,6 +21691,9 @@ changed by {} {}
 changed {}
 {}更改
 
+charging
+正在充电
+
 charging, full in {}
 正在充电，{} 后充满
 
@@ -24507,6 +24522,9 @@ Olo 的 {1} 条文案中，已有 {0} 条译为{2}，其余仍以英语显示。
 
 {} read back
 已读回 {}
+
+{} remaining
+剩余 {}
 
 {} renamed the project “{}” to “{}”
 {} 将项目“{}”重命名为“{}”

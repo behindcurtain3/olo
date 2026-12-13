@@ -11644,6 +11644,9 @@ Not asked yet
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
 Не вернулись к приглашению вовремя, поэтому сообщение о переносе не введено: {}.
 
+Not authorized
+Нет разрешения
+
 Not backed up yet
 Копий пока нет
 
@@ -12735,6 +12738,15 @@ Only github.com repositories are supported.
 
 Only on battery power
 Только при питании от батареи
+
+Only some batteries may have changed.
+Возможно, изменились только некоторые батареи.
+
+Only some batteries may have changed. {}
+Возможно, изменились только некоторые батареи. {}
+
+Only some of the batteries are limited. Turn on to limit them all.
+Ограничены только некоторые батареи. Включите, чтобы ограничить все.
 
 Only the active window shows, zoomed, with its dialogs over it.
 Видно только активное окно, развёрнутое, а поверх него — его диалоги.
@@ -21931,6 +21943,9 @@ changed by {} {}
 changed {}
 изменён {}
 
+charging
+заряжается
+
 charging, full in {}
 заряжается, до полной зарядки {}
 
@@ -25221,6 +25236,9 @@ The histories and pictures of {} will be deleted. Each screen’s Chrome profile
 
 {} read back
 Прочитано обратно: {}
+
+{} remaining
+осталось {}
 
 {} renamed the project “{}” to “{}”
 {}: проект «{}» переименован в «{}»

@@ -13828,6 +13828,52 @@ computer): charging stops at its end (80 % on a ThinkPad) and starts
 again below its start (75 %). Power is two columns (the power mode and
 the battery; when idle and caffeinated), to fit 1280 × 800.
 
+**Two batteries are one** (a ThinkPad T460s's, 2026-12-13: the owner
+asked for both batteries to be limited and shown as one). `battery()`
+used to read only the first battery that `/sys/class/power_supply`
+lists. The T460s's kernel lists BAT1 before BAT0 (`ls -U`). On battery
+its firmware drains BAT0 while BAT1 waits, saying "Full" or "Not
+charging". So Deskbar showed BAT1's 100 % with the bolt while BAT0
+drained (2026-12-14: 48 % and 100 %, 68 % together). Now the batteries'
+energy is added up, as UPower's display device does. A driver that
+reports charge (µAh) has it turned into energy at the battery's design
+voltage, so batteries whose drivers count differently are weighed
+fairly. Where a battery's energy isn't known (charge with no voltage),
+the lowest battery's percentage is taken. A mean of an empty 90 Wh
+battery and a full 10 Wh one would read 50 % where the two hold 10 %.
+Charge added up would read an empty 4 Ah battery at 15 V and a full
+1 Ah one at 10 V as 20 % where they hold 14 %. Either way Battery Saver
+would come late. A battery with no `capacity` file has its
+percentage worked out from what it holds. The state is charging or
+discharging when either battery is. A battery that says it is full or held while every
+adapter (`Mains`) is out counts as discharging, so Deskbar's bolt and
+Power's "plugged in" show only with an adapter in. The health is the
+batteries' capacity against new. Times are left out, since each
+driver's estimate covers its own battery alone.
+The charge limit covers every battery UPower can limit and is on only
+when it is on for all of them. It used to limit only the first battery
+UPower listed, so the other one went on charging to 100 %. On for some
+and off for others is `ChargeLimit::mixed`, which Preferences shows as
+a dash in the box. `set_charge_limit` reads every battery's setting
+first and writes nothing unless each one can be read. Where a battery
+refuses a change, it puts back the batteries it had already changed.
+Then it reads every battery again. Its error, `LimitError`, is
+`Unchanged` only when each battery reads as it was, and `Partial`
+otherwise. Preferences shows the error under the box in the failure
+colour, "Not changed." or "Only some batteries may have changed.", with
+UPower's words, and still shows it when the batteries can't be read back
+and the box is gone. Preferences makes one change at a time: the box
+can't be clicked until the change under way is done. UPower keeps one
+switch for all its batteries
+(`/var/lib/upower/charging-threshold-status`) and puts the limit back on
+every battery when it starts. `battery::tests::two_batteries_read_as_one`,
+`a_held_battery_with_the_adapter_out_is_on_battery` and
+`batteries_are_weighed_by_what_they_hold` read stand-ins of sysfs.
+`limit_tests::the_limit_covers_every_battery`,
+`a_battery_that_refuses_leaves_both_as_they_were` and
+`a_change_that_cant_be_undone_isnt_called_unchanged` change the limit
+against a stand-in UPower on a bus of its own.
+
 app_server owns idleness: any input (or a synthetic event) is activity; a
 5 s tick turns the displays off (`settings.power.display_off_minutes`) and
 then asks logind to suspend (`sleep_minutes`). Caffeinated mode
@@ -15935,7 +15981,10 @@ their effective values on each supply. The first edit materializes the
 two columns. Lock and presence are under the disclosure and temporary
 Caffeinated mode is available in Deskbar. Screen Saver's display timer
 edits the current supply. The location `olo-preferences gpus` still
-opens Power with the hardware disclosure expanded.
+opens Power with the hardware disclosure expanded. With
+`OLO_POWER_DEMO`, `OLO_POWER_DEMO_LIMIT=mixed|refused|partial|unread`
+shows the charge limit on for some batteries only, refused by one, left
+mixed after a refusal, or not read back after one, for pictures.
 
 **Hardware ownership.** Olo Doctor installs or updates the privileged
 follower and, on supported ThinkPads, its fan service. The three named

@@ -11548,6 +11548,9 @@ Nog niet gevraagd
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
 Niet op tijd bij hun prompt, dus het bericht over de verhuizing wordt niet ingetypt: {}.
 
+Not authorized
+Niet toegestaan
+
 Not backed up yet
 Nog geen back-up
 
@@ -12639,6 +12642,15 @@ Alleen github.com-repositories worden ondersteund.
 
 Only on battery power
 Alleen op accuvoeding
+
+Only some batteries may have changed.
+Mogelijk zijn slechts enkele accu's gewijzigd.
+
+Only some batteries may have changed. {}
+Mogelijk zijn slechts enkele accu's gewijzigd. {}
+
+Only some of the batteries are limited. Turn on to limit them all.
+Slechts enkele accu's zijn beperkt. Schakel in om ze allemaal te beperken.
 
 Only the active window shows, zoomed, with its dialogs over it.
 Alleen het actieve venster is zichtbaar, gezoomd, met zijn dialoogvensters erboven.
@@ -21763,6 +21775,9 @@ gewijzigd door {} {}
 changed {}
 gewijzigd {}
 
+charging
+bezig met opladen
+
 charging, full in {}
 bezig met opladen, vol over {}
 
@@ -24744,6 +24759,9 @@ Profiel {} · {}
 
 {} read back
 {} teruggelezen
+
+{} remaining
+nog {}
 
 {} renamed the project “{}” to “{}”
 {} heeft project ‘{}’ hernoemd naar ‘{}’

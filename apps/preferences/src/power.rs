@@ -120,9 +120,16 @@ impl Facts {
 
     fn read(details: bool) -> Self {
         if demo() {
+            // (The demo's charge limit, for pictures of its check box in
+            // each state, `OLO_POWER_DEMO_LIMIT`: on, as it comes; `mixed`:
+            // on for one battery and off for the other; `refused`: off, a
+            // battery having refused it; `partial`: mixed, the first
+            // battery not put back; `unread`: the batteries not read back,
+            // no box. Their failures are `State::limit_failed`'s.)
+            let limit = std::env::var("OLO_POWER_DEMO_LIMIT").unwrap_or_default();
             let mut demo = Self {
                 battery: Some(Battery { percent: 79, state: Charge::NotCharging, time_to_empty: None, time_to_full: None, cycle_count: None, health: None, charge_limit: Some(80), power_watts: None }),
-                limit: Some(battery::ChargeLimit { enabled: true, start: 75, end: 80, path: String::new() }),
+                limit: (limit != "unread").then_some(battery::ChargeLimit { enabled: limit.is_empty(), mixed: matches!(limit.as_str(), "mixed" | "partial"), start: 75, end: 80 }),
                 charge_writable: true,
                 presence: Some(true),
                 hardware: vec![
@@ -264,6 +271,11 @@ pub struct State {
     /// the computer keeps it).
     edited: Option<gpu_tuning::Plan>,
     applying: Arc<Mutex<Applying>>,
+    /// Why the charge limit last turned on or off here didn't change
+    /// every battery (`limit_failure`), until the next change.
+    limit_failed: Arc<Mutex<Option<String>>>,
+    /// A change to the charge limit under way: its box waits for it.
+    limit_busy: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl State {
@@ -286,7 +298,27 @@ impl State {
             }
         });
         let _ = refresh.try_send(());
-        Self { tab: 0, details: false, facts, refresh, expanded, watch: None, observed: None, edited: None, applying: Arc::default() }
+        // (The demo's failed changes, `OLO_POWER_DEMO_LIMIT` in `Facts::read`,
+        // as polkit's refusal words them.)
+        let why = olo_kit::words::tr("Not authorized");
+        let failed = match std::env::var("OLO_POWER_DEMO_LIMIT").ok().filter(|_| demo()).as_deref() {
+            Some("refused") => Some(olo_kit::tr!("Not changed. {}", why)),
+            Some("partial" | "unread") => Some(olo_kit::tr!("Only some batteries may have changed. {}", why)),
+            _ => None,
+        };
+        Self {
+            tab: 0,
+            details: false,
+            facts,
+            refresh,
+            expanded,
+            watch: None,
+            observed: None,
+            edited: None,
+            applying: Arc::default(),
+            limit_failed: Arc::new(Mutex::new(failed)),
+            limit_busy: Arc::default(),
+        }
     }
     pub fn set_details(&mut self, open: bool) {
         self.details = open;
@@ -329,10 +361,11 @@ pub fn summary(b: &Battery) -> String {
         Charge::Full => olo_kit::words::tr("fully charged").to_owned(),
         Charge::Charging => match b.time_to_full {
             Some(t) => olo_kit::tr!("charging, full in {}", duration_text(t)),
-            None => "charging".to_owned(),
+            // (Two batteries together have no estimate: battery.rs.)
+            None => olo_kit::words::tr("charging").to_owned(),
         },
         Charge::Discharging => match b.time_to_empty {
-            Some(t) => format!("{} remaining", duration_text(t)),
+            Some(t) => olo_kit::tr!("{} remaining", duration_text(t)),
             None => olo_kit::words::tr("on battery").to_owned(),
         },
         Charge::NotCharging => match b.charge_limit {
@@ -342,6 +375,22 @@ pub fn summary(b: &Battery) -> String {
         Charge::Unknown => String::new(),
     };
     if detail.is_empty() { format!("{}%", b.percent) } else { format!("{}% — {detail}", b.percent) }
+}
+
+/// What the charge limit's box says when a change to it didn't go
+/// through: "Not changed" only where every battery was read back as it
+/// was.
+fn limit_failure(e: &battery::LimitError) -> String {
+    // (The system's own words, UPower's refusal, not the error's name.)
+    let words = |e: &olo_system::Error| match e {
+        olo_system::Error::MethodError(_, Some(detail), _) => detail.clone(),
+        e => e.to_string(),
+    };
+    match e {
+        battery::LimitError::Unchanged(e) => olo_kit::tr!("Not changed. {}", words(e)),
+        battery::LimitError::Partial(Some(e)) => olo_kit::tr!("Only some batteries may have changed. {}", words(e)),
+        battery::LimitError::Partial(None) => olo_kit::words::tr("Only some batteries may have changed.").to_owned(),
+    }
 }
 
 /// A pop-up menu of `choices` (minutes; 0 is never) setting `value`.
@@ -769,13 +818,22 @@ fn idle_ui(ui: &mut Ui, facts: Option<&Facts>, st: &State) {
                 ui.label(summary(b));
             }
             if let Some(l) = &f.limit {
-                let (l, tx, facts) = (l.clone(), st.refresh.clone(), st.facts.clone());
+                let (tx, facts, failed, busy) = (st.refresh.clone(), st.facts.clone(), st.limit_failed.clone(), st.limit_busy.clone());
                 let label = olo_kit::tr!("Limit charging to {}%", l.end);
-                let resume = if l.enabled { olo_kit::tr!("Charging resumes below {}%.", l.start) } else { olo_kit::words::tr("Turn on for a laptop usually plugged in.").to_owned() };
+                let resume = if l.mixed {
+                    olo_kit::words::tr("Only some of the batteries are limited. Turn on to limit them all.").to_owned()
+                } else if l.enabled {
+                    olo_kit::tr!("Charging resumes below {}%.", l.start)
+                } else {
+                    olo_kit::words::tr("Turn on for a laptop usually plugged in.").to_owned()
+                };
                 ui.add(
                     CheckBox::new(label, l.enabled)
+                        .mixed(l.mixed)
                         .id("charge-limit")
-                        .enabled(f.charge_writable)
+                        // (One change at a time: the box waits for the one
+                        // under way.)
+                        .enabled(f.charge_writable && !st.limit_busy.load(std::sync::atomic::Ordering::SeqCst))
                         .on_toggle(move |on, _: &mut WindowCx| {
                             if demo() {
                                 if let Some(l) = facts.lock().unwrap().as_mut().and_then(|f| f.limit.as_mut()) {
@@ -784,16 +842,30 @@ fn idle_ui(ui: &mut Ui, facts: Option<&Facts>, st: &State) {
                                 olo_kit::proxy().send(Msg::Redraw);
                                 return;
                             }
-                            let (l, on, tx) = (l.clone(), *on, tx.clone());
+                            if busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                                return;
+                            }
+                            let (on, tx, failed, busy) = (*on, tx.clone(), failed.clone(), busy.clone());
                             std::thread::spawn(move || {
-                                if let Err(e) = battery::set_charge_limit(&l, on) {
+                                let result = battery::set_charge_limit(on);
+                                if let Err(e) = &result {
                                     tracing::warn!(?e, "charge limit");
                                 }
+                                *failed.lock().unwrap() = result.err().map(|e| limit_failure(&e));
+                                busy.store(false, std::sync::atomic::Ordering::SeqCst);
+                                // (Read again: what each battery has now.)
                                 let _ = tx.try_send(());
                             });
+                            olo_kit::proxy().send(Msg::Redraw);
                         })
                         .description(resume),
                 );
+            }
+            // (Said where the box is gone too, its batteries not read back;
+            // under the box's words where it shows.)
+            if let Some(why) = st.limit_failed.lock().unwrap().clone() {
+                let indent = if f.limit.is_some() { m::MARK_SIZE + m::MARK_GAP } else { 0.0 };
+                ui.add(div().pl(px(indent)).child(StringView::new(why).wrap(true).color(olo_kit::style::c(olo_kit::theme::palette().failure))));
             }
         }
     });
