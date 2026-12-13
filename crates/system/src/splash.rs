@@ -86,12 +86,24 @@ pub fn installed(root: &Path, scale: f64, release: &str) -> Installed {
 
 /// The scale the computer's own screen is at in Olo (`display`, app_server's
 /// display settings): its built-in panel's (eDP, LVDS, DSI) when one is
-/// connected, else the main display's, else Olo's default. `sys` is
+/// connected, else the main display's, else Olo's default. A panel that
+/// app_server hasn't set up yet, as when Olo is installed, gets the scale
+/// app_server will give it (`DisplaySettings::scale_when_new`). `sys` is
 /// /sys (a test's folder).
 pub fn boot_scale(display: &olo_protocol::DisplaySettings, sys: &Path) -> f64 {
     if let Some(name) = built_in_panels(sys).into_iter().next() {
-        let (maker, model, serial) = crate::edid::for_connector(&name).map(|e| (e.maker, e.model.unwrap_or_default(), e.serial.unwrap_or_default())).unwrap_or_default();
-        return display.scale_for(&olo_protocol::display_key(&name, &maker, &model, &serial), &name);
+        let dir = connector_dir(sys, &name);
+        let edid = dir.as_ref().and_then(|d| std::fs::read(d.join("edid")).ok()).filter(|b| b.len() >= 128);
+        let (maker, model, serial) = edid.as_deref().and_then(crate::edid::parse).map(|e| (e.maker, e.model.unwrap_or_default(), e.serial.unwrap_or_default())).unwrap_or_default();
+        let key = olo_protocol::display_key(&name, &maker, &model, &serial);
+        // As app_server reads it from DRM: the preferred mode, first of the
+        // connector's modes, and the EDID's size in whole centimetres.
+        let preferred = dir.and_then(|d| std::fs::read_to_string(d.join("modes")).ok()).and_then(|m| {
+            let (w, h) = m.lines().next()?.split_once('x')?;
+            Some((w.parse().ok()?, h.trim_end_matches(|c: char| !c.is_ascii_digit()).parse().ok()?))
+        });
+        let fitted = preferred.zip(edid).and_then(|(mode, e)| olo_protocol::fitted_scale(mode, (i32::from(e[21]) * 10, i32::from(e[22]) * 10)));
+        return display.scale_when_new(&key, &name, fitted).unwrap_or_else(|| display.scale_for(&key, &name));
     }
     match &display.main {
         Some(main) => display.scale_for(main, main),
@@ -114,6 +126,19 @@ pub fn built_in_panels(sys: &Path) -> Vec<String> {
         .collect();
     v.sort();
     v
+}
+
+/// The connected connector's folder under `sys` ("class/drm/card1-eDP-1").
+/// A laptop with two GPUs may have the connector on both, and only the
+/// connected one has the panel's EDID.
+fn connector_dir(sys: &Path, connector: &str) -> Option<PathBuf> {
+    let dir = std::fs::read_dir(sys.join("class/drm")).ok()?;
+    dir.flatten()
+        .find(|e| {
+            e.file_name().to_string_lossy().split_once('-').is_some_and(|(card, c)| card.starts_with("card") && c == connector)
+                && std::fs::read_to_string(e.path().join("status")).is_ok_and(|s| s.trim() == "connected")
+        })
+        .map(|e| e.path())
 }
 
 /// The person's display settings, from app_server's file in their config
@@ -162,5 +187,34 @@ mod tests {
         assert_eq!(installed(root, 2.0, "6.1"), Installed::NotInImage);
         file.set_modified(stamp + minute).unwrap();
         assert_eq!(installed(root, 2.0, "6.1"), Installed::Current);
+    }
+
+    /// The splash is made at the scale the built-in panel is at in Olo.
+    /// Olo is installed before app_server has set the panel up, so a
+    /// T460s's 14" 1080p panel gets the 1.25× app_server will give it,
+    /// not 2×.
+    #[test]
+    fn the_splash_is_made_at_the_panels_scale() {
+        let scratch = crate::test_dir::new("splash-scale-");
+        let sys = scratch.path();
+        // An LG panel's EDID: 31 × 17 cm, no serial (so its key is its connector's).
+        let mut edid = vec![0u8; 128];
+        edid[..8].copy_from_slice(&[0, 255, 255, 255, 255, 255, 255, 0]);
+        edid[8..10].copy_from_slice(&0x30e4u16.to_be_bytes());
+        (edid[21], edid[22]) = (31, 17);
+        write(sys, "class/drm/card1-eDP-1/status", "connected\n");
+        write(sys, "class/drm/card1-eDP-1/modes", "1920x1080\n1920x1080\n");
+        std::fs::write(sys.join("class/drm/card1-eDP-1/edid"), &edid).unwrap();
+        // The other GPU's connector for the panel, not connected: no EDID.
+        write(sys, "class/drm/card0-eDP-1/status", "disconnected\n");
+        write(sys, "class/drm/card0-eDP-1/modes", "");
+        write(sys, "class/drm/card0-eDP-1/edid", "");
+        let fresh = olo_protocol::DisplaySettings::default();
+        assert_eq!(boot_scale(&fresh, sys), 1.25, "a panel app_server hasn't set up: the scale it will give it");
+        let mut chosen = fresh.clone();
+        chosen.config_mut("eDP-1", "eDP-1").scale = Some(1.5);
+        assert_eq!(boot_scale(&chosen, sys), 1.5, "the scale kept for it");
+        let old = olo_protocol::DisplaySettings { fits_new: false, ..Default::default() };
+        assert_eq!(boot_scale(&old, sys), 2.0, "settings from before Olo fitted displays: the scale it has");
     }
 }

@@ -432,6 +432,10 @@ pub struct AnvilState<BackendData: Backend + 'static> {
     /// go nowhere.
     pub twitch_buttons: Vec<u32>,
     pub settings: olo_protocol::Settings,
+    /// This run on the DRM backend is the first on settings saved before
+    /// Olo fitted new displays (`keep_displays_from_before`): every display
+    /// it sets up keeps the scale it has (`settle_scale`).
+    pub keeps_displays: bool,
     /// The person's command shortcuts, kept apart from `settings`
     /// (`desktop::load_commands`) so no app is ever told them.
     pub commands: Vec<olo_protocol::shortcuts::CommandShortcut>,
@@ -1926,6 +1930,7 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
                 crate::realtime::keep_core(settings.keep_core);
                 settings
             },
+            keeps_displays: false,
             cursor_worker: None,
             ipc: Default::default(),
             timings: Default::default(),

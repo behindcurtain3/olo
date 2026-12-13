@@ -14251,6 +14251,43 @@ every line and edge is a whole device pixel. This is how modern
 compositors and toolkits do it (KWin's pixel-grid snapping, Mutter,
 Chrome, GTK 4.16 text), and how Olo does it:
 
+- **A new display starts at the scale its size calls for**
+  (`olo_protocol::fitted_scale`; a ThinkPad T460s, 2026-12-13). Every
+  display used to start at 2×, which suits HiDPI panels. A 14" 1080p
+  panel then had 960 × 540 points, smaller than the 1280 × 800 that
+  windows are laid out for. Now, when the DRM backend sets up a display
+  that Olo hasn't used before, it gives the display the scale that its
+  native mode and its EDID's size call for. That is about 110 points an
+  inch, to the nearest quarter, from 1× to 2×, and never so large that
+  less than 1280 × 800 points are left. The T460s's 14" panel (1920 ×
+  1080) gets 1.25×, a 24" 1080p monitor gets 1×, and a P1 Gen 9's panel
+  and the Studio Display stay at 2×. app_server writes that scale into
+  the display's entry in `display.outputs` (`AnvilState::settle_scale`),
+  as if it had been chosen in Preferences. So Preferences, Olo Rescue,
+  agents and the boot splash (`splash::boot_scale`) all read the scale
+  the display is at.
+
+  A display is new (`DisplaySettings::scale_when_new`) when it has no
+  entry in `display.outputs` and `display.scale` is still the default
+  2.0. A display with an entry of any kind (a position, a brightness)
+  keeps the scale it had, and every display does when `display.scale`
+  was set by hand. Settings saved before Olo fitted displays have no
+  `fits_new`. On its first run on them on the DRM backend
+  (`keep_displays_from_before`), app_server writes the scale each
+  display it sets up already has into that display's entry
+  (`keeps_displays`) and saves `fits_new`, so no display in use changes
+  size. A headless or nested app_server never sees the person's
+  displays, so it leaves those settings as they are. A display used
+  before that wasn't connected during that run counts as new when it
+  next appears. In Olo Rescue the scale goes into the person's settings
+  and into Rescue's own, so Rescue shows the display at it. A size of 0 mm, or one that isn't
+  the mode's shape (projectors, some TVs), leaves the display at
+  `display.scale`. Headless and nested outputs are never fitted, so
+  tests and pictures keep the scale they set. The login screen's
+  app_server reads settings of its own, so the same rule applies there.
+  `tests::a_new_display_starts_at_the_scale_its_size_calls_for` holds
+  real displays' sizes, and `splash::tests::the_splash_is_made_at_the_panels_scale`
+  the splash's scale for a panel app_server hasn't set up yet.
 - **Sizes in a row on the 4-point grid.** 4 points is a whole device
   pixel at 1, 1.25, 1.5, 1.75 and 2×; 2 points only at 1, 1.5 and 2×. A
   fixed width, a label column's divider, or an inset that the next thing

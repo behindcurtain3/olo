@@ -3686,6 +3686,13 @@ pub struct DisplaySettings {
     /// `OLO_KEEP_MODES=1` in app_server's environment does the same.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub keep_modes: bool,
+    /// A display app_server sets up for the first time starts at the scale
+    /// its size calls for ([`DisplaySettings::scale_when_new`]). Settings
+    /// saved before Olo did that read false here: app_server's first run
+    /// on them keeps the displays it sets up at the scale they have, and
+    /// saves true.
+    #[serde(default)]
+    pub fits_new: bool,
 }
 
 /// A GPU, as `Request::Gpus` tells of it.
@@ -3735,7 +3742,7 @@ pub fn is_connector_key(key: &str) -> bool {
 
 impl Default for DisplaySettings {
     fn default() -> Self {
-        DisplaySettings { scale: 2.0, main: None, outputs: Default::default(), keep_modes: false }
+        DisplaySettings { scale: 2.0, main: None, outputs: Default::default(), keep_modes: false, fits_new: true }
     }
 }
 
@@ -3771,6 +3778,45 @@ impl DisplaySettings {
         self.config(key, connector).and_then(|c| c.scale).unwrap_or(self.scale).clamp(0.5, 4.0)
     }
 
+    /// The scale for a display that app_server hasn't set up before:
+    /// `fitted`, the scale its size calls for ([`fitted_scale`]), when it
+    /// differs from `scale`. app_server writes it into the display's entry,
+    /// so the display keeps it, and everything that reads [`Self::scale_for`]
+    /// gets it: Preferences, the boot splash and agents. None, and the
+    /// display gets `scale` as before, when any of these holds:
+    /// - the display has an entry, so Olo has used it before;
+    /// - `scale` was set by hand;
+    /// - the settings are from before Olo fitted new displays (`fits_new`).
+    pub fn scale_when_new(&self, key: &str, connector: &str, fitted: Option<f64>) -> Option<f64> {
+        let new = self.fits_new && self.config(key, connector).is_none() && self.scale == DisplaySettings::default().scale;
+        fitted.filter(|f| new && (f - self.scale).abs() > 0.01)
+    }
+}
+
+/// The scale a display's size calls for, from its native mode in pixels
+/// and its picture's size in millimetres (its EDID's).
+///
+/// It is the larger of 1× and about 110 points an inch, to the nearest
+/// quarter, and no more than 2×. It also leaves room for at least
+/// 1280 × 800 points, the smallest screen Olo lays windows out for.
+/// A ThinkPad T460s's 14" 1920 × 1080 panel (309 × 174 mm) gets 1.25×,
+/// 1536 × 864 points. At Olo's default of 2× it had 960 × 540.
+/// None where the size isn't known (0 mm) or doesn't match the mode's
+/// shape (a projector's or a TV's made-up size).
+pub fn fitted_scale(pixels: (i32, i32), millimetres: (i32, i32)) -> Option<f64> {
+    let (w, h) = (f64::from(pixels.0), f64::from(pixels.1));
+    let (mm_w, mm_h) = (f64::from(millimetres.0), f64::from(millimetres.1));
+    if w <= 0.0 || h <= 0.0 || mm_w <= 0.0 || mm_h <= 0.0 || ((w / h) / (mm_w / mm_h) - 1.0).abs() > 0.1 {
+        return None;
+    }
+    let ppi = w / (mm_w / 25.4);
+    let by_size = ((ppi / 110.0) * 4.0).round() / 4.0;
+    let (long, short) = (w.max(h), w.min(h));
+    let by_room = [2.0, 1.75, 1.5, 1.25].into_iter().find(|s| long / s >= 1280.0 && short / s >= 800.0).unwrap_or(1.0);
+    Some(by_size.clamp(1.0, 2.0).min(by_room))
+}
+
+impl DisplaySettings {
     /// The brightness kept for a display (full when none was).
     pub fn brightness_for(&self, key: &str, connector: &str) -> f32 {
         self.config(key, connector).and_then(|c| c.brightness).unwrap_or(1.0).clamp(0.0, 1.0)
@@ -5176,6 +5222,49 @@ mod tests {
         assert_eq!(s.workspace_count, 8);
         assert!(s.touchpad.tap_to_click);
         assert_eq!(s.display.scale_for("eDP-1", "eDP-1"), 2.0);
+    }
+
+    /// A display Olo hasn't used starts at the scale its size calls for,
+    /// from its native mode and its EDID's size. Before, every display got
+    /// 2×, and a 1080p panel had 960 × 540 points. The sizes are real
+    /// displays' EDIDs (crates/system/tests/edid, and a T460s's own).
+    /// Displays used before keep their scale, and so do settings from
+    /// before Olo fitted displays.
+    #[test]
+    fn a_new_display_starts_at_the_scale_its_size_calls_for() {
+        // A ThinkPad T460s's 14" panel (LP140WF6-SPB4): 1536 × 864 points.
+        assert_eq!(fitted_scale((1920, 1080), (309, 174)), Some(1.25));
+        // Dell S2425HS, a 24" 1080p monitor: 1×.
+        assert_eq!(fitted_scale((1920, 1080), (527, 296)), Some(1.0));
+        // A ThinkPad P1 Gen 9's 16" OLED and Apple's Studio Display stay
+        // at 2×.
+        assert_eq!(fitted_scale((3840, 2400), (340, 220)), Some(2.0));
+        assert_eq!(fitted_scale((5120, 2880), (595, 335)), Some(2.0));
+        // No size, or one that isn't the picture's shape: no say.
+        assert_eq!(fitted_scale((1920, 1080), (0, 0)), None);
+        assert_eq!(fitted_scale((1920, 1080), (160, 160)), None);
+
+        // Settings made since Olo fits displays (none saved yet, or saved
+        // since): a display Olo hasn't used is fitted.
+        let fresh: Settings = serde_json::from_str(&serde_json::to_string(&Settings::default()).unwrap()).unwrap();
+        let mut d = fresh.display;
+        assert_eq!(d.scale_when_new("LGD", "eDP-1", Some(1.25)), Some(1.25), "a new display is fitted");
+        assert_eq!(d.scale_when_new("LGD", "eDP-1", Some(2.0)), None, "nothing to keep where the fit is the default");
+        assert_eq!(d.scale_when_new("LGD", "eDP-1", None), None, "the default where the size isn't known");
+        // (app_server keeps it in the display's entry.)
+        d.config_mut("LGD", "eDP-1").scale = Some(1.25);
+        assert_eq!(d.scale_for("LGD", "eDP-1"), 1.25);
+        // An entry of any kind means Olo has used the display: its scale
+        // stays the default.
+        d.config_mut("DEL", "DP-1").brightness = Some(0.5);
+        assert_eq!(d.scale_when_new("DEL", "DP-1", Some(1.0)), None, "a display used before keeps its scale");
+        let by_hand = DisplaySettings { scale: 1.5, ..Default::default() };
+        assert_eq!(by_hand.scale_when_new("LGD", "eDP-1", Some(1.25)), None, "a scale set by hand for all wins");
+        // Settings saved before Olo fitted displays: no display is new to
+        // them until app_server has run on them once.
+        let old: Settings = serde_json::from_str(r#"{"display":{"scale":2.0,"main":null,"outputs":{}}}"#).unwrap();
+        assert!(!old.display.fits_new);
+        assert_eq!(old.display.scale_when_new("LGD", "eDP-1", Some(1.25)), None, "a display from before keeps its scale");
     }
 
     #[test]

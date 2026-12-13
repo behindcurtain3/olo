@@ -1557,6 +1557,9 @@ pub fn run_udev(running: std::sync::Arc<std::sync::atomic::AtomicBool>) {
                 dormant: HashMap::new(),
             };
             let mut state = AnvilState::init(display, event_loop.handle(), data, true, running).map_err(|why| error!("{why}"))?;
+            // (Before any display is set up: settings from before Olo fitted
+            // new displays keep the displays this run sees at their scale.)
+            state.keep_displays_from_before();
 
             // The pads libinput opens, each watched for its contacts while anyone
             // asks (`contacts`).
@@ -2489,6 +2492,15 @@ impl AnvilState<UdevData> {
             output.set_preferred(WlMode::from(connector.modes()[preferred]));
             output.change_current_state(Some(wl_mode), None, None, Some(position));
             let key = crate::desktop::display_key(&output);
+            // A display Olo hasn't used before: the scale for its size (a
+            // 14" 1080p panel: 1.25×), kept in its settings
+            // (`AnvilState::settle_scale`). The GPU's device is held here,
+            // so the settings are saved and told once the loop is idle.
+            let native = WlMode::from(connector.modes()[preferred]);
+            let fitted = olo_protocol::fitted_scale((native.size.w, native.size.h), (phys_w as i32, phys_h as i32));
+            if crate::desktop::settle_scale(&mut self.settings, self.rescue.as_mut(), self.keeps_displays, &key, &output.name(), fitted) {
+                self.handle.insert_idle(|state| state.settings_changed());
+            }
             let scale = self.settings.display.scale_for(&key, &output.name());
             let transform = crate::desktop::rotation_transform(self.settings.display.rotation_for(&key, &output.name()));
             output.change_current_state(None, Some(transform), Some(smithay::output::Scale::Fractional(scale)), None);
