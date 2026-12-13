@@ -2978,6 +2978,24 @@ Fotocamera non riesce a leggere l’immagine inviata da {}.
 Camera couldn’t open {}.
 Fotocamera non è riuscita ad aprire {}.
 
+Camera key failed
+Tasto fotocamera non riuscito
+
+Camera not found
+Fotocamera non trovata
+
+Camera off
+Fotocamera disattivata
+
+Camera on
+Fotocamera attivata
+
+Camera still off
+Fotocamera ancora disattivata
+
+Camera still on
+Fotocamera ancora attivata
+
 Can't make {}: {}
 Impossibile creare {}: {}
 
@@ -8066,6 +8084,9 @@ Installa componente ausiliario…
 Install the Rule
 Installa la regola
 
+Install the Service
+Installa il servizio
+
 Install the Vault service again if it doesn’t start.
 Se il servizio della cassaforte non si avvia, installalo di nuovo.
 
@@ -8444,8 +8465,23 @@ Fotocamera successiva
 No Camera
 Nessuna fotocamera
 
+No app can use it
+Nessuna app può usarla
+
+No built-in camera
+Nessuna fotocamera integrata
+
+Olo Doctor sets up this key
+Olo Doctor configura questo tasto
+
 Olo can’t verify the fan record
 Olo non può verificare il registro delle ventole
+
+Olo couldn’t confirm it’s the same camera
+Non confermata come la stessa
+
+Olo couldn’t read the cameras
+Olo non è riuscito a leggere le fotocamere
 
 Olo couldn’t save your Chrome choice. Try again or choose Download Olo’s Own.
 Olo non è riuscito a salvare la tua scelta di Chrome. Riprova o scegli «Scarica quella di Olo».
@@ -8456,8 +8492,20 @@ Olo non ha trovato alcuna fotocamera su questo computer.
 Olo isn’t allowed to open {}.
 Olo non ha il permesso di aprire {}.
 
+Olo couldn’t turn off {}
+Non disattivata: {}
+
+Olo couldn’t turn on {}
+Non attivata: {}
+
 Olo saved your choice but couldn’t start the installed Chrome.
 Olo ha salvato la tua scelta, ma non è riuscito ad avviare il Chrome installato.
+
+Olo's camera key service is out of date
+Il servizio del tasto fotocamera di Olo non è aggiornato
+
+Olo's camera service runs (olo-camera.service). Only a press of the key turns the camera back on.
+Il servizio fotocamera di Olo è attivo (olo-camera.service). Solo una pressione del tasto riattiva la fotocamera.
 
 Olo’s fan curve
 Curva delle ventole di Olo
@@ -8524,6 +8572,15 @@ La fotocamera si è fermata all’inizio del video.
 
 The photo couldn’t be saved: {}
 Impossibile salvare la foto: {}
+
+The camera key can turn the camera off
+Il tasto fotocamera può disattivare la fotocamera
+
+The camera key can't turn the camera off
+Il tasto fotocamera non può disattivare la fotocamera
+
+The keyboard's camera key can turn the built-in camera off for every program at once, its infrared camera too, so Face unlock waits. Only another press of the key turns it back on. No program can, even by sending the key. The kernel does the switching, which only the administrator can allow. The fix installs olo-camera.service, which runs olo-camera-key as root. It reads the key from the keyboard itself.
+Il tasto fotocamera della tastiera può disattivare la fotocamera integrata per tutti i programmi insieme, anche la sua fotocamera a infrarossi, quindi lo sblocco con il volto attende. Solo un’altra pressione del tasto la riattiva. Nessun programma può farlo, nemmeno inviando il tasto. Il cambio lo fa il kernel, e solo l’amministratore può consentirlo. La correzione installa olo-camera.service, che esegue olo-camera-key come root. Legge il tasto direttamente dalla tastiera.
 
 The power modes can't set the fans
 Le modalità energetiche non possono regolare le ventole
@@ -8623,6 +8680,9 @@ il server audio si è fermato
 
 there was no microphone
 non c’era un microfono
+
+Update the Service
+Aggiorna il servizio
 
 {} from {} replaces {}, which is removed.
 {} da {} sostituisce {}, che viene rimosso.
@@ -25050,6 +25110,9 @@ Rimasto nel cestino: {}.
 
 {} wasn’t stopped: {}.
 {} non è stato arrestato: {}.
+
+{} went while it was off
+{} è scomparsa
 
 {} were not imported. “{}”: {}
 {} non importati. «{}»: {}

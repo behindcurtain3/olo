@@ -13,6 +13,11 @@
 //!   else tells them apart. Super to P took 0.8 to 1.0 ms in all 20 of
 //!   the PX13's F7 presses and 2.0 ms or more in 22 chords pressed as fast
 //!   as a person could (2, 4, 9, 11, 18 ms and up; 2026-12-15).
+//! - F10, the camera key, is KEY_CAMERA, once: the kernel hears its
+//!   first press only. Olo's root service reads its presses from the
+//!   keyboard itself and switches the cameras (apps/camera-key);
+//!   app_server only takes the key, so no app gets it, and shows what
+//!   the service did (power.rs, `camera_key`).
 //! - F12, ASUS's own key, is KEY_PROG1: Preferences ▸ Power, where ASUS's
 //!   own program has its power and fan settings.
 //!
@@ -35,6 +40,7 @@ pub const N_KEY: &str = olo_protocol::keyboards::ASUS_LAPTOP;
 const KEY_P: u32 = 25;
 pub const KEY_LEFTMETA: u32 = 125;
 pub const KEY_PROG1: u32 = 148;
+pub const KEY_CAMERA: u32 = 212;
 /// The firmware's Super and its P come this far apart (0.8 to 1.0 ms in
 /// 20 presses); a person's chord never did (2.0 ms at the quickest in
 /// 22). Not the same instant: two events at one time, or P before Super,
@@ -58,6 +64,8 @@ pub enum Route {
     Display { release: Option<u32> },
     /// ASUS's own key.
     Control,
+    /// The camera key (the root service switches the cameras).
+    Camera,
 }
 
 /// What one keyboard's row is doing.
@@ -66,8 +74,10 @@ struct Held {
     super_down: Option<u64>,
     taken_p: bool,
     taken_super: bool,
-    /// ASUS's own key, to be taken when it's let go.
+    /// ASUS's own key and the camera key, to be taken when they're let
+    /// go.
     taken_prog1: bool,
+    taken_camera: bool,
 }
 
 /// The ASUS laptop keyboards there are (by libinput's id for each), and
@@ -173,6 +183,11 @@ impl Keyboards {
                 Route::Control
             }
             (KEY_PROG1, false) if std::mem::take(&mut held.taken_prog1) => Route::Swallow,
+            (KEY_CAMERA, true) => {
+                held.taken_camera = true;
+                Route::Camera
+            }
+            (KEY_CAMERA, false) if std::mem::take(&mut held.taken_camera) => Route::Swallow,
             _ => Route::Pass,
         }
     }
@@ -212,6 +227,7 @@ mod tests {
                     opened.push("display");
                 }
                 Route::Control => opened.push("power"),
+                Route::Camera => opened.push("camera"),
             }
         }
         (seat, opened)
@@ -382,7 +398,7 @@ mod tests {
                 match self.keys.route(|| device.to_owned(), key, pressed, micros, true, sent) {
                     Route::Pass => self.feed(key, pressed),
                     Route::Modifier(sent) => self.feed(sent, pressed),
-                    Route::Swallow | Route::Control => {}
+                    Route::Swallow | Route::Control | Route::Camera => {}
                     Route::Display { release } => {
                         self.keymap.command_used();
                         if let Some(release) = release {

@@ -1,0 +1,18 @@
+[package]
+name = "olo-camera-key"
+description = "Turns the computer's own cameras off or back on for every program at a press of a laptop's camera key, read from the keyboard itself (a root service)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "olo-camera-key"
+path = "src/main.rs"
+
+[dependencies]
+olo-crash.workspace = true
+olo-system.workspace = true
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

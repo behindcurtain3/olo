@@ -2965,6 +2965,24 @@ Camera can’t read the picture {} sends.
 Camera couldn’t open {}.
 相机无法打开 {}。
 
+Camera key failed
+摄像头键失败
+
+Camera not found
+找不到摄像头
+
+Camera off
+摄像头已关闭
+
+Camera on
+摄像头已打开
+
+Camera still off
+摄像头仍处于关闭状态
+
+Camera still on
+摄像头仍处于打开状态
+
 Can't make {}: {}
 无法创建 {}：{}
 
@@ -8020,6 +8038,9 @@ Install the Helper…
 Install the Rule
 安装规则
 
+Install the Service
+安装服务
+
 Install the Vault service again if it doesn’t start.
 如果保险库服务无法启动，请重新安装。
 
@@ -8398,8 +8419,23 @@ Next Camera
 No Camera
 没有相机
 
+No app can use it
+任何应用都无法使用
+
+No built-in camera
+没有内置摄像头
+
+Olo Doctor sets up this key
+Olo Doctor 可设置此键
+
 Olo can’t verify the fan record
 Olo 无法验证风扇记录
+
+Olo couldn’t confirm it’s the same camera
+Olo 无法确认是否为同一个摄像头
+
+Olo couldn’t read the cameras
+Olo 无法读取摄像头
 
 Olo couldn’t save your Chrome choice. Try again or choose Download Olo’s Own.
 Olo 无法保存你选择的 Chrome 版本。请重试，或选择“下载 Olo 自己的副本”。
@@ -8410,8 +8446,20 @@ Olo 在这台电脑上没有找到相机。
 Olo isn’t allowed to open {}.
 Olo 无权打开 {}。
 
+Olo couldn’t turn off {}
+Olo 无法关闭 {}
+
+Olo couldn’t turn on {}
+Olo 无法打开 {}
+
 Olo saved your choice but couldn’t start the installed Chrome.
 Olo 已保存你的选择，但无法启动已安装的 Chrome。
+
+Olo's camera key service is out of date
+Olo 的摄像头键服务已过时
+
+Olo's camera service runs (olo-camera.service). Only a press of the key turns the camera back on.
+Olo 的摄像头服务正在运行（olo-camera.service）。只有按下该键才能重新打开摄像头。
 
 Olo’s fan curve
 Olo 的风扇曲线
@@ -8478,6 +8526,15 @@ The camera stopped as the video started.
 
 The photo couldn’t be saved: {}
 无法保存照片：{}
+
+The camera key can turn the camera off
+摄像头键可以关闭摄像头
+
+The camera key can't turn the camera off
+摄像头键无法关闭摄像头
+
+The keyboard's camera key can turn the built-in camera off for every program at once, its infrared camera too, so Face unlock waits. Only another press of the key turns it back on. No program can, even by sending the key. The kernel does the switching, which only the administrator can allow. The fix installs olo-camera.service, which runs olo-camera-key as root. It reads the key from the keyboard itself.
+键盘上的摄像头键可以为所有程序同时关闭内置摄像头，包括其红外摄像头，因此人脸解锁会等待。只有再次按下该键才能重新打开。任何程序都做不到，即使发送该按键也不行。切换由内核完成，只有管理员可以允许。此修复会安装 olo-camera.service，它以 root 身份运行 olo-camera-key，直接从键盘读取按键。
 
 The power modes can't set the fans
 电源模式无法设置风扇
@@ -8577,6 +8634,9 @@ the sound server stopped
 
 there was no microphone
 没有麦克风
+
+Update the Service
+更新服务
 
 {} from {} replaces {}, which is removed.
 来自 {1} 的 {0} 替换 {2}，被替换的软件包将被移除。
@@ -24813,6 +24873,9 @@ Olo 的 {1} 条文案中，已有 {0} 条译为{2}，其余仍以英语显示。
 
 {} wasn’t stopped: {}.
 {} 未停止：{}。
+
+{} went while it was off
+{} 在关闭期间消失了
 
 {} were not imported. “{}”: {}
 {} 未导入。“{}”：{}

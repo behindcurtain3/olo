@@ -79,6 +79,12 @@ pub mod keys {
     pub const SLEEP: u32 = 142;
     /// The emoji key (an ASUS ProArt PX13's F8): the emoji picker.
     pub const EMOJI_PICKER: u32 = 585;
+    /// The camera key as HID's usage tables have it (Linux's
+    /// KEY_CAMERA_ACCESS_TOGGLE; 587 and 588 are its enable and disable,
+    /// which Olo doesn't take). Olo's root service switches the cameras
+    /// (apps/camera-key); app_server takes the key and shows what came of
+    /// it. An ASUS laptop's sends KEY_CAMERA instead (asus_keys.rs).
+    pub const CAMERA_ACCESS_TOGGLE: u32 = 589;
 }
 
 /// The login screen's layer surfaces' namespace (apps/greeter's windows).
@@ -87,6 +93,10 @@ pub(crate) const LOGIN_LAYER: &str = "login";
 /// (apps/emoji-picker): each takes every key while it shows.
 pub(crate) const PALETTE_LAYER: &str = "palette";
 pub(crate) const EMOJI_PICKER_LAYER: &str = "emoji-picker";
+
+/// How old a camera outcome may be and still be this press's, when the
+/// service is followed only from this press on (`watch_camera`).
+const CAMERA_RECENT: std::time::Duration = std::time::Duration::from_secs(2);
 
 enum Job {
     /// Hold an inhibitor (also against the lid switch with `lid`), or
@@ -111,6 +121,9 @@ enum Job {
     ToggleMicMute,
     /// The airplane key: every radio off, or back on.
     ToggleAirplane,
+    /// The camera key pressed where Olo's service isn't installed: said,
+    /// with the cameras as they are.
+    CameraUnserved,
     /// Look for brightness controls for these connectors.
     FindDisplays(Vec<String>),
 }
@@ -240,6 +253,11 @@ pub struct Power {
     pub mic_muted: bool,
     /// Airplane mode as simulated without a session (tests).
     pub airplane: bool,
+    /// The cameras off, as simulated without a session (tests).
+    pub camera_off: bool,
+    /// Whether the camera service's outcomes are followed
+    /// (`watch_camera`).
+    camera_watched: bool,
     /// The presence sensor: the channel its watcher tells the loop on
     /// (the session's), the watcher's stop while it watches (only while
     /// a setting wants it), what it said last, and since when the person
@@ -331,6 +349,8 @@ impl Power {
             volume_feedback,
             mic_muted: false,
             airplane: false,
+            camera_off: false,
+            camera_watched: false,
             presence_tx,
             presence_rx,
             presence_stop: None,
@@ -663,6 +683,12 @@ fn run<L: LidInhibitor>(job: Job, w: &mut Worker<L>) {
         Job::ToggleMute => audio::toggle_mute().map_err(|e| e.to_string()),
         Job::ToggleMicMute => audio::toggle_input_mute().map(|muted| _ = feedback.send(crate::osd::Indicator::Microphone { muted })).map_err(|e| e.to_string()),
         Job::ToggleAirplane => olo_system::rfkill::toggle_airplane().map(|on| _ = feedback.send(crate::osd::Indicator::Airplane { on })).map_err(|e| e.to_string()),
+        Job::CameraUnserved => {
+            let off = olo_system::camera::off(std::path::Path::new("/sys"), std::path::Path::new(olo_system::camera::RUN)).unwrap_or(false);
+            warn!("camera key: Olo's camera service isn't installed (Olo Doctor installs it)");
+            let _ = feedback.send(crate::osd::Indicator::Camera(crate::osd::CameraKey::Unserved { off }));
+            Ok(())
+        }
         Job::FindDisplays(connectors) => {
             let mut result = Displays::backlights(connectors, Backlights::discover());
             result.add_monitors(warned);
@@ -1553,6 +1579,7 @@ impl<B: Backend> AnvilState<B> {
             keys::MUTE => |s| s.volume_key(Job::ToggleMute),
             keys::MIC_MUTE => |s| s.volume_key(Job::ToggleMicMute),
             keys::RFKILL => |s| s.volume_key(Job::ToggleAirplane),
+            keys::CAMERA_ACCESS_TOGGLE => |s| s.camera_key(),
             keys::SWITCH_VIDEO_MODE => |s| s.spawn_program("olo-preferences", &["display"]),
             keys::EMOJI_PICKER => |s| s.spawn_program("olo-emoji-picker", &["--toggle"]),
             keys::NOTIFICATION_CENTER => |s| s.spawn_program("olo-notifications", &["--history"]),
@@ -1611,6 +1638,57 @@ impl<B: Backend> AnvilState<B> {
             _ => None,
         };
         self.keyboard_free_for(own) && !self.space.outputs().any(|o| smithay::desktop::layer_map_for_output(o).layers().any(|l| l.namespace() == LOGIN_LAYER))
+    }
+
+    /// The camera key. Olo's root service read the same press from the
+    /// keyboard and switches the cameras (apps/camera-key): app_server
+    /// only shows what came of it, as the service records it. Where the
+    /// service isn't followed yet (installed since Olo started), it's
+    /// followed from now, this press's outcome included; where it isn't
+    /// installed, that's said. Pretended without a session.
+    pub fn camera_key(&mut self) {
+        if self.power.jobs.is_none() {
+            self.power.camera_off = !self.power.camera_off;
+            info!(off = self.power.camera_off, "camera key (simulated)");
+            let outcome = if self.power.camera_off { olo_system::camera::Outcome::Off } else { olo_system::camera::Outcome::On };
+            self.show_indicator(crate::osd::Indicator::Camera(crate::osd::CameraKey::Did(outcome)));
+            return;
+        }
+        if self.power.camera_watched || self.watch_camera(true) {
+            return;
+        }
+        self.power.send(Job::CameraUnserved);
+    }
+
+    /// At start: the camera service's outcomes followed, where it's
+    /// installed (the session's only).
+    pub fn follow_camera_service(&mut self) {
+        if self.power.jobs.is_some() {
+            self.watch_camera(false);
+        }
+    }
+
+    /// Follows the camera service's outcomes (`camera::watch`), each shown
+    /// as the indicator; `recent` shows one written in the last moments
+    /// too (a press the service took before this began). False where the
+    /// service isn't installed.
+    pub fn watch_camera(&mut self, recent: bool) -> bool {
+        let (tx, rx) = calloop::channel::channel();
+        let run = std::path::Path::new(olo_system::camera::RUN);
+        if let Err(e) = olo_system::camera::watch(run, recent.then_some(CAMERA_RECENT), move |press, outcome| tx.send((press, outcome)).is_ok()) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                warn!("the camera service's outcomes can't be followed ({e})");
+            }
+            return false;
+        }
+        let inserted = self.handle.insert_source(rx, |event, _, state| {
+            if let calloop::channel::Event::Msg((press, outcome)) = event {
+                info!(press, ?outcome, "camera key");
+                state.show_indicator(crate::osd::Indicator::Camera(crate::osd::CameraKey::Did(outcome)));
+            }
+        });
+        self.power.camera_watched = inserted.is_ok();
+        self.power.camera_watched
     }
 
     /// Do Not Disturb on or off (the key of Apple's row), as Deskbar's

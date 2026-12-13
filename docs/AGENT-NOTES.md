@@ -4961,6 +4961,13 @@ Pro 14" (M1 Pro, 2021: J314s)". What met an agent working on it:
   access to those nodes, which the `input` group has; it grabs nothing.
   Keep only the keys of interest from `event5`, since it carries
   everything typed.
+
+- The camera key's reports on the keyboard's ASUS interface are
+  `5a 85 10 …` and `5a 85 01 …`, one a press. The camera service's test
+  (`apps/camera-key`, `only_the_keyboards_own_presses_switch_the_cameras`)
+  stands in for that interface and the keyboard's input device with
+  socket pairs and a sysfs tree of its own; a change to how the service
+  reads the key is tested there, not on the keyboard.
 - `/sys/class/leds/asus::kbd_backlight/brightness_hw_changed` can't be
   read (ENODATA) until the light key has been pressed once since boot.
 - The kernel's ring buffer here fills with overlayfs lines from rootless

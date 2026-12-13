@@ -2965,6 +2965,24 @@ Camera can’t read the picture {} sends.
 Camera couldn’t open {}.
 相機無法開啟 {}。
 
+Camera key failed
+相機鍵失敗
+
+Camera not found
+找不到相機
+
+Camera off
+相機已關閉
+
+Camera on
+相機已開啟
+
+Camera still off
+相機仍為關閉
+
+Camera still on
+相機仍為開啟
+
 Can't make {}: {}
 無法建立 {}：{}
 
@@ -8020,6 +8038,9 @@ Install the Helper…
 Install the Rule
 安裝規則
 
+Install the Service
+安裝服務
+
 Install the Vault service again if it doesn’t start.
 如果保險庫服務無法啟動，請重新安裝。
 
@@ -8398,8 +8419,23 @@ Next Camera
 No Camera
 沒有相機
 
+No app can use it
+任何 App 都無法使用
+
+No built-in camera
+沒有內建相機
+
+Olo Doctor sets up this key
+Olo Doctor 可設定此鍵
+
 Olo can’t verify the fan record
 Olo 無法驗證風扇記錄
+
+Olo couldn’t confirm it’s the same camera
+Olo 無法確認是否為同一台相機
+
+Olo couldn’t read the cameras
+Olo 無法讀取相機
 
 Olo couldn’t save your Chrome choice. Try again or choose Download Olo’s Own.
 Olo 無法儲存你選擇的 Chrome 版本。請重試，或選擇「下載 Olo 自己的副本」。
@@ -8410,8 +8446,20 @@ Olo 在這台電腦上找不到相機。
 Olo isn’t allowed to open {}.
 Olo 沒有權限開啟 {}。
 
+Olo couldn’t turn off {}
+Olo 無法關閉 {}
+
+Olo couldn’t turn on {}
+Olo 無法開啟 {}
+
 Olo saved your choice but couldn’t start the installed Chrome.
 Olo 已儲存你的選擇，但無法啟動已安裝的 Chrome。
+
+Olo's camera key service is out of date
+Olo 的相機鍵服務已過時
+
+Olo's camera service runs (olo-camera.service). Only a press of the key turns the camera back on.
+Olo 的相機服務正在執行（olo-camera.service）。只有按下該鍵才能重新開啟相機。
 
 Olo’s fan curve
 Olo 的風扇曲線
@@ -8478,6 +8526,15 @@ The camera stopped as the video started.
 
 The photo couldn’t be saved: {}
 無法儲存照片：{}
+
+The camera key can turn the camera off
+相機鍵可以關閉相機
+
+The camera key can't turn the camera off
+相機鍵無法關閉相機
+
+The keyboard's camera key can turn the built-in camera off for every program at once, its infrared camera too, so Face unlock waits. Only another press of the key turns it back on. No program can, even by sending the key. The kernel does the switching, which only the administrator can allow. The fix installs olo-camera.service, which runs olo-camera-key as root. It reads the key from the keyboard itself.
+鍵盤上的相機鍵可以為所有程式同時關閉內建相機，包括其紅外線相機，因此臉部解鎖會等待。只有再按一次該鍵才能重新開啟。任何程式都做不到，即使傳送該按鍵也不行。切換由核心完成，只有管理員可以允許。此修正會安裝 olo-camera.service，它以 root 身分執行 olo-camera-key，直接從鍵盤讀取按鍵。
 
 The power modes can't set the fans
 電源模式無法設定風扇
@@ -8577,6 +8634,9 @@ the sound server stopped
 
 there was no microphone
 沒有麥克風
+
+Update the Service
+更新服務
 
 {} from {} replaces {}, which is removed.
 來自 {1} 的 {0} 取代 {2}，被取代的套件將被移除。
@@ -24813,6 +24873,9 @@ Olo 的 {1} 條文案中，已有 {0} 條譯為{2}，其餘仍以英語顯示。
 
 {} wasn’t stopped: {}.
 {} 未停止：{}。
+
+{} went while it was off
+{} 在關閉期間消失了
 
 {} were not imported. “{}”: {}
 {} 未匯入。「{}」：{}

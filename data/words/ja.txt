@@ -2965,6 +2965,24 @@ Camera can’t read the picture {} sends.
 Camera couldn’t open {}.
 カメラは{}を開けませんでした。
 
+Camera key failed
+カメラキーが失敗しました
+
+Camera not found
+カメラが見つかりません
+
+Camera off
+カメラ オフ
+
+Camera on
+カメラ オン
+
+Camera still off
+カメラはオフのまま
+
+Camera still on
+カメラはオンのまま
+
 Can't make {}: {}
 {}を作成できません：{}
 
@@ -8020,6 +8038,9 @@ Install the Helper…
 Install the Rule
 ルールをインストール
 
+Install the Service
+サービスをインストール
+
 Install the Vault service again if it doesn’t start.
 保管庫サービスが起動しない場合は、もう一度インストールしてください。
 
@@ -8398,8 +8419,23 @@ Next Camera
 No Camera
 カメラなし
 
+No app can use it
+どのアプリも使えません
+
+No built-in camera
+内蔵カメラがありません
+
+Olo Doctor sets up this key
+このキーは Olo Doctor で設定します
+
 Olo can’t verify the fan record
 Olo はファンの記録を確認できません
+
+Olo couldn’t confirm it’s the same camera
+Olo は同じカメラか確認できませんでした
+
+Olo couldn’t read the cameras
+Olo はカメラを読み取れませんでした
 
 Olo couldn’t save your Chrome choice. Try again or choose Download Olo’s Own.
 起動するChromeの選択を保存できませんでした。もう一度試すか、「Olo独自のものをダウンロード」を選んでください。
@@ -8410,8 +8446,20 @@ Olo found no camera on this computer.
 Olo isn’t allowed to open {}.
 Oloには{}を開く権限がありません。
 
+Olo couldn’t turn off {}
+{} をオフにできません
+
+Olo couldn’t turn on {}
+{} をオンにできません
+
 Olo saved your choice but couldn’t start the installed Chrome.
 選択を保存しましたが、インストール済みのChromeを起動できませんでした。
+
+Olo's camera key service is out of date
+Olo のカメラキーサービスが古くなっています
+
+Olo's camera service runs (olo-camera.service). Only a press of the key turns the camera back on.
+Olo のカメラサービスが動作しています（olo-camera.service）。カメラを再びオンにできるのはキーを押したときだけです。
 
 Olo’s fan curve
 Olo のファン曲線
@@ -8478,6 +8526,15 @@ The camera stopped as the video started.
 
 The photo couldn’t be saved: {}
 写真を保存できませんでした: {}
+
+The camera key can turn the camera off
+カメラキーでカメラをオフにできます
+
+The camera key can't turn the camera off
+カメラキーでカメラをオフにできません
+
+The keyboard's camera key can turn the built-in camera off for every program at once, its infrared camera too, so Face unlock waits. Only another press of the key turns it back on. No program can, even by sending the key. The kernel does the switching, which only the administrator can allow. The fix installs olo-camera.service, which runs olo-camera-key as root. It reads the key from the keyboard itself.
+キーボードのカメラキーで、内蔵カメラをすべてのプログラムに対して一度にオフにできます。赤外線カメラもオフになるため、顔認証によるロック解除は待機します。再びオンにできるのは、もう一度キーを押したときだけです。キーを送信しても、どのプログラムにもオンにはできません。切り替えはカーネルが行い、これを許可できるのは管理者だけです。修正では olo-camera.service をインストールします。これは olo-camera-key を root として実行し、キーをキーボードから直接読み取ります。
 
 The power modes can't set the fans
 電源モードでファンを設定できません
@@ -8577,6 +8634,9 @@ the sound server stopped
 
 there was no microphone
 マイクがありませんでした
+
+Update the Service
+サービスを更新
 
 {} from {} replaces {}, which is removed.
 {1} の {0} が {2} を置き換えます。置き換えられるパッケージは削除されます。
@@ -24813,6 +24873,9 @@ Oloの全{1}項目のうち{0}項目を{2}で利用できます。残りは英�
 
 {} wasn’t stopped: {}.
 {} は停止されませんでした：{}。
+
+{} went while it was off
+{} が消えました
 
 {} were not imported. “{}”: {}
 {} を読み込めませんでした。「{}」: {}

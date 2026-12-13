@@ -2978,6 +2978,24 @@ Kamera kann das Bild von {} nicht lesen.
 Camera couldn’t open {}.
 Kamera konnte {} nicht öffnen.
 
+Camera key failed
+Kamerataste fehlgeschlagen
+
+Camera not found
+Kamera nicht gefunden
+
+Camera off
+Kamera aus
+
+Camera on
+Kamera an
+
+Camera still off
+Kamera noch aus
+
+Camera still on
+Kamera noch an
+
 Can't make {}: {}
 {} kann nicht angelegt werden: {}
 
@@ -8066,6 +8084,9 @@ Hilfsprogramm installieren …
 Install the Rule
 Regel installieren
 
+Install the Service
+Dienst installieren
+
 Install the Vault service again if it doesn’t start.
 Wenn der Tresordienst nicht startet, installieren Sie ihn erneut.
 
@@ -8444,8 +8465,23 @@ Nächste Kamera
 No Camera
 Keine Kamera
 
+No app can use it
+Keine App kann sie verwenden
+
+No built-in camera
+Keine eingebaute Kamera
+
+Olo Doctor sets up this key
+Olo Doctor richtet diese Taste ein
+
 Olo can’t verify the fan record
 Olo kann die Lüfterdaten nicht prüfen
+
+Olo couldn’t confirm it’s the same camera
+Nicht als dieselbe bestätigt
+
+Olo couldn’t read the cameras
+Olo konnte die Kameras nicht lesen
 
 Olo couldn’t save your Chrome choice. Try again or choose Download Olo’s Own.
 Olo konnte Ihre Chrome-Auswahl nicht speichern. Versuchen Sie es erneut oder wählen Sie „Eigene Kopie laden“.
@@ -8456,8 +8492,20 @@ Olo hat an diesem Computer keine Kamera gefunden.
 Olo isn’t allowed to open {}.
 Olo darf {} nicht öffnen.
 
+Olo couldn’t turn off {}
+Nicht ausschaltbar: {}
+
+Olo couldn’t turn on {}
+Nicht einschaltbar: {}
+
 Olo saved your choice but couldn’t start the installed Chrome.
 Olo hat Ihre Auswahl gespeichert, konnte das installierte Chrome aber nicht starten.
+
+Olo's camera key service is out of date
+Olos Dienst für die Kamerataste ist veraltet
+
+Olo's camera service runs (olo-camera.service). Only a press of the key turns the camera back on.
+Olos Kameradienst läuft (olo-camera.service). Nur ein Druck auf die Taste schaltet die Kamera wieder ein.
 
 Olo’s fan curve
 Olos Lüfterkurve
@@ -8524,6 +8572,15 @@ Die Kamera hat aufgehört, als das Video begann.
 
 The photo couldn’t be saved: {}
 Das Foto konnte nicht gesichert werden: {}
+
+The camera key can turn the camera off
+Die Kamerataste kann die Kamera ausschalten
+
+The camera key can't turn the camera off
+Die Kamerataste kann die Kamera nicht ausschalten
+
+The keyboard's camera key can turn the built-in camera off for every program at once, its infrared camera too, so Face unlock waits. Only another press of the key turns it back on. No program can, even by sending the key. The kernel does the switching, which only the administrator can allow. The fix installs olo-camera.service, which runs olo-camera-key as root. It reads the key from the keyboard itself.
+Die Kamerataste der Tastatur kann die eingebaute Kamera für alle Programme zugleich ausschalten, auch ihre Infrarotkamera, sodass die Gesichtsentsperrung wartet. Nur ein weiterer Druck auf die Taste schaltet sie wieder ein. Kein Programm kann das, auch nicht, indem es die Taste sendet. Das Umschalten erledigt der Kernel, und nur der Administrator kann es erlauben. Die Reparatur installiert olo-camera.service, das olo-camera-key als root ausführt. Es liest die Taste direkt von der Tastatur.
 
 The power modes can't set the fans
 Die Energiemodi können die Lüfter nicht einstellen
@@ -8623,6 +8680,9 @@ der Soundserver wurde beendet
 
 there was no microphone
 es gab kein Mikrofon
+
+Update the Service
+Dienst aktualisieren
 
 {} from {} replaces {}, which is removed.
 {} aus {} ersetzt {}, das entfernt wird.
@@ -25050,6 +25110,9 @@ Im Papierkorb geblieben: {}.
 
 {} wasn’t stopped: {}.
 {} wurde nicht gestoppt: {}.
+
+{} went while it was off
+{} ist verschwunden
 
 {} were not imported. “{}”: {}
 {} wurden nicht importiert. „{}“: {}

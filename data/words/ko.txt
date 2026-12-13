@@ -2965,6 +2965,24 @@ Camera can’t read the picture {} sends.
 Camera couldn’t open {}.
 카메라가 {}을(를) 열지 못했습니다.
 
+Camera key failed
+카메라 키 실패
+
+Camera not found
+카메라를 찾을 수 없음
+
+Camera off
+카메라 꺼짐
+
+Camera on
+카메라 켜짐
+
+Camera still off
+카메라가 아직 꺼져 있음
+
+Camera still on
+카메라가 아직 켜져 있음
+
 Can't make {}: {}
 {} 생성 실패: {}
 
@@ -8020,6 +8038,9 @@ Install the Helper…
 Install the Rule
 규칙 설치
 
+Install the Service
+서비스 설치
+
 Install the Vault service again if it doesn’t start.
 금고 서비스가 시작되지 않으면 다시 설치하세요.
 
@@ -8398,8 +8419,23 @@ Next Camera
 No Camera
 카메라 없음
 
+No app can use it
+어떤 앱도 사용할 수 없음
+
+No built-in camera
+내장 카메라 없음
+
+Olo Doctor sets up this key
+Olo Doctor에서 이 키를 설정합니다
+
 Olo can’t verify the fan record
 Olo가 팬 기록을 확인할 수 없습니다
+
+Olo couldn’t confirm it’s the same camera
+Olo가 같은 카메라인지 확인하지 못했습니다
+
+Olo couldn’t read the cameras
+Olo가 카메라를 읽지 못했습니다
 
 Olo couldn’t save your Chrome choice. Try again or choose Download Olo’s Own.
 Olo가 Chrome 선택을 저장하지 못했습니다. 다시 시도하거나 ‘Olo 자체 사본 다운로드’를 선택하세요.
@@ -8410,8 +8446,20 @@ Olo found no camera on this computer.
 Olo isn’t allowed to open {}.
 Olo에 {}을(를) 열 권한이 없습니다.
 
+Olo couldn’t turn off {}
+{}을(를) 끌 수 없음
+
+Olo couldn’t turn on {}
+{}을(를) 켤 수 없음
+
 Olo saved your choice but couldn’t start the installed Chrome.
 선택을 저장했지만 설치된 Chrome을 실행하지 못했습니다.
+
+Olo's camera key service is out of date
+Olo의 카메라 키 서비스가 오래되었습니다
+
+Olo's camera service runs (olo-camera.service). Only a press of the key turns the camera back on.
+Olo의 카메라 서비스가 실행 중입니다(olo-camera.service). 카메라는 키를 눌러야만 다시 켜집니다.
 
 Olo’s fan curve
 Olo 팬 곡선
@@ -8478,6 +8526,15 @@ The camera stopped as the video started.
 
 The photo couldn’t be saved: {}
 사진을 저장하지 못했습니다: {}
+
+The camera key can turn the camera off
+카메라 키로 카메라를 끌 수 있음
+
+The camera key can't turn the camera off
+카메라 키로 카메라를 끌 수 없음
+
+The keyboard's camera key can turn the built-in camera off for every program at once, its infrared camera too, so Face unlock waits. Only another press of the key turns it back on. No program can, even by sending the key. The kernel does the switching, which only the administrator can allow. The fix installs olo-camera.service, which runs olo-camera-key as root. It reads the key from the keyboard itself.
+키보드의 카메라 키로 내장 카메라를 모든 프로그램에서 한 번에 끌 수 있습니다. 적외선 카메라도 함께 꺼지므로 얼굴 잠금 해제는 기다립니다. 키를 다시 눌러야만 다시 켜집니다. 어떤 프로그램도 키를 보내서 켤 수 없습니다. 전환은 커널이 하며 관리자만 허용할 수 있습니다. 이 수정은 olo-camera-key를 root로 실행하는 olo-camera.service를 설치합니다. 이 서비스는 키보드에서 직접 키를 읽습니다.
 
 The power modes can't set the fans
 전원 모드가 팬을 설정할 수 없음
@@ -8577,6 +8634,9 @@ the sound server stopped
 
 there was no microphone
 마이크가 없었습니다
+
+Update the Service
+서비스 업데이트
 
 {} from {} replaces {}, which is removed.
 {1}의 {0}이(가) {2}을(를) 대체하며, 대체되는 패키지는 제거됩니다.
@@ -24813,6 +24873,9 @@ Olo 문구 {1}개 중 {0}개가 {2}(으)로 제공됩니다. 나머지는 영어
 
 {} wasn’t stopped: {}.
 {}을(를) 중지하지 못했습니다: {}.
+
+{} went while it was off
+{}이(가) 사라짐
 
 {} were not imported. “{}”: {}
 {}을(를) 가져오지 못했습니다. “{}”: {}

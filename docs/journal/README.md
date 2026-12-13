@@ -521,6 +521,11 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 *07:19* — After you take a photo, its thumbnail appears beside the shutter. While you record a video, Camera shows the elapsed time over the preview.
 
 ![Photos and videos in Camera](2026-12-13/071933-camera-photos-and-videos-from-the-computer-s-cam.png)
+### The camera key's indicator
+
+*15:49* — An ASUS ProArt PX13's camera key (F10) turns the built-in cameras off for every program, and only another press turns them back on. The indicator says Camera off or Camera on, names a camera that didn't switch or went while it was off, says when a camera couldn't be confirmed as the same one, and points to Olo Doctor where its service isn't installed. Every state in light, dark and night at 1×, 1.5× and 2×, in English and German.
+
+![The camera key's indicator](2026-12-13/154938-the-camera-key-s-indicator.png)
 
 ### Unlock Passwords with the screen
 
