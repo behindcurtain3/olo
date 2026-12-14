@@ -1,14 +1,19 @@
-//! Build-time Olo release identity stamped into release binaries (`OLO_RELEASE_TAG` and
-//! `OLO_RELEASE_VERSION`).
+//! Build-time Olo release identity stamped into release binaries (`OLO_RELEASE_TAG`,
+//! `OLO_RELEASE_VERSION` and `OLO_RELEASE_REPO`).
 //!
-//! Dev builds leave both environment variables unset so a dev daemon never tries to download a
-//! release archive or report release-mismatch pending updates.
+//! Dev builds leave them unset so a dev daemon never tries to download a release archive or
+//! report release-mismatch pending updates.
 
 /// GitHub release tag stamped at release build time (for example `"v2026.12.10.3"`).
 pub const BUILD_RELEASE_TAG: Option<&str> = option_env!("OLO_RELEASE_TAG");
 
 /// Release archive version stamped at release build time (for example `"2026.12.10-12345678"`).
 pub const BUILD_RELEASE_VERSION: Option<&str> = option_env!("OLO_RELEASE_VERSION");
+
+/// GitHub repository (`owner/name`) that publishes the release this binary was built for
+/// (for example `"benmyles/olo"`). A fork's release is in the fork alone, so whatever asks
+/// for a release by this binary's tag asks this repository for it.
+pub const BUILD_RELEASE_REPO: Option<&str> = option_env!("OLO_RELEASE_REPO");
 
 /// Non-empty release tag stamped into this binary, if it is a release build.
 pub fn build_release_tag() -> Option<&'static str> {
@@ -18,6 +23,13 @@ pub fn build_release_tag() -> Option<&'static str> {
 /// Non-empty release version stamped into this binary, if it is a release build.
 pub fn build_release_version() -> Option<&'static str> {
     BUILD_RELEASE_VERSION.map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// Non-empty publishing repository stamped into this binary. None for a dev build, and for
+/// a release built by a script that stamps no repository: whatever installs by its tag then
+/// uses the installer's own choice of repository.
+pub fn build_release_repo() -> Option<&'static str> {
+    BUILD_RELEASE_REPO.map(str::trim).filter(|s| !s.is_empty())
 }
 
 /// Whether this binary was built as a tagged Olo release.

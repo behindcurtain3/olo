@@ -345,7 +345,7 @@ impl HostSetupWizard {
                 sudo_kept: false,
                 containers: true,
             };
-            let steps = plan_setup_for_release(&probe, &req, Some("v2026.12.10.3"), Some("2026.12.10-bbbbbbbb"), true).unwrap_or_default();
+            let steps = plan_setup_for_release(&probe, &req, Some("v2026.12.10.3"), Some("2026.12.10-bbbbbbbb"), None, true).unwrap_or_default();
             this.last_request = Some(req);
             this.last_confirm = Some((Box::new(probe.clone()), steps.clone()));
             this.stage = Stage::Confirm { probe: Box::new(probe), steps };

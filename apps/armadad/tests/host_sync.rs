@@ -3,7 +3,8 @@
 //! host's real daemon, pool, screens, or home):
 //! 1. Release daemon refreshes Olo-marked skills (keeping person-authored skills untouched),
 //!    picks ONLY the helper whose `screen --protocol` matches `X` (never by mtime), installs
-//!    Agent Screens with `--tag X --no-chrome` (never `--under-screens`), and emits ONE quiet
+//!    Agent Screens with `--tag X --repo R --no-chrome` (never `--under-screens`; `R` the
+//!    repository of the daemon's own release, not of the account's Olo), and emits ONE quiet
 //!    `updated` Activity item naming every moved piece.
 //! 2. Dev build daemon (`is_release == false`) follows nothing, invokes no installer, and
 //!    marks nothing pending for a release mismatch.
@@ -79,6 +80,8 @@ struct ScratchHost {
     runtime: PathBuf,
     sock: PathBuf,
     child: Option<Child>,
+    /// The repository the daemon's release says it is published by.
+    release_repo: Option<&'static str>,
 }
 
 impl Drop for ScratchHost {
@@ -97,7 +100,7 @@ impl ScratchHost {
             std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d).unwrap();
         }
         let sock = state.join("armadad.sock");
-        Self { dir, home, state, runtime, sock, child: None }
+        Self { dir, home, state, runtime, sock, child: None, release_repo: None }
     }
 
     fn stop_daemon(&mut self) {
@@ -130,6 +133,9 @@ impl ScratchHost {
         }
         if let Some(v) = release_version {
             cmd.env("OLO_ARMADA_TEST_RELEASE_VERSION", v);
+        }
+        if let Some(r) = self.release_repo {
+            cmd.env("OLO_ARMADA_TEST_RELEASE_REPO", r);
         }
         self.child = Some(cmd.spawn().expect("spawn scratch olo-armadad"));
         let by = Instant::now() + HANG_GUARD;
@@ -319,6 +325,11 @@ exit 1
     );
     let _old_path = host.install_helper("zzzzold", &old_script);
 
+    // The daemon's release is a fork's, and the account's own Olo came from the official
+    // repository: the install asks the fork, where the daemon's tag is.
+    let olo = host.home.join(".local/share/olo");
+    std::fs::write(olo.join("release.json"), r#"{"version":"2026.12.09-cccccccc","tag":"v2026.12.09","repo":"benmyles/olo"}"#).unwrap();
+    host.release_repo = Some("dana/olo");
     host.start_daemon(true, Some("v2026.12.10.3"), Some("2026.12.10-bbbbbbbb"));
 
     let st = host.wait_status("screens synced to v2026.12.10.3", |s| {
@@ -326,13 +337,14 @@ exit 1
     });
     assert!(st.is_release);
     assert_eq!(st.release_tag.as_deref(), Some("v2026.12.10.3"));
+    assert_eq!(st.release_repo.as_deref(), Some("dana/olo"));
     let hp = st.host_pieces.as_ref().unwrap();
     assert_eq!(hp.screens.release.as_deref(), Some("v2026.12.10.3"));
     assert!(hp.pending_updates.is_empty(), "expected no pending updates: {:?}", hp.pending_updates);
 
     assert!(!wrong_flag.exists(), "older helper with newer mtime must never be invoked");
     let calls = std::fs::read_to_string(&calls_log).expect("matching helper logged its call");
-    assert_eq!(calls.lines().collect::<Vec<_>>(), vec!["screen install --tag v2026.12.10.3 --no-chrome --wait-for-network"]);
+    assert_eq!(calls.lines().collect::<Vec<_>>(), vec!["screen install --tag v2026.12.10.3 --repo dana/olo --no-chrome --wait-for-network"]);
 
     // Skills refreshed (Olo-marked updated; custom skill untouched).
     let refreshed = std::fs::read_to_string(claude_skills.join("olo-agent-armada/SKILL.md")).unwrap();
@@ -367,6 +379,7 @@ exit 1
     let ds = &v["data"]["data"];
     assert_eq!(ds["is_release"], true, "unexpected status --json: {v}");
     assert_eq!(ds["release_tag"], "v2026.12.10.3");
+    assert_eq!(ds["release_repo"], "dana/olo");
     assert_eq!(ds["host_pieces"]["screens"]["release"], "v2026.12.10.3");
     assert_eq!(ds["host_pieces"]["pending_updates"].as_array().unwrap().len(), 0);
 }

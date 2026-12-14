@@ -34,7 +34,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use olo_armada_proto::release::{build_release_tag, build_release_version, format_release_name, release_matches, release_ordering, release_spec};
+use olo_armada_proto::release::{build_release_repo, build_release_tag, build_release_version, format_release_name, release_matches, release_ordering, release_spec};
 use olo_armada_proto::{CliKind, EventKind, HostPieceInfo, HostPiecesStatus, PendingPieceUpdate, PieceSyncState, ServerPush, SkillsStand};
 use olo_sync::{Condvar, Mutex};
 
@@ -47,6 +47,8 @@ pub const TEST_HOST_SYNC_ENV: &str = "OLO_ARMADA_TEST_HOST_SYNC";
 pub const TEST_RELEASE_TAG_ENV: &str = "OLO_ARMADA_TEST_RELEASE_TAG";
 /// Test-only override for `OLO_RELEASE_VERSION` when `TEST_HOST_SYNC_ENV=1` on a scratch daemon.
 pub const TEST_RELEASE_VERSION_ENV: &str = "OLO_ARMADA_TEST_RELEASE_VERSION";
+/// Test-only override for `OLO_RELEASE_REPO` when `TEST_HOST_SYNC_ENV=1` on a scratch daemon.
+pub const TEST_RELEASE_REPO_ENV: &str = "OLO_ARMADA_TEST_RELEASE_REPO";
 
 /// The daemon's own release identity (or dev build when `is_release == false`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -54,29 +56,29 @@ pub struct DaemonRelease {
     pub is_release: bool,
     pub tag: Option<String>,
     pub version: Option<String>,
+    /// The repository that publishes this release (`owner/name`), where the build says.
+    pub repo: Option<String>,
     pub display: Option<String>,
     pub spec: Option<String>,
 }
 
 impl DaemonRelease {
     /// Determine this daemon's release identity. Production builds read build-time
-    /// `OLO_RELEASE_TAG` / `OLO_RELEASE_VERSION`; scratch test daemons with
-    /// `OLO_ARMADA_TEST_HOST_SYNC=1` may override via `OLO_ARMADA_TEST_RELEASE_*`.
+    /// `OLO_RELEASE_TAG` / `OLO_RELEASE_VERSION` / `OLO_RELEASE_REPO`; scratch test daemons
+    /// with `OLO_ARMADA_TEST_HOST_SYNC=1` may override via `OLO_ARMADA_TEST_RELEASE_*`.
     pub fn for_daemon(home: &Path, state_dir: &Path) -> Self {
         let is_account_own = crate::account_own_daemon(home, state_dir);
         let test_mode = !is_account_own && std::env::var(TEST_HOST_SYNC_ENV).ok().as_deref() == Some("1");
-        let (tag, version) = if test_mode {
-            (
-                std::env::var(TEST_RELEASE_TAG_ENV).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-                std::env::var(TEST_RELEASE_VERSION_ENV).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-            )
+        let given = |name: &str| std::env::var(name).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+        let (tag, version, repo) = if test_mode {
+            (given(TEST_RELEASE_TAG_ENV), given(TEST_RELEASE_VERSION_ENV), given(TEST_RELEASE_REPO_ENV))
         } else {
-            (build_release_tag().map(str::to_owned), build_release_version().map(str::to_owned))
+            (build_release_tag().map(str::to_owned), build_release_version().map(str::to_owned), build_release_repo().map(str::to_owned))
         };
         let is_release = tag.is_some() || version.is_some();
         let display = format_release_name(tag.as_deref(), version.as_deref());
         let spec = release_spec(tag.as_deref(), version.as_deref()).map(str::to_owned);
-        Self { is_release, tag, version, display, spec }
+        Self { is_release, tag, version, repo, display, spec }
     }
 }
 
@@ -322,7 +324,7 @@ impl HostSync {
             rebuild_pending(&mut status, &release, engine.screens.stale_installed().as_deref());
             self.publish_status(&engine, status);
 
-            let outcome = self.run_screens_install(&engine, &helper_path, &target_spec);
+            let outcome = self.run_screens_install(&engine, &helper_path, &target_spec, release.repo.as_deref());
             if self.stop.load(Ordering::SeqCst) {
                 return;
             }
@@ -739,14 +741,19 @@ impl HostSync {
         rel
     }
 
-    /// Run `<helper> screen install --tag <spec> --no-chrome --wait-for-network` (never `--under-screens`,
-    /// never `latest`). No `--repo`: the helper uses the repository that published the account's
-    /// Olo, else the one that published the screens' Olo already there. For a fork's release,
-    /// that is where its tag is.
-    fn run_screens_install(&self, engine: &ArmadaEngine, helper: &Path, target_spec: &str) -> InstallOutcome {
+    /// Run `<helper> screen install --tag <spec> [--repo <repo>] --no-chrome --wait-for-network`
+    /// (never `--under-screens`, never `latest`). `repo` publishes this daemon's release, so
+    /// the tag and its repository come from one build: an Olo the account installed from
+    /// another repository can't send the install there. Without one (a release built
+    /// without the stamp), the helper chooses the repository itself.
+    fn run_screens_install(&self, engine: &ArmadaEngine, helper: &Path, target_spec: &str, repo: Option<&str>) -> InstallOutcome {
         use std::os::unix::process::CommandExt as _;
         let mut cmd = olo_armada_proto::fds::command(helper);
-        cmd.args(["screen", "install", "--tag", target_spec, "--no-chrome", "--wait-for-network"])
+        cmd.args(["screen", "install", "--tag", target_spec]);
+        if let Some(repo) = repo {
+            cmd.args(["--repo", repo]);
+        }
+        cmd.args(["--no-chrome", "--wait-for-network"])
             .env("HOME", &engine.home_dir)
             .env("XDG_RUNTIME_DIR", engine.screens.runtime())
             .env("OLO_ARMADA_STATE_DIR", &engine.state_dir)

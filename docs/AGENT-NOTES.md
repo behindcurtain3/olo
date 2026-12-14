@@ -8952,9 +8952,10 @@ above is of the days before). What met:
   that isn't the account's own has no Token Pool");
   `OLO_ARMADA_POOL_SOCK` names one for it.
 - **Host piece lockstep and release stamping (2026-12-10, host-sync).**
-  Release builds pass `OLO_RELEASE_TAG` and `OLO_RELEASE_VERSION` into
+  Release builds pass `OLO_RELEASE_TAG`, `OLO_RELEASE_VERSION` and
+  `OLO_RELEASE_REPO` (the repository the release is published to) into
   Cargo so `olo-armadad`, `olo-armada`, `olo-rex-link`, and
-  `olo-pool-host` know their exact release `X` (dev builds leave both
+  `olo-pool-host` know their exact release `X` (dev builds leave them
   unset and set `DaemonStatus::is_release = false`, so dev/test daemons
   never download release archives or mark release-mismatch updates
   pending). `tools/dev/host-upgrade` now also upgrades the host's

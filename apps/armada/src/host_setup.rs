@@ -1097,13 +1097,15 @@ pub enum StepAction {
     },
     /// Update an already-installed Agent Screens bundle (`~/.local/share/olo/desktop`) to
     /// match release `target_tag` (or current isolation on dev builds) via `olo-rex-link
-    /// screen install [--tag X] --no-chrome`, run as `target_user`. Running screens are never
-    /// replaced; any failure leaves the old bundle intact.
+    /// screen install [--tag X [--repo R]] --no-chrome`, run as `target_user`. `target_repo`
+    /// publishes `target_tag`'s release (a fork's tags exist only in the fork). Running
+    /// screens are never replaced; any failure leaves the old bundle intact.
     UpdateAgentScreens {
         target_user: String,
         as_dedicated: bool,
         arch: String,
         target_tag: Option<String>,
+        target_repo: Option<String>,
     },
 }
 
@@ -1159,16 +1161,19 @@ pub struct SetupFailure {
 /// exact minimal idempotent list of steps needed to bring the host online.
 pub fn plan_setup(probe: &HostProbe, req: &SetupRequest) -> Result<Vec<SetupStep>, CantReason> {
     let pool_carried = olo_pool_ui::host_builds::for_machine(&probe.arch).is_some();
-    plan_setup_for_release(probe, req, olo_armada_proto::release::build_release_tag(), olo_armada_proto::release::build_release_version(), pool_carried)
+    use olo_armada_proto::release::{build_release_repo, build_release_tag, build_release_version};
+    plan_setup_for_release(probe, req, build_release_tag(), build_release_version(), build_release_repo(), pool_carried)
 }
 
-/// [`plan_setup`] with explicit target release `(target_tag, target_ver)` and `pool_carried`
-/// so release-build vs dev-build boundaries are tested directly without recompiling.
+/// [`plan_setup`] with explicit target release `(target_tag, target_ver)`, the repository
+/// that publishes it (`target_repo`) and `pool_carried` so release-build vs dev-build
+/// boundaries are tested directly without recompiling.
 pub(crate) fn plan_setup_for_release(
     probe: &HostProbe,
     req: &SetupRequest,
     target_tag: Option<&str>,
     target_ver: Option<&str>,
+    target_repo: Option<&str>,
     pool_carried: bool,
 ) -> Result<Vec<SetupStep>, CantReason> {
     if probe.os != "Linux" {
@@ -1526,6 +1531,7 @@ pub(crate) fn plan_setup_for_release(
             target_user: target_user.clone(),
             as_dedicated,
             arch: probe.arch.clone(),
+            target_repo: target_spec.as_ref().and(target_repo.map(str::to_owned)),
             target_tag: target_spec,
         };
         let detail = match (stale_isolation, &installed_label, &target_label) {
@@ -4218,7 +4224,7 @@ find .local/share/olo/pool -type f -name 'olo-pool-host-*' ! -name '{prog_q}' -m
                 cmds.join("\n")
             }
         }
-        StepAction::UpdateAgentScreens { target_user, as_dedicated, arch, target_tag } => {
+        StepAction::UpdateAgentScreens { target_user, as_dedicated, arch, target_tag, target_repo } => {
             let helper_name = format!("olo-rex-link-{}-{}", sh_escape(olo_rex_link_carried::ID), sh_escape(arch));
             let helper_rel = format!(".local/share/olo/rex-link/{helper_name}");
             let check_links = refuse_links_sh(&[
@@ -4238,7 +4244,10 @@ if [ -d \"/run/user/$uid\" ]; then export XDG_RUNTIME_DIR=\"/run/user/$uid\"; fi
                 "unset OLO_SCREENS_STATE OLO_SCREENS_STATE_FOR\n"
             };
             let tag_args = match target_tag.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                Some(tag) => format!(" --tag '{}'", sh_escape(tag)),
+                Some(tag) => match target_repo.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    Some(repo) => format!(" --tag '{}' --repo '{}'", sh_escape(tag), sh_escape(repo)),
+                    None => format!(" --tag '{}'", sh_escape(tag)),
+                },
                 None => String::new(),
             };
             let account_body = format!(
@@ -6372,19 +6381,19 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
         assert!(pool_cur.host_pool.installed && pool_cur.host_pool.current);
 
         let remote = || SetupTarget::Remote { address: "sam@203.0.113.7".into(), auth: SshAuth::Auto };
-        let plan_with = |desktop: AgentScreensDesktop, pool: HostPoolProbe, mode: SetupMode, carried_helper: bool, any_helper: bool, tag: Option<&str>, ver: Option<&str>| {
+        let plan_with = |desktop: AgentScreensDesktop, pool: HostPoolProbe, mode: SetupMode, carried_helper: bool, any_helper: bool, tag: Option<&str>, ver: Option<&str>, repo: Option<&str>| {
             let mut probe = sample_probe(false);
             probe.agent_screens_desktop = desktop;
             probe.host_pool = pool;
             probe.carried_helper_present = carried_helper;
             probe.any_helper_present = any_helper;
             let req = sample_req(remote(), mode);
-            plan_setup_for_release(&probe, &req, tag, ver, true).unwrap()
+            plan_setup_for_release(&probe, &req, tag, ver, repo, true).unwrap()
         };
 
         for mode in [SetupMode::DedicatedUser, SetupMode::LoginUser] {
             // Absent pieces: none of the update steps are planned.
-            let empty = plan_with(AgentScreensDesktop::Absent, HostPoolProbe::default(), mode, false, false, Some("v2026.12.10.3"), Some("2026.12.10-12345678"));
+            let empty = plan_with(AgentScreensDesktop::Absent, HostPoolProbe::default(), mode, false, false, Some("v2026.12.10.3"), Some("2026.12.10-12345678"), None);
             assert!(!empty.iter().any(|s| matches!(s.id, "update-helper" | "update-token-pool" | "update-agent-screens")));
 
             // Current pieces matching release X: none of the update steps are planned.
@@ -6394,7 +6403,7 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
                 version: Some("2026.12.10-12345678".into()),
             };
             let cur_pool = HostPoolProbe { installed: true, current: true, link: Some(olo_pool_ui::remote::program()), release: Some("v2026.12.10.3".into()) };
-            let current = plan_with(cur_screens.clone(), cur_pool, mode, true, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"));
+            let current = plan_with(cur_screens.clone(), cur_pool, mode, true, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"), None);
             assert!(!current.iter().any(|s| matches!(s.id, "update-helper" | "update-token-pool" | "update-agent-screens")));
 
             // Behind release X (screens isolating but older, pool older, helper older): all three planned in order.
@@ -6404,7 +6413,7 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
                 version: Some("2026.12.09-aaaaaaaa".into()),
             };
             let older_pool = HostPoolProbe { installed: true, current: false, link: Some("olo-pool-host-old".into()), release: Some("v2026.12.07".into()) };
-            let behind = plan_with(older_screens, older_pool, mode, false, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"));
+            let behind = plan_with(older_screens, older_pool, mode, false, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"), Some("dana/olo"));
             let h_idx = behind.iter().position(|s| s.id == "update-helper").expect("helper step planned");
             let p_idx = behind.iter().position(|s| s.id == "update-token-pool").expect("pool step planned");
             let s_idx = behind.iter().position(|s| s.id == "update-agent-screens").expect("screens step planned");
@@ -6418,12 +6427,14 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
             assert_eq!(screens_step.title, "Update Agent Screens");
             assert_eq!(screens_step.needs_root, mode == SetupMode::DedicatedUser);
             assert!(screens_step.detail.contains("v2026.12.09") && screens_step.detail.contains("v2026.12.10.3"), "{}", screens_step.detail);
-            assert!(screens_step.preview_cmd.contains("screen install --tag 'v2026.12.10.3' --no-chrome"), "{}", screens_step.preview_cmd);
+            // (The release's tag goes with the repository that publishes it: a fork's tags
+            // exist only in the fork.)
+            assert!(screens_step.preview_cmd.contains("screen install --tag 'v2026.12.10.3' --repo 'dana/olo' --no-chrome"), "{}", screens_step.preview_cmd);
             assert!(!screens_step.preview_cmd.contains("--under-screens"), "{}", screens_step.preview_cmd);
 
             // Stale pre-isolation bundle on a dev build (target=None): still planned, no raw hash, no internal env names.
             let stale = AgentScreensDesktop::Installed { isolates: false, tag: None, version: Some("2026.12.07-084b6a61".into()) };
-            let stale_steps = plan_with(stale, HostPoolProbe::default(), mode, true, true, None, None);
+            let stale_steps = plan_with(stale, HostPoolProbe::default(), mode, true, true, None, None, None);
             let step = stale_steps.iter().find(|s| s.id == "update-agent-screens").expect("stale isolation must plan Update Agent Screens");
             assert!(step.detail.contains("v2026.12.07") && !step.detail.contains("084b6a61"), "detail should show release name without hash: {}", step.detail);
             assert!(!step.detail.contains("OLO_SCREENS_STATE"), "detail must use plain words: {}", step.detail);
@@ -6431,7 +6442,7 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
             assert!(!step.preview_cmd.contains("--under-screens"), "{}", step.preview_cmd);
 
             // Dev build with isolating screens (target=None): not planned.
-            let dev_cur = plan_with(cur_screens, HostPoolProbe::default(), mode, true, true, None, None);
+            let dev_cur = plan_with(cur_screens, HostPoolProbe::default(), mode, true, true, None, None, None);
             assert!(!dev_cur.iter().any(|s| s.id == "update-agent-screens"), "dev build must not update isolating screens");
 
             // Host running newer helper, pool, and Agent Screens than this app: NEVER downgrade any of them.
@@ -6445,7 +6456,7 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
             probe_newer.any_helper_present = true;
             probe_newer.helper_release = Some("v2026.12.11".into());
             let req_newer = sample_req(remote(), mode);
-            let newer_steps = plan_setup_for_release(&probe_newer, &req_newer, Some("v2026.12.10.3"), None, true).unwrap();
+            let newer_steps = plan_setup_for_release(&probe_newer, &req_newer, Some("v2026.12.10.3"), None, None, true).unwrap();
             assert!(!newer_steps.iter().any(|s| s.id == "update-helper"), "must never downgrade newer host helper");
             assert!(!newer_steps.iter().any(|s| s.id == "update-token-pool"), "must never downgrade newer host token pool");
             assert!(!newer_steps.iter().any(|s| s.id == "update-agent-screens"), "must never downgrade newer host Agent Screens");
@@ -6608,8 +6619,8 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
             StepAction::CleanTempByAge { target_user: u.into(), as_dedicated: true, days: 7 },
             StepAction::UpdateHelper { target_user: u.into(), as_dedicated: true, arch: "x86_64".into() },
             StepAction::UpdateTokenPool { target_user: u.into(), as_dedicated: true, arch: "x86_64".into() },
-            StepAction::UpdateAgentScreens { target_user: u.into(), as_dedicated: true, arch: "x86_64".into(), target_tag: Some("v2026.12.10.3".into()) },
-            StepAction::UpdateAgentScreens { target_user: u.into(), as_dedicated: true, arch: "x86_64".into(), target_tag: None },
+            StepAction::UpdateAgentScreens { target_user: u.into(), as_dedicated: true, arch: "x86_64".into(), target_tag: Some("v2026.12.10.3".into()), target_repo: Some("dana/olo".into()) },
+            StepAction::UpdateAgentScreens { target_user: u.into(), as_dedicated: true, arch: "x86_64".into(), target_tag: None, target_repo: None },
             StepAction::RaiseLimits { user: u.into(), as_dedicated: true, kernel: true, daemon: Some(2_000_000), manager: Some(1_048_576), signins: Some(1_048_576), files: 1_048_576 },
         ];
         assert_eq!(setup.iter().map(std::mem::discriminant).collect::<std::collections::HashSet<_>>().len(), 18, "a step of every kind");
@@ -6704,10 +6715,10 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
             StepAction::UpdateHelper { target_user: "sam".into(), as_dedicated: false, arch: "x86_64".into() },
             StepAction::UpdateTokenPool { target_user: u.into(), as_dedicated: true, arch: "x86_64".into() },
             StepAction::UpdateTokenPool { target_user: "sam".into(), as_dedicated: false, arch: "x86_64".into() },
-            StepAction::UpdateAgentScreens { target_user: u.into(), as_dedicated: true, arch: "x86_64".into(), target_tag: Some("v2026.12.10.3".into()) },
-            StepAction::UpdateAgentScreens { target_user: u.into(), as_dedicated: true, arch: "x86_64".into(), target_tag: None },
-            StepAction::UpdateAgentScreens { target_user: "sam".into(), as_dedicated: false, arch: "x86_64".into(), target_tag: Some("v2026.12.10.3".into()) },
-            StepAction::UpdateAgentScreens { target_user: "sam".into(), as_dedicated: false, arch: "x86_64".into(), target_tag: None },
+            StepAction::UpdateAgentScreens { target_user: u.into(), as_dedicated: true, arch: "x86_64".into(), target_tag: Some("v2026.12.10.3".into()), target_repo: Some("dana/olo".into()) },
+            StepAction::UpdateAgentScreens { target_user: u.into(), as_dedicated: true, arch: "x86_64".into(), target_tag: None, target_repo: None },
+            StepAction::UpdateAgentScreens { target_user: "sam".into(), as_dedicated: false, arch: "x86_64".into(), target_tag: Some("v2026.12.10.3".into()), target_repo: Some("dana/olo".into()) },
+            StepAction::UpdateAgentScreens { target_user: "sam".into(), as_dedicated: false, arch: "x86_64".into(), target_tag: None, target_repo: None },
             StepAction::RaiseLimits { user: u.into(), as_dedicated: true, kernel: true, daemon: Some(2_000_000), manager: Some(1_048_576), signins: Some(1_048_576), files: 1_048_576 },
         ];
         // (Each kind of step once: a kind added fails to build here till it has its place, and

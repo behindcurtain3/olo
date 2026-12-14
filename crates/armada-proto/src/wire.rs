@@ -387,6 +387,12 @@ pub struct DaemonStatus {
     /// Release archive version (`2026.12.10-12345678`), or `None` for a dev build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_version: Option<String>,
+    /// GitHub repository (`owner/name`) that publishes this daemon's release, where its
+    /// build was stamped with one. The app installs Agent Screens by this daemon's tag from
+    /// this repository. `None` for a dev build, an older daemon, and a release built
+    /// without the stamp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_repo: Option<String>,
     /// Status of every piece Armada puts on this host (Agent Screens, Token Pool, Helper,
     /// Skills) and any pending, held, or failed updates.
     #[serde(default, skip_serializing_if = "Option::is_none")]

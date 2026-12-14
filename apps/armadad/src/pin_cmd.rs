@@ -894,6 +894,7 @@ mod tests {
                     is_release: false,
                     release_tag: None,
                     release_version: None,
+                    release_repo: None,
                     host_pieces: None,
                 };
                 let reply = RpcReply::ok(env.id, ResponseData::DaemonStatus(status));
