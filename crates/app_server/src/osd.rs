@@ -80,12 +80,15 @@ pub enum CameraKey {
 }
 
 impl CameraKey {
-    /// Whether the indicator crosses the camera out: none can be used.
+    /// Whether the indicator crosses the camera out: every camera is off,
+    /// as the service read it back from the kernel (`Off`, or the cameras
+    /// as they are where the service isn't installed). Where even one is
+    /// on, or what's off isn't all of them, or it isn't known, the
+    /// camera isn't crossed out: the words say what each camera did.
     fn off(&self) -> bool {
         use olo_system::camera::Outcome;
         match self {
-            CameraKey::Did(Outcome::Off | Outcome::StillOff(_) | Outcome::Unconfirmed(_) | Outcome::Gone(_) | Outcome::None) => true,
-            CameraKey::Did(Outcome::On | Outcome::StillOn(_) | Outcome::Unread) => false,
+            CameraKey::Did(outcome) => *outcome == Outcome::Off,
             CameraKey::Unserved { off } => *off,
         }
     }
@@ -871,6 +874,28 @@ mod tests {
             Indicator::KeyboardBacklight(olo_system::backlight::to_level(1, 3)),
         ];
         sheet(&inds, &[1.0, 1.25, 1.5, 1.75, 2.0], out);
+    }
+
+    /// The camera is crossed out only where every camera is confirmed off:
+    /// never with one still on, one that couldn't be confirmed or went, a
+    /// press that couldn't be read, or no camera at all.
+    #[test]
+    fn the_camera_is_crossed_out_only_when_all_are_off() {
+        use olo_system::camera::Outcome;
+        let names = || vec!["ASUS FHD webcam".to_owned()];
+        for (outcome, crossed) in [
+            (Outcome::Off, true),
+            (Outcome::On, false),
+            (Outcome::StillOn(names()), false),
+            (Outcome::StillOff(names()), false),
+            (Outcome::Unconfirmed(names()), false),
+            (Outcome::Gone(names()), false),
+            (Outcome::Unread, false),
+            (Outcome::None, false),
+        ] {
+            assert_eq!(CameraKey::Did(outcome.clone()).off(), crossed, "{outcome:?}");
+        }
+        assert!(CameraKey::Unserved { off: true }.off() && !CameraKey::Unserved { off: false }.off());
     }
 
     /// The camera key's indicator in each of its states, failures too, in

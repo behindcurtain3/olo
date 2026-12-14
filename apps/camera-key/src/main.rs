@@ -20,10 +20,17 @@
 //!   maps usage 0x85 to KEY_CAMERA, and with 0x85 in every report the HID
 //!   layer sees no change after the first press, so the kernel repeats
 //!   the first 30 times a second until F12 comes. So the service reads
-//!   that interface (its hidraw node, root's) and takes each report as a
-//!   press, and writes KEY_CAMERA's release to the keyboard's input
-//!   device, which stops the repeating. hidraw takes no input from a
-//!   program: what's written to it goes to the keyboard.
+//!   that interface (its hidraw node, root's) and takes a report as a
+//!   press where its state byte is one of the two and isn't the last
+//!   one's (a short, repeated or unknown report is none), and writes
+//!   KEY_CAMERA's release to the keyboard's input device, which stops the
+//!   repeating. That KEY_CAMERA is never a press: only the interface says
+//!   the key was pressed. hidraw takes no input from a program: what's
+//!   written to it goes to the keyboard.
+//!
+//! A device that hangs up gives no press (what was read from it with its
+//! hang-up is dropped), and a node that another device takes while the
+//! service holds the old one's is opened again as the new device.
 //!
 //! Presses are taken one at a time, each finished (switched, checked and
 //! recorded in `/run/olo-camera/outcome`, which app_server shows) before
@@ -46,9 +53,11 @@ const KEY_CAMERA_ACCESS_TOGGLE: u16 = 589;
 /// ASUS's USB vendor id, and what hid-asus calls a laptop's own keyboard.
 const ASUS: u32 = 0x0b05;
 const N_KEY: &str = "N-KEY Device";
-/// ASUS's own key report, and the camera key's usage in it.
+/// ASUS's own key report, the camera key's usage in it, and the two states
+/// its third byte takes in turn.
 const REPORT: u8 = 0x5a;
 const CAMERA_USAGE: u8 = 0x85;
+const STATES: [u8; 2] = [0x10, 0x01];
 /// The start of the report descriptor of the keyboard's ASUS interface:
 /// ASUS's usage page (0xff31), its usage 0x76, an application
 /// collection, report 0x5a (an ASUS ProArt PX13's interface 0).
@@ -65,6 +74,23 @@ enum Kind {
     Keys { asus: bool },
     /// An ASUS laptop keyboard's ASUS interface (hidraw).
     Interface,
+}
+
+/// A device found: its node, what it gives, and the sysfs folder it is
+/// (which says whether the node still is the device it was opened as).
+#[derive(Debug, Clone)]
+struct Found {
+    node: PathBuf,
+    kind: Kind,
+    sys: PathBuf,
+}
+
+/// A device held open, and the last state its camera reports gave.
+struct Held {
+    file: File,
+    kind: Kind,
+    sys: PathBuf,
+    state: Option<u8>,
 }
 
 /// Where the service looks: `/sys`, `/dev` and `/run/olo-camera`, or a
@@ -99,7 +125,7 @@ fn usb_vendor(sys: &Path, real: &Path) -> Option<u32> {
 
 /// The camera key's devices there are now, physical ones only: each one's
 /// node and what it gives.
-fn find(roots: &Roots) -> Vec<(PathBuf, Kind)> {
+fn find(roots: &Roots) -> Vec<Found> {
     let sys = roots.sys.canonicalize().unwrap_or_else(|_| roots.sys.clone());
     let mut found = Vec::new();
     for e in std::fs::read_dir(sys.join("class/input")).into_iter().flatten().flatten() {
@@ -116,13 +142,13 @@ fn find(roots: &Roots) -> Vec<(PathBuf, Kind)> {
         let vendor = read(&input.join("id/vendor")).and_then(|v| u32::from_str_radix(&v, 16).ok());
         let asus = vendor == Some(ASUS) && read(&input.join("name")).is_some_and(|n| n.contains(N_KEY)) && has_key(&bits, KEY_CAMERA);
         if asus || has_key(&bits, KEY_CAMERA_ACCESS_TOGGLE) {
-            found.push((roots.dev.join("input").join(&name), Kind::Keys { asus }));
+            found.push(Found { node: roots.dev.join("input").join(&name), kind: Kind::Keys { asus }, sys: input.to_owned() });
         }
     }
     for e in std::fs::read_dir(sys.join("class/hidraw")).into_iter().flatten().flatten() {
         let Ok(hid) = e.path().join("device").canonicalize() else { continue };
         if !is_virtual(&sys, &hid) && usb_vendor(&sys, &hid) == Some(ASUS) && std::fs::read(hid.join("report_descriptor")).is_ok_and(|d| d.starts_with(DESCRIPTOR)) {
-            found.push((roots.dev.join(e.file_name()), Kind::Interface));
+            found.push(Found { node: roots.dev.join(e.file_name()), kind: Kind::Interface, sys: hid });
         }
     }
     found
@@ -159,29 +185,32 @@ struct Read {
     gone: bool,
 }
 
-/// Reads all a device has now. `interface` says whether an ASUS keyboard's
-/// presses come from its ASUS interface (then its KEY_CAMERA only gets
-/// its release).
-fn read_device(file: &mut File, kind: Kind, interface: bool) -> Read {
+/// Reads all a device has now. A device that is gone gives no press: what
+/// came with its hang-up is dropped.
+fn read_device(held: &mut Held) -> Read {
     let mut got = Read::default();
     let mut buf = [0u8; 64 * EVENT];
     loop {
-        let n = match file.read(&mut buf) {
+        let n = match held.file.read(&mut buf) {
             Ok(0) => {
                 got.gone = true;
-                return got;
+                break;
             }
             Ok(n) => n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return got,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
             Err(_) => {
                 got.gone = true;
-                return got;
+                break;
             }
         };
-        match kind {
+        match held.kind {
             Kind::Interface => {
-                if n >= 2 && buf[0] == REPORT && buf[1] == CAMERA_USAGE {
+                // (One report a read. Its state byte is a press where it
+                // is one of the two and not the one before: a short
+                // report, an unknown state or a repeat is no press.)
+                if n >= 3 && buf[0] == REPORT && buf[1] == CAMERA_USAGE && STATES.contains(&buf[2]) && held.state != Some(buf[2]) {
+                    held.state = Some(buf[2]);
                     got.presses += 1;
                 }
             }
@@ -191,20 +220,26 @@ fn read_device(file: &mut File, kind: Kind, interface: bool) -> Read {
                     let value = i32::from_ne_bytes([e[20], e[21], e[22], e[23]]);
                     match (kind, code, value) {
                         (EV_KEY, KEY_CAMERA_ACCESS_TOGGLE, 1) => got.presses += 1,
-                        (EV_KEY, KEY_CAMERA, 1 | 2) if asus => {
-                            if let Err(e) = release_camera(file) {
-                                eprintln!("the camera key's release can't be written: {e}");
-                            }
-                            if value == 1 && !interface {
-                                got.presses += 1;
-                            }
-                        }
+                        // (An ASUS keyboard's KEY_CAMERA is only let go, to
+                        // stop its repeating: the press is its interface's.)
+                        (EV_KEY, KEY_CAMERA, 1 | 2) if asus => match release_camera(&mut held.file) {
+                            Ok(()) => {}
+                            Err(e) if e.raw_os_error() == Some(libc::ENODEV) => got.gone = true,
+                            Err(e) => eprintln!("the camera key's release can't be written: {e}"),
+                        },
                         _ => {}
                     }
                 }
             }
         }
+        if got.gone {
+            break;
+        }
     }
+    if got.gone {
+        got.presses = 0;
+    }
+    got
 }
 
 /// Watches `dev` and `dev/input` for nodes that come.
@@ -230,7 +265,7 @@ fn watch_nodes(dev: &Path) -> io::Result<File> {
 /// `stop` (a test's) hangs up.
 fn serve(roots: &Roots, open: &mut dyn FnMut(&Path, Kind) -> io::Result<File>, stop: Option<OwnedFd>) -> io::Result<()> {
     let mut nodes = watch_nodes(&roots.dev)?;
-    let mut devices: BTreeMap<PathBuf, (File, Kind)> = BTreeMap::new();
+    let mut devices: BTreeMap<PathBuf, Held> = BTreeMap::new();
     let mut pressed = olo_system::camera::last(&roots.run).map_or(0, |(n, _)| n);
     let mut look = true;
     let mut buf = [0u8; 4096];
@@ -241,22 +276,23 @@ fn serve(roots: &Roots, open: &mut dyn FnMut(&Path, Kind) -> io::Result<File>, s
                 eprintln!("{name}: back on by itself, turned off again");
             }
             let found = find(roots);
-            devices.retain(|node, _| found.iter().any(|(n, _)| n == node));
-            for (node, kind) in found {
+            // (A node another device took is the old one's no more.)
+            devices.retain(|node, held| found.iter().any(|f| &f.node == node && f.sys == held.sys));
+            for Found { node, kind, sys } in found {
                 if devices.contains_key(&node) {
                     continue;
                 }
                 match open(&node, kind) {
                     Ok(file) => {
                         eprintln!("reading the camera key from {} ({kind:?})", node.display());
-                        devices.insert(node, (file, kind));
+                        devices.insert(node, Held { file, kind, sys, state: None });
                     }
                     Err(e) => eprintln!("{} can't be read: {e}", node.display()),
                 }
             }
         }
         let mut fds = vec![libc::pollfd { fd: nodes.as_raw_fd(), events: libc::POLLIN, revents: 0 }, libc::pollfd { fd: stop.as_ref().map_or(-1, |s| s.as_raw_fd()), events: libc::POLLIN, revents: 0 }];
-        fds.extend(devices.values().map(|(f, _)| libc::pollfd { fd: f.as_raw_fd(), events: libc::POLLIN, revents: 0 }));
+        fds.extend(devices.values().map(|h| libc::pollfd { fd: h.file.as_raw_fd(), events: libc::POLLIN, revents: 0 }));
         // SAFETY: poll on our own descriptors, for as long as the call.
         if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) } < 0 {
             let e = io::Error::last_os_error();
@@ -272,14 +308,13 @@ fn serve(roots: &Roots, open: &mut dyn FnMut(&Path, Kind) -> io::Result<File>, s
             while nodes.read(&mut buf).is_ok_and(|n| n > 0) {}
             look = true;
         }
-        let interface = devices.values().any(|(_, k)| *k == Kind::Interface);
         let mut presses = 0;
         let mut gone = Vec::new();
-        for ((node, (file, kind)), fd) in devices.iter_mut().zip(&fds[2..]) {
+        for ((node, held), fd) in devices.iter_mut().zip(&fds[2..]) {
             if fd.revents == 0 {
                 continue;
             }
-            let got = read_device(file, *kind, interface);
+            let got = read_device(held);
             presses += got.presses;
             if got.gone {
                 gone.push(node.clone());
@@ -370,6 +405,18 @@ mod tests {
         std::os::unix::fs::symlink(dir.join(event), root.join("sys/class/input").join(event)).unwrap();
     }
 
+    /// A keyboard's ASUS interface under `usb` (a USB device's folder in
+    /// sysfs), linked as `hidraw1`'s device.
+    fn asus_interface(root: &Path, usb: &str) {
+        w(root, &format!("sys/{usb}/idVendor"), b"0b05\n");
+        let hid = root.join(format!("sys/{usb}/{}:1.0/0003:0B05:19B6.0001", usb.rsplit('/').next().unwrap()));
+        w(&hid, "report_descriptor", &[0x06, 0x31, 0xff, 0x09, 0x76, 0xa1, 0x01, 0x85, 0x5a, 0x19, 0x00]);
+        let link = root.join("sys/class/hidraw/hidraw1/device");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(hid, link).unwrap();
+    }
+
     /// An ASUS ProArt PX13 (its camera module, its keyboard's ASUS
     /// interface and input device), another laptop keyboard with the
     /// toggle, and a virtual keyboard with the toggle, as a program
@@ -382,105 +429,242 @@ mod tests {
         w(root, "sys/bus/usb/devices/1-1/idProduct", b"0059\n");
         w(root, "sys/bus/usb/devices/1-1/1-1:1.0/bInterfaceClass", b"0e\n");
         let usb = "devices/pci0000:00/usb3/3-3";
-        w(root, &format!("sys/{usb}/idVendor"), b"0b05\n");
-        w(root, &format!("sys/{usb}/3-3:1.0/0003:0B05:19B6.0001/report_descriptor"), &[0x06, 0x31, 0xff, 0x09, 0x76, 0xa1, 0x01, 0x85, 0x5a, 0x19, 0x00]);
-        std::fs::create_dir_all(root.join("sys/class/hidraw/hidraw1")).unwrap();
-        std::os::unix::fs::symlink(root.join(format!("sys/{usb}/3-3:1.0/0003:0B05:19B6.0001")), root.join("sys/class/hidraw/hidraw1/device")).unwrap();
+        asus_interface(root, usb);
         // (KEY_CAMERA, 212: bit 20 of the fourth word.)
         input(root, &format!("{usb}/3-3:1.2/0003:0B05:19B6.0003/input/input12"), "event5", "ASUSTeK Computer Inc. N-KEY Device", "0b05", "100000 0 0 0");
         // (KEY_CAMERA_ACCESS_TOGGLE, 589: bit 13 of the tenth word.)
         let toggle = "2000 0 0 0 0 0 0 0 0 0";
         input(root, "devices/platform/i8042/serio0/input/input3", "event3", "AT Translated Set 2 keyboard", "0001", toggle);
         input(root, "devices/virtual/input/input30", "event30", "a program's keyboard", "0001", toggle);
+        // A keyboard that never advertised the toggle.
+        input(root, "devices/platform/i8042/serio1/input/input4", "event4", "A plain keyboard", "0001", "0 0 0 0 0 0 0 0 0 0");
         std::fs::create_dir_all(root.join("dev/input")).unwrap();
         std::fs::create_dir_all(root.join("run")).unwrap();
     }
 
+    /// What the service reads from a held device made of `kind` and one
+    /// end of a socket pair: the service's side, and the device's.
+    fn held(kind: Kind) -> (Held, File) {
+        let (ours, theirs) = node();
+        (Held { file: ours, kind, sys: PathBuf::new(), state: None }, theirs)
+    }
+
+    /// What counts as a press, read from the devices' own bytes: only an
+    /// ASUS interface's report (a state byte that is one of the two and
+    /// isn't the one before) or a keyboard's toggle going down; never an
+    /// ASUS keyboard's KEY_CAMERA (it is let go, for the kernel to stop
+    /// repeating it) nor the service's own release; nothing from a
+    /// device that hangs up with it.
+    #[test]
+    fn only_a_keyboards_own_reports_are_presses() {
+        let presses = |held: &mut Held| read_device(held).presses;
+
+        let (mut hid, mut dev) = held(Kind::Interface);
+        for (report, presses_for_it) in [
+            (vec![0x5a, 0x85], 0),             // short: no state byte
+            (vec![0x5a, 0x85, 0x55, 0, 0, 0], 0),  // a state it never has
+            (vec![0x5a, 0x86, 0x10, 0, 0, 0], 0),  // another key's usage
+            (vec![0x5b, 0x85, 0x10, 0, 0, 0], 0),  // another report
+            (vec![0x5a, 0x85, 0x10, 0, 0, 0], 1),  // the first press
+            (vec![0x5a, 0x85, 0x10, 0, 0, 0], 0),  // the same state again: a repeat
+            (vec![0x5a, 0x85, 0x01, 0, 0, 0], 1),  // the next press
+            (vec![0x5a, 0x85, 0x10, 0, 0, 0], 1),  // and the one after
+        ] {
+            dev.write_all(&report).unwrap();
+            assert_eq!(presses(&mut hid), presses_for_it, "{report:02x?}");
+        }
+
+        // An ASUS keyboard's input device: KEY_CAMERA down and repeating
+        // is never a press, only let go; its own release (value 0, as
+        // the kernel gives the service's write back) is nothing.
+        let (mut keys, mut dev) = held(Kind::Keys { asus: true });
+        dev.write_all(&[key(KEY_CAMERA, 1), key(KEY_CAMERA, 2), key(KEY_CAMERA, 0)].concat()).unwrap();
+        assert_eq!(presses(&mut keys), 0);
+        let mut back = [0u8; 2 * EVENT];
+        dev.read_exact(&mut back).unwrap();
+        assert_eq!((u16::from_ne_bytes([back[18], back[19]]), i32::from_ne_bytes([back[20], back[21], back[22], back[23]])), (KEY_CAMERA, 0));
+
+        // The toggle: down is a press; its repeat and its release aren't;
+        // any other key isn't, from a keyboard that has it or not.
+        let (mut toggle, mut dev) = held(Kind::Keys { asus: false });
+        dev.write_all(&[key(KEY_CAMERA_ACCESS_TOGGLE, 1), key(KEY_CAMERA_ACCESS_TOGGLE, 2), key(KEY_CAMERA_ACCESS_TOGGLE, 0), key(KEY_CAMERA, 1), key(587, 1), key(588, 1)].concat()).unwrap();
+        assert_eq!(presses(&mut toggle), 1);
+
+        // A device that hangs up with a press in its last read: the
+        // press isn't taken.
+        let (mut hid, mut dev) = held(Kind::Interface);
+        dev.write_all(&[0x5a, 0x85, 0x10, 0, 0, 0]).unwrap();
+        drop(dev);
+        let got = read_device(&mut hid);
+        assert!(got.gone && got.presses == 0);
+        let (mut toggle, mut dev) = held(Kind::Keys { asus: false });
+        dev.write_all(&key(KEY_CAMERA_ACCESS_TOGGLE, 1)).unwrap();
+        drop(dev);
+        let got = read_device(&mut toggle);
+        assert!(got.gone && got.presses == 0);
+    }
+
+    /// The service on a machine of its own, and the waits on it, all by
+    /// one deadline (a hang guard, not a timing).
+    struct Running {
+        root: PathBuf,
+        ends: BTreeMap<&'static str, VecDeque<File>>,
+        asked: Arc<Mutex<Vec<PathBuf>>>,
+        got: mpsc::Receiver<(u64, Outcome)>,
+        stop: Option<OwnedFd>,
+        done: mpsc::Receiver<io::Result<()>>,
+        deadline: Instant,
+    }
+
+    impl Running {
+        /// Starts the service with `nodes` (names under `dev`, a device end
+        /// each, in the order they're opened).
+        fn start(root: &Path, nodes: &[&'static str]) -> Running {
+            let roots = Roots { sys: root.join("sys"), dev: root.join("dev"), run: root.join("run") };
+            let waiting: Arc<Mutex<BTreeMap<PathBuf, VecDeque<File>>>> = Default::default();
+            let asked: Arc<Mutex<Vec<PathBuf>>> = Default::default();
+            let mut ends = BTreeMap::new();
+            for &name in nodes {
+                let (ours, theirs) = node();
+                waiting.lock().unwrap().entry(roots.dev.join(name)).or_default().push_back(ours);
+                ends.entry(name).or_insert_with(VecDeque::new).push_back(theirs);
+            }
+            let (w2, a2) = (waiting, asked.clone());
+            let mut open = move |node: &Path, _: Kind| {
+                a2.lock().unwrap().push(node.to_owned());
+                w2.lock().unwrap().get_mut(node).and_then(VecDeque::pop_front).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+            };
+            let (outcomes, got) = mpsc::channel();
+            olo_system::camera::watch(&roots.run, None, move |n, o| outcomes.send((n, o)).is_ok()).unwrap();
+            let mut stop = [0; 2];
+            // SAFETY: a new pipe, ours.
+            assert_eq!(unsafe { libc::pipe2(stop.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
+            // SAFETY: just made, each owned once.
+            let (stop_rx, stop_tx) = unsafe { (OwnedFd::from_raw_fd(stop[0]), OwnedFd::from_raw_fd(stop[1])) };
+            let (done_tx, done) = mpsc::channel();
+            std::thread::spawn(move || _ = done_tx.send(serve(&roots, &mut open, Some(stop_rx))));
+            Running { root: root.to_owned(), ends, asked, got, stop: Some(stop_tx), done, deadline: Instant::now() + Duration::from_secs(60) }
+        }
+
+        fn left(&self) -> Duration {
+            self.deadline.saturating_duration_since(Instant::now())
+        }
+
+        /// The device's end of the next opening of `name`.
+        fn end(&mut self, name: &str) -> File {
+            self.ends.get_mut(name).and_then(VecDeque::pop_front).expect("an end not used yet")
+        }
+
+        /// The outcome of press `n`, every press before it done. (Quick
+        /// presses may be told only by the last.)
+        fn outcome(&self, n: u64) -> Outcome {
+            loop {
+                let (at, outcome) = self.got.recv_timeout(self.left()).expect("an outcome before the hang guard");
+                assert!(at <= n, "press {at} came before press {n}: {outcome:?}");
+                if at == n {
+                    return outcome;
+                }
+            }
+        }
+
+        /// What the device end gets from the service, by the deadline.
+        fn read_exact(&self, device: &mut File, buf: &mut [u8]) {
+            let mut at = 0;
+            while at < buf.len() {
+                let mut fd = libc::pollfd { fd: device.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+                // SAFETY: poll on a descriptor of ours, for as long as the call.
+                let ready = unsafe { libc::poll(&mut fd, 1, self.left().as_millis().min(i32::MAX as u128) as i32) };
+                assert!(ready > 0, "what the service writes, before the hang guard");
+                at += device.read(&mut buf[at..]).unwrap();
+            }
+        }
+
+        fn camera(&self) -> String {
+            std::fs::read_to_string(self.root.join("sys/bus/usb/devices/1-1/authorized")).unwrap().trim().to_owned()
+        }
+
+        /// Stops the service, by the deadline, and says which nodes it opened.
+        fn finish(mut self) -> Vec<PathBuf> {
+            drop(self.stop.take());
+            self.done.recv_timeout(self.left()).expect("the service to stop before the hang guard").unwrap();
+            self.asked.lock().unwrap().clone()
+        }
+    }
+
     /// The camera key read from the keyboards themselves, never a virtual
-    /// one; two quick presses switch twice; an ASUS keyboard's KEY_CAMERA
-    /// gets its release and is no press of its own while its interface is
-    /// read; a keyboard that goes and comes back is read again.
+    /// one nor one that doesn't have it; two quick presses switch twice;
+    /// an ASUS keyboard's KEY_CAMERA gets its release and is no press; a
+    /// keyboard that goes and comes back is read again.
     #[test]
     fn only_the_keyboards_own_presses_switch_the_cameras() {
         let scratch = test_dir::new("camera-key-");
-        let root = scratch.path().to_owned();
-        machine(&root);
-        let roots = Roots { sys: root.join("sys"), dev: root.join("dev"), run: root.join("run") };
-
-        // The nodes the service may open: each one's device ends, in turn.
-        let waiting: Arc<Mutex<BTreeMap<PathBuf, VecDeque<File>>>> = Default::default();
-        let asked: Arc<Mutex<Vec<PathBuf>>> = Default::default();
-        let mut ends = BTreeMap::new();
-        for name in ["input/event5", "input/event3", "hidraw1", "hidraw1"] {
-            let (ours, theirs) = node();
-            waiting.lock().unwrap().entry(roots.dev.join(name)).or_default().push_back(ours);
-            ends.entry(name).or_insert_with(VecDeque::new).push_back(theirs);
-        }
-        let (w2, a2) = (waiting.clone(), asked.clone());
-        let mut open = move |node: &Path, _: Kind| {
-            a2.lock().unwrap().push(node.to_owned());
-            w2.lock().unwrap().get_mut(node).and_then(VecDeque::pop_front).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
-        };
-
-        let (outcomes, got) = mpsc::channel();
-        olo_system::camera::watch(&roots.run, None, move |n, o| outcomes.send((n, o)).is_ok()).unwrap();
-        let mut stop = [0; 2];
-        // SAFETY: a new pipe, ours.
-        assert_eq!(unsafe { libc::pipe2(stop.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
-        // SAFETY: just made, each owned once.
-        let (stop_rx, stop_tx) = unsafe { (OwnedFd::from_raw_fd(stop[0]), OwnedFd::from_raw_fd(stop[1])) };
-        let service = std::thread::spawn(move || serve(&roots, &mut open, Some(stop_rx)));
-
-        // One deadline for every wait below: a hang guard, not a timing.
-        let deadline = Instant::now() + Duration::from_secs(60);
-        // (Quick presses may be told only by the last: the outcome of
-        // press `n`, every press before it done.)
-        let outcome = |n: u64| loop {
-            let (at, outcome) = got.recv_timeout(deadline.saturating_duration_since(Instant::now())).expect("an outcome before the hang guard");
-            assert!(at <= n, "press {at} came before press {n}: {outcome:?}");
-            if at == n {
-                break outcome;
-            }
-        };
-        let camera = || std::fs::read_to_string(root.join("sys/bus/usb/devices/1-1/authorized")).unwrap().trim().to_owned();
+        machine(scratch.path());
+        let mut run = Running::start(scratch.path(), &["input/event5", "input/event3", "hidraw1", "hidraw1"]);
         let report = [0x5a, 0x85, 0x10, 0, 0, 0];
+        let other = [0x5a, 0x85, 0x01, 0, 0, 0];
 
         // Two quick presses on the PX13's ASUS interface, both written
         // before the service reads either: off, then on.
-        let mut hid = ends.get_mut("hidraw1").unwrap().pop_front().unwrap();
+        let mut hid = run.end("hidraw1");
         hid.write_all(&report).unwrap();
-        hid.write_all(&report).unwrap();
-        assert_eq!(outcome(2), Outcome::On, "off at the first, on at the second");
-        assert_eq!(camera(), "1");
+        hid.write_all(&other).unwrap();
+        assert_eq!(run.outcome(2), Outcome::On, "off at the first, on at the second");
+        assert_eq!(run.camera(), "1");
 
         // The PX13's own KEY_CAMERA (the kernel's first, repeated): its
-        // release written back, and no press, since the interface is read.
-        let mut keys = ends.get_mut("input/event5").unwrap().pop_front().unwrap();
+        // release written back.
+        let mut keys = run.end("input/event5");
         keys.write_all(&[key(KEY_CAMERA, 1), key(KEY_CAMERA, 2)].concat()).unwrap();
         let mut back = [0u8; 2 * EVENT];
-        keys.read_exact(&mut back).unwrap();
+        run.read_exact(&mut keys, &mut back);
         assert_eq!((u16::from_ne_bytes([back[18], back[19]]), i32::from_ne_bytes([back[20], back[21], back[22], back[23]])), (KEY_CAMERA, 0));
 
         // The other laptop keyboard's toggle: a press.
-        let mut other = ends.get_mut("input/event3").unwrap().pop_front().unwrap();
-        other.write_all(&key(KEY_CAMERA_ACCESS_TOGGLE, 1)).unwrap();
-        other.write_all(&key(KEY_CAMERA_ACCESS_TOGGLE, 0)).unwrap();
-        assert_eq!(outcome(3), Outcome::Off, "the KEY_CAMERA before it was no press");
+        let mut toggle = run.end("input/event3");
+        toggle.write_all(&key(KEY_CAMERA_ACCESS_TOGGLE, 1)).unwrap();
+        toggle.write_all(&key(KEY_CAMERA_ACCESS_TOGGLE, 0)).unwrap();
+        assert_eq!(run.outcome(3), Outcome::Off, "the KEY_CAMERA before it was no press");
 
         // The ASUS keyboard gone (its interface hangs up) and back: read
         // again, and its press turns the camera back on.
         drop(hid);
-        let mut hid = ends.get_mut("hidraw1").unwrap().pop_front().unwrap();
+        let mut hid = run.end("hidraw1");
         // (A press may come before the service has opened it again: it
         // waits in the node, as the kernel keeps it.)
         hid.write_all(&report).unwrap();
-        assert_eq!(outcome(4), Outcome::On);
-        assert_eq!(camera(), "1");
+        assert_eq!(run.outcome(4), Outcome::On);
+        assert_eq!(run.camera(), "1");
 
-        drop(stop_tx);
-        service.join().unwrap().unwrap();
-        let asked = asked.lock().unwrap();
+        let asked = run.finish();
         assert!(!asked.iter().any(|n| n.ends_with("event30")), "the virtual keyboard is never read: {asked:?}");
+        assert!(!asked.iter().any(|n| n.ends_with("event4")), "a keyboard without the key is never read: {asked:?}");
         assert_eq!(asked.iter().filter(|n| n.ends_with("hidraw1")).count(), 2, "the interface opened again after it went");
+    }
+
+    /// A node that another device takes (the keyboard's interface comes
+    /// back as another USB device under the same name before the service
+    /// saw the old one hang up) is opened again as the new device: its
+    /// first report is a press, though the old one's last said the same.
+    #[test]
+    fn a_node_another_device_takes_is_opened_again() {
+        let scratch = test_dir::new("camera-key-node-");
+        machine(scratch.path());
+        let mut run = Running::start(scratch.path(), &["input/event5", "input/event3", "hidraw1", "hidraw1"]);
+        let report = [0x5a, 0x85, 0x10, 0, 0, 0];
+
+        let mut old = run.end("hidraw1");
+        old.write_all(&report).unwrap();
+        assert_eq!(run.outcome(1), Outcome::Off);
+
+        // `hidraw1` is another USB device now; a node's coming wakes the service.
+        asus_interface(scratch.path(), "devices/pci0000:00/usb3/3-4");
+        let mut new = run.end("hidraw1");
+        w(scratch.path(), "dev/hidraw7", b"");
+        new.write_all(&report).unwrap();
+        assert_eq!(run.outcome(2), Outcome::On, "the first report of the device that took the node");
+
+        let asked = run.finish();
+        assert_eq!(asked.iter().filter(|n| n.ends_with("hidraw1")).count(), 2, "{asked:?}");
+        drop((old, new));
     }
 }

@@ -68,9 +68,18 @@ const CAMERA_PROGRAM_PATH: &str = "usr/local/libexec/olo/olo-camera-key";
 const CAMERA_UNIT_PATH: &str = "etc/systemd/system/olo-camera.service";
 /// What an earlier build of the camera key installed: a unit the session
 /// started through a polkit rule, and the ASUS interface given to the
-/// session. Removed: only the service switches the cameras now.
-const CAMERA_BEFORE: [&str; 4] =
-    ["usr/local/libexec/olo/olo-camera-switch", "etc/systemd/system/olo-camera@.service", "etc/polkit-1/rules.d/49-olo-camera.rules", "etc/udev/rules.d/72-olo-asus-keys.rules"];
+/// session. Removed: only the service switches the cameras now. Each is
+/// removed only where it holds the words Olo's own file had (a file of
+/// someone else's at the same path stays).
+const CAMERA_BEFORE: [(&str, &[u8]); 4] = [
+    ("usr/local/libexec/olo/olo-camera-switch", b"usage: olo-camera-switch off|on"),
+    ("etc/systemd/system/olo-camera@.service", b"# Olo: the computer's own cameras off or on for every program"),
+    ("etc/polkit-1/rules.d/49-olo-camera.rules", b"// Olo: the person at the computer (a local, active session) may start"),
+    ("etc/udev/rules.d/72-olo-asus-keys.rules", b"# Olo: an ASUS laptop keyboard's ASUS interface"),
+];
+/// What the service's program says of itself (its usage), which a program
+/// of another name or another build of Olo's doesn't.
+const CAMERA_PROGRAM_SAYS: &[u8] = b"usage: olo-camera-key (run by olo-camera.service)";
 const PRESENCE_RULE_PATH: &str = "etc/udev/rules.d/73-olo-presence.rules";
 /// Where the login screen's entry goes (tools/install-session.sh): where
 /// GDM and SDDM always look, or on an atomic system (its /usr read-only)
@@ -5574,6 +5583,23 @@ fn power_now(roots: &Roots, r: &mut Report) {
     });
 }
 
+/// Whether the file at `path` is a regular file (not a link) holding
+/// `says`: a file of Olo's, which Doctor may remove.
+fn olo_made(path: &Path, says: &[u8]) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
+    meta.is_file() && meta.len() <= 64 << 20 && std::fs::read(path).is_ok_and(|b| b.windows(says.len()).any(|w| w == says))
+}
+
+/// Whether `path` is the camera service's program as Olo builds it, which
+/// root will run: a program (an ELF file, executable) that nobody but its
+/// owner can change, saying what Olo's says of itself.
+fn camera_program_ok(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    let mode = meta.permissions().mode();
+    meta.is_file() && mode & 0o100 != 0 && mode & 0o022 == 0 && meta.len() <= 256 << 20 && std::fs::read(path).is_ok_and(|b| b.starts_with(b"\x7fELF") && b.windows(CAMERA_PROGRAM_SAYS.len()).any(|w| w == CAMERA_PROGRAM_SAYS))
+}
+
 /// Whether an input device in `/proc/bus/input/devices`' text has one of
 /// `keys` (evdev codes), by its `B: KEY=` bits (64-bit words in hex,
 /// the lowest written last).
@@ -5607,14 +5633,19 @@ fn camera_key(roots: &Roots, r: &mut Report) {
     if olo_system::camera::built_in(&fs.join("sys"), &fs.join("run/olo-camera")).map_or(true, |c| c.is_empty()) || !read(&fs.join("proc/bus/input/devices")).is_some_and(|d| camera_key_handled(&d)) {
         return;
     }
+    // (What root will run is checked before it's offered.)
     let from = roots.bin.join(CAMERA_PROGRAM);
-    if !from.is_file() {
+    if !camera_program_ok(&from) {
         return;
     }
     let program_current = same_contents(&from, &fs.join(CAMERA_PROGRAM_PATH));
     let unit = std::fs::read_to_string(fs.join(CAMERA_UNIT_PATH)).ok();
+    // (A unit of someone else's at that path isn't written over.)
+    if unit.as_deref().is_some_and(|u| !u.starts_with("# Olo:")) {
+        return;
+    }
     let running = (roots.units)(olo_system::camera::SERVICE).is_ok_and(|s| s.active);
-    let before: Vec<&str> = CAMERA_BEFORE.into_iter().filter(|p| fs.join(p).exists()).collect();
+    let before: Vec<&str> = CAMERA_BEFORE.into_iter().filter(|(p, says)| olo_made(&fs.join(p), says)).map(|(p, _)| p).collect();
     if program_current && unit.as_deref() == Some(CAMERA_UNIT) && running && before.is_empty() {
         r.fine.push(Fine { title: "The camera key can turn the camera off".into(), detail: "Olo's camera service runs (olo-camera.service). Only a press of the key turns the camera back on.".into() });
         return;
@@ -9252,8 +9283,25 @@ WantedBy=multi-user.target
         w("sys/bus/usb/devices/1-1/authorized", "1\n");
         w("sys/bus/usb/devices/1-1/product", "ASUS FHD webcam\n");
         w("sys/bus/usb/devices/1-1/1-1:1.0/bInterfaceClass", "0e\n");
-        std::fs::write(roots.bin.join(CAMERA_PROGRAM), "the service").unwrap();
+        // A program that isn't the service's (another name inside, or one
+        // anyone could change) isn't offered for root to run.
+        let program = roots.bin.join(CAMERA_PROGRAM);
+        let write_program = |bytes: &[u8], mode: u32| {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = std::fs::remove_file(&program);
+            std::fs::write(&program, bytes).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let service = [&b"\x7fELF"[..], CAMERA_PROGRAM_SAYS].concat();
+        let px13_keys = "B: KEY=733eff 0 20000 483ffff17aff32d bfd4444600000000 1 1b30c730b17cc00 9fa67bfad9715fed 9e168000004400 10000002\n";
+        w("proc/bus/input/devices", &format!("I: Bus=0003 Vendor=0b05 Product=19b6 Version=0110\nN: Name=\"ASUSTeK Computer Inc. N-KEY Device\"\n{px13_keys}"));
+        for (bytes, mode) in [(&b"the service"[..], 0o755), (&service[..], 0o777), (&service[..], 0o644), (&b"#!/bin/sh\n"[..], 0o755)] {
+            write_program(bytes, mode);
+            assert!(ours(&scan(&roots)).is_none(), "{bytes:?} at {mode:o}");
+        }
+        write_program(&service, 0o755);
         // A camera, but no key for it: nothing said.
+        w("proc/bus/input/devices", "");
         assert!(ours(&scan(&roots)).is_none());
         // KEY_CAMERA on a keyboard that isn't an ASUS laptop's own: Olo
         // does nothing with it, so nothing said either.
@@ -9262,7 +9310,6 @@ WantedBy=multi-user.target
         // Its toggle (KEY_CAMERA_ACCESS_TOGGLE, 589), on any keyboard.
         w("proc/bus/input/devices", "I: Bus=0003 Vendor=17ef Product=6047 Version=0111\nN: Name=\"Lenovo Keyboard\"\nB: KEY=2000 0 0 0 0 0 0 0 0 0\n");
         assert!(ours(&scan(&roots)).is_some(), "a keyboard with the toggle is offered the service");
-        let px13_keys = "B: KEY=733eff 0 20000 483ffff17aff32d bfd4444600000000 1 1b30c730b17cc00 9fa67bfad9715fed 9e168000004400 10000002\n";
         w("proc/bus/input/devices", &format!("I: Bus=0003 Vendor=0b05 Product=19b6 Version=0110\nN: Name=\"ASUSTeK Computer Inc. N-KEY Device\"\n{px13_keys}"));
         let f = ours(&scan(&roots)).expect("offered");
         assert_eq!(f.title, "The camera key can't turn the camera off");
@@ -9271,21 +9318,34 @@ WantedBy=multi-user.target
         assert!(steps.iter().any(|s| matches!(s, Step::Unit { name, action: UnitAction::Enable } if name == "olo-camera.service")));
         assert!(!steps.iter().any(|s| matches!(s, Step::WriteFile { path, .. } if path.starts_with("/etc/polkit-1"))), "no rule lets a session ask for the cameras");
 
-        // An earlier build's helper, rule and keyboard rule: removed.
-        for p in CAMERA_BEFORE {
-            w(p, "before");
+        // Files of someone else's at the earlier build's paths: left where
+        // they are, and not offered to be removed.
+        for (p, _) in CAMERA_BEFORE {
+            w(p, "someone else's");
         }
-        w(CAMERA_PROGRAM_PATH, "the service");
+        let f = ours(&scan(&roots)).expect("still offered");
+        assert!(!f.fix.as_ref().unwrap().steps.iter().any(|s| matches!(s, Step::RemoveFile { .. })), "only Olo's own files are removed");
+        // An earlier build's helper, rule and keyboard rule: removed.
+        for (p, says) in CAMERA_BEFORE {
+            w(p, &String::from_utf8_lossy(says));
+        }
+        w("usr/local/libexec/olo/olo-camera-switch", "usage: olo-camera-switch off|on");
+        std::fs::create_dir_all(fs.join(CAMERA_PROGRAM_PATH).parent().unwrap()).unwrap();
+        std::fs::copy(&program, fs.join(CAMERA_PROGRAM_PATH)).unwrap();
         w(CAMERA_UNIT_PATH, CAMERA_UNIT);
         let f = ours(&scan(&roots)).expect("the earlier build's files to remove");
         assert_eq!(f.title, "Olo's camera key service is out of date");
         let steps = &f.fix.as_ref().unwrap().steps;
-        for p in CAMERA_BEFORE {
+        for (p, _) in CAMERA_BEFORE {
             assert!(steps.iter().any(|s| matches!(s, Step::RemoveFile { path } if path == &Path::new("/").join(p))), "{p} removed");
         }
-        for p in CAMERA_BEFORE {
+        for (p, _) in CAMERA_BEFORE {
             std::fs::remove_file(fs.join(p)).unwrap();
         }
+        // A unit of someone else's where the service's goes isn't written over.
+        w(CAMERA_UNIT_PATH, "[Unit]\nDescription=another\n");
+        assert!(ours(&scan(&roots)).is_none());
+        w(CAMERA_UNIT_PATH, CAMERA_UNIT);
         // Installed and current, but not running: offered again; fine once
         // it runs.
         assert!(ours(&scan(&roots)).is_some());

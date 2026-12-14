@@ -14055,7 +14055,10 @@ program can, not even by sending the key, so the switching is done by
 a root service that reads the key from the hardware, never by
 app_server. `olo-camera.service` runs `olo-camera-key` as root (Olo
 Doctor installs both, "camera-key", where there's a built-in camera and
-a camera key the service acts on). It reads KEY_CAMERA_ACCESS_TOGGLE
+a camera key the service acts on; it offers only a program that is an
+executable ELF file nobody but its owner can change and that says what
+the service says, and it removes an earlier build's files only where they
+hold the words Olo's own had). It reads KEY_CAMERA_ACCESS_TOGGLE
 (589) from every keyboard's input device that has it, and an ASUS
 laptop's own keyboard as below. It never reads a virtual device (one
 under `/sys/devices/virtual`: uinput, uhid), which only root can make.
@@ -14077,12 +14080,21 @@ first 30 times a second until F12, the only other key of ASUS's page,
 comes (a PX13, 2026-12-12: three presses, one KEY_CAMERA, 568
 repeats). So the service reads that interface's hidraw node (root's;
 found by its report descriptor on the same USB device, vendor 0b05)
-and takes each `5a 85` report as a press, and writes KEY_CAMERA's
-release to the keyboard's input device, which stops the repeating.
-hidraw takes no input from a program: what's written to it goes to the
-keyboard. Without the interface, KEY_CAMERA's first press is the press.
+and takes a `5a 85 XX` report as a press where XX is `10` or `01` and
+isn't the state of the report before it on that device. A short report,
+another state or a repeat is no press. It writes KEY_CAMERA's release to
+the keyboard's input device, which stops the repeating. That KEY_CAMERA is
+never a press: only the interface says the key was pressed, and an event
+that came as the service's own release (value 0) is nothing. hidraw takes
+no input from a program: what's written to it goes to the keyboard.
 Without the service, nothing lets KEY_CAMERA go, and the kernel repeats
 it until F12 comes, as it does without Olo.
+
+A device that hangs up gives no press: what was read from it in the same
+read is dropped, and a keyboard that comes back is read again, its state
+forgotten. A node that another device takes (the sysfs folder behind it
+changed) is closed and opened again as the new device, so reports queued
+for the old one never count for it.
 
 Presses are taken one at a time, each finished before the next, so two
 quick presses switch twice (`camera::press`). A press turns every
@@ -14092,10 +14104,18 @@ what the kernel says. A camera going off is first marked in
 `/run/olo-camera/marks` with its USB identity (vendor, product,
 release, serial), since the kernel takes its interfaces away, and a
 camera whose identity can't be read isn't turned off, since nothing
-could confirm it later. A camera is turned on only where its mark is
+could confirm it later. A mark is written whole (a file of its own,
+synced, then renamed into place), so a reader never sees half of one. A
+camera of the same model with another serial number is another camera:
+it isn't turned on, nor turned off again. (A camera with no serial
+number can't be told from another of its model.) A camera is turned on only where its mark is
 there and the device on its port has the same identity, and its mark
 goes only once the kernel says it's on, so a change that can't be
-confirmed leaves what's needed to finish it at the next press. A marked
+confirmed leaves what's needed to finish it at the next press. Where
+the USB devices, a camera's `authorized`, or a mark (a file that can't be
+read, or lacks its identity or name) can't be read whole, what Olo turned
+off isn't known: the outcome is "unread", nothing is switched and every
+mark stays. A marked
 camera that comes back on by itself (found again on USB after a
 suspend) is turned off again. The marks outlive a restart of the
 service (`RuntimeDirectoryPreserve`); off lasts until the key is pressed
@@ -14106,7 +14126,11 @@ which app_server follows through inotify on a thread asleep in `read`
 still on" or "Camera still off" naming a camera that didn't switch;
 "Camera still off" where a camera couldn't be confirmed to be the same
 device; "Camera not found" naming one that went while off; "Camera key
-failed" where the cameras couldn't be read. app_server takes the key so
+failed" where the cameras couldn't be read. The camera is crossed out
+only for "Camera off", where the service read every camera back as off
+from the kernel; with even one on, one it couldn't confirm or that went,
+or nothing read, the words name the camera and the picture isn't
+crossed out. app_server takes the key so
 no app gets it; without the service it says "Camera still on" (or off)
 and that Olo Doctor sets up the key. A service installed while Olo runs
 is followed from the next press, that press's outcome included. The

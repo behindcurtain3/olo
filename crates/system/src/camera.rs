@@ -62,22 +62,65 @@ fn marks(run: &Path) -> PathBuf {
     run.join("marks")
 }
 
-/// The mark on the camera at `port` ("1-1"), if Olo turned it off: its
-/// identity then, and its name.
-fn mark(run: &Path, port: &str) -> Option<(String, String)> {
-    let text = std::fs::read_to_string(marks(run).join(port)).ok()?;
-    let mut lines = text.lines();
-    Some((lines.next()?.to_owned(), lines.next().unwrap_or(port).to_owned()))
+/// A camera Olo turned off: the port it was on, its identity then, and
+/// its name.
+struct Mark {
+    port: String,
+    id: String,
+    name: String,
+}
+
+/// Writes the mark for the camera at `port` whole or not at all (a file of
+/// its own, renamed into place), and on disk before the camera goes off.
+fn write_mark(run: &Path, port: &str, id: &str, name: &str) -> io::Result<()> {
+    use std::io::Write as _;
+    let dir = marks(run);
+    std::fs::create_dir_all(&dir)?;
+    let part = dir.join(format!(".{port}.part"));
+    let mut file = std::fs::File::create(&part)?;
+    file.write_all(format!("{id}\n{}\n", name.replace('\n', " ")).as_bytes())?;
+    file.sync_all()?;
+    std::fs::rename(&part, dir.join(port))
+}
+
+/// The marks in `run`, all of them or an error: a folder, a file or a
+/// line that can't be read whole means what Olo turned off isn't known,
+/// and nothing is switched on that. None marked where there's no folder.
+fn read_marks(run: &Path) -> io::Result<Vec<Mark>> {
+    let dir = match std::fs::read_dir(marks(run)) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut all = Vec::new();
+    for e in dir {
+        let e = e?;
+        let port = e.file_name().to_string_lossy().into_owned();
+        // (A mark being written: its own file, until it's renamed.)
+        if port.starts_with('.') {
+            continue;
+        }
+        let text = std::fs::read_to_string(e.path())?;
+        let mut lines = text.lines();
+        let incomplete = || io::Error::new(io::ErrorKind::InvalidData, format!("the mark of {port} is incomplete"));
+        let id = lines.next().filter(|l| !l.is_empty()).ok_or_else(incomplete)?.to_owned();
+        let name = lines.next().filter(|l| !l.is_empty()).ok_or_else(incomplete)?.to_owned();
+        all.push(Mark { port, id, name });
+    }
+    all.sort_by(|a, b| a.port.cmp(&b.port));
+    Ok(all)
 }
 
 /// The built-in cameras under `sys` (`/sys`, or a test's tree): USB
 /// devices on fixed ports with a video interface, and those Olo turned
 /// off (`run`'s marks), whose interfaces the kernel took away. Err where
-/// the USB devices can't be read; none where there are none.
+/// the USB devices, or what the kernel says of a camera's state, can't be
+/// read; none where there are none.
 pub fn built_in(sys: &Path, run: &Path) -> io::Result<Vec<Camera>> {
     let dir = match std::fs::read_dir(sys.join("bus/usb/devices")) {
         Ok(dir) => dir,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        // (No USB at all with cameras marked off isn't "none": it isn't known.)
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !marks(run).is_dir() => return Ok(Vec::new()),
         Err(e) => return Err(e),
     };
     let mut cameras = Vec::new();
@@ -93,8 +136,17 @@ pub fn built_in(sys: &Path, run: &Path) -> io::Result<Vec<Camera>> {
             continue;
         }
         let video = std::fs::read_dir(&dir)?.flatten().any(|i| i.file_name().to_string_lossy().contains(':') && read(&i.path().join("bInterfaceClass")).as_deref() == Some("0e"));
-        let on = read(&dir.join("authorized")).as_deref() != Some("0");
-        if video || !on && mark(run, &port).is_some() {
+        let marked = marks(run).join(&port).exists();
+        if !video && !marked {
+            continue;
+        }
+        // (Not read: not known to be on.)
+        let on = match read(&dir.join("authorized")).as_deref() {
+            Some("0") => false,
+            Some(_) => true,
+            None => return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{port}: authorized can't be read"))),
+        };
+        if video || !on {
             cameras.push(Camera { name: read(&dir.join("product")).unwrap_or_else(|| port.clone()), dir, on });
         }
     }
@@ -224,7 +276,6 @@ fn port(dir: &Path) -> String {
 }
 
 fn turn_off(sys: &Path, run: &Path, cameras: &[Camera]) -> Outcome {
-    let _ = std::fs::create_dir_all(marks(run));
     for c in cameras.iter().filter(|c| c.on) {
         let port = port(&c.dir);
         let file = marks(run).join(&port);
@@ -232,7 +283,8 @@ fn turn_off(sys: &Path, run: &Path, cameras: &[Camera]) -> Outcome {
         // mark is how it's known and turned on again. A camera that can't
         // be told apart isn't turned off: nothing could turn it on.)
         let Some(id) = identity(&c.dir) else { continue };
-        if std::fs::write(&file, format!("{id}\n{}\n", c.name)).is_err() {
+        if write_mark(run, &port, &id, &c.name).is_err() {
+            let _ = std::fs::remove_file(marks(run).join(format!(".{port}.part")));
             continue;
         }
         if authorize(&c.dir, false).is_err() && read(&c.dir.join("authorized")).as_deref() != Some("0") {
@@ -249,22 +301,14 @@ fn turn_off(sys: &Path, run: &Path, cameras: &[Camera]) -> Outcome {
 
 fn turn_on(sys: &Path, run: &Path, cameras: &[Camera]) -> Outcome {
     let devices = sys.join("bus/usb/devices");
-    let mut marked: Vec<(String, String, String)> = std::fs::read_dir(marks(run))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let port = e.file_name().to_string_lossy().into_owned();
-            let (id, name) = mark(run, &port)?;
-            Some((port, id, name))
-        })
-        .collect();
-    marked.sort();
+    // (Marks that can't be read whole: not known what's off, so nothing
+    // is switched.)
+    let Ok(marked) = read_marks(run) else { return Outcome::Unread };
     if marked.is_empty() && cameras.is_empty() {
         return Outcome::None;
     }
     let (mut gone, mut unconfirmed, mut still) = (Vec::new(), Vec::new(), Vec::new());
-    for (port, id, name) in &marked {
+    for Mark { port, id, name } in &marked {
         let dir = devices.join(port);
         if !dir.is_dir() {
             // (Its mark stays: should it come back on that port, it's
@@ -310,9 +354,8 @@ fn turn_on(sys: &Path, run: &Path, cameras: &[Camera]) -> Outcome {
 pub fn keep_off(sys: &Path, run: &Path) -> Vec<String> {
     let devices = sys.join("bus/usb/devices");
     let mut again = Vec::new();
-    for e in std::fs::read_dir(marks(run)).into_iter().flatten().flatten() {
-        let port = e.file_name().to_string_lossy().into_owned();
-        let Some((id, name)) = mark(run, &port) else { continue };
+    // (Marks that can't be read whole: nothing is switched.)
+    for Mark { port, id, name } in read_marks(run).unwrap_or_default() {
         let dir = devices.join(&port);
         if read(&dir.join("authorized")).as_deref() == Some("1") && identity(&dir).as_ref() == Some(&id) && authorize(&dir, false).is_ok() {
             again.push(name);
@@ -418,6 +461,14 @@ mod tests {
         std::fs::read_to_string(sys.join("bus/usb/devices").join(port).join("authorized")).unwrap().trim().to_owned()
     }
 
+    /// A file the kernel takes no write to (`authorized` of a device it
+    /// won't switch): it keeps what it says.
+    fn read_only(file: &Path) {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(std::fs::OpenOptions::new().write(true).open(file).is_err(), "a test as root can't make a file the kernel refuses");
+    }
+
     /// As the kernel does when a device goes off: its interfaces go.
     fn interfaces_gone(sys: &Path, port: &str) {
         for e in std::fs::read_dir(sys.join("bus/usb/devices").join(port)).unwrap().flatten() {
@@ -453,9 +504,8 @@ mod tests {
     fn a_camera_that_doesnt_switch_is_named() {
         let root = crate::test_dir::new("camera-stuck-");
         let (sys, run) = px13(root.path());
-        let file = sys.join("bus/usb/devices/1-1/authorized");
-        std::fs::remove_file(&file).unwrap();
-        std::fs::create_dir(&file).unwrap();
+        // (The kernel says on and takes no write.)
+        read_only(&sys.join("bus/usb/devices/1-1/authorized"));
         assert_eq!(press(&sys, &run), Outcome::StillOn(vec!["ASUS FHD webcam".into()]));
         assert!(!run.join("marks/1-1").exists());
 
@@ -463,11 +513,7 @@ mod tests {
         let (sys, run) = px13(root.path());
         assert_eq!(press(&sys, &run), Outcome::Off);
         interfaces_gone(&sys, "1-1");
-        let file = sys.join("bus/usb/devices/1-1/authorized");
-        std::fs::remove_file(&file).unwrap();
-        std::fs::create_dir(&file).unwrap();
-        std::fs::write(file.join("0"), "").unwrap();
-        // (A folder reads as nothing: the kernel didn't say 1.)
+        read_only(&sys.join("bus/usb/devices/1-1/authorized"));
         assert!(matches!(press(&sys, &run), Outcome::StillOff(names) if names == ["ASUS FHD webcam"]));
         assert!(run.join("marks/1-1").exists(), "kept, to finish later");
     }
@@ -502,6 +548,76 @@ mod tests {
         std::fs::write(cam.join("authorized"), "1\n").unwrap();
         assert_eq!(keep_off(&sys, &run), ["ASUS FHD webcam"]);
         assert_eq!(auth(&sys, "1-1"), "0");
+    }
+
+    /// What Olo turned off isn't known where its marks can't be read
+    /// whole (a mark cut short, one that can't be read, a USB folder that
+    /// is gone while marks are kept), or what the kernel says of a camera
+    /// can't be read: the outcome is unread, nothing is switched and the
+    /// marks stay. A mark being written (its own file) is no mark.
+    #[test]
+    fn what_isnt_known_is_left_alone() {
+        let root = crate::test_dir::new("camera-marks-");
+        let (sys, run) = px13(root.path());
+        assert_eq!(press(&sys, &run), Outcome::Off);
+        interfaces_gone(&sys, "1-1");
+        let mark = run.join("marks/1-1");
+        let whole = std::fs::read_to_string(&mark).unwrap();
+        assert_eq!(whole, "3277:0059 0101\nASUS FHD webcam\n", "written whole: identity, then name");
+        assert!(std::fs::read_dir(run.join("marks")).unwrap().flatten().all(|e| e.file_name() == "1-1"), "no half-written file left behind");
+
+        for cut in ["", "3277:0059 0101\n", "\nASUS FHD webcam\n"] {
+            std::fs::write(&mark, cut).unwrap();
+            assert_eq!(press(&sys, &run), Outcome::Unread, "{cut:?}");
+            assert_eq!(auth(&sys, "1-1"), "0");
+            assert_eq!(std::fs::read_to_string(&mark).unwrap(), cut, "the mark stays");
+        }
+        std::fs::remove_file(&mark).unwrap();
+        std::fs::create_dir(&mark).unwrap();
+        assert_eq!(press(&sys, &run), Outcome::Unread, "a mark that can't be read");
+        std::fs::remove_dir(&mark).unwrap();
+
+        // USB gone from sysfs while a camera is marked off: not "none".
+        std::fs::write(&mark, &whole).unwrap();
+        let away = root.path().join("away");
+        std::fs::rename(sys.join("bus/usb/devices"), &away).unwrap();
+        assert_eq!(press(&sys, &run), Outcome::Unread);
+        std::fs::rename(&away, sys.join("bus/usb/devices")).unwrap();
+
+        // A camera whose state the kernel doesn't give isn't taken for on
+        // or off.
+        let file = sys.join("bus/usb/devices/1-1/authorized");
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(press(&sys, &run), Outcome::Unread);
+        std::fs::write(&file, "0\n").unwrap();
+
+        // A mark still being written is nobody's; the whole one is read.
+        std::fs::write(run.join("marks/.5-5.part"), "3277:0059").unwrap();
+        assert_eq!(press(&sys, &run), Outcome::On);
+        assert!(!mark.exists(), "the mark goes once it is on");
+    }
+
+    /// A camera swapped for another of the same model (its serial number
+    /// says so) is not the one Olo turned off: it's left as it is, off or
+    /// on, even where it comes up on the same port.
+    #[test]
+    fn a_replacement_of_the_same_model_is_left_alone() {
+        let root = crate::test_dir::new("camera-replaced-");
+        let (sys, run) = px13(root.path());
+        let cam = sys.join("bus/usb/devices/1-1");
+        std::fs::write(cam.join("serial"), "CAM-A\n").unwrap();
+        assert_eq!(press(&sys, &run), Outcome::Off);
+        interfaces_gone(&sys, "1-1");
+
+        // Still off, but another module's serial: the press names it.
+        std::fs::write(cam.join("serial"), "CAM-B\n").unwrap();
+        assert_eq!(press(&sys, &run), Outcome::Unconfirmed(vec!["ASUS FHD webcam".into()]));
+        assert_eq!(auth(&sys, "1-1"), "0");
+
+        // Plugged in on the port, on by the kernel's default: not turned off.
+        std::fs::write(cam.join("authorized"), "1\n").unwrap();
+        assert!(keep_off(&sys, &run).is_empty());
+        assert_eq!(auth(&sys, "1-1"), "1");
     }
 
     /// USB that can't be read changes nothing and says so, never "on".
