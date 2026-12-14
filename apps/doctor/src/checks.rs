@@ -5653,7 +5653,8 @@ fn camera_key(roots: &Roots, r: &mut Report) {
     let older = unit.is_some() || fs.join(CAMERA_PROGRAM_PATH).is_file() || !before.is_empty();
     let program = PathBuf::from("/").join(CAMERA_PROGRAM_PATH);
     let mut steps = vec![
-        Step::CopyFile { from, to: program.clone(), mode: 0o755 },
+        // (Read once and checked as it's read: root runs what's installed.)
+        Step::InstallProgram { from, to: program.clone(), mode: 0o755, says: String::from_utf8_lossy(CAMERA_PROGRAM_SAYS).into_owned() },
         Step::SelinuxLabels { rules: Vec::new(), restore: vec![program] },
         Step::WriteFile { path: PathBuf::from("/").join(CAMERA_UNIT_PATH), content: CAMERA_UNIT.into(), mode: 0o644 },
     ];
@@ -9314,7 +9315,7 @@ WantedBy=multi-user.target
         let f = ours(&scan(&roots)).expect("offered");
         assert_eq!(f.title, "The camera key can't turn the camera off");
         let steps = &f.fix.as_ref().unwrap().steps;
-        assert!(matches!(&steps[0], Step::CopyFile { to, .. } if to == Path::new("/usr/local/libexec/olo/olo-camera-key")));
+        assert!(matches!(&steps[0], Step::InstallProgram { to, .. } if to == Path::new("/usr/local/libexec/olo/olo-camera-key")));
         assert!(steps.iter().any(|s| matches!(s, Step::Unit { name, action: UnitAction::Enable } if name == "olo-camera.service")));
         assert!(!steps.iter().any(|s| matches!(s, Step::WriteFile { path, .. } if path.starts_with("/etc/polkit-1"))), "no rule lets a session ask for the cameras");
 
