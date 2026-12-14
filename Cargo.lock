@@ -9160,11 +9160,13 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "tar",
  "tempfile",
  "tokio",
  "tokio-tungstenite",
  "tungstenite",
  "uuid",
+ "zstd 0.14.3",
 ]
 
 [[package]]

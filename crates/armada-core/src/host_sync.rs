@@ -740,7 +740,9 @@ impl HostSync {
     }
 
     /// Run `<helper> screen install --tag <spec> --no-chrome --wait-for-network` (never `--under-screens`,
-    /// never `latest`).
+    /// never `latest`). No `--repo`: the helper uses the repository that published the account's
+    /// Olo, else the one that published the screens' Olo already there. For a fork's release,
+    /// that is where its tag is.
     fn run_screens_install(&self, engine: &ArmadaEngine, helper: &Path, target_spec: &str) -> InstallOutcome {
         use std::os::unix::process::CommandExt as _;
         let mut cmd = olo_armada_proto::fds::command(helper);

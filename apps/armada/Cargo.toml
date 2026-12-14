@@ -22,6 +22,9 @@ olo-armadad-carried.workspace = true
 olo-rex-client.workspace = true
 olo-keychain.workspace = true
 olo-screen-pane.workspace = true
+# (The repository that published this computer's Olo, passed to Agent Screens' install:
+# `updates::installed_repo`. A test also reads the keys each key set gives the app's menus.)
+olo-protocol.workspace = true
 olo-crash.workspace = true
 olo-armada-proto.workspace = true
 olo-screen-fill-wire.workspace = true
@@ -64,8 +67,6 @@ olo-net.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-# (A test reads the keys each key set gives the app's menus: `app_keys`, `shortcuts`.)
-olo-protocol.workspace = true
 
 [build-dependencies]
 sha2 = "0.11"

@@ -74,6 +74,10 @@ olo-rex-client.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "time", "io-util", "net"] }
 uuid = { version = "1", features = ["v4"] }
 libc = "0.2"
+# (A release archive of Olo's form, for `tests/screens.rs`'s stand-in
+# for GitHub: the same versions `olo-release` builds already.)
+zstd = "0.14"
+tar = "0.4"
 
 # The helper itself, run against a stand-in for the server: the stand-in
 # is the test program again, so it has a `main` of its own.

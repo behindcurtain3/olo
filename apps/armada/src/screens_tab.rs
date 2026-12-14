@@ -1558,6 +1558,14 @@ impl ArmadaApp {
                         owned_args.push("--tag".into());
                         owned_args.push(tag);
                     }
+                    // (The repository that published this computer's Olo. A host runs the
+                    // daemon and helper this computer gave it, so the tag is usually this
+                    // release's, and a fork's tags exist only in the fork. The host has no
+                    // record of which repository that was.)
+                    if let Some(repo) = olo_protocol::updates::installed_repo() {
+                        owned_args.push("--repo".into());
+                        owned_args.push(repo);
+                    }
                     if is_update {
                         owned_args.push("--no-chrome".into());
                     }

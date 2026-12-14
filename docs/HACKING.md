@@ -7045,8 +7045,10 @@ build's (`upgraded`: app_server reloaded if it's new, the rest nudged,
 the session re-executing if it is). The download is removed once in
 place. A release from before 2026.11.17's next has no `olo-release`:
 its session offers nothing until Setup installs one that has. Installer
-(`apps/installer`), Armada host setup (`apps/armada/src/host_setup.rs`),
-and `crates/rex-link` always use the official repository (`benmyles/olo`).
+(`apps/installer`) and Armada host setup (`apps/armada/src/host_setup.rs`)
+always use the official repository (`benmyles/olo`). Agent Screens'
+install (`olo screen install`, `crates/rex-link`) uses the repository that
+published the account's Olo ("Olo on a host", below).
 Tested: `olo_release`'s `a_release_found_and_installed_as_an_upgrade`,
 `release_summary_reading_and_sanitization`,
 `release_notes_check_validates_summary_and_rejects_bad_notes`,
@@ -28488,7 +28490,17 @@ installed and ready to use").
   A part left out is told to `fetch` as one it has, so it is never asked
   for. 601 MB to download, 1.9 GB on disk, 78 programs. `olo screen
   install` again brings it up to the newest; `remove` takes it off, never
-  from under a screen that runs.
+  from under a screen that runs. The release comes from `--repo
+  OWNER/NAME` where given. Otherwise it comes from the repository that
+  published the account's own Olo (`~/.local/share/olo/release.json`,
+  read by `olo_release::installed_repo`), else from the one that
+  published the Olo already in the prefix, else from `benmyles/olo`. A
+  fork's tags exist only in the fork. Armada passes the repository that
+  published its computer's Olo along with the tag it asks for
+  (`screens_tab.rs`), and a host's daemon, which passes the tag alone,
+  reaches the fork through the prefix's record. Every install used to ask `benmyles/olo`, so Set Up
+  Agent Screens on a fork's release said "GitHub has no such release"
+  (`olo_rex_link_installs_a_forks_release_by_its_tag`).
 - **Its data is found beside it**: `olo_xdg::data_dirs` looks in
   `PREFIX/share/olo` for a program run from `PREFIX/bin` (before, only
   the tree, `~/.local/share/olo` and `/usr/share/olo`: an Olo in any

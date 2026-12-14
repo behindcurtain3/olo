@@ -274,6 +274,123 @@ fn olo_is_not_changed_under_a_running_screen() {
     assert_eq!(host.helper(&["install", "--from", "/nowhere/olo-9-x86_64.tar.zst", "--no-chrome", "--no-emoji-font"]).status.code(), Some(1));
 }
 
+/// A fork's releases exist only in the fork, and Armada installs Agent
+/// Screens by its own release's tag. On a desktop, the installer finds the
+/// fork in the record of the account's Olo. On a host, the first install
+/// is given the fork with `--repo`, and the daemon's later install, by tag
+/// alone, finds it in the record of the screens' Olo. Every install used
+/// to ask `benmyles/olo`, which answered "GitHub has no such release".
+#[ignore = "live: rex-link, a real server and screens"]
+#[test]
+fn olo_rex_link_installs_a_forks_release_by_its_tag() {
+    let desktop = Host::new("fork-desktop");
+    let host = Host::new("fork-host");
+    // Two releases from `dana/olo`, served as GitHub serves them. The
+    // official repository has neither of them, nor anything else.
+    let dl = desktop.dir.join("dl");
+    std::fs::create_dir_all(&dl).unwrap();
+    let releases = [("v2026.12.14.3", "2026.12.14-aaaaaaaa"), ("v2026.12.15", "2026.12.15-bbbbbbbb")];
+    for (_, version) in releases {
+        fork_archive(&dl, version);
+    }
+    let dl_in = dl.clone();
+    let base = serve(move |path, root| {
+        if let Some(name) = path.strip_prefix("/dl/") {
+            return std::fs::read(dl_in.join(name)).ok();
+        }
+        let tag = path.strip_prefix("/repos/dana/olo/releases/tags/")?;
+        let (_, version) = releases.iter().find(|(t, _)| *t == tag)?;
+        let asset = |name: String| {
+            let size = std::fs::metadata(dl_in.join(&name)).unwrap().len();
+            serde_json::json!({ "name": name, "size": size, "browser_download_url": format!("{root}/dl/{name}") })
+        };
+        let archive = format!("olo-{version}-{}.tar.zst", olo_release::arch());
+        let v = serde_json::json!({
+            "tag_name": tag,
+            "name": format!("Olo {version} (dana)"),
+            "body": "A fork's release.",
+            "published_at": "2026-12-14T12:00:00Z",
+            "assets": [asset(archive.clone()), asset(format!("{archive}.sha256"))]
+        });
+        Some(v.to_string().into_bytes())
+    });
+    let install = |on: &Host, args: &[&str]| {
+        let o = on.command(Path::new(HELPER)).args(["screen", "install"]).args(args).args(["--no-chrome", "--no-emoji-font"]).env("OLO_RELEASES", format!("{base}/repos/{{repo}}")).output().unwrap();
+        // (3: put, and this machine lacks what a real screen would need.)
+        assert!(matches!(o.status.code(), Some(0 | 3)), "{:?}: {}\n{}", o.status, out(&o), err(&o));
+        let put = out(&o).lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find(|l| l.get("changed").is_some());
+        put.and_then(|l| l["installed"].as_str().map(str::to_owned))
+    };
+    let record = |on: &Host| -> serde_json::Value { serde_json::from_slice(&std::fs::read(on.prefix().join("share/olo/release.json")).unwrap()).unwrap() };
+
+    // The desktop runs a release from the fork, as `olo-release` recorded it.
+    let olo = desktop.dir.join("home/.local/share/olo");
+    std::fs::create_dir_all(&olo).unwrap();
+    std::fs::write(olo.join("release.json"), r#"{"version":"2026.12.14-aaaaaaaa","tag":"v2026.12.14.3","repo":"dana/olo"}"#).unwrap();
+    assert_eq!(install(&desktop, &["--tag", "v2026.12.14.3"]).as_deref(), Some("2026.12.14-aaaaaaaa"));
+    assert_eq!((record(&desktop)["repo"].as_str(), record(&desktop)["tag"].as_str()), (Some("dana/olo"), Some("v2026.12.14.3")));
+
+    // A host has no Olo installed for the account. The first install is
+    // told the fork, and the next one follows it.
+    assert_eq!(install(&host, &["--tag", "v2026.12.14.3", "--repo", "dana/olo"]).as_deref(), Some("2026.12.14-aaaaaaaa"));
+    assert_eq!(install(&host, &["--tag", "v2026.12.15"]).as_deref(), Some("2026.12.15-bbbbbbbb"));
+    assert_eq!(record(&host)["repo"], "dana/olo");
+}
+
+/// A release archive of Olo's form (`olo/` with `VERSION`, an
+/// `olo-session`, and an `olo-screen` that lists no screens) and its
+/// checksum file, in `dl`.
+fn fork_archive(dl: &Path, version: &str) {
+    let src = dl.join(format!("src-{version}/olo"));
+    std::fs::create_dir_all(src.join("bin")).unwrap();
+    for (name, text) in [("olo-session", "#!/bin/sh\n"), ("olo-screen", "#!/bin/sh\necho '[]'\n")] {
+        std::fs::write(src.join("bin").join(name), text).unwrap();
+        std::fs::set_permissions(src.join("bin").join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::write(src.join("VERSION"), format!("{version}\n")).unwrap();
+    let name = format!("olo-{version}-{}.tar.zst", olo_release::arch());
+    {
+        let zst = zstd::stream::write::Encoder::new(std::fs::File::create(dl.join(&name)).unwrap(), 1).unwrap().auto_finish();
+        let mut tar = tar::Builder::new(zst);
+        tar.append_dir_all("olo", &src).unwrap();
+        tar.finish().unwrap();
+    }
+    let hash = olo_release::sha256_of(&dl.join(&name)).unwrap();
+    std::fs::write(dl.join(format!("{name}.sha256")), format!("{hash}  {name}\n")).unwrap();
+}
+
+/// A stand-in for GitHub on loopback: `answer` is given each request's
+/// path and the server's own address, and its bytes are the 200's body
+/// (None: 404). Its address is returned.
+fn serve(answer: impl Fn(&str, &str) -> Option<Vec<u8>> + Send + 'static) -> String {
+    use std::io::{Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    let root = at.clone();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut req = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                match stream.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => req.extend_from_slice(&buf[..n]),
+                }
+            }
+            let line = String::from_utf8_lossy(&req).lines().next().unwrap_or_default().to_owned();
+            let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            let (status, body) = match answer(&path, &root) {
+                Some(body) => ("200 OK", body),
+                None => ("404 Not Found", b"Not Found".to_vec()),
+            };
+            let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&body);
+        }
+    });
+    at
+}
+
 /// A screen started from a Rex tab is stopped when the tab's program
 /// ends, and not before; one started with `--keep`, or from no Rex tab,
 /// stays until it is stopped.
