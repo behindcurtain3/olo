@@ -4968,6 +4968,12 @@ Pro 14" (M1 Pro, 2021: J314s)". What met an agent working on it:
   stands in for that interface and the keyboard's input device with
   socket pairs and a sysfs tree of its own; a change to how the service
   reads the key is tested there, not on the keyboard.
+- Recorded on the PX13 (2026-12-15, five presses a second or two
+  apart): the interface sent `5a 85 10 00 00 00`, then `01`, `10`,
+  `01`, `10`, one report a press, alternating. The keyboard's input node
+  sent `KEY_CAMERA` (press and release, 80 µs apart) for the first press
+  only and nothing for the other four, so the service takes the interface
+  report as the press and never the input event.
 - `/sys/class/leds/asus::kbd_backlight/brightness_hw_changed` can't be
   read (ENODATA) until the light key has been pressed once since boot.
 - The kernel's ring buffer here fills with overlayfs lines from rootless
