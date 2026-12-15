@@ -4532,8 +4532,11 @@ fn install_olo(
     let here = read_installed_version(prefix);
     if wanted.is_some_and(|r| {
         here.as_ref() == Some(&r.version)
-            && read_installed_tag(prefix).as_ref() == Some(&r.tag)
-            && olo_release::installed_repo_in(prefix).is_some_and(|have| have.eq_ignore_ascii_case(&r.repo))
+            && olo_release::installed_release_in(prefix).is_ok_and(|record| {
+                record.tag.as_ref() == Some(&r.tag)
+                    && record.version.as_ref() == Some(&r.version)
+                    && record.repo.is_some_and(|have| have.eq_ignore_ascii_case(&r.repo))
+            })
     }) {
         return Ok(json!({ "installed": here, "changed": 0, "was": true }));
     }
@@ -4561,7 +4564,13 @@ fn install_olo(
 fn releases_repo(given: Option<String>, prefix: &Path) -> Option<String> {
     let repo = match given {
         Some(given) => Some(olo_release::parse_repo(&given).unwrap_or_else(|e| fail(format_args!("--repo {given}: {e}")))),
-        None => olo_release::installed_repo().or_else(|| olo_release::installed_repo_in(prefix)),
+        None => {
+            let publisher = |dir: &Path| match olo_release::installed_release_in(dir) {
+                Ok(record) => record.repo,
+                Err(_) => fail("Cannot read the installed Olo release.json. Choose a repository with --repo OWNER/NAME."),
+            };
+            publisher(&home().join(".local")).or_else(|| publisher(prefix))
+        }
     };
     repo.filter(|r| !olo_release::is_official_repo(r))
 }
@@ -4578,7 +4587,7 @@ fn install(args: &[String]) -> ! {
         Some(repo) if !repo.starts_with("--") => repo.clone(),
         _ => fail("--repo needs a repository after it (OWNER/NAME)"),
     });
-    let repo = releases_repo(given_repo, &prefix);
+    let repo = if ask.from.is_some() && given_repo.is_none() { None } else { releases_repo(given_repo, &prefix) };
     let mut told = Told { doing: "", last: None };
     if ask.from.is_none() && args.iter().any(|a| a == "--wait-for-network") {
         olo_release::wait_for_network();

@@ -358,6 +358,12 @@ fn activity_line(item: &ActivityItem, wording: &olo_armada_proto::activity::Acti
             let line = tr!("Agent Screens will update to {} when the running screens stop.", release_name(target));
             if screens.is_empty() { line } else { tr!("{} · {}", line, screens.join(", ")) }
         }
+        W::HostFailed { target, reason } if reason == olo_armada_proto::release::SCREENS_MISSING => {
+            tr!("Agent Screens is missing after the update to {}. Choose Set Up Agent Screens in Olo Agent Armada.", release_name(target))
+        }
+        W::HostFailed { target, reason } if reason == olo_armada_proto::release::SCREENS_NEWER => {
+            tr!("Agent Screens is newer than {}. Keep the installed release.", release_name(target))
+        }
         W::HostFailed { target, reason } => tr!("Agent Screens could not update to {} ({}). Press Update in Olo Agent Armada to try again.", release_name(target), words::of_said(reason)),
         W::CodexMenu { outcome } => codex_menu(Some(outcome), &item.line)?.to_owned(),
         W::Settings { whose, clauses, unread } => {
@@ -1858,6 +1864,10 @@ mod tests {
         let agent = || "studio".to_owned();
         let settings = |keys: &[&str]| W::ChangedSettings { handle: agent(), settings: keys.iter().map(|k| k.to_string()).collect() };
         let mut cases = vec![
+            (
+                "Agent Screens is missing after the update to v2026.12.10. Choose Set Up Agent Screens in Olo Agent Armada.",
+                W::HostFailed { target: "v2026.12.10".into(), reason: "the helper ended without leaving Agent Screens in place (no bin/olo-screen)".into() },
+            ),
             ("dana pressed “Send” on the pin “Notes”", W::Pressed { action: "Send".into(), title: "Notes".into() }),
             ("dana gave studio its own command: check", W::Command { handle: agent(), text: "check".into() }),
             ("dana sent studio a message", W::Message { handle: agent(), text: String::new() }),

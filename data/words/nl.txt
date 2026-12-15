@@ -28391,6 +28391,12 @@ Agentschermen wordt bijgewerkt naar {} zodra de actieve schermen zijn gestopt.
 Agent Screens could not update to {} ({}). Press Update in Olo Agent Armada to try again.
 Agentschermen kon niet worden bijgewerkt naar {} ({}). Druk in Olo Agent Armada op ‘Bijwerken’ om het opnieuw te proberen.
 
+Agent Screens is missing after the update to {}. Choose Set Up Agent Screens in Olo Agent Armada.
+Na de update naar {} ontbreekt Agentschermen. Kies ‘Agentschermen instellen’ in Olo Agent Armada.
+
+Agent Screens is newer than {}. Keep the installed release.
+Agentschermen is nieuwer dan {}. Behoud de geïnstalleerde versie.
+
 this release
 deze versie
 

@@ -59,21 +59,85 @@ fn inspect_program(program: &Path) -> ToolCaps {
 
 /// Installed `(tag, version)` metadata under `prefix/share/olo` (`release.json` + `version`).
 pub fn installed_tag_and_version(prefix: &Path) -> (Option<String>, Option<String>) {
-    let (tag, version, _) = installed_release(prefix);
-    (tag, version)
+    let release = installed_release(prefix);
+    (release.tag, release.version)
 }
 
-/// Installed `(tag, version, repo)` under `prefix/share/olo` (`release.json` + `version`):
-/// `repo` is the repository the record says published the release, None where it names none.
-fn installed_release(prefix: &Path) -> (Option<String>, Option<String>, Option<String>) {
+/// Keep any usable version for the downgrade check, even when the two
+/// files disagree. Only an intact record can confirm a new installation.
+#[derive(Default)]
+pub(crate) struct InstalledRelease {
+    pub tag: Option<String>,
+    pub version: Option<String>,
+    pub repo: Option<String>,
+    pub problem: Option<&'static str>,
+}
+
+fn metadata_file(path: &Path, limit: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::{ErrorKind, Read};
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let file = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW).open(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        opened => opened?,
+    };
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.len() > limit {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    Ok(Some(bytes))
+}
+
+fn installed_release(prefix: &Path) -> InstalledRelease {
+    let mut release = InstalledRelease::default();
     if !prefix.join("bin/olo-screen").is_file() {
-        return (None, None, None);
+        return release;
     }
     let share = prefix.join("share/olo");
-    let file_version = std::fs::read_to_string(share.join("version")).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-    let record: Option<serde_json::Value> = std::fs::read(share.join("release.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
-    let field = |name: &str| record.as_ref().and_then(|v| v[name].as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-    (field("tag"), file_version.or(field("version")), field("repo"))
+    let clean = |s: &str| (!s.trim().is_empty() && !s.trim().contains(char::is_control)).then(|| s.trim().to_owned());
+    match metadata_file(&share.join("version"), 1024) {
+        Ok(None) => {}
+        other => {
+            release.version = other.ok().flatten().and_then(|bytes| clean(std::str::from_utf8(&bytes).ok()?));
+            if release.version.is_none() {
+                release.problem = Some("cannot read the Agent Screens version");
+            }
+        }
+    }
+    let invalid = "cannot read the Agent Screens release.json";
+    let record = match metadata_file(&share.join("release.json"), 64 * 1024) {
+        Ok(None) => return release,
+        other => other.ok().flatten().and_then(|bytes| serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&bytes).ok()),
+    };
+    let Some(record) = record else {
+        release.problem = Some(invalid);
+        return release;
+    };
+    let mut field = |key: &str| {
+        let value = record.get(key)?;
+        if value.is_null() {
+            return None;
+        }
+        let text = value.as_str().and_then(clean);
+        if text.is_none() {
+            release.problem = Some(invalid);
+        }
+        text
+    };
+    release.tag = field("tag");
+    release.repo = field("repo");
+    if let Some(version) = field("version") {
+        if release.version.as_ref().is_some_and(|v| *v != version) {
+            release.problem = Some("the Agent Screens versions disagree in version and release.json");
+        } else {
+            release.version = Some(version);
+        }
+    }
+    release
 }
 
 /// Human-readable installed release name under `prefix` (`v2026.12.07`, never a raw commit hash).
@@ -291,9 +355,7 @@ impl ScreenManager {
         self.program().is_file()
     }
 
-    /// Installed `(tag, version, repo)` under [`Self::prefix`]: `repo` is the repository that
-    /// published it, as its record says (None for a record from before Olo recorded one).
-    pub fn installed_meta(&self) -> (Option<String>, Option<String>, Option<String>) {
+    pub(crate) fn installed_meta(&self) -> InstalledRelease {
         installed_release(&self.prefix)
     }
 

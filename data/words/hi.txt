@@ -28394,6 +28394,12 @@ Agent Screens will update to {} when the running screens stop.
 Agent Screens could not update to {} ({}). Press Update in Olo Agent Armada to try again.
 एजेंट स्क्रीन को {} पर अपडेट नहीं किया जा सका ({})। फिर से कोशिश करने के लिए Olo Agent Armada में “अपडेट” दबाएँ।
 
+Agent Screens is missing after the update to {}. Choose Set Up Agent Screens in Olo Agent Armada.
+{} पर अपडेट के बाद एजेंट स्क्रीन नहीं मिली। Olo Agent Armada में “एजेंट स्क्रीन सेट अप करें” चुनें।
+
+Agent Screens is newer than {}. Keep the installed release.
+एजेंट स्क्रीन का संस्करण {} से नया है। इंस्टॉल किया गया संस्करण रखें।
+
 this release
 इस संस्करण
 

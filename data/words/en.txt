@@ -9374,6 +9374,8 @@ Host updated to {} · {}
 Connect to the host once with Olo Agent Armada to update Agent Screens to {}.
 Agent Screens will update to {} when the running screens stop.
 Agent Screens could not update to {} ({}). Press Update in Olo Agent Armada to try again.
+Agent Screens is missing after the update to {}. Choose Set Up Agent Screens in Olo Agent Armada.
+Agent Screens is newer than {}. Keep the installed release.
 this release
 {} started · {}
 Olo settings before an import ({})

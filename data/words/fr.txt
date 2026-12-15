@@ -28395,6 +28395,12 @@ Les Écrans d’agents passeront à {} dès que les écrans en cours d’utilisa
 Agent Screens could not update to {} ({}). Press Update in Olo Agent Armada to try again.
 Impossible de mettre à jour les Écrans d’agents vers {} ({}). Cliquez sur « Mettre à jour » dans Olo Agent Armada pour réessayer.
 
+Agent Screens is missing after the update to {}. Choose Set Up Agent Screens in Olo Agent Armada.
+Les écrans d’agents sont introuvables après la mise à jour vers {}. Choisissez « Configurer les écrans d’agents » dans Olo Agent Armada.
+
+Agent Screens is newer than {}. Keep the installed release.
+La version des écrans d’agents est plus récente que {}. Conservez la version installée.
+
 this release
 cette version
 

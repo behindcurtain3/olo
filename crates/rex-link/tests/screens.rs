@@ -329,7 +329,16 @@ fn olo_rex_link_installs_again_from_another_repository_and_follows_it() {
     assert_eq!((record()["repo"].as_str(), record()["tag"].as_str()), (Some("dana/olo"), Some("v2026.12.14")));
     let again = install_from(&host, &github, &["--tag", "v2026.12.14", "--repo", "dana/olo"]);
     assert_eq!((again["was"].as_bool(), again["changed"].as_u64()), (Some(true), Some(0)), "the same release from the same repository was put again: {again}");
-    // (GitHub ignores case in an owner and a name: the same repository.)
+    // If the installer stopped between the version file and the record,
+    // a retry must repair the record even when the tag and publisher match.
+    let mut stale = record();
+    stale["version"] = "2026.12.14-aaaaaaaa".into();
+    std::fs::write(host.prefix().join("share/olo/release.json"), stale.to_string()).unwrap();
+    let repaired = install_from(&host, &github, &["--tag", "v2026.12.14", "--repo", "dana/olo"]);
+    assert!(repaired.get("was").is_none(), "{repaired}");
+    assert_eq!(record()["version"], "2026.12.14-cccccccc");
+
+    // GitHub ignores case in both parts of the name.
     let cased = install_from(&host, &github, &["--tag", "v2026.12.14", "--repo", "Dana/OLO"]);
     assert_eq!(cased["was"].as_bool(), Some(true), "the repository spelled in other case was taken for another: {cased}");
     assert_eq!(install_from(&host, &github, &["--tag", "v2026.12.15"])["installed"], "2026.12.15-dddddddd");
@@ -347,6 +356,27 @@ fn olo_rex_link_installs_again_from_another_repository_and_follows_it() {
     assert_eq!(bare.status.code(), Some(1), "a bare --repo wasn't refused: {}\n{}", out(&bare), err(&bare));
     assert!(err(&bare).contains("--repo"), "{}", err(&bare));
     assert_eq!((record()["repo"].as_str(), record()["tag"].as_str()), (Some("dana/olo"), Some("v2026.12.15")));
+}
+
+#[test]
+fn an_unreadable_publisher_does_not_send_the_request_to_another_repository() {
+    let host = Host::new("damaged-record");
+    let github = FakeGitHub::serving(&host.dir.join("dl"), &[("benmyles/olo", "v2026.12.14", "2026.12.14-cccccccc")]);
+    host.with_accounts_olo_from("benmyles/olo");
+    let path = host.dir.join("home/.local/share/olo/release.json");
+    // A complete JSON object in the first 64 KiB must not hide the tail.
+    let mut text = std::fs::read(&path).unwrap();
+    text.resize(64 * 1024, b' ');
+    text.push(b'!');
+    std::fs::write(&path, text).unwrap();
+    let refused = install_output(&host, &github, &["--tag", "v2026.12.14"]);
+    assert_eq!(refused.status.code(), Some(1), "{}", out(&refused));
+    assert!(err(&refused).contains("--repo"), "{}", err(&refused));
+    assert!(!host.prefix().join("bin/olo-screen").exists());
+
+    // A legacy install with no recorded publisher still uses the official release.
+    std::fs::write(path, r#"{"version":"2026.12.07-aaaaaaaa"}"#).unwrap();
+    assert_eq!(install_from(&host, &github, &["--tag", "v2026.12.14"])["installed"], "2026.12.14-cccccccc");
 }
 
 /// How long one `olo screen install` of these tests may take before the
@@ -485,7 +515,7 @@ const MOST_REQUEST_HEAD: usize = 16 * 1024;
 struct FakeGitHub {
     /// Where it listens: `http://127.0.0.1:PORT`.
     at: String,
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    stop: Option<std::os::unix::net::UnixStream>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -493,7 +523,7 @@ impl FakeGitHub {
     /// Serving `releases`, their archives made in `dl`.
     fn serving(dl: &Path, releases: &[(&str, &str, &str)]) -> FakeGitHub {
         use std::io::Write as _;
-        use std::sync::atomic::Ordering;
+        use std::os::fd::AsRawFd as _;
         std::fs::create_dir_all(dl).unwrap();
         let releases: Vec<(String, String, String)> = releases.iter().map(|&(r, t, v)| (r.to_owned(), t.to_owned(), v.to_owned())).collect();
         let archive_of = |version: &str| format!("olo-{version}-{}.tar.zst", olo_release::arch());
@@ -509,8 +539,9 @@ impl FakeGitHub {
         }
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let at = format!("http://{}", listener.local_addr().unwrap());
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let (root, stopping) = (at.clone(), stop.clone());
+        let (stop, stopping) = std::os::unix::net::UnixStream::pair().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let root = at.clone();
         let answer = move |path: &str| -> Option<Vec<u8>> {
             if let Some(name) = path.strip_prefix("/dl/") {
                 return files.get(name).cloned();
@@ -529,11 +560,23 @@ impl FakeGitHub {
             Some(v.to_string().into_bytes())
         };
         let thread = std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                if stopping.load(Ordering::Acquire) {
+            // Closing the local socket wakes poll even when the TCP
+            // listener cannot accept another connection.
+            let mut fds = [stopping.as_raw_fd(), listener.as_raw_fd()].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+            loop {
+                // SAFETY: both sockets stay open while poll writes revents.
+                let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, -1) };
+                if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                if n < 0 || fds[0].revents != 0 || fds[1].revents & libc::POLLIN == 0 {
                     break;
                 }
-                let Ok(mut stream) = stream else { continue };
+                let mut stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                    Err(_) => break,
+                };
                 // (A request not whole in time, or whose connection can't be
                 // given its timeouts, is dropped unanswered.)
                 let Some(path) = request_path(&mut stream) else { continue };
@@ -545,7 +588,7 @@ impl FakeGitHub {
                 let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&body));
             }
         });
-        FakeGitHub { at, stop, thread: Some(thread) }
+        FakeGitHub { at, stop: Some(stop), thread: Some(thread) }
     }
 
     /// `OLO_RELEASES` for a helper that asks it.
@@ -580,9 +623,7 @@ fn request_path(stream: &mut std::net::TcpStream) -> Option<String> {
 
 impl Drop for FakeGitHub {
     fn drop(&mut self) {
-        self.stop.store(true, std::sync::atomic::Ordering::Release);
-        // (A connection of its own wakes the listener, which then sees it is to stop.)
-        let _ = std::net::TcpStream::connect(self.at.trim_start_matches("http://"));
+        drop(self.stop.take());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }

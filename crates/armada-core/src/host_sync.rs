@@ -40,7 +40,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use olo_armada_proto::release::{build_release_repo, build_release_tag, build_release_version, format_release_name, release_matches, release_matches_from, release_ordering, release_spec};
+use olo_armada_proto::release::{SCREENS_MISSING, SCREENS_NEWER, build_release_repo, build_release_tag, build_release_version, format_release_name, release_matches, release_matches_from, release_ordering, release_spec};
 use olo_armada_proto::{CliKind, EventKind, HostPieceInfo, HostPiecesStatus, PendingPieceUpdate, PieceSyncState, ServerPush, SkillsStand};
 use olo_sync::{Condvar, Mutex};
 
@@ -118,6 +118,7 @@ struct Inspection {
 #[derive(Debug)]
 struct ScreensSeen {
     installed: bool,
+    problem: Option<&'static str>,
     isolates: bool,
     tag: Option<String>,
     version: Option<String>,
@@ -434,10 +435,19 @@ impl HostSync {
                     let mut fail_status = looked.unwrap_or_else(|| self.inspect_release(&engine, &release, skills_err.as_deref()).status);
                     fail_status.screens.sync = PieceSyncState::Failed { reason: reason.clone() };
                     rebuild_pending(&mut fail_status, &release, engine.screens.stale_installed().as_deref());
+                    let newer = release_ordering(fail_status.screens.release.as_deref(), fail_status.screens.version.as_deref(), release.tag.as_deref(), release.version.as_deref())
+                        == Some(std::cmp::Ordering::Greater);
+                    let (guidance, recovery) = if !fail_status.screens.installed {
+                        ("Choose Set Up Agent Screens in Olo Agent Armada.", SCREENS_MISSING)
+                    } else if newer {
+                        ("The host has a newer release. Keep that release.", SCREENS_NEWER)
+                    } else {
+                        ("Press Update in Olo Agent Armada to try again.", reason.as_str())
+                    };
                     self.publish_status(&engine, fail_status);
 
-                    let line = format!("Agent Screens update to {target_display} failed: {reason}. Press Update in Olo Agent Armada to try again.");
-                    self.emit_activity_once(&engine, &format!("failed:{target_display}:{reason}"), "failed", &target_display, &line, serde_json::json!({ "reason": reason }));
+                    let line = format!("Agent Screens update to {target_display} failed: {reason}. {guidance}");
+                    self.emit_activity_once(&engine, &format!("failed:{target_display}:{reason}"), "failed", &target_display, &line, serde_json::json!({ "reason": recovery }));
 
                     // Never loop automatically on failure: exit unless an explicit HostSyncRetry
                     // arrived while we were running.
@@ -567,14 +577,14 @@ impl HostSync {
 
         // --- Agent Screens ---
         let screens_installed = engine.screens.installed();
-        let (sc_tag, sc_ver, sc_repo) = engine.screens.installed_meta();
+        let crate::screens::InstalledRelease { tag: sc_tag, version: sc_ver, repo: sc_repo, problem } = engine.screens.installed_meta();
         let screens_isolate = screens_installed && engine.screens.isolates_agent_screens();
-        let seen = ScreensSeen { installed: screens_installed, isolates: screens_isolate, tag: sc_tag.clone(), version: sc_ver.clone(), repo: sc_repo.clone() };
+        let seen = ScreensSeen { installed: screens_installed, problem, isolates: screens_isolate, tag: sc_tag.clone(), version: sc_ver.clone(), repo: sc_repo.clone() };
         let screens_from = format_release_name(sc_tag.as_deref(), sc_ver.as_deref());
         let screens_is_newer = release_ordering(sc_tag.as_deref(), sc_ver.as_deref(), target_tag, target_ver) == Some(std::cmp::Ordering::Greater);
         // (The same tag from another repository is another release: the daemon's own
         // repository publishes the release it asks for.)
-        let screens_current = release_matches_from(sc_tag.as_deref(), sc_ver.as_deref(), sc_repo.as_deref(), target_tag, target_ver, release.repo.as_deref());
+        let screens_current = problem.is_none() && release_matches_from(sc_tag.as_deref(), sc_ver.as_deref(), sc_repo.as_deref(), target_tag, target_ver, release.repo.as_deref());
         let screens_behind = screens_installed && !screens_is_newer && (!screens_isolate || (release.is_release && !screens_current));
         let screens_sync = if !screens_installed {
             PieceSyncState::NotInstalled
@@ -582,8 +592,9 @@ impl HostSync {
             PieceSyncState::Pending { reason: engine.screens.stale_agent_screens_refusal() }
         } else if release.is_release && screens_behind {
             let target = target_display.as_deref().unwrap_or("this release");
-            let reason = match release.repo.as_deref() {
-                Some(to) if !olo_armada_proto::release::same_publisher(sc_repo.as_deref(), Some(to)) => {
+            let reason = match (problem, release.repo.as_deref()) {
+                (Some(why), _) => why.to_owned(),
+                (_, Some(to)) if !olo_armada_proto::release::same_publisher(sc_repo.as_deref(), Some(to)) => {
                     let from = sc_repo.as_deref().unwrap_or(olo_armada_proto::release::OFFICIAL_RELEASE_REPO);
                     format!("Agent Screens came from {from}, and {to} publishes {target}")
                 }
@@ -884,10 +895,13 @@ enum InstallOutcome {
 /// this install put the release asked for.
 fn installed_as_asked(seen: &ScreensSeen, release: &DaemonRelease, target: &str) -> Result<(), String> {
     if !seen.installed {
-        return Err("the helper ended without leaving Agent Screens in place (no bin/olo-screen)".into());
+        return Err(SCREENS_MISSING.into());
     }
     if !seen.isolates {
         return Err("the helper ended, and Olo on this host still keeps every agent's screens in the account's folder".into());
+    }
+    if let Some(problem) = seen.problem {
+        return Err(problem.into());
     }
     let tag_ok = release.tag.as_deref().is_none_or(|t| seen.tag.as_deref() == Some(t));
     let version_ok = release.version.as_deref().is_none_or(|v| seen.version.as_deref() == Some(v));

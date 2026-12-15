@@ -28396,6 +28396,12 @@ Las Pantallas de agentes se actualizarán a {} cuando se detengan las pantallas 
 Agent Screens could not update to {} ({}). Press Update in Olo Agent Armada to try again.
 No se han podido actualizar las Pantallas de agentes a {} ({}). Pulse «Actualizar» en Olo Agent Armada para volver a intentarlo.
 
+Agent Screens is missing after the update to {}. Choose Set Up Agent Screens in Olo Agent Armada.
+Faltan las Pantallas de agentes tras actualizar a {}. Elija «Configurar pantallas de agentes» en Olo Agent Armada.
+
+Agent Screens is newer than {}. Keep the installed release.
+La versión de Pantallas de agentes es más reciente que {}. Conserve la versión instalada.
+
 this release
 esta versión
 

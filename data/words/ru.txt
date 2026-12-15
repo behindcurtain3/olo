@@ -28918,6 +28918,12 @@ Agent Screens will update to {} when the running screens stop.
 Agent Screens could not update to {} ({}). Press Update in Olo Agent Armada to try again.
 Не удалось обновить Экраны агентов до {} ({}). Нажмите «Обновить» в Olo Agent Armada, чтобы повторить попытку.
 
+Agent Screens is missing after the update to {}. Choose Set Up Agent Screens in Olo Agent Armada.
+После обновления до {} программа «Экраны агентов» не найдена. Выберите «Настроить экраны агентов» в Olo Agent Armada.
+
+Agent Screens is newer than {}. Keep the installed release.
+Версия программы «Экраны агентов» новее {}. Оставьте установленную версию.
+
 this release
 этой версии
 

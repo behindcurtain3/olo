@@ -28815,16 +28815,17 @@ installed and ready to use").
   catch-up its own (`host_sync.rs`). Release builds are stamped with it
   as `OLO_RELEASE_REPO`, beside `OLO_RELEASE_TAG`
   (`tools/publish-release.sh`: the repository `gh` publishes to).
-  Without `--repo` (a person's own `olo screen install`, a build without
-  the stamp), it comes from the repository that published the account's
-  own Olo (`~/.local/share/olo/release.json`, read by
-  `olo_release::installed_repo`), else from the one that published the
-  Olo already in the prefix, else from `benmyles/olo`. The same tag and
-  version from another repository is installed again, so that the
-  prefix's record names the repository a later install by tag alone
-  asks; a record from before repositories were recorded counts as
-  another. Repositories are compared as GitHub compares them, ignoring
-  case. A `--repo` with nothing after it is refused.
+  Without `--repo`, `olo screen install` uses
+  `olo_release::installed_release_in` to look up the publisher in
+  `~/.local/share/olo/release.json` first, then in the Agent Screens
+  prefix. If neither record names a repository, it uses `benmyles/olo`.
+  A missing record lets the search continue. An unreadable or invalid
+  record stops it and the helper asks for `--repo OWNER/NAME`.
+  The helper skips a download only when the version file and the
+  recorded version both match the requested release and the record
+  also matches its tag and repository. Repository names ignore case.
+  Reinstalling repairs a record left behind by an interrupted update
+  or a switch between publishers that use the same tag.
   The checks that decide whether a host's Agent Screens are behind (the
   daemon's, `host_sync.rs`; host setup's, `AgentScreensDesktop::needs_update`)
   compare the repository too, where the target's build names one

@@ -36,6 +36,11 @@ pub fn build_release_repo() -> Option<&'static str> {
 /// static, links none of olo-protocol).
 pub const OFFICIAL_RELEASE_REPO: &str = "benmyles/olo";
 
+/// The app translates these recovery instructions when it reads a failed
+/// host update in Activity. Older clients can still show the plain reason.
+pub const SCREENS_MISSING: &str = "the helper ended without leaving Agent Screens in place (no bin/olo-screen)";
+pub const SCREENS_NEWER: &str = "the host now has a newer release of Agent Screens";
+
 /// Whether `installed_repo`, the repository an installed piece's record names, is
 /// `target_repo`, the one that publishes the target release. GitHub ignores case in an owner
 /// and a name, and so does this. A record that names no repository is official: Olo began

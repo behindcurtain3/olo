@@ -28396,6 +28396,12 @@ As Telas de agente serão atualizadas para {} quando as telas em execução para
 Agent Screens could not update to {} ({}). Press Update in Olo Agent Armada to try again.
 Não foi possível atualizar as Telas de agente para {} ({}). Pressione “Atualizar” no Olo Agent Armada para tentar de novo.
 
+Agent Screens is missing after the update to {}. Choose Set Up Agent Screens in Olo Agent Armada.
+Após a atualização para {}, o programa Telas de agente não foi encontrado. Escolha “Configurar telas de agentes” no Olo Agent Armada.
+
+Agent Screens is newer than {}. Keep the installed release.
+A versão de Telas de agente é mais recente que {}. Mantenha a versão instalada.
+
 this release
 esta versão
 

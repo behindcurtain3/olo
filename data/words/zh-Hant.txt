@@ -28129,6 +28129,12 @@ Agent Screens will update to {} when the running screens stop.
 Agent Screens could not update to {} ({}). Press Update in Olo Agent Armada to try again.
 無法將代理螢幕更新至 {}（{}）。請在 Olo Agent Armada 中按「更新」重試。
 
+Agent Screens is missing after the update to {}. Choose Set Up Agent Screens in Olo Agent Armada.
+更新至 {} 後找不到代理螢幕。請在 Olo Agent Armada 中選擇「設定代理螢幕」。
+
+Agent Screens is newer than {}. Keep the installed release.
+代理螢幕的版本比 {} 新。請保留已安裝的版本。
+
 this release
 此版本
 

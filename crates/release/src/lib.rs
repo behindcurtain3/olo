@@ -33,7 +33,7 @@ use std::os::unix::fs::PermissionsExt as _;
 
 use sha2::Digest as _;
 
-pub use olo_protocol::updates::{OFFICIAL_REPO, RepoError, installed_repo, installed_repo_in, is_official_repo, parse_repo};
+pub use olo_protocol::updates::{OFFICIAL_REPO, RepoError, installed_release_in, is_official_repo, parse_repo};
 
 /// The repository whose releases hold Olo.
 pub const REPO: &str = OFFICIAL_REPO;

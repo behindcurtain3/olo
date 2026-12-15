@@ -28129,6 +28129,12 @@ Agent Screens will update to {} when the running screens stop.
 Agent Screens could not update to {} ({}). Press Update in Olo Agent Armada to try again.
 에이전트 화면을 {} 버전으로 업데이트하지 못했습니다 ({}). Olo Agent Armada에서 “업데이트”를 눌러 다시 시도하세요.
 
+Agent Screens is missing after the update to {}. Choose Set Up Agent Screens in Olo Agent Armada.
+{} 버전으로 업데이트한 후 에이전트 화면을 찾을 수 없습니다. Olo Agent Armada에서 “에이전트 화면 설정”을 선택하세요.
+
+Agent Screens is newer than {}. Keep the installed release.
+에이전트 화면이 {} 버전보다 최신입니다. 설치된 버전을 유지하세요.
+
 this release
 이번
 

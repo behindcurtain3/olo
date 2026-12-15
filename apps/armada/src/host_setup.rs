@@ -1527,8 +1527,17 @@ pub(crate) fn plan_setup_for_release(
     //     never `--under-screens`). Never installs Agent Screens on a host without them.
     if need_screens {
         let target_spec = olo_armada_proto::release::release_spec(target_tag, target_ver).map(str::to_owned);
-        let target_label = olo_armada_proto::release::format_release_name(target_tag, target_ver);
-        let installed_label = probe.agent_screens_desktop.display_release();
+        let mut target_label = olo_armada_proto::release::format_release_name(target_tag, target_ver);
+        let mut installed_label = probe.agent_screens_desktop.display_release();
+
+        if let AgentScreensDesktop::Installed { repo, .. } = &probe.agent_screens_desktop
+            && let Some(to) = target_repo
+            && !olo_armada_proto::release::same_publisher(repo.as_deref(), Some(to))
+        {
+            let from = repo.as_deref().unwrap_or(olo_armada_proto::release::OFFICIAL_RELEASE_REPO);
+            installed_label = installed_label.map(|tag| olo_kit::tr!("{} from {}", tag, from));
+            target_label = target_label.map(|tag| olo_kit::tr!("{} from {}", tag, to));
+        }
         let stale_isolation = matches!(probe.agent_screens_desktop, AgentScreensDesktop::Installed { isolates: false, .. });
         let action = StepAction::UpdateAgentScreens {
             target_user: target_user.clone(),
@@ -6427,7 +6436,7 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
                 let steps = plan_with(official.clone(), cur_pool.clone(), mode, true, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"), Some("dana/olo"));
                 let step = steps.iter().find(|s| s.id == "update-agent-screens").expect("the fork's release replaces the official one of its tag");
                 assert!(step.preview_cmd.contains("screen install --tag 'v2026.12.10.3' --repo 'dana/olo' --no-chrome"), "{}", step.preview_cmd);
-                assert!(step.detail.contains("Updates Agent Screens to v2026.12.10.3"), "{}", step.detail);
+                assert!(step.detail.contains("v2026.12.10.3 from benmyles/olo") && step.detail.contains("v2026.12.10.3 from dana/olo"), "{}", step.detail);
                 // A target that names no repository compares the tag alone, as before.
                 let unstamped = plan_with(official, cur_pool.clone(), mode, true, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"), None);
                 assert!(!unstamped.iter().any(|s| s.id == "update-agent-screens"));

@@ -28129,6 +28129,12 @@ Agent Screens will update to {} when the running screens stop.
 Agent Screens could not update to {} ({}). Press Update in Olo Agent Armada to try again.
 无法将智能体屏幕更新到 {}（{}）。请在 Olo Agent Armada 中按“更新”重试。
 
+Agent Screens is missing after the update to {}. Choose Set Up Agent Screens in Olo Agent Armada.
+更新到 {} 后找不到智能体屏幕。请在 Olo Agent Armada 中选择“设置代理屏幕”。
+
+Agent Screens is newer than {}. Keep the installed release.
+智能体屏幕的版本比 {} 新。请保留已安装的版本。
+
 this release
 此版本
 

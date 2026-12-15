@@ -164,10 +164,9 @@ pub fn compute_host_update(check: &UpdateCheck<'_>) -> Option<HostUpdateBanner> 
     if let Some(hp) = host_pieces {
         if hp.screens.installed {
             screens_from = hp.screens.release.clone();
-            let screens_is_newer = match (screens_from.as_deref(), daemon_rel) {
-                (Some(s), Some(d)) => compare_release_tags(s, d) == std::cmp::Ordering::Greater,
-                _ => false,
-            };
+            let screens_is_newer = olo_armada_proto::release::release_ordering(
+                screens_from.as_deref(), hp.screens.version.as_deref(), daemon_rel, None,
+            ) == Some(std::cmp::Ordering::Greater);
             match &hp.screens.sync {
                 PieceSyncState::Held { screens } => {
                     screens_behind = true;
@@ -180,9 +179,11 @@ pub fn compute_host_update(check: &UpdateCheck<'_>) -> Option<HostUpdateBanner> 
                     warn = true;
                 }
                 PieceSyncState::Failed { reason } => {
-                    screens_behind = true;
-                    failed_reason = Some(reason.clone());
-                    warn = true;
+                    if !screens_is_newer {
+                        screens_behind = true;
+                        failed_reason = Some(reason.clone());
+                        warn = true;
+                    }
                 }
                 PieceSyncState::Pending { .. } => {
                     if !hp.screens_isolate || !screens_is_newer {
@@ -320,7 +321,9 @@ pub fn compute_host_update(check: &UpdateCheck<'_>) -> Option<HostUpdateBanner> 
                 summary,
                 detail,
                 button_label: Some(olo_kit::words::tr("Update").to_owned()),
-                action: Some(UpdateAction::UpdateAgentScreens),
+                // A failed install can leave different files behind. Have
+                // the daemon inspect them again before retrying.
+                action: Some(UpdateAction::RetryHostSync),
                 tone: UpdateTone::Warning,
                 held_by: Vec::new(),
             });
@@ -737,6 +740,14 @@ mod tests {
         assert_eq!(b.action, Some(UpdateAction::UpdateAgentScreens));
         assert_eq!(b.button_label.as_deref(), Some("Update"));
         assert!(b.summary.contains("Agent Screens v2026.12.07 → v2026.12.10.3"), "{}", b.summary);
+
+        // A different installer finished first. Retrying would downgrade its release.
+        let mut newer = current_pieces("v2026.12.10.3");
+        newer.screens.release = None;
+        newer.screens.version = Some("2026.12.11-12345678".into());
+        newer.screens.sync = PieceSyncState::Failed { reason: "another release".into() };
+        let st = status_with(Some("v2026.12.10.3"), Some(newer));
+        assert!(compute_host_update(&UpdateCheck { connected: true, status: Some(&st), ..Default::default() }).is_none());
 
         // 5. Only Agent Screens held by running screens: names holding screens, offers View Screens (never reloads).
         let mut hp_held = current_pieces("v2026.12.10.3");
