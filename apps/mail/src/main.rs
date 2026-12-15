@@ -2384,12 +2384,23 @@ impl Mail {
         }
     }
 
-    /// A deferred launch was handed back to Mail's main handler; clear any
-    /// closing notice it replaces and redraw.
-    fn after_quit_flushed(&mut self, cx: &mut Cx<Self>) {
-        if self.notice.as_ref().is_some_and(|(said, _)| *said == olo_kit::words::tr("Mail closes its window once the message being sent has gone.")) {
+    /// Clears a pending Close or Quit notice that a superseded Quit, a
+    /// cancelled Close or a failed Quit replaces; true if one was there.
+    fn clear_quit_notices(&mut self) -> bool {
+        let close = olo_kit::words::tr("Mail closes its window once the message being sent has gone.");
+        let quit = olo_kit::words::tr("Mail quits once the message being sent has gone.");
+        if self.notice.as_ref().is_some_and(|(said, _)| *said == close || *said == quit) {
             self.notice = None;
+            true
+        } else {
+            false
         }
+    }
+
+    /// A deferred launch was handed back to Mail's main handler; clear any
+    /// closing or quitting notice it replaces and redraw.
+    fn after_quit_flushed(&mut self, cx: &mut Cx<Self>) {
+        self.clear_quit_notices();
         cx.invalidate();
     }
 
@@ -3238,8 +3249,7 @@ impl View for Mail {
             }
             Msg::Stay => {
                 self.closing = false;
-                if self.notice.as_ref().is_some_and(|(said, _)| *said == olo_kit::words::tr("Mail closes its window once the message being sent has gone.")) {
-                    self.notice = None;
+                if self.clear_quit_notices() {
                     cx.invalidate();
                 }
             }

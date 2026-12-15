@@ -547,6 +547,10 @@ fn a_launch_accepted_across_windowed_quit_result_is_not_lost() {
     crate::set_test_app_looper(app_tx);
     let window = olo_kit::open_window(WindowOptions::new("Mail", 1180.0, 740.0), Mail::new);
     let w = &window;
+    // A message being sent gave the pending Quit its notice.
+    let quit_notice = olo_kit::words::tr("Mail quits once the message being sent has gone.");
+    w.messenger().send(Msg::Say(quit_notice.to_string()));
+    assert!(ask(w, move |v, _| v.notice.as_ref().is_some_and(|(said, _)| said == quit_notice)));
     // A Quit is pending (as when its worker is about to succeed).
     crate::resident::request_quit();
     assert!(crate::resident::quit_pending());
@@ -572,6 +576,7 @@ fn a_launch_accepted_across_windowed_quit_result_is_not_lost() {
     assert!(w.is_open(), "Mail's window closed after the superseded Quit");
     ask(w, |v, _| {
         assert!(!v.leaving && !v.quitting && !v.closing, "the view stayed quitting after the superseded Quit");
+        assert!(v.notice.is_none(), "a stale quit notice stayed after QuitSuperseded: {:?}", v.notice);
     });
     window.close();
 }
