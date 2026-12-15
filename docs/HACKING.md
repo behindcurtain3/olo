@@ -26057,7 +26057,7 @@ the app's `message_handler` as `NoteEvent::Action { id, key, token }`
 `NoteEvent::Closed`.
 A program without windows (a helper app_server starts) uses
 `Notifier::with_events(app, entry, |e: NoteEvent| …)` instead; the
-callback runs on the notifier's thread. Tracker's "Finished copying…" (jobs
+callback runs on the listener thread. Tracker's "Finished copying…" (jobs
 of 10 s or more; `OLO_TRACKER_NOTIFY_AFTER_MS` in debug builds) uses it.
 A program about to end says `notes.sync(within)` first: it returns once
 what was asked before it has been sent (its last note would otherwise
@@ -26082,6 +26082,16 @@ returning once the screen no longer shows them (`within` at most, its
 bus call given up with it): Screenshot asks it before every picture of
 the screen, so that the banner of the picture before isn't in it
 (below).
+
+Each notifier opens its own session bus connection when it has work to send.
+It registers one signal rule before sending a note. A replacement service
+uses the same rule. The listener checks the rule locally as well, since
+the bus also delivers messages addressed directly to the app. When the
+last clone goes away, the worker finishes queued requests and closes the
+connection. This wakes the listener and the bus removes the rule. Giving
+the rule to a zbus match iterator would make it send `RemoveMatch` on the
+closed socket. If the connection breaks, the next request opens another
+without reusing the old service's IDs or activation tokens.
 
 A note can say how it looks, so each app's cards are its own:
 `.accent([r, g, b])` (the app's colour: its badge, its monogram when

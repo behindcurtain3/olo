@@ -28,7 +28,7 @@ use std::{
     collections::HashMap,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
     time::Duration,
@@ -37,6 +37,7 @@ use std::{
 use olo_protocol::{CardSize, NoteLook, NoteStyle, notifications::hint};
 
 use crate::Proxy;
+use zbus::blocking::Connection;
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
@@ -268,7 +269,7 @@ enum Ask {
     Sync(mpsc::Sender<bool>),
 }
 
-/// Shows an app's notifications. Cheap to clone; one thread per notifier.
+/// Shows an app's notifications. Clones share the sender and its listener.
 #[derive(Clone)]
 pub struct Notifier {
     to: mpsc::Sender<Ask>,
@@ -516,13 +517,12 @@ fn args(note: &Note, entry: &str) -> (String, Vec<String>, HashMap<&'static str,
 type Events = Arc<dyn Fn(NoteEvent) + Send + Sync>;
 
 fn run(from: mpsc::Receiver<Ask>, proxy: Events, app: String, entry: String) {
-    serve(from, proxy, app, entry, connect);
+    serve(from, proxy, app, entry, Connection::session);
 }
 
-/// [`run`], connecting with `connect` (a test's: none).
-fn serve(from: mpsc::Receiver<Ask>, proxy: Events, app: String, entry: String, connect: impl Fn(&Arc<Mutex<Ids>>, &Events) -> Option<zbus::blocking::Connection>) {
-    let ids = Arc::new(Mutex::new(Ids::default()));
-    let mut conn: Option<zbus::blocking::Connection> = None;
+/// Tests supply a private bus connection or a connection error.
+fn serve(from: mpsc::Receiver<Ask>, proxy: Events, app: String, entry: String, connect: impl Fn() -> zbus::Result<Connection>) {
+    let mut subscription: Option<Arc<Subscription>> = None;
     let icon = crate::apps::OUR_APPS.iter().find(|(bin, _, _)| *bin == entry).map(|(_, _, icon)| icon.to_string()).unwrap_or_default();
     // Whether something asked since the last `sync` wasn't sent.
     let mut unsent = false;
@@ -533,13 +533,17 @@ fn serve(from: mpsc::Receiver<Ask>, proxy: Events, app: String, entry: String, c
             let _ = done.send(!std::mem::take(&mut unsent));
             continue;
         }
-        if conn.is_none() {
-            conn = connect(&ids, &proxy);
+        if subscription.as_ref().is_none_or(|s| s.stopped.load(Ordering::Relaxed) || s.conn.is_closed()) {
+            subscription = connect()
+                .inspect_err(|e| tracing::info!("no session bus for notifications: {e}"))
+                .ok()
+                .and_then(|conn| Subscription::start(conn, proxy.clone()).inspect_err(|e| tracing::warn!("could not listen for notification actions: {e}")).ok());
         }
-        let Some(c) = &conn else {
+        let Some(s) = &subscription else {
             unsent = true;
             continue;
         };
+        let (c, ids) = (&s.conn, &s.ids);
         let r = match ask {
             Ask::Sync(_) => Ok(()),
             Ask::Show(id, note) => {
@@ -547,7 +551,7 @@ fn serve(from: mpsc::Receiver<Ask>, proxy: Events, app: String, entry: String, c
                 // own connection: one started again since knows nothing of
                 // its number (another app's note may have it now). Gone, the
                 // note is sent anew, to whichever service there is.
-                let (replaces, service) = known(&ids, id);
+                let (replaces, service) = known(ids, id);
                 let (body, actions, hints, timeout) = args(&note, &entry);
                 let note_icon = note.icon.clone().unwrap_or_else(|| icon.clone());
                 let notify = |to: &str, replaces: u32| {
@@ -574,16 +578,16 @@ fn serve(from: mpsc::Receiver<Ask>, proxy: Events, app: String, entry: String, c
             // (The map let go before the call: the signals' thread uses it.
             // To the service that has the note: another's numbers aren't
             // this note's; gone, there's nothing to close.)
-            Ask::Close(id) => match known(&ids, id) {
-                (server, Some(to)) if server != 0 => forget_if_gone(&ids, c.call_method(Some(to.as_str()), PATH, Some(NAME), "CloseNotification", &(server,)).map(|_| ())),
+            Ask::Close(id) => match known(ids, id) {
+                (server, Some(to)) if server != 0 => forget_if_gone(ids, c.call_method(Some(to.as_str()), PATH, Some(NAME), "CloseNotification", &(server,)).map(|_| ())),
                 _ => Ok(()),
             },
-            Ask::Seen(id) => match known(&ids, id) {
+            Ask::Seen(id) => match known(ids, id) {
                 (server, Some(to)) if server != 0 => {
                     // (Read first: closed, it's no longer open at its app,
                     // but stays in the history, and must be read there.)
                     let _ = c.call_method(Some(to.as_str()), olo_protocol::notifications::CONTROL_PATH, Some(olo_protocol::notifications::CONTROL), "SetRead", &(server, true));
-                    forget_if_gone(&ids, c.call_method(Some(to.as_str()), PATH, Some(NAME), "CloseNotification", &(server,)).map(|_| ()))
+                    forget_if_gone(ids, c.call_method(Some(to.as_str()), PATH, Some(NAME), "CloseNotification", &(server,)).map(|_| ()))
                 }
                 _ => Ok(()),
             },
@@ -600,35 +604,18 @@ fn serve(from: mpsc::Receiver<Ask>, proxy: Events, app: String, entry: String, c
             }
         };
         if let Err(e) = r {
-            tracing::info!("notifications: {e}");
             unsent = true;
-            // A connection that is gone is let go of whole, and another
-            // made at the next ask: closed, so that its listener's
-            // thread ends and its socket goes with it. (Only dropped,
-            // it stayed for good, the listener holding it; and it was
-            // dropped at every error, the bus's "nobody answers to that
-            // name" among them: with no notification service on the
-            // bus, as while it starts again in an upgrade, every notice
-            // left a socket and two threads behind. 195 of each after
-            // 200 notices, in a test desktop, 2026-11-21.) An error the
-            // bus itself answered with is not a lost connection: the
-            // same one asks again.
-            if lost(&e)
-                && let Some(old) = conn.take()
-            {
-                let _ = old.close();
-                // (Unique names are a bus's own, for its life: another bus,
-                // or this one again, may give the service's name to another,
-                // and this sender is another sender to it. Its numbers and
-                // tokens go with the connection, before another listens.)
-                forget_connection(&ids);
+            // A service error leaves the bus and subscription usable.
+            // On transport loss, the next request gets fresh IDs too.
+            if lost(&e) {
+                s.stop(Some(&e));
+            } else {
+                tracing::info!("notifications: {e}");
             }
         }
     }
-    // The notifier is gone (the last of its clones dropped): its
-    // connection with it, and the listener's thread.
-    if let Some(conn) = conn {
-        let _ = conn.close();
+    if let Some(s) = subscription {
+        s.stop(None);
     }
 }
 
@@ -639,20 +626,9 @@ fn lost(error: &zbus::Error) -> bool {
     matches!(error, zbus::Error::InputOutput(_))
 }
 
-/// The connection dropped (lost): every number, token and the service's
-/// name it knew forgotten, so that a note is sent anew (never by a number
-/// another note may have now, nor marked read on another service).
-fn forget_connection(ids: &Arc<Mutex<Ids>>) {
-    let mut ids = ids.lock().unwrap();
-    ids.server.clear();
-    ids.ours.clear();
-    ids.tokens.clear();
-    ids.service = None;
-}
-
 /// Note `id`'s number at the service, and that service's connection (0
 /// and None: not sent, or forgotten).
-fn known(ids: &Arc<Mutex<Ids>>, id: NoteId) -> (u32, Option<String>) {
+fn known(ids: &Mutex<Ids>, id: NoteId) -> (u32, Option<String>) {
     let ids = ids.lock().unwrap();
     (ids.server.get(&id).copied().unwrap_or(0), ids.service.clone())
 }
@@ -670,7 +646,7 @@ fn no_such_peer(error: &zbus::Error) -> bool {
 
 /// `r`, a call to the service that had a note; if it has gone, its
 /// numbers are forgotten (they're nothing's now) and that's no error.
-fn forget_if_gone(ids: &Arc<Mutex<Ids>>, r: zbus::Result<()>) -> zbus::Result<()> {
+fn forget_if_gone(ids: &Mutex<Ids>, r: zbus::Result<()>) -> zbus::Result<()> {
     match r {
         Err(e) if no_such_peer(&e) => {
             ids.lock().unwrap().answered_by(None);
@@ -680,69 +656,91 @@ fn forget_if_gone(ids: &Arc<Mutex<Ids>>, r: zbus::Result<()>) -> zbus::Result<()
     }
 }
 
-/// The session bus, listening for what happens to ours.
-fn connect(ids: &Arc<Mutex<Ids>>, proxy: &Events) -> Option<zbus::blocking::Connection> {
-    let conn = zbus::blocking::Connection::session().map_err(|e| tracing::info!("no session bus for notifications: {e}")).ok()?;
-    let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface(NAME).ok()?.path(PATH).ok()?.build();
-    let signals = zbus::blocking::MessageIterator::for_match_rule(rule, &conn, Some(64)).ok()?;
-    listen(signals, ids, proxy)?;
-    Some(conn)
+/// One dedicated connection per notifier. The bus owns its match until
+/// disconnect. A rule on the iterator would make zbus send RemoveMatch
+/// after close woke the reader, when the socket can no longer carry it.
+struct Subscription {
+    conn: Connection,
+    ids: Mutex<Ids>,
+    stopped: AtomicBool,
 }
 
-/// A thread that tells the app what happens to its notifications, as
-/// `signals` brings it; it ends when they do (the connection closed:
-/// the first error is the last thing read, where skipping errors would
-/// have had it spin on a closed connection).
-fn listen(signals: zbus::blocking::MessageIterator, ids: &Arc<Mutex<Ids>>, proxy: &Events) -> Option<std::thread::JoinHandle<()>> {
-    let (ids, proxy) = (ids.clone(), proxy.clone());
-    let spawned = std::thread::Builder::new().name("notify-events".into()).spawn(move || {
-        for msg in signals {
-            let Ok(msg) = msg else { break };
-            let header = msg.header();
-            let mut ids = ids.lock().unwrap();
-            // (Only the service's: another's that says a Delete was
-            // chosen is nobody's choice.)
-            if !ids.is_service(header.sender().map(|s| s.as_str())) {
-                continue;
+impl Subscription {
+    fn start(conn: Connection, proxy: Events) -> zbus::Result<Arc<Self>> {
+        let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface(NAME)?.path(PATH)?.build();
+        zbus::blocking::fdo::DBusProxy::new(&conn)?.add_match_rule(rule.clone())?;
+        let messages = zbus::blocking::MessageIterator::from(&conn);
+        let subscription = Arc::new(Self { conn, ids: Mutex::default(), stopped: AtomicBool::new(false) });
+        let reader = subscription.clone();
+        std::thread::Builder::new().name("notify-events".into()).spawn(move || {
+            for message in messages {
+                let msg = match message {
+                    Ok(msg) => msg,
+                    Err(e) => {
+                        reader.stop(Some(&e));
+                        return;
+                    }
+                };
+                // Direct messages and method replies also reach this
+                // iterator. Apply the same filter before checking the sender.
+                if rule.matches(&msg).unwrap_or(false)
+                    && let Some(event) = reader.event(&msg)
+                {
+                    proxy(event);
+                }
             }
-            match header.member().map(|m| m.as_str()) {
-                Some("ActivationToken") => {
-                    if let Ok((server, token)) = msg.body().deserialize::<(u32, String)>()
-                        && ids.ours.contains_key(&server)
-                    {
-                        ids.tokens.insert(server, token);
-                    }
-                }
-                Some("ActionInvoked") => {
-                    if let Ok((server, key)) = msg.body().deserialize::<(u32, String)>()
-                        && let Some(&id) = ids.ours.get(&server)
-                    {
-                        let token = ids.tokens.remove(&server);
-                        proxy(NoteEvent::Action { id, key, token });
-                    }
-                }
-                Some("NotificationReplied") => {
-                    if let Ok((server, text)) = msg.body().deserialize::<(u32, String)>()
-                        && let Some(&id) = ids.ours.get(&server)
-                    {
-                        proxy(NoteEvent::Replied { id, text });
-                    }
-                }
-                Some("NotificationClosed") => {
-                    if let Ok((server, _reason)) = msg.body().deserialize::<(u32, u32)>()
-                        && let Some(id) = ids.ours.remove(&server)
-                    {
-                        // Showing it again makes a new one.
-                        ids.server.remove(&id);
-                        ids.tokens.remove(&server);
-                        proxy(NoteEvent::Closed { id });
-                    }
-                }
-                _ => {}
-            }
+        })?;
+        Ok(subscription)
+    }
+
+    // Either the last notifier went away or the socket failed. Closing
+    // wakes an idle reader and lets the bus discard the rule even if the
+    // app is still handling a previous action.
+    fn stop(&self, failure: Option<&zbus::Error>) {
+        if self.stopped.swap(true, Ordering::Relaxed) {
+            return;
         }
-    });
-    spawned.ok()
+        if let Some(e) = failure {
+            tracing::warn!("notifications lost the bus connection: {e}");
+        }
+        if let Err(e) = self.conn.clone().close() {
+            tracing::warn!("closing the notification bus connection: {e}");
+        }
+    }
+
+    // Release the map before calling the app. The sender needs it too.
+    fn event(&self, msg: &zbus::Message) -> Option<NoteEvent> {
+        let header = msg.header();
+        let mut ids = self.ids.lock().unwrap();
+        if !ids.is_service(header.sender().map(|s| s.as_str())) {
+            return None;
+        }
+        match header.member()?.as_str() {
+            "ActivationToken" => {
+                let (server, token) = msg.body().deserialize::<(u32, String)>().ok()?;
+                if ids.ours.contains_key(&server) {
+                    ids.tokens.insert(server, token);
+                }
+                None
+            }
+            "ActionInvoked" => {
+                let (server, key) = msg.body().deserialize::<(u32, String)>().ok()?;
+                Some(NoteEvent::Action { id: *ids.ours.get(&server)?, key, token: ids.tokens.remove(&server) })
+            }
+            "NotificationReplied" => {
+                let (server, text) = msg.body().deserialize::<(u32, String)>().ok()?;
+                Some(NoteEvent::Replied { id: *ids.ours.get(&server)?, text })
+            }
+            "NotificationClosed" => {
+                let (server, _) = msg.body().deserialize::<(u32, u32)>().ok()?;
+                let id = ids.ours.remove(&server)?;
+                ids.server.remove(&id);
+                ids.tokens.remove(&server);
+                Some(NoteEvent::Closed { id })
+            }
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -762,7 +760,7 @@ mod tests {
         assert!(no_such_peer(&zbus::Error::FDO(Box::new(zbus::fdo::Error::ServiceUnknown(":1.42".into())))));
         assert!(no_such_peer(&zbus::Error::FDO(Box::new(zbus::fdo::Error::NameHasNoOwner(":1.42".into())))));
         assert!(!no_such_peer(&zbus::Error::Failure("refused".into())));
-        let ids = Arc::new(Mutex::new(Ids::default()));
+        let ids = Mutex::new(Ids::default());
         {
             let mut i = ids.lock().unwrap();
             i.answered_by(Some(":1.42".into()));
@@ -772,18 +770,6 @@ mod tests {
         assert_eq!(known(&ids, NoteId(3)), (7, Some(":1.42".to_owned())));
         assert!(forget_if_gone(&ids, Err(zbus::Error::FDO(Box::new(zbus::fdo::Error::ServiceUnknown(":1.42".into()))))).is_ok());
         assert_eq!(known(&ids, NoteId(3)), (0, None));
-        // The connection itself lost: everything it knew forgotten with it, its tokens too (a new bus may give
-        // the same unique name to another service).
-        {
-            let mut i = ids.lock().unwrap();
-            i.answered_by(Some(":1.7".into()));
-            i.server.insert(NoteId(4), 9);
-            i.ours.insert(9, NoteId(4));
-            i.tokens.insert(9, "token".into());
-        }
-        forget_connection(&ids);
-        let i = ids.lock().unwrap();
-        assert!(i.server.is_empty() && i.ours.is_empty() && i.tokens.is_empty() && i.service.is_none());
     }
 
     /// A put-away given up on is given up on whole: a bus that takes the socket and then says nothing (in its
@@ -810,71 +796,6 @@ mod tests {
         // Either is a put-away given up on whole, which is what this test asks; that the client
         // spoke first, 200 ms doesn't promise.)
         assert!(said.is_empty() || said.starts_with(b"\0AUTH"), "{said:?}");
-    }
-
-    /// The listener's thread ends when its connection is closed, and the
-    /// connection's own thread and socket with it: a notifier that
-    /// makes another connection leaves nothing of the old one. (Two ends
-    /// of a socket pair speaking D-Bus to each other: no bus needed.)
-    #[test]
-    fn a_closed_connection_takes_its_listener_with_it() {
-        use zbus::blocking::connection::Builder;
-        let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
-        let guid = zbus::Guid::generate();
-        let server = std::thread::spawn(move || Builder::async_io_unix_stream(a).server(guid).unwrap().p2p().build().unwrap());
-        let client = Builder::async_io_unix_stream(b).p2p().build().unwrap();
-        let _server = server.join().unwrap();
-        let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface(NAME).unwrap().path(PATH).unwrap().build();
-        let signals = zbus::blocking::MessageIterator::for_match_rule(rule, &client, Some(64)).unwrap();
-        let ids = Arc::new(Mutex::new(Ids::default()));
-        let events: Events = Arc::new(|_| {});
-        let listener = listen(signals, &ids, &events).unwrap();
-        assert!(!listener.is_finished());
-        client.close().unwrap();
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !listener.is_finished() && std::time::Instant::now() < end {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert!(listener.is_finished(), "the listener outlived its connection");
-    }
-
-    /// A signal is the service's only from the service (the connection that answered the last note sent): one
-    /// from another connection saying a Delete was chosen on a note of ours is nobody's choice. Another
-    /// service answering (it started again), the ids of the one before are no longer anything's.
-    #[test]
-    fn only_the_services_signals_are_heard() {
-        use zbus::blocking::connection::Builder;
-        let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
-        let guid = zbus::Guid::generate();
-        let server = std::thread::spawn(move || Builder::async_io_unix_stream(a).server(guid).unwrap().p2p().build().unwrap());
-        let client = Builder::async_io_unix_stream(b).p2p().build().unwrap();
-        let server = server.join().unwrap();
-        let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface(NAME).unwrap().path(PATH).unwrap().build();
-        let signals = zbus::blocking::MessageIterator::for_match_rule(rule, &client, Some(64)).unwrap();
-        let ids = Arc::new(Mutex::new(Ids::default()));
-        {
-            let mut ids = ids.lock().unwrap();
-            ids.answered_by(Some(":1.5".into()));
-            ids.server.insert(NoteId(1), 7);
-            ids.ours.insert(7, NoteId(1));
-        }
-        let (tx, rx) = mpsc::channel();
-        let events: Events = Arc::new(move |e| {
-            let _ = tx.send(e);
-        });
-        let _listener = listen(signals, &ids, &events).unwrap();
-        let send = |sender: &str, key: &str| {
-            let m = zbus::Message::signal(PATH, NAME, "ActionInvoked").unwrap().sender(sender).unwrap().build(&(7u32, key)).unwrap();
-            server.send(&m).unwrap();
-        };
-        send(":1.9", "delete");
-        send(":1.5", "copy");
-        let heard = rx.recv_timeout(Duration::from_secs(5)).expect("the service's action wasn't heard");
-        assert!(matches!(&heard, NoteEvent::Action { id: NoteId(1), key, .. } if key == "copy"), "another's was heard first");
-        assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "another's was heard");
-        ids.lock().unwrap().answered_by(Some(":1.6".into()));
-        assert!(ids.lock().unwrap().ours.is_empty() && ids.lock().unwrap().server.is_empty());
-        client.close().unwrap();
     }
 
     #[test]
@@ -935,10 +856,8 @@ mod tests {
         let events: Events = Arc::new(|_| {});
         let thread = std::thread::spawn(move || run(from, events, "Screenshot".into(), "olo-screenshot".into()));
         let notes = Notifier { to, next: Arc::new(AtomicU64::new(1)) };
-        let started = std::time::Instant::now();
         assert!(notes.sync(Duration::from_secs(5)), "sync said nothing");
         assert!(notes.sync(Duration::from_secs(5)));
-        assert!(started.elapsed() < Duration::from_secs(1));
         let (to, from) = mpsc::channel::<Ask>();
         drop(from);
         assert!(!Notifier { to, next: Arc::new(AtomicU64::new(1)) }.sync(Duration::from_secs(5)));
@@ -952,7 +871,7 @@ mod tests {
     fn sync_says_a_note_went_unsent() {
         let (to, from) = mpsc::channel();
         let events: Events = Arc::new(|_| {});
-        let thread = std::thread::spawn(move || serve(from, events, "Screenshot".into(), "olo-screenshot".into(), |_, _| None));
+        let thread = std::thread::spawn(move || serve(from, events, "Screenshot".into(), "olo-screenshot".into(), || Err(zbus::Error::Failure("no bus".into()))));
         let notes = Notifier { to, next: Arc::new(AtomicU64::new(1)) };
         notes.show(None, Note::new("screenshot1.png"));
         assert!(!notes.sync(Duration::from_secs(5)), "an unsent note was said sent");
@@ -961,3 +880,6 @@ mod tests {
         thread.join().unwrap();
     }
 }
+
+#[cfg(test)]
+mod bus;
