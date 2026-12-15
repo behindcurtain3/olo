@@ -116,10 +116,12 @@ pub fn open_lock_settings(ui: &mut Ui) {
     ui.button("Screen Lock…", |_, _| crate::prefs().handle_args(&["security".into(), "--tab".into(), "Screen Lock".into()]));
 }
 
-pub fn ui(ui: &mut Ui, st: &mut State) {
+/// `battery` is true when this computer has a battery (app_server's
+/// power status reports its charge).
+pub fn ui(ui: &mut Ui, st: &mut State, battery: bool) {
     let items = ui.collect(|ui| match st.tab {
         Tab::SignIn => sign_in(ui, st),
-        Tab::ScreenLock => screen_lock(ui, st.sensor.get().copied()),
+        Tab::ScreenLock => screen_lock(ui, st.sensor.get().copied(), battery),
         Tab::Manager => password_manager(ui, st),
         Tab::Codes => ui.columns(crate::phone::codes, |ui| ui.bbox("Programs’ Secrets", secrets_note)),
     });
@@ -168,7 +170,7 @@ fn sign_in(ui: &mut Ui, st: &mut State) {
     ui.add_columns(left, right);
 }
 
-fn screen_lock(ui: &mut Ui, sensor: Option<Option<bool>>) {
+fn screen_lock(ui: &mut Ui, sensor: Option<Option<bool>>, battery: bool) {
     let supported = ui.s.security.never_lock_by_itself.is_some();
     let automatic = ui.s.security.automatic_locking();
     ui.enabled_if(supported, |ui| {
@@ -195,7 +197,7 @@ fn screen_lock(ui: &mut Ui, sensor: Option<Option<bool>>) {
                 let runs = saver.enabled && saver.run_minutes > 0;
                 ui.enabled_if(automatic && runs, |ui| {
                     ui.check("Password lock", saver.lock, |s, on| s.screen_saver.lock = on);
-                    ui.enabled_if(saver.lock, |ui| crate::screensaver::minutes_slider(ui, "lock-minutes", "Lock after", saver.lock_minutes, |s, v| s.screen_saver.lock_minutes = v));
+                    ui.enabled_if(saver.lock, |ui| crate::screensaver::minutes_slider_from(ui, "lock-minutes", "Lock after", saver.run_minutes.max(1), saver.lock_minutes, |s, v| s.screen_saver.lock_minutes = v));
                 });
                 if automatic && runs {
                     ui.note(olo_kit::tr!(
@@ -214,8 +216,12 @@ fn screen_lock(ui: &mut Ui, sensor: Option<Option<bool>>) {
                 ui.enabled_if(automatic, |ui| {
                     ui.check_wrapped("Lock when the displays turn off", power.lock_on_display_off, |s, on| s.power.lock_on_display_off = on);
                 });
-                let off = |battery| crate::power::minutes_text(power.idle_minutes(battery).0);
-                ui.note(olo_kit::tr!("Display timeout on battery: {}. Plugged in: {}.", off(true), off(false)));
+                let off = |on_battery| crate::power::minutes_text(power.idle_minutes(on_battery).0);
+                if battery {
+                    ui.note(olo_kit::tr!("Display timeout on battery: {}. Plugged in: {}.", off(true), off(false)));
+                } else {
+                    ui.note(olo_kit::tr!("Display timeout: {}.", off(false)));
+                }
                 ui.button("Power…", |_, _| crate::prefs().handle_args(&["power".into(), "--tab".into(), "Battery & Idle".into()]));
             });
             ui.bbox_with_reset("Presence", automatic, |ui| match sensor {

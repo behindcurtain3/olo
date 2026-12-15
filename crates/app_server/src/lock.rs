@@ -144,7 +144,11 @@ impl<B: Backend + 'static> AnvilState<B> {
     /// nothing switches or opens behind the cover as its fingers lift.
     pub(crate) fn cover_screen(&mut self) {
         self.lock.locked = true;
+        self.saver_locking();
         self.swipe_interrupted();
+        // A group of shortcuts waiting for its second key: let go of, so
+        // the first key typed into the password box starts nothing.
+        self.chord_let_go();
         // Cancel the drag immediately. During the normal Overview fade,
         // releasing the button could still move the window.
         if self.overview.take().is_some() {

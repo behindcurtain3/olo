@@ -432,7 +432,8 @@ impl ArmadaApp {
         } else {
             "Install Skills"
         };
-        let skills_said_w = |row_w: f32| row_w - olo_kit::widgets::button_width(skills_label, false) - m::SPACING;
+        let link_w = olo_kit::widgets::button_width("Skills…", false) + m::SPACING;
+        let skills_said_w = |row_w: f32| row_w - olo_kit::widgets::button_width(skills_label, false) - m::SPACING - if row_w >= WIDE { link_w } else { 0.0 };
         let skills_hint = selected.and_then(|cli| self.skills_hint(cli));
         let skills_short = Some(skills_said(stand)).filter(|said| on_host && !said.is_empty()).map(|said| olo_kit::tr!("Skills: {}", olo_kit::words::tr(said)));
         // (The programs' box's skills' row and faults, `width` across: each counted at the
@@ -649,7 +650,9 @@ impl ArmadaApp {
                 Some(line) => div().flex_1().min_w_0().child(StringView::new(line).small(true).beside(style::PLAIN_SIZE).dim(true).cut_words(true).height(m::LABEL_ROW)),
                 None => div().flex_1(),
             };
-            Some(row.child(said).child(install))
+            let row = row.child(said);
+            let row = if wide { row.child(Button::new("Skills…").on_click(cx.msg(Msg::Integrations(crate::integrations_tab::Action::View(true))))) } else { row };
+            Some(row.child(install))
         };
         let sign_in = Button::new("Sign In…").enabled(can_sign_in);
         controls = controls.child(match selected {

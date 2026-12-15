@@ -162,7 +162,8 @@ impl<B: Backend + 'static> AnvilState<B> {
         // settled before its options are named, so a group with an app's
         // command in it says the shortcuts' own titles throughout: Astra's
         // review, 2026-11-28.)
-        let name = name.filter(|_| apps.is_empty());
+        let commands: Vec<_> = self.keymap.command_keys().filter(|(key, _)| key.first == chord).collect();
+        let name = name.filter(|_| apps.is_empty() && commands.is_empty());
         // (A menu's group as the window menu shows it for this window: its
         // items there (`in_menu`), in its words, what each key does now.)
         if name.is_some() {
@@ -174,6 +175,15 @@ impl<B: Backend + 'static> AnvilState<B> {
         };
         let mut options: Vec<ChordOption> = own.iter().map(|(then, info)| option(*then, info.id, &named(info))).collect();
         options.extend(apps.iter().map(|(then, entry)| option(*then, entry.id, entry.title)));
+        for (key, i) in commands {
+            if let Some(then) = key.then {
+                let row = option(then, &format!("command-{i}"), &self.commands[i].name);
+                options.retain(|o| o.keys != row.keys);
+                options.push(row);
+            } else {
+                options.clear();
+            }
+        }
         let name = name.map(str::to_owned);
         ChordInfo { first: Some(chord.to_string()), label: chord.label(profile.platform), name, waiting: waiting == Some(chord), options }
     }

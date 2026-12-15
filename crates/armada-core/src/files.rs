@@ -733,6 +733,36 @@ pub(super) fn write_handover_copy(engine: &ArmadaEngine, agent_id: &str, cli: ol
     Ok((dir.join(&name), bytes))
 }
 
+pub(super) fn account_copies(engine: &ArmadaEngine, agent: &str, cli: olo_armada_proto::CliKind, change: &str, source: &Path) -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let dir = engine.agent_dir(agent, AGENT_FILES).map_err(std::io::Error::other)?;
+    let folder = HeldDir::open(&dir)?;
+    let name = format!("account-{change}.jsonl");
+    let mut input = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(source)?;
+    let meta = input.metadata()?;
+    if !meta.is_file() || meta.len() == 0 {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    publish_text(&folder, &name, |file| {
+        let bytes = std::io::copy(&mut input, file)?;
+        let after = source.symlink_metadata()?;
+        if bytes != meta.len() || meta.dev() != after.dev() || meta.ino() != after.ino()
+            || meta.len() != after.len() || meta.modified()? != after.modified()? {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        Ok(())
+    })?;
+    let native = dir.join(&name);
+    let readable = format!("account-{change}.txt");
+    publish_text(&folder, &readable, |file| {
+        let mut out = std::io::BufWriter::new(file);
+        super::handover_copy::account_copy(cli, &native, &mut out)?;
+        out.flush()
+    })?;
+    std::fs::File::from(folder.0).sync_all()?;
+    Ok(dir.join(readable))
+}
+
 fn publish_text<T>(folder: &HeldDir, name: &str, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<T>) -> std::io::Result<T> {
     let part = format!("{PART}{}", new_id());
     let mut file = folder.at(&part, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600).map(std::fs::File::from)?;

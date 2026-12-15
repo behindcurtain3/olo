@@ -408,6 +408,9 @@ pub struct AnvilState<BackendData: Backend + 'static> {
     /// The built-in display's accelerometer and light sensor, and what
     /// they're doing (sensors.rs).
     pub sensors: crate::sensors::Sensors,
+    /// The registered ASUS laptop keyboards, and what their row's keys
+    /// are doing (asus_keys.rs).
+    pub asus_rows: crate::asus_keys::Keyboards,
     /// Their Globe key, pressed alone (apple_keys.rs).
     pub globe: crate::apple_keys::Globe,
     /// The display a workspace was last switched on (its connector): the
@@ -429,6 +432,13 @@ pub struct AnvilState<BackendData: Backend + 'static> {
     /// go nowhere.
     pub twitch_buttons: Vec<u32>,
     pub settings: olo_protocol::Settings,
+    /// The person's command shortcuts, kept apart from `settings`
+    /// (`desktop::load_commands`) so no app is ever told them.
+    pub commands: Vec<olo_protocol::shortcuts::CommandShortcut>,
+    /// Rows whose programs the startup worker could run. Until it
+    /// answers, no command from disk takes a key.
+    pub runnable_commands: Vec<bool>,
+    pub saving_commands: bool,
     pub(crate) cursor_worker: Option<crate::cursor::ThemeWorker>,
     pub ipc: crate::ipc::IpcState,
     /// Frame times and event-loop lateness, while watched (`timings`).
@@ -615,6 +625,13 @@ impl<BackendData: Backend> SeatHandler for AnvilState<BackendData> {
     fn focus_changed(&mut self, seat: &Seat<Self>, target: Option<&KeyboardFocusTarget>) {
         // A tab's tip goes when something else comes forward (`tabtip`).
         self.tab_tip_hide();
+        // The keyboard taken by the Palette, a layer, a menu, the lock
+        // screen or a window that inhibits shortcuts: a group of shortcuts
+        // waiting for its second key is let go of, so that key, pressed
+        // once the keyboard is free again, starts nothing.
+        if !self.keyboard_free_for_commands(target) {
+            self.chord_let_go();
+        }
         let dh = &self.display_handle;
 
         let wl_surface = target.and_then(WaylandFocus::wl_surface);
@@ -732,6 +749,9 @@ impl<BackendData: Backend> KeyboardShortcutsInhibitHandler for AnvilState<Backen
     fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
         // Just grant the wish for everyone
         inhibitor.activate();
+        // (A group waiting for its second key isn't finished in a window
+        // that takes every key for itself.)
+        self.chord_let_go();
     }
 }
 
@@ -1885,12 +1905,16 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
             security_key_taps: Default::default(),
             apple_rows: Default::default(),
             sensors: Default::default(),
+            asus_rows: Default::default(),
             globe: Default::default(),
             last_display: None,
             pressed_display: None,
             told_active: None,
             clipboard_helpers: Vec::new(),
             twitch_buttons: Vec::new(),
+            commands: crate::desktop::load_commands(),
+            runnable_commands: Vec::new(),
+            saving_commands: false,
             settings: {
                 let settings = crate::desktop::load_settings();
                 olo_kit_base::words::start(&settings.language);
@@ -2018,6 +2042,7 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
                 state.listen_to_sensors();
             }
         }
+        state.listen_to_keyboard_light();
         if let Some(presence) = state.power.presence_rx.take() {
             let _ = state.handle.insert_source(presence, |event, _, state| {
                 if let smithay::reexports::calloop::channel::Event::Msg(now) = event {
@@ -2026,7 +2051,10 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
             });
         }
         state.presence_settings();
-        state.keymap.set_bindings(olo_protocol::shortcuts::bindings(&state.settings.keyboard.profile));
+        if !state.commands.is_empty() {
+            state.handle.insert_idle(|s| s.check_command_programs());
+        }
+        state.rebind_keys();
         state.chords_changed();
         state.keymap.set_chrome(olo_protocol::app_keys::chrome_keys(&state.settings.keyboard.profile));
         if let Some(found) = state.power.displays_found.take() {

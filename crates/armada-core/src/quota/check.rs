@@ -90,7 +90,7 @@ pub(crate) struct Demand {
     pub current: Mutex<Option<Target>>,
     pub stop: Cancel,
     pub freshness: Duration,
-    pub decisions: std::sync::mpsc::Sender<Result<Decision>>,
+    pub decisions: Box<dyn Fn(Result<Decision>) + Send + Sync>,
 }
 
 #[derive(Default)]
@@ -111,6 +111,7 @@ struct Queue {
     wake: bool,
     issue: Option<QuotaIssue>,
     program: Option<Arc<Installed>>,
+    incompatible: Option<[u32; 3]>,
 }
 
 struct Request {
@@ -212,6 +213,11 @@ impl Checks {
             }
             let path = engine.agy_auth.find_cli_binary(cli).ok_or(Failure::Version)?;
             let program = self.installed(&path, &work.stop)?;
+            if let Some(version) = program.version
+                && self.0.lock().unwrap().incompatible == Some(version)
+            {
+                return Err(Failure::Output(version));
+            }
             let reading = target.attempt(&engine.pool, &engine.home_dir, program, &work.stop,
                 &|| {
                     #[cfg(not(test))]
@@ -238,6 +244,9 @@ impl Checks {
             Err(_) => Some(QuotaIssue::Unavailable),
         };
         let mut queue = self.0.lock().unwrap();
+        if let Err(Failure::Output(version)) = *answer {
+            queue.incompatible = Some(version);
+        }
         if queue.issue != issue {
             queue.issue = issue;
             drop(queue);
@@ -267,7 +276,7 @@ impl Checks {
             })
         };
         self.report(engine, target.program, &answer);
-        let _ = caller.decisions.send(answer);
+        (caller.decisions)(answer);
     }
 
     fn wake(self: &Arc<Self>, engine: &Arc<ArmadaEngine>, cli: CliKind) {
@@ -311,7 +320,7 @@ impl ArmadaEngine {
             let pending = std::mem::take(&mut checks.0.lock().unwrap().pending);
             self.tell_quota_issue(cli);
             for caller in pending.into_iter().flat_map(|r| r.callers) {
-                let _ = caller.decisions.send(Err(Failure::Writer(State::Cancelled)));
+                (caller.decisions)(Err(Failure::Writer(State::Cancelled)));
             }
         }
     }
@@ -407,7 +416,10 @@ impl Target {
             drop(child);
             saved?;
             if !installed.current() { return Err(Failure::Changed) }
-            let samples = reader::usage(&output?, &self.buckets, observed).ok_or(Failure::Output(version))?;
+            let samples = reader::usage(&output?, &self.buckets, observed).map_err(|why| match why {
+                reader::UsageError::Shape => Failure::Output(version),
+                reader::UsageError::Missing => Failure::Unknown,
+            })?;
             Ok(Reading { target: self.clone(), samples, installed: installed.clone() })
         })();
         lease.finish()?;
@@ -463,5 +475,19 @@ impl Child {
                 Err(_) => return Err(Failure::Unknown),
             }
         }
+    }
+}
+
+impl ArmadaEngine {
+    pub(super) fn check_program(&self, cli: CliKind, stop: &Cancel) -> std::result::Result<(), State> {
+        stop.wait(None)?;
+        let path = self.agy_auth.find_cli_binary(cli).ok_or(State::Incomplete)?;
+        if cli == CliKind::Antigravity {
+            let program = Installed::read(&path, stop).map_err(|_| State::Incomplete)?;
+            if program.version.is_none_or(|v| v < [1, 5, 30]) || !program.current() {
+                return Err(State::Incomplete);
+            }
+        }
+        Ok(())
     }
 }

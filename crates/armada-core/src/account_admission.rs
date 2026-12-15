@@ -817,9 +817,13 @@ impl<'a> Launches<'a> {
         true
     }
 
-    fn pause(mut self, now: i64) -> Result<Paused<'a>, (DbError, Box<Self>)> {
+    fn pause(self, now: i64) -> Result<Paused<'a>, (DbError, Box<Self>)> {
+        self.close(now, crate::db::quota::Action::Pause)
+    }
+
+    fn close(mut self, now: i64, action: crate::db::quota::Action) -> Result<Paused<'a>, (DbError, Box<Self>)> {
         self.worker.lock().unwrap().open = false;
-        match self.admission.save_pause(&mut self.intent, &self.live, now) {
+        match self.admission.save_limit(&mut self.intent, &self.live, now, action) {
             Ok(change) => Ok(Paused::new(self, change)),
             Err(error) => Err((error, Box::new(self))),
         }

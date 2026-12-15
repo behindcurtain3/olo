@@ -294,6 +294,9 @@ pub fn sender_line(item: &InboxItem) -> String {
         MessageEnvelope::Human { place: Some(place), .. } => olo_armada_proto::said_in_line(place, 120).filter(|p| !p.eq_ignore_ascii_case("Olo Agent Armada")).map(|p| format!(", sent from {p}")).unwrap_or_default(),
         _ => String::new(),
     };
+    if item.id.starts_with("account-") {
+        return format!("{}; id {id}]", olo_armada_proto::OPENS_ARMADA);
+    }
     match item.kind {
         InboxKind::Reminder => {
             let again = match (&item.reminder_of, item.after_compaction) {
@@ -934,6 +937,7 @@ impl ArmadaEngine {
     /// (`sender_line`).
     pub(super) fn keep_going(&self, ag: &StoredAgent) {
         use olo_armada_proto::SetBy;
+        if self.db.account_blocked(ag) { return }
         let (tree, handle) = (ag.manifest.tree_id.as_str(), ag.manifest.handle.as_str());
         if self.db.list_undelivered_inbox(tree, handle).unwrap_or_default().iter().any(|i| i.kind == InboxKind::KeepGoing) {
             return;
@@ -1298,6 +1302,9 @@ impl ArmadaEngine {
         let key = (tree.to_owned(), handle.to_owned());
         self.unknown_screen_moved(&key);
         let stored = self.db.get_agent(tree, handle).ok();
+        if first.kind == olo_armada_proto::InboxKind::HarnessHandover && let Some(agent) = &stored {
+            self.account_returned(agent.manifest.cli);
+        }
         let suppress_keep_going = stored.as_ref().is_some_and(|ag| self.on_codex_filter_delivery(ag, items));
         if !suppress_keep_going {
             if items.iter().any(|i| matches!(i.kind, InboxKind::Message | InboxKind::HarnessHandover | InboxKind::Unknown)) {

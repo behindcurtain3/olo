@@ -16,6 +16,8 @@
 //! Excluding a word hides the row even when the group matches. A
 //! heading stays visible while at least one shortcut matches.
 
+mod commands;
+
 use std::rc::Rc;
 
 use olo_kit::{
@@ -36,6 +38,7 @@ use olo_protocol::{
 use crate::{PanelView, form::Ui, keyboard, server::Server};
 
 pub struct State {
+    commands: commands::Commands,
     /// The shortcut being recorded (its id).
     recording: Option<&'static str>,
     /// The chord the shortcut being recorded has: what's recorded now is
@@ -77,7 +80,40 @@ impl State {
     /// A shortcut's keys are being typed: nothing else of the panel's
     /// is to be pressed meanwhile (Defaults, Revert).
     pub fn recording(&self) -> bool {
-        self.recording.is_some()
+        self.recording.is_some() || self.commands.editor.is_some()
+    }
+
+    pub fn leave_tab(&mut self, server: &Server) {
+        if self.recording.take().is_some() || self.commands.recording() {
+            server.record_shortcut(false);
+            self.commands.stop_recording();
+            self.first = None;
+        }
+    }
+
+    pub fn received(&mut self, answer: Result<Vec<shortcuts::CommandShortcut>, String>, cx: &mut Cx<PanelView>) {
+        self.commands.busy = false;
+        self.commands.loaded = true;
+        match answer {
+            Ok(commands) => {
+                let mut all = Vec::new();
+                if !commands.is_empty() {
+                    all.push(Row::Group("Commands"));
+                    for (i, row) in commands.iter().enumerate() {
+                        all.push(Row::Command(i, row.name.clone(), row.keys.iter().filter_map(|key| key.parse().ok()).collect()));
+                    }
+                }
+                all.extend(rows());
+                self.rows = Rc::new(all);
+                self.commands.rows = commands;
+                self.commands.editor = None;
+                self.commands.error = None;
+                self.shown_for = None;
+                self.scroll.set_offset(cx, point(px(0.0), px(0.0)));
+            }
+            Err(message) => self.commands.error = Some(message),
+        }
+        cx.notify();
     }
 
     // A new search can hide the row. A profile change can also replace
@@ -107,6 +143,7 @@ impl State {
             }
         });
         State {
+            commands: commands::Commands::default(),
             recording: None,
             first: None,
             last: None,
@@ -126,6 +163,7 @@ impl State {
 enum Row {
     Group(&'static str),
     Shortcut(Entry),
+    Command(usize, String, Vec<Keys>),
 }
 
 fn rows() -> Vec<Row> {
@@ -165,6 +203,7 @@ fn found(rows: &[Row], text: &str, s: &Settings) -> Vec<usize> {
         let hits: Vec<usize> = (i + 1..end)
             .filter(|&j| match &rows[j] {
                 Row::Shortcut(e) => query.words_in(&[olo_kit::words::tr(e.title), e.title, group, name, &keys_text(e, s)]),
+                Row::Command(_, title, keys) => query.words_in(&[title, group, name, &Keys::labels(keys, s.keyboard.profile.platform)]),
                 Row::Group(_) => false,
             })
             .collect();
@@ -234,6 +273,13 @@ fn keys_text(e: &Entry, s: &Settings) -> String {
 }
 
 pub fn ui(ui: &mut Ui, server: &Server, st: &mut State) {
+    if !st.commands.loaded && !cfg!(test) {
+        st.commands.request(ui.cx, None);
+    }
+    if st.commands.editor.is_some() {
+        commands::editor(ui, server, &mut st.commands);
+        return;
+    }
     // The keys typed while recording (or that it ended).
     if let Some(id) = st.recording
         && let Some(recorded) = server.take_recorded()
@@ -252,6 +298,11 @@ pub fn ui(ui: &mut Ui, server: &Server, st: &mut State) {
         st.last = None;
         st.lit = given.is_some().then_some(id).or(st.lit.filter(|l| *l == id));
         st.note = given.and_then(|keys| {
+            if let Some(key) = keys
+                && let Some(row) = st.commands.rows.iter().find(|c| c.keys.iter().filter_map(|k| k.parse::<Keys>().ok()).any(|k| k.clashes(&key)))
+            {
+                return Some((olo_kit::tr!("“{}” already uses these keys. Choose other keys.", row.name), ui.s.keyboard.profile.clone(), true));
+            }
             let mut keyboard = ui.s.keyboard.clone();
             let taken = shortcuts::assign(&mut keyboard.profile, id, keys);
             keyboard.profile_changed();
@@ -284,7 +335,14 @@ pub fn ui(ui: &mut Ui, server: &Server, st: &mut State) {
     let server2 = server.clone();
     let click = Rc::new(ui.on_view(move |v, i: &usize, cx| {
         let Some(st) = keyboard::state_of(v).map(|k| &mut k.shortcuts) else { return };
-        let Some(Row::Shortcut(info)) = st.shown.get(*i).and_then(|r| st.rows.get(*r)) else { return };
+        let row = st.shown.get(*i).and_then(|r| st.rows.get(*r));
+        if let Some(Row::Command(index, ..)) = row {
+            if st.recording.is_none() && !st.commands.busy {
+                st.commands.open(Some(*index), cx);
+            }
+            return;
+        }
+        let Some(Row::Shortcut(info)) = row else { return };
         let id = info.id;
         st.first = None;
         if st.recording == Some(id) {
@@ -329,6 +387,17 @@ pub fn ui(ui: &mut Ui, server: &Server, st: &mut State) {
                 // them.)
                 Row::Group(name) => {
                     style::label(g, r.left() + px(6.0), r.center().y, style::Align::Left, olo_kit::words::tr(name), style::PLAIN_SIZE, style::ui_font(FontWeight::BOLD), text);
+                }
+                Row::Command(_, title, keys) => {
+                    let keys = Keys::labels(keys, platform);
+                    let font = style::ui_font(FontWeight::NORMAL);
+                    let width = r.size.width - px(38.0 + style::key_combo_column_width(&keys));
+                    let label = style::fit(g, title.clone().into(), style::PLAIN_SIZE, &font, width);
+                    style::label(g, r.left() + px(18.0), r.center().y, style::Align::Left, label, style::PLAIN_SIZE, font, text);
+                    style::key_combo_column(g, point(r.right() - px(FIELD_END), r.center().y), &keys, text);
+                    olo_kit::agent::record(g, olo_kit::agent::Node {
+                        role: "ListItem", name: Some(format!("{title}: {keys}").into()), bounds: r, enabled: true, clickable: true, ..Default::default()
+                    });
                 }
                 Row::Shortcut(info) => {
                     let on = recording == Some(info.id);
@@ -389,6 +458,14 @@ pub fn ui(ui: &mut Ui, server: &Server, st: &mut State) {
         (None, _, None) => olo_kit::words::tr("Click a shortcut to give it other keys.").to_owned(),
     };
     let can_add = st.second_target(ui.s).is_some();
+    let add = ui.on_click_view(|v, cx| {
+        if let Some(k) = keyboard::state_of(v) {
+            k.shortcuts.commands.open(None, cx);
+        }
+    });
+    if let Some(error) = &st.commands.error {
+        ui.problem_note(error.clone());
+    }
     // (Only the idle hint steps back: what to type now, and what a
     // change took, are said in full.)
     let dim = st.note.is_none() && st.recording.is_none();
@@ -416,7 +493,9 @@ pub fn ui(ui: &mut Ui, server: &Server, st: &mut State) {
             .flex()
             .flex_col()
             .gap(px(m::TIGHT))
-            .child(div().w_full().flex_shrink_0().child(&st.search))
+            .child(div().w_full().flex().flex_row().gap(px(m::SPACING)).items_center().flex_shrink_0()
+                .child(div().flex_1().min_w_0().child(&st.search))
+                .child(Button::new("Add Command…").enabled(st.recording.is_none() && !st.commands.busy && st.commands.error.is_none()).on_click(add)))
             .child(div().flex_1().min_h_0().child(ScrollView::new(&st.scroll).background(p.document_background).child(if n == 0 {
                 // When no row agrees with the search, show "Nothing
                 // matches." in the list, one row below its top.
@@ -462,6 +541,7 @@ mod tests {
             .map(|&i| match &rows[i] {
                 Row::Group(g) => *g,
                 Row::Shortcut(e) => e.id,
+                Row::Command(..) => "command",
             })
             .collect()
     }

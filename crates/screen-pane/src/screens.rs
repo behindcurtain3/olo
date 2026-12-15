@@ -129,11 +129,16 @@ fn own_folders() -> Option<&'static PathBuf> {
 /// there, never another run's), `runtime` and `state/screens` in it,
 /// removed as the process ends.
 fn fresh_folders() -> PathBuf {
-    let mut template = *b"/var/tmp/olo-screens-own-XXXXXX\0";
-    // SAFETY: `template` is a writable NUL-terminated buffer, as mkdtemp wants.
-    let made = unsafe { libc::mkdtemp(template.as_mut_ptr().cast()) };
-    assert!(!made.is_null(), "a folder of this run's own under /var/tmp: {}", std::io::Error::last_os_error());
-    let root = PathBuf::from(std::str::from_utf8(&template[..template.len() - 1]).expect("ASCII"));
+    #[cfg(test)]
+    let root = crate::test_dir::new("screens.").keep();
+    #[cfg(not(test))]
+    let root = {
+        let mut template = *b"/var/tmp/olo-screens-own-XXXXXX\0";
+        // SAFETY: `template` is a writable NUL-terminated buffer, as mkdtemp wants.
+        let made = unsafe { libc::mkdtemp(template.as_mut_ptr().cast()) };
+        assert!(!made.is_null(), "a folder of this run's own under /var/tmp: {}", std::io::Error::last_os_error());
+        PathBuf::from(std::str::from_utf8(&template[..template.len() - 1]).expect("ASCII"))
+    };
     std::fs::create_dir_all(root.join("runtime")).expect("its runtime folder");
     std::fs::create_dir_all(root.join("state/screens")).expect("its state folder");
     extern "C" fn remove_own() {
@@ -1119,6 +1124,15 @@ pub fn archive(name: &str, on: bool) -> Result<(), String> {
     crate::history::set_archived(name, on)
 }
 
+/// The lifecycle lock keeps another start from reusing the name during
+/// deletion. Stop and Clear History keep the screen's shortcuts.
+fn forget_commands(rt: &Path, name: &str) -> Result<(), String> {
+    match std::fs::remove_file(rt.join(format!("{name}-settings.commands.json"))) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("couldn't remove command shortcuts for {name}: {e}")),
+        _ => Ok(()),
+    }
+}
+
 /// Stop the screen, erase its history, then move its remaining files to Trash.
 pub fn delete(name: &str) -> Result<(), String> {
     let rt_dir = dir();
@@ -1133,6 +1147,7 @@ pub fn delete(name: &str) -> Result<(), String> {
         InspectScreen::Stopped => {}
     }
     purge_stopped_history(&rt_dir, &state_root, name, None)?;
+    forget_commands(&rt_dir, name)?;
     crate::history::trash_in(&state_root, name)?;
     let _ = std::fs::remove_file(rt_dir.join(format!("{name}.owner.json")));
     Ok(())
@@ -1235,6 +1250,7 @@ pub(crate) fn delete_if_stopped_expected_in(rt_dir: &Path, state_root: &Path, na
         return Err(format!("there's no screen {name:?} (olo-screen list)"));
     }
     purge_stopped_history(rt_dir, state_root, name, expected_last_used)?;
+    forget_commands(rt_dir, name)?;
     crate::history::trash_in(state_root, name)?;
     let _ = std::fs::remove_file(rt_dir.join(format!("{name}.owner.json")));
     Ok(())
@@ -1357,6 +1373,10 @@ pub fn start(name: &str, opts: &Options) -> Result<Screen, String> {
     let _life = lock_lifecycle_in(&dir, name)?;
     if get_in(&dir, name).is_ok() {
         return Err(format!("there's already a screen {name:?}"));
+    }
+    // An older session could leave a command file after deleting a screen.
+    if !crate::history::has_screen_marker_in(&crate::history::root_dir(), name)? {
+        forget_commands(&dir, name)?;
     }
     let _ = std::fs::File::create(dir.join("no-sound"));
     let person: Option<Settings> = std::fs::read(config_path()).ok().and_then(|b| serde_json::from_slice(&b).ok());
@@ -2448,6 +2468,74 @@ mod tests {
 
         let _ = fake_session.kill();
         let _ = fake_session.wait();
+    }
+
+    #[test]
+    fn deleting_a_screen_forgets_its_commands_before_reuse() {
+        // Give even the Trash its own home. No session runs in this fixture.
+        let root = crate::test_dir::new("del.");
+        if std::env::var_os("OLO_DELETE_FIXTURE").is_none() {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "screens::tests::deleting_a_screen_forgets_its_commands_before_reuse"])
+                .env_clear()
+                .env("OLO_DELETE_FIXTURE", root.path())
+                .stdin(std::process::Stdio::null())
+                .env("TMPDIR", root.path())
+                .env("HOME", root.path())
+                .env("XDG_DATA_HOME", root.path().join("data"))
+                .spawn().unwrap();
+            use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+            // SAFETY: the kernel returns a new descriptor for this child.
+            let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id(), 0) };
+            assert!(fd >= 0);
+            // SAFETY: this process owns the returned descriptor.
+            let pid = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+            let mut p = libc::pollfd { fd: pid.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            // SAFETY: poll has one valid entry for the whole wait.
+            if unsafe { libc::poll(&mut p, 1, crate::test_wait::HANG_GUARD.as_millis() as i32) } <= 0 {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("screen deletion did not finish");
+            }
+            let status = child.wait().unwrap();
+            assert!(status.success());
+            return;
+        }
+        let home = PathBuf::from(std::env::var_os("OLO_DELETE_FIXTURE").unwrap());
+        assert_eq!(home, crate::test_dir::root());
+        assert_eq!(std::env::var_os("HOME").unwrap(), home);
+        assert_eq!(std::env::var_os("XDG_DATA_HOME").unwrap(), home.join("data"));
+        let rt = root.path().join("run");
+        let state = root.path().join("screens");
+        std::fs::create_dir(&rt).unwrap();
+        let file = |name: &str| rt.join(format!("{name}-settings.commands.json"));
+        for name in ["dana", "kim"] {
+            std::fs::create_dir_all(state.join(name)).unwrap();
+            std::fs::write(state.join(name).join("actions.jsonl"), "").unwrap();
+            std::fs::write(file(name), name).unwrap();
+        }
+        assert!(delete_if_stopped_expected_in(&rt, &state, "dana", Some(42), None).is_err());
+        assert_eq!(std::fs::read_to_string(file("dana")).unwrap(), "dana");
+        delete_if_stopped_in(&rt, &state, "dana").unwrap();
+        assert!(!file("dana").exists(), "a new screen would inherit a shortcut");
+        assert_eq!(std::fs::read_to_string(file("kim")).unwrap(), "kim");
+        std::fs::remove_file(file("kim")).unwrap();
+        std::fs::create_dir(file("kim")).unwrap();
+        assert!(delete_if_stopped_in(&rt, &state, "kim").is_err(), "cleanup failure must be visible");
+        assert!(state.join("kim").exists());
+
+        // The ordinary Delete action also accepts a stopped screen.
+        let runtime = dir();
+        let history = crate::history::root_dir();
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::create_dir_all(history.join("dana")).unwrap();
+        std::fs::write(history.join("dana/screen.json"), "{}").unwrap();
+        let commands = runtime.join("dana-settings.commands.json");
+        std::fs::write(&commands, "saved").unwrap();
+        clear_history_if_stopped("dana").unwrap();
+        assert!(commands.is_file());
+        delete("dana").unwrap();
+        assert!(!commands.exists());
     }
 
     #[test]

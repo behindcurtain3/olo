@@ -134,6 +134,36 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             }
             return KeyAction::None;
         }
+        // An ASUS laptop's own keyboard: its display and ASUS keys
+        // (asus_keys.rs).
+        let pressed = evt.state() == KeyState::Pressed;
+        let swap = &self.settings.keyboard.swap_alt_super;
+        let key = match self.asus_rows.route(|| evt.device().id(), key, pressed, Event::time(&evt).micros(), self.settings.keyboard.asus_display_key(), |key| as_swapped(swap, || evt.device().name(), key)) {
+            crate::asus_keys::Route::Pass => key,
+            crate::asus_keys::Route::Modifier(sent) => sent,
+            crate::asus_keys::Route::Swallow => return KeyAction::None,
+            crate::asus_keys::Route::Display { release } => {
+                // (The firmware's Super is let go now, not a tap: no
+                // palette; its own release later is taken. Let go as it
+                // was passed on: Alt, where this keyboard's Alt and Super
+                // change places; not at all where another keyboard holds
+                // it too. Nothing opens over the lock screen.)
+                self.keymap.command_used();
+                if let Some(release) = release {
+                    let _ = self.physical_key(release, false, Event::time(&evt));
+                }
+                if !self.lock.locked() {
+                    self.spawn_program("olo-preferences", &["display"]);
+                }
+                return KeyAction::None;
+            }
+            crate::asus_keys::Route::Control => {
+                if !self.lock.locked() {
+                    self.spawn_program("olo-preferences", &["power"]);
+                }
+                return KeyAction::None;
+            }
+        };
         // A keyboard with Apple's row (a Magic Keyboard, a MacBook's own):
         // its top row (F-keys first, if chosen for it), its Do Not
         // Disturb key, its Globe key alone (apple_keys.rs).
@@ -164,11 +194,6 @@ impl<BackendData: Backend> AnvilState<BackendData> {
         } else {
             key
         };
-        // A keyboard whose Alt and Super change places (its own setting:
-        // a PC keyboard's, not an Apple one's on the same computer).
-        let swap = &self.settings.keyboard.swap_alt_super;
-        let key = if !swap.is_empty() && matches!(key, 56 | 100 | 125 | 126) && swap.contains(&evt.device().name()) { crate::keymap::swap_alt_super(key) } else { key };
-        let pressed = evt.state() == KeyState::Pressed;
         self.physical_key(key, pressed, Event::time(&evt))
     }
 
@@ -274,6 +299,7 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             return KeyAction::None;
         }
         let mut opts = crate::keymap::Options::from(&self.settings.keyboard);
+        opts.commands = !self.commands.is_empty() && self.commands_live();
         let focused = self.focused_window();
         opts.frame_tabs = self.bundles.active() && (focused.as_ref().is_some_and(|w| w.has_bundle()) || self.focused_bundle().is_some());
         // A key for the window with the keyboard (typed, or a shortcut):
@@ -315,6 +341,41 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             }
         }
         action
+    }
+
+    /// Whether the person's command shortcuts may start now. They don't
+    /// at the lock screen, at the login screen (`desktop::greeter_session`)
+    /// or in Rescue. They don't while the keyboard is with a layer (the
+    /// Palette, a menu of Deskbar's), a menu or a window that inhibits
+    /// shortcuts, and then their keys reach whoever has it.
+    pub(crate) fn commands_live(&self) -> bool {
+        if self.rescue.is_some() || self.lock.locked() || crate::desktop::greeter_session() {
+            return false;
+        }
+        let exclusive = self.layer_shell_state.layer_surfaces().any(|layer| {
+            layer.with_cached_state(|data| data.keyboard_interactivity == KeyboardInteractivity::Exclusive && matches!(data.layer, WlrLayer::Top | WlrLayer::Overlay))
+        });
+        if exclusive {
+            return false;
+        }
+        let Some(keyboard) = self.seat.get_keyboard() else { return true };
+        // (A menu open holds the keyboard: `PopupKeyboardGrab`.)
+        if keyboard.is_grabbed() {
+            return false;
+        }
+        self.keyboard_free_for_commands(keyboard.current_focus().as_ref())
+    }
+
+    /// Whether the keyboard with `focus` is free for command shortcuts:
+    /// nobody's, a window's (one that doesn't inhibit shortcuts) or a
+    /// frame's, never a menu's, a layer's or the lock screen's.
+    pub(crate) fn keyboard_free_for_commands(&self, focus: Option<&crate::focus::KeyboardFocusTarget>) -> bool {
+        use crate::focus::KeyboardFocusTarget as K;
+        match focus {
+            None | Some(K::Bundle(_)) => true,
+            Some(K::Popup(_) | K::LayerSurface(_) | K::Surface(_)) => false,
+            Some(K::Window(w)) => !w.wl_surface().and_then(|s| self.seat.keyboard_shortcuts_inhibitor_for_surface(&s)).is_some_and(|i| i.is_active()),
+        }
     }
 
     /// Escape, with something dragged: a drag-and-drop ends with nothing
@@ -426,6 +487,11 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             self.arranging(focused.as_ref().and_then(|w| self.window_output(w)));
         }
         match shortcut {
+            S::Command(n) => {
+                if let Some(c) = self.commands.get(usize::from(n)) {
+                    self.spawn_command(&c.name, &c.command);
+                }
+            }
             // Resident: a second start hands --toggle to the running one.
             S::Palette => self.spawn_program("olo-palette", &["--toggle"]),
             S::EmojiPicker => self.spawn_program("olo-emoji-picker", &["--toggle"]),
@@ -1862,6 +1928,12 @@ impl<BackendData: Backend> AnvilState<BackendData> {
         {
             info!(name = device.name(), "a keyboard with Apple's top row: its Do Not Disturb key is Olo's");
         }
+        if device.has_capability(DeviceCapability::Keyboard)
+            && let Some((_, vendor)) = device.usb_id()
+            && self.asus_rows.add(device.id(), &device.name(), vendor)
+        {
+            info!(name = device.name(), "an ASUS laptop's keyboard: its display and ASUS keys are Olo's");
+        }
         let dh = &self.display_handle;
         if device.has_capability(DeviceCapability::TabletTool) {
             self.seat.tablet_seat().add_wp_tablet(dh, &TabletDescriptor::from(&device));
@@ -1870,6 +1942,10 @@ impl<BackendData: Backend> AnvilState<BackendData> {
 
     fn on_device_removed<B: InputBackend>(&mut self, device: B::Device) {
         self.apple_rows.remove(|| device.id());
+        for sent in self.asus_rows.remove(|| device.id()) {
+            self.keymap.command_used();
+            let _ = self.physical_key(sent, false, InputTime::now());
+        }
         if device.has_capability(DeviceCapability::TabletTool) {
             let tablet_seat = self.seat.tablet_seat();
 
@@ -2847,6 +2923,14 @@ enum KeyAction {
     None,
 }
 
+/// `key` from a keyboard (`name`, asked only when it could matter) as Olo
+/// takes it: Alt for Super and Super for Alt where that keyboard's change
+/// places (`KeyboardSettings::swap_alt_super`: a PC keyboard's, not an
+/// Apple one's on the same computer).
+fn as_swapped(swap: &[String], name: impl FnOnce() -> String, key: u32) -> u32 {
+    if !swap.is_empty() && matches!(key, 56 | 100 | 125 | 126) && swap.contains(&name()) { crate::keymap::swap_alt_super(key) } else { key }
+}
+
 fn process_keyboard_shortcut(modifiers: ModifiersState, keysym: Keysym) -> Option<KeyAction> {
     // The ⌘ chords live in `keymap`; Super never reaches here as a command
     // key, so these are only the emergency exits.
@@ -2996,6 +3080,10 @@ pub(crate) mod touch_input_tests;
 #[cfg(all(test, feature = "udev"))]
 #[path = "bundle_input_tests.rs"]
 mod bundle_input_tests;
+
+#[cfg(all(test, feature = "udev"))]
+#[path = "command_input_tests.rs"]
+mod command_input_tests;
 
 #[cfg(all(test, feature = "udev"))]
 #[path = "swipe_input_tests.rs"]

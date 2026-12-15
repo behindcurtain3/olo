@@ -742,3 +742,52 @@ fn a_staged_change_cannot_publish_over_an_independent_edit() {
     assert!(ownership_bytes() == staged);
     assert!(fs::read(token).unwrap() == serde_json::to_vec(&rotated).unwrap());
 }
+
+#[test]
+#[ignore = "live: only the private daemon may transfer ownership of one program"]
+fn only_the_same_change_can_finish_the_private_drain() {
+    if std::env::var_os("POOL_TEST_CASE").is_none() {
+        return isolated("native_tests::writer_tests::only_the_same_change_can_finish_the_private_drain", "socket");
+    }
+    let store = fixture("default");
+    let pool = open(store, Saved::default());
+    let addr = std::env::temp_dir().join("pool.sock");
+    crate::host::serve_at(pool.clone(), addr.clone()).unwrap();
+    let peer = |step: &str, operation: &str, revision, generation, target: &str| {
+        let mut stream = UnixStream::connect(&addr).unwrap();
+        stream.set_read_timeout(Some(HANG_GUARD)).unwrap();
+        let ask = json!({"do":"ownership","provider":"codex","step":step,"revision":revision,
+            "generation":generation,"target":target,"operation":operation});
+        writeln!(stream,"{ask}").unwrap();
+        serde_json::from_str::<Value>(&crate::host::read_said(&stream, HANG_GUARD).unwrap()).unwrap()
+    };
+    let request = |step: &str, operation: &str| peer(step, operation, 1, 0, "account_pool");
+    let first = "0000000000000001";
+    let other = "0000000000000002";
+    assert_ne!(request("begin", first)["managed"], "ok");
+    let _daemon = UnixListener::bind(std::env::var_os("OLO_ARMADA_SOCK").unwrap()).unwrap();
+    assert_ne!(peer("begin", first, 2, 0, "account_pool")["managed"], "ok");
+    let stream = ownership::admit(Provider::Codex).unwrap();
+    assert_eq!(request("inspect", first)["mode"], "token_pool");
+    for _ in 0..2 {
+        let held = request("begin", first);
+        assert_eq!(held["generation"], 1);
+        assert_eq!(held["pending"], first);
+        assert!(ownership::admit(Provider::Codex).is_err());
+        assert!(ownership::admit(Provider::Claude).is_ok());
+    }
+    assert_ne!(request("begin", other)["managed"], "ok");
+    assert_eq!(request("finish", first)["managed"], "busy");
+    drop(stream);
+    assert_ne!(request("finish", other)["managed"], "ok");
+    assert_eq!(request("drain", first)["busy"], false);
+    let saved = request("finish", first);
+    assert_eq!(saved["mode"], "account_pool");
+    assert_eq!(saved["generation"], 1);
+    assert!(saved["pending"].is_null());
+    assert_eq!(saved, request("inspect", first));
+    assert_ne!(request("begin", other)["managed"], "ok");
+    assert!(ownership::admit(Provider::Codex).is_err());
+    assert_ne!(peer("begin", other, 1, 1, "token_pool")["managed"], "ok");
+    assert_eq!(saved, request("inspect", first), "a missing proxy sign-in stranded the reverse change");
+}

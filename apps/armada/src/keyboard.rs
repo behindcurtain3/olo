@@ -30,6 +30,7 @@ impl ArmadaApp {
                     self.jobs_pane.main_list().focus(cx);
                 }
             }
+            MainTab::Integrations => self.integrations.list.focus(cx),
             MainTab::Vault => self.vault_pane.main_list().focus(cx),
             MainTab::Screens => self.screens_pane.main_list().focus(cx),
             MainTab::Activity => self.activity.list.focus(cx),

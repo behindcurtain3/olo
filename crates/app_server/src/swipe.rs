@@ -7,7 +7,9 @@
 //! wide the display), and settles on the nearer of the two when they
 //! lift: the switch is made then, and the rest of the way is an
 //! animation. Three fingers up open the Overview and down close it,
-//! following the fingers the same way. Every other swipe reaches the
+//! following the fingers the same way; with neither overview out, down
+//! open the app Overview (the focused app's windows, as ⌃↓ does) and up
+//! close it, as on a Mac. Every other swipe reaches the
 //! window under the pointer as it came: a kit window takes three fingers
 //! or more sideways as Back and Forward (`olo_interface`'s `swiped_to`),
 //! so whichever count workspaces don't have keeps doing that.
@@ -126,7 +128,8 @@ const DECIDE_ANYWAY: f64 = 6.0 * DECIDE;
 const HELD: Duration = Duration::from_millis(100);
 
 /// How far three fingers go up to bring the Overview all the way out
-/// (points of the pointer's travel), and down to put it all the way away.
+/// (points of the pointer's travel), and down to put it all the way away
+/// (the app Overview the other way round).
 pub const OVERVIEW_TRAVEL: f64 = 400.0;
 
 /// How far the fingers go sideways to slide a whole workspace across
@@ -188,10 +191,12 @@ pub enum Swipe {
     /// `travel` points to the right so far (left negative).
     Workspaces { output: String, travel: f64 },
     /// Holding the Overview: it was `from` of the way out, and the fingers
-    /// have gone `up` points up since (down negative).
-    Overview { from: f64, up: f64 },
-    /// Kept, and nothing done with it (up or down with the Overview out
-    /// the other way, or with nothing to show).
+    /// have gone `up` points up since (down negative). With `app`, the
+    /// app Overview of that app, which down brings out.
+    /// Cancellation restores whether it was open even mid-animation.
+    Overview { from: f64, up: f64, app: Option<String>, was_open: bool },
+    /// Kept, and nothing done with it (up with the Overview out, down
+    /// with the app Overview out, or with nothing to show).
     Kept,
 }
 
@@ -314,6 +319,13 @@ impl Moves {
         let speed = crate::momentum::flick(moves.iter().map(|m| (Duration::from_micros(lift.saturating_sub(m.0)), m.1, m.2)));
         speed.map_or((0.0, 0.0), |(vx, vy)| (crate::momentum::coast(vx), crate::momentum::coast(vy)))
     }
+}
+
+/// How far out an overview held from `from` is, the fingers `up` points
+/// up since: up brings the Overview out, down the app Overview (`app`).
+fn overview_at(from: f64, up: f64, app: bool) -> f64 {
+    let out = if app { -up } else { up };
+    from + out / OVERVIEW_TRAVEL
 }
 
 /// Whether a swipe whose fingers have gone `x`, `y` is decided: once one
@@ -524,10 +536,9 @@ impl<B: Backend + 'static> AnvilState<B> {
             }
             Some(Swipe::Window) => pointer.gesture_swipe_end(self, &GestureSwipeEndEvent { serial: SCOUNTER.next_serial(), time, cancelled: false }),
             Some(Swipe::Workspaces { output, travel }) => self.settle_slide(&output, travel, carry_x * self.swipe_way()),
-            Some(Swipe::Overview { from, up }) => {
+            Some(Swipe::Overview { from, up, app, .. }) => {
                 // (Up is negative y.)
-                let at = from + (up - carry_y) / OVERVIEW_TRAVEL;
-                self.let_go_overview(at >= 0.5);
+                self.let_go_overview(overview_at(from, up - carry_y, app.is_some()) >= 0.5);
             }
         }
     }
@@ -573,7 +584,7 @@ impl<B: Backend + 'static> AnvilState<B> {
                     self.backend_data.wake(None);
                 }
             }
-            Some(Swipe::Overview { from, .. }) => self.let_go_overview(from >= 0.5),
+            Some(Swipe::Overview { was_open, .. }) => self.let_go_overview(was_open),
         }
     }
 
@@ -614,22 +625,30 @@ impl<B: Backend + 'static> AnvilState<B> {
 
     /// What a swipe of `fingers` that has gone `x`, `y` is for.
     fn swipe_for(&mut self, fingers: u32, x: f64, y: f64) -> Swipe {
-        // (Going away counts as away: fingers up take it back from there.)
-        let out = self.overview.as_ref().is_some_and(|o| !o.leaving());
         if y.abs() > x.abs() {
             if fingers != 3 {
                 return Swipe::Window;
             }
-            return match (y < 0.0, out) {
-                // (Not in Olo Rescue, whose workspace is its own and where
-                // the Overview's shortcut isn't taken either:
-                // `hold_overview` refuses, and the swipe is kept, so it
-                // reaches no window.)
-                (true, false) | (false, true) => Swipe::Overview { from: self.overview_out(), up: 0.0 },
-                // (Up with it out, or down with it away: nothing to do, and
-                // nothing to a window behind the Overview.)
-                (true, true) => Swipe::Kept,
-                (false, false) => Swipe::Window,
+            // Resume the same animation from its current frame. A closing
+            // overview already counts as closed, however much is visible.
+            let open = self.overview.as_ref().filter(|o| !o.leaving());
+            let hold = |app: Option<String>| {
+                let from = self.overview.as_ref().filter(|o| o.app == app).map_or(0.0, |o| o.progress(Instant::now()));
+                Swipe::Overview { from, up: 0.0, app, was_open: open.is_some() }
+            };
+            // (Not in Olo Rescue, whose workspace is its own and where the
+            // overviews' shortcuts aren't taken either: `hold_overview`
+            // refuses, and the swipe is kept, so it reaches no window.)
+            return match (y < 0.0, open.map(|o| o.app.clone())) {
+                // Up brings the Overview out, down the focused app's.
+                (true, None) => hold(None),
+                (false, None) => self.focused_app().map_or(Swipe::Window, |app| hold(Some(app))),
+                // Down puts the Overview away, up the app Overview.
+                (false, Some(None)) => hold(None),
+                (true, Some(Some(app))) => hold(Some(app)),
+                // (Up with the Overview out, or down with the app Overview:
+                // nothing to do, and nothing to a window behind it.)
+                (true, Some(None)) | (false, Some(Some(_))) => Swipe::Kept,
             };
         }
         if fingers != u32::from(self.settings.touchpad.workspace_fingers()) {
@@ -666,9 +685,9 @@ impl<B: Backend + 'static> AnvilState<B> {
                 }
                 Swipe::Workspaces { output, travel }
             }
-            Swipe::Overview { from, up } => {
+            Swipe::Overview { from, up, app, was_open } => {
                 let up = up - dy;
-                if self.hold_overview(from + up / OVERVIEW_TRAVEL) { Swipe::Overview { from, up } } else { Swipe::Kept }
+                if self.hold_overview(overview_at(from, up, app.is_some()), app.as_deref()) { Swipe::Overview { from, up, app, was_open } } else { Swipe::Kept }
             }
             other => other,
         }

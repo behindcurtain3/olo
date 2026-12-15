@@ -14,6 +14,16 @@ const RESULT_CHARS: usize = 720;
 const RESULT_LINES: usize = 4;
 
 pub(super) fn write(cli: CliKind, source: &Path, out: &mut impl Write) -> io::Result<u64> {
+    copy(cli, source, out, false)
+}
+
+// An account change can leave this as the only record of interrupted
+// work. A placeholder for an unreadable row cannot stand in for it.
+pub(super) fn account_copy(cli: CliKind, source: &Path, out: &mut impl Write) -> io::Result<u64> {
+    copy(cli, source, out, true)
+}
+
+fn copy(cli: CliKind, source: &Path, out: &mut impl Write, strict: bool) -> io::Result<u64> {
     use std::io::Read as _;
     use std::os::unix::fs::OpenOptionsExt as _;
 
@@ -30,6 +40,7 @@ pub(super) fn write(cli: CliKind, source: &Path, out: &mut impl Write) -> io::Re
     while input.by_ref().take(RECORD_BYTES as u64 + 1).read_until(b'\n', &mut line)? != 0 {
         number += 1;
         if line.len() > RECORD_BYTES {
+            if strict { return Err(io::ErrorKind::InvalidData.into()) }
             if line.last() != Some(&b'\n') {
                 input.skip_until(b'\n')?;
             }
@@ -37,6 +48,7 @@ pub(super) fn write(cli: CliKind, source: &Path, out: &mut impl Write) -> io::Re
         } else if !line.iter().all(u8::is_ascii_whitespace) {
             match serde_json::from_slice::<Value>(&line) {
                 Ok(record) => write_record(cli, &record, out)?,
+                Err(_) if strict => return Err(io::ErrorKind::InvalidData.into()),
                 Err(_) => writeln!(out, "[Read record {number} in the native transcript. It could not be decoded.]\n")?,
             }
         }

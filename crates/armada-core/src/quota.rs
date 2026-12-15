@@ -49,6 +49,9 @@ pub(crate) enum Period {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Sample {
+    // A native check covers the account. Older records have no run number.
+    #[serde(default)]
+    pub spawn: u64,
     pub bucket: String,
     pub period: Period,
     pub source: Source,
@@ -69,7 +72,7 @@ impl Sample {
         (self.remaining - other.remaining).abs() <= if rounded { 0.5 } else { 1e-12 } && !matches!((self.reset, other.reset), (Some(a), Some(b)) if a != b)
     }
 
-    fn repeats(&self, old: &Self) -> bool {
+    pub(crate) fn repeats(&self, old: &Self) -> bool {
         if self.source == Source::Native || self.remaining != old.remaining {
             return false;
         }
@@ -86,19 +89,22 @@ pub(crate) enum Action {
     Stop,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Decision {
     pub action: Action,
     /// None means quota unavailable. The display rounds only after this choice.
     pub lowest: Option<Sample>,
     pub conflicts: Vec<Sample>,
     pub recheck: bool,
+    pub expires: Option<i64>,
+    pub resets: Option<i64>,
+    pub near: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Window {
-    // At most one sample per source. Keep the last one after expiry to
+    // At most one sample per run and source. Keep the last one after expiry to
     // reject a replay and to show when this account was last measured.
     samples: Vec<Sample>,
     asked: bool,
@@ -106,8 +112,8 @@ struct Window {
 
 impl Window {
     fn record(&mut self, next: Sample) {
-        if let Some(old) = self.samples.iter_mut().find(|s| s.source == next.source) {
-            if old.observed >= next.observed || next.repeats(old) {
+        if let Some(old) = self.samples.iter_mut().find(|s| s.source == next.source && s.spawn == next.spawn) {
+            if old.observed > next.observed || (old.observed == next.observed && old.remaining <= next.remaining) || next.repeats(old) {
                 return;
             }
             *old = next;
@@ -117,6 +123,7 @@ impl Window {
     }
 
     fn assess(&mut self, mut clock: Clock, result: &mut Decision) {
+        let age = clock.now.saturating_sub(clock.since);
         // An elapsed reset also retires readings of this window that
         // carried no reset, such as a footer drawn just before it.
         for s in &self.samples {
@@ -134,10 +141,19 @@ impl Window {
         }
         // A tool in the run can pose as the status command. Its report
         // can prompt a check but cannot start or prevent a pause.
-        let status = fresh.iter().copied().find(|s| s.source == Source::Status);
+        for sample in &fresh {
+            let at = sample.observed.saturating_add(age).saturating_add(1);
+            result.expires = Some(result.expires.map_or(at, |old| old.min(at)));
+            result.near |= sample.source != Source::Status && sample.remaining <= 5.5;
+        }
+        let status = fresh.iter().copied().filter(|s| s.source == Source::Status).min_by(|a,b| a.remaining.total_cmp(&b.remaining));
         fresh.retain(|s| s.source != Source::Status);
         // Prefer the precise measurement over its rounded display.
-        let measured = fresh.iter().copied().max_by_key(|s| (s.source != Source::Footer, s.observed));
+        let measured = fresh.iter().copied().min_by(|a, b| {
+            (a.source == Source::Footer).cmp(&(b.source == Source::Footer))
+                .then_with(|| a.remaining.total_cmp(&b.remaining))
+                .then_with(|| b.observed.cmp(&a.observed))
+        });
         let Some(best) = measured.or(status) else {
             self.asked = false;
             return;
@@ -177,7 +193,11 @@ impl Account<'_> {
     /// Call on managed input, a model change or a wake. Reading and
     /// claiming a recheck share one transaction across all projects.
     pub fn observe(&self, db: &Db, clock: Clock, required: &[&str], incoming: Vec<Sample>, paused: bool) -> Result<Decision, DbError> {
-        let mut result = Decision { action: if paused { Action::Pause } else { Action::None }, lowest: None, conflicts: Vec::new(), recheck: false };
+        self.measure(db, clock, required, incoming, paused, None)
+    }
+
+    pub fn measure(&self, db: &Db, clock: Clock, required: &[&str], incoming: Vec<Sample>, paused: bool, active: Option<&[u64]>) -> Result<Decision, DbError> {
+        let mut result = Decision::new(paused);
         if !matches!(self.program, CliKind::Codex | CliKind::Claude | CliKind::Antigravity)
             || self.id.len() != 16
             || !self.id.bytes().all(|b| b.is_ascii_hexdigit())
@@ -207,8 +227,23 @@ impl Account<'_> {
             }
         }
         let windows = &mut saved.windows;
-        for sample in incoming {
-            if !sample.fresh(clock) || !required.contains(&sample.bucket.as_str()) {
+        // A run that ended cannot outvote its successor. Retain its
+        // numbers for Last session until this account runs again.
+        let relevant = |s: &Sample| s.spawn == 0 || active.is_none_or(|ids| ids.contains(&s.spawn));
+        if active.is_some() {
+            for window in windows.iter_mut() {
+                window.samples.retain(relevant);
+            }
+            windows.retain(|w| !w.samples.is_empty());
+        }
+        for mut sample in incoming {
+            // The native program can still report a limit at its expected
+            // reset. Keep that fresh measurement, never the elapsed wake.
+            if sample.source == Source::Native && sample.remaining <= 5.0
+                && sample.reset.is_some_and(|at| at <= sample.observed) {
+                sample.reset = None;
+            }
+            if !relevant(&sample) || !sample.fresh(clock) || !required.contains(&sample.bucket.as_str()) {
                 continue;
             }
             let window = windows.iter_mut().find(|w| w.samples.first().is_some_and(|s| s.bucket == sample.bucket && s.period == sample.period));
@@ -220,6 +255,11 @@ impl Account<'_> {
         }
         for window in windows {
             if window.samples.first().is_some_and(|s| required.contains(&s.bucket.as_str())) {
+                // Expiry hides the number but the reset still merits
+                // one wake, even if it is several days away.
+                for at in window.samples.iter().filter_map(|s| s.reset).filter(|&at| at > clock.now) {
+                    result.resets = Some(result.resets.map_or(at, |previous| previous.min(at)));
+                }
                 window.assess(clock, &mut result);
             }
         }
@@ -229,5 +269,85 @@ impl Account<'_> {
         }
         tx.commit()?;
         Ok(result)
+    }
+}
+
+impl Decision {
+    fn new(paused: bool) -> Self {
+        Self { expires: None, resets: None, near: false, action: if paused { Action::Pause } else { Action::None }, lowest: None, conflicts: Vec::new(), recheck: false }
+    }
+}
+
+// The Providers row is a read. Opening it must neither create a quota
+// table nor consume the one check allowed for a disagreement.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Display {
+    Unavailable,
+    LastSession(Sample),
+    Current(Sample),
+    Conflict(Vec<Sample>),
+}
+
+impl Account<'_> {
+    pub fn display(&self, db: &Db, clock: Clock, active: Option<&[&str]>) -> Result<Display, DbError> {
+        let c = db.conn.lock().unwrap();
+        if !c.table_exists(None, "account_quota_v1")? {
+            return Ok(Display::Unavailable);
+        }
+        let json: Option<String> = c.query_row("SELECT record FROM account_quota_v1 WHERE program=?1 AND account=?2",
+            (self.program.as_str(), self.id), |row| row.get(0)).optional()?;
+        drop(c);
+        let Some(json) = json else { return Ok(Display::Unavailable) };
+        let mut saved: Saved = serde_json::from_str(&json)?;
+        if saved.sign_in != self.sign_in || saved.generation > self.generation {
+            return Ok(Display::Unavailable);
+        }
+        let Some(ids) = active else {
+            let last = saved.windows.into_iter().flat_map(|w| w.samples)
+                .filter(|s| s.observed <= clock.now && s.reset.is_none_or(|t| t > clock.now))
+                .max_by(|a,b| a.observed.cmp(&b.observed).then_with(|| b.remaining.total_cmp(&a.remaining)));
+            return Ok(last.map_or(Display::Unavailable, Display::LastSession));
+        };
+        if saved.generation != self.generation { return Ok(Display::Unavailable) }
+        let mut result = Decision::new(false);
+        for window in &mut saved.windows {
+            if window.samples.first().is_some_and(|s| ids.contains(&s.bucket.as_str())) {
+                window.assess(clock, &mut result);
+            }
+        }
+        Ok(if result.conflicts.is_empty() {
+            result.lowest.map_or(Display::Unavailable, Display::Current)
+        } else {
+            Display::Conflict(result.conflicts)
+        })
+    }
+}
+
+impl Account<'_> {
+    // Older generations of the same sign-in may supply a recent reading.
+    // A new sign-in must never inherit the previous one's limits.
+    pub(crate) fn candidate(&self, db: &Db, clock: Clock, buckets: &[String]) -> Result<Vec<Sample>, DbError> {
+        let c = db.conn.lock().unwrap();
+        if !c.table_exists(None, "account_quota_v1")? { return Ok(vec![]) }
+        let row: Option<String> = c.query_row("SELECT record FROM account_quota_v1 WHERE program=?1 AND account=?2",
+            (self.program.as_str(), self.id), |row| row.get(0)).optional()?;
+        drop(c);
+        let Some(row) = row else { return Ok(vec![]) };
+        let saved: Saved = serde_json::from_str(&row)?;
+        if saved.generation > self.generation || saved.sign_in != self.sign_in { return Ok(vec![]) }
+        let mut samples = Vec::new();
+        for mut window in saved.windows {
+            if !window.samples.first().is_some_and(|s| buckets.contains(&s.bucket)) { continue }
+            let mut decision = Decision::new(false);
+            window.assess(clock, &mut decision);
+            if let Some(best) = decision.lowest.filter(|s| s.source != Source::Status) {
+                if decision.conflicts.is_empty() {
+                    samples.push(best);
+                } else {
+                    samples.extend(decision.conflicts.into_iter().filter(|s| s.remaining <= 5.));
+                }
+            }
+        }
+        Ok(samples)
     }
 }

@@ -46,10 +46,27 @@ const MINUTES: &[u32] = &[1, 2, 3, 4, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180];
 
 /// A slider over [`MINUTES`] (the nearest step to `value`).
 pub fn minutes_slider(ui: &mut Ui, id: &str, label: &str, value: u32, set: impl Fn(&mut Settings, u32) + 'static) {
-    let i = MINUTES.iter().position(|&m| m >= value).unwrap_or(MINUTES.len() - 1);
-    let text = crate::power::minutes_text(value);
+    steps_slider(ui, id, label, MINUTES.to_vec(), (value, value), set);
+}
+
+/// A slider over [`MINUTES`] that starts at `least`. A value below
+/// `least` acts as `least` (the screen saver's lock can't come before the
+/// saver starts), so the slider shows `least` for it.
+pub fn minutes_slider_from(ui: &mut Ui, id: &str, label: &str, least: u32, value: u32, set: impl Fn(&mut Settings, u32) + 'static) {
+    let steps = std::iter::once(least).chain(MINUTES.iter().copied().filter(|&m| m > least)).collect();
+    steps_slider(ui, id, label, steps, (value.max(least), value), set);
+}
+
+/// A slider at the first step from `shown` on. Its Reset compares
+/// `saved`, the minutes in the settings, with the default.
+fn steps_slider(ui: &mut Ui, id: &str, label: &str, steps: Vec<u32>, (shown, saved): (u32, u32), set: impl Fn(&mut Settings, u32) + 'static) {
+    let last = steps.len() - 1;
+    let i = steps.iter().position(|&m| m >= shown).unwrap_or(last);
+    let text = crate::power::minutes_text(shown);
     let label = olo_kit::words::of_text(label);
-    ui.slider(id, i as f32, 0.0..=(MINUTES.len() - 1) as f32, |s| s.step(1.0).label(label).value_text(text), move |s, v| set(s, MINUTES[(v.round() as usize).min(MINUTES.len() - 1)]));
+    let set = std::rc::Rc::new(set);
+    let probe = set.clone();
+    ui.slider_with_probe(id, i as f32, 0.0..=last as f32, |s| s.step(1.0).label(label).value_text(text), move |s| probe(s, saved), move |s, v| set(s, steps[(v.round() as usize).min(last)]));
 }
 
 pub fn ui(ui: &mut Ui, server: &Server, st: &mut State, battery: bool) {

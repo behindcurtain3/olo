@@ -33,6 +33,7 @@ pub mod udev;
 pub mod winit;
 
 pub mod apple_keys;
+pub mod asus_keys;
 pub mod approve;
 pub mod desktop;
 pub mod dmabuf_check;

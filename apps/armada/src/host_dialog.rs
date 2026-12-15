@@ -19,9 +19,25 @@ use olo_kit::{
 use crate::config::{HostEntry, LocalUserConfig, SshAuth};
 use crate::host_wizard::{HostDeprovisionWizard, HostSetupWizard};
 
-pub type OnHostsUpdated = Arc<dyn Fn(Vec<HostEntry>, Option<String>, LocalUserConfig, bool) + Send + Sync>;
+#[derive(Clone)]
+pub enum Change {
+    Save,
+    Connect,
+    Disconnect(String),
+    Deprovisioned(String),
+}
 
-/// The dialog's width: the list's row of buttons, six of them, side by side in its box, in
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HostState {
+    Connected,
+    Connecting,
+    Unreachable(String),
+    Disconnected,
+}
+
+pub type OnHostsUpdated = Arc<dyn Fn(Vec<HostEntry>, Option<String>, LocalUserConfig, Change) + Send + Sync>;
+
+/// The dialog's width: the list's row of buttons, seven of them, side by side in its box, in
 /// the person's language, and never less than 720. (At 620 the last ran out of the window in
 /// English; at 720 German's ran it 12 pt into the box's inset.) Measured once, as it opens:
 /// it is fixed.
@@ -30,7 +46,7 @@ fn dialog_width() -> f32 {
     // is Reconnect or Connect.)
     const LEFT: [&str; 5] = ["Set Up New Host…", "Set Up Again…", "Edit Host…", "Deprovision…", "Remove Host"];
     let left = LEFT.iter().map(|label| button_width(label, false)).sum::<f32>() + m::TIGHT * (LEFT.len() - 1) as f32;
-    let right = button_width("Reconnect", false).max(button_width("Connect", false));
+    let right = button_width("Reconnect", false).max(button_width("Connect", false)) + m::TIGHT + button_width("Disconnect", false);
     (left + m::SPACING + right + 2.0 * (m::WINDOW_INSET + m::BOX_INSET)).max(720.0).ceil()
 }
 
@@ -94,6 +110,7 @@ pub enum ManageHostsMsg {
     ConfirmRemove,
     CancelRemove,
     ConnectSelected,
+    DisconnectSelected,
     SaveIdentityAndClose,
     FieldChanged,
     Close,
@@ -105,8 +122,7 @@ pub struct ManageHostsDialog {
     hosts: Vec<HostEntry>,
     active_host_id: Option<String>,
     connected_host_id: Option<String>,
-    connecting: bool,
-    connection_error: Option<String>,
+    states: std::collections::HashMap<String, HostState>,
     /// The connected host's daemon says agents there can't run containers: the account's
     /// podman service isn't on (Set Up Again offers it, and only what is missing).
     containers_off: bool,
@@ -140,8 +156,7 @@ pub struct ManageHostsDialog {
 pub struct HostsConnection {
     pub active_host_id: Option<String>,
     pub connected_host_id: Option<String>,
-    pub connecting: bool,
-    pub connection_error: Option<String>,
+    pub states: std::collections::HashMap<String, HostState>,
     pub containers_off: bool,
     pub settings_held: bool,
 }
@@ -168,18 +183,17 @@ impl ManageHostsDialog {
     /// open dialog (the list said what was so when it was opened: "Connecting…" for good
     /// when opened a moment early, "Connected" after the host was gone).
     pub fn connection_changed(&mut self, connection: HostsConnection, cx: &mut Cx<Self>) {
-        let HostsConnection { active_host_id, connected_host_id, connecting, connection_error, containers_off, settings_held } = connection;
+        let HostsConnection { active_host_id, connected_host_id, states, containers_off, settings_held } = connection;
         self.containers_off = containers_off;
         self.settings_held = settings_held;
         self.active_host_id = active_host_id;
         self.connected_host_id = connected_host_id;
-        self.connecting = connecting;
-        self.connection_error = connection_error;
+        self.states = states;
         cx.invalidate();
     }
 
     fn new(init: ManageHostsInit, on_updated: OnHostsUpdated, cx: &mut Cx<Self>) -> Self {
-        let ManageHostsInit { width, hosts, connection: HostsConnection { active_host_id, connected_host_id, connecting, connection_error, containers_off, settings_held }, user } = init;
+        let ManageHostsInit { width, hosts, connection: HostsConnection { active_host_id, connected_host_id, states, containers_off, settings_held }, user } = init;
         let list = ListModel::new(false);
         let sel_idx = active_host_id.as_deref().and_then(|id| hosts.iter().position(|h| h.id == id)).unwrap_or(0);
         if !hosts.is_empty() {
@@ -210,8 +224,7 @@ impl ManageHostsDialog {
             hosts,
             active_host_id,
             connected_host_id,
-            connecting,
-            connection_error,
+            states,
             containers_off,
             settings_held,
             list,
@@ -244,9 +257,9 @@ impl ManageHostsDialog {
         Ok(LocalUserConfig { handle: handle.clone(), email, display_name: if display_name.is_empty() { handle } else { display_name } })
     }
 
-    fn emit_update(&self, cx: &Cx<Self>, reconnect: bool) {
+    fn emit_update(&self, cx: &Cx<Self>, change: Change) {
         if let Ok(user) = self.read_identity(cx) {
-            (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), user, reconnect);
+            (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), user, change);
         }
     }
 
@@ -266,10 +279,10 @@ impl ManageHostsDialog {
             let text_col = if cell.selected { style::c(p.list_selected_item_text) } else { style::c(p.document_text) };
             let sub_col = if cell.selected { style::c(p.list_selected_item_text).opacity(0.85) } else { style::secondary_text(&p) };
 
-            let is_connected = this.connected_host_id.as_deref() == Some(host.id.as_str());
-            let is_active = this.active_host_id.as_deref() == Some(host.id.as_str());
-            let is_connecting = is_active && !is_connected && this.connecting;
-            let is_unreachable = is_active && !is_connected && !this.connecting;
+            let state = this.states.get(&host.id);
+            let is_connected = matches!(state, Some(HostState::Connected));
+            let is_connecting = matches!(state, Some(HostState::Connecting));
+            let is_unreachable = matches!(state, Some(HostState::Unreachable(_)));
 
             let dot_x = b.left() + px(12.0);
             let dot_y = b.top() + px(14.0);
@@ -292,7 +305,7 @@ impl ManageHostsDialog {
             style::label_fit(g, text_x, dot_y, style::Align::Left, host.shown_label(), style::PLAIN_SIZE, style::ui_font(FontWeight::BOLD), text_col, title_room);
 
             // Colour role purity: green belongs to the health dot only; Connected uses primary ink,
-            // Connecting / Saved use secondary ink, and Unreachable keeps error ink regardless of selection.
+            // Connecting and Disconnected use secondary ink, and Unreachable keeps error ink regardless of selection.
             // (Painted here, so asked for here: in the person's language.)
             let (tag, tag_col) = if is_connected {
                 (olo_kit::words::tr("Connected"), text_col)
@@ -301,7 +314,7 @@ impl ManageHostsDialog {
             } else if is_unreachable {
                 (olo_kit::words::tr("Unreachable"), style::c(p.failure))
             } else {
-                (olo_kit::words::tr("Not connected"), sub_col)
+                (olo_kit::words::tr("Disconnected"), sub_col)
             };
             style::label(g, b.right() - px(10.0), dot_y, style::Align::Right, tag, style::SMALL_SIZE, style::ui_font(FontWeight::MEDIUM), tag_col);
             // (What an agent reads of the row, which is drawn by hand: the host, its state,
@@ -311,8 +324,10 @@ impl ManageHostsDialog {
 
             let sub_y = b.top() + px(31.0);
             let sub_room = (b.size.width - px(34.0)).max(px(40.0));
-            let sub = if is_unreachable {
-                if let Some(reason) = this.connection_error.as_deref().filter(|s| !s.trim().is_empty()) {
+            let sub = if let Some(HostState::Unreachable(reason)) = state {
+                if let Some(key) = crate::transport::HostKey::in_error(reason) {
+                    olo_kit::tr!("This Computer Hasn’t Connected to {} Before", key.host)
+                } else if !reason.trim().is_empty() {
                     // (The connection's words, kept in English where they are matched: in the
                     // person's language here.)
                     format!("{} — {}", host.address, olo_kit::words::of_said(reason))
@@ -332,6 +347,8 @@ impl ManageHostsDialog {
         // keyboard it connected to the host and closed the window instead, found-3.)
         let hosts_list = if self.pending_remove.is_none() { hosts_list.on_open(cx.msg_with(|_: &usize| ManageHostsMsg::ConnectSelected)) } else { hosts_list };
 
+        let can_disconnect =
+            self.pending_remove.is_none() && sel_host.as_ref().is_some_and(|host| matches!(self.states.get(&host.id), Some(HostState::Connected | HostState::Connecting | HostState::Unreachable(_))));
         let list_actions = div()
             .w_full()
             .flex()
@@ -352,7 +369,11 @@ impl ManageHostsDialog {
                     .child(Button::new("Remove Host").enabled(can_remove).on_click(cx.msg(ManageHostsMsg::AskRemove))),
             )
             .child(
-                Button::new(if is_selected_active { "Reconnect" } else { "Connect" }).enabled(sel_host.is_some() && self.pending_remove.is_none()).on_click(cx.msg(ManageHostsMsg::ConnectSelected)),
+                div().flex().flex_row().items_center().gap(px(m::TIGHT)).child(Button::new("Disconnect").enabled(can_disconnect).on_click(cx.msg(ManageHostsMsg::DisconnectSelected))).child(
+                    Button::new(if is_selected_active && can_disconnect { "Reconnect" } else { "Connect" })
+                        .enabled(sel_host.is_some() && self.pending_remove.is_none())
+                        .on_click(cx.msg(ManageHostsMsg::ConnectSelected)),
+                ),
             );
 
         let mut hosts_box = BBox::new("Configured Hosts").child(div().w_full().h(px(148.0)).child(hosts_list)).child(list_actions);
@@ -576,7 +597,7 @@ impl View for ManageHostsDialog {
                 }
                 self.active_host_id = Some(entry.id.clone());
                 self.connected_host_id = Some(entry.id.clone());
-                (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), updated_user, true);
+                (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), updated_user, Change::Connect);
                 cx.invalidate();
             }
             ManageHostsMsg::OpenDeprovisionWizard => {
@@ -605,7 +626,7 @@ impl View for ManageHostsDialog {
                 }
                 let next_idx = self.list.state().single().unwrap_or(0).min(self.hosts.len().saturating_sub(1));
                 self.list.state_mut().select(next_idx);
-                self.emit_update(cx, true);
+                self.emit_update(cx, Change::Deprovisioned(host_id));
                 cx.invalidate();
             }
             ManageHostsMsg::StartEdit => {
@@ -712,8 +733,7 @@ impl View for ManageHostsDialog {
                 }
                 self.error = None;
                 self.mode = DialogMode::List;
-                let reconnect = self.active_host_id.as_deref() == Some(host_id.as_str());
-                self.emit_update(cx, reconnect);
+                self.emit_update(cx, Change::Save);
                 cx.invalidate();
             }
             ManageHostsMsg::CancelEdit => {
@@ -745,15 +765,20 @@ impl View for ManageHostsDialog {
                 }
                 let next_idx = self.list.state().single().unwrap_or(0).min(self.hosts.len().saturating_sub(1));
                 self.list.state_mut().select(next_idx);
-                self.emit_update(cx, removed_active);
+                self.emit_update(cx, Change::Save);
                 cx.invalidate();
+            }
+            ManageHostsMsg::DisconnectSelected => {
+                if let Some(host) = self.selected_host() {
+                    self.emit_update(cx, Change::Disconnect(host.id.clone()));
+                }
             }
             ManageHostsMsg::ConnectSelected => {
                 let Some(h) = self.selected_host().cloned() else { return };
                 match self.read_identity(cx) {
                     Ok(user) => {
                         self.active_host_id = Some(h.id.clone());
-                        (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), user, true);
+                        (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), user, Change::Connect);
                         cx.close_window();
                     }
                     Err(e) => {
@@ -764,7 +789,7 @@ impl View for ManageHostsDialog {
             }
             ManageHostsMsg::SaveIdentityAndClose => match self.read_identity(cx) {
                 Ok(user) => {
-                    (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), user, false);
+                    (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), user, Change::Save);
                     cx.close_window();
                 }
                 Err(e) => {

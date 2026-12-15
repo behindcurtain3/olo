@@ -303,6 +303,7 @@ impl ArmadaApp {
     /// what the table says of each, and the widths its short columns ask.
     pub(crate) fn vault_changed(&mut self) {
         crate::vault_by_name(&mut self.vault.items);
+        self.integrations.vault_changed(&self.vault);
         if !matches!(self.vault.storage, VaultStorage::Moving | VaultStorage::Unavailable) {
             let ids: HashSet<_> = self.vault.items.iter().map(|item| &item.item_id).collect();
             self.selected_vault_items.retain(|id| ids.contains(id));

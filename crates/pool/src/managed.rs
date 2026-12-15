@@ -771,6 +771,7 @@ fn switch(pool: &Shared, mut stream: UnixStream, change: Switch) -> io::Result<(
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Request {
+    Ownership { revision: u32, provider: Provider, step: super::Step, generation: u64, operation: String, target: super::Mode },
     Manage { run: Run },
     Check { run: Run },
     Login { provider: Provider, operation: String },
@@ -810,15 +811,28 @@ fn reply(socket: &mut UnixStream, result: Result<()>) -> io::Result<()> {
 }
 
 pub(crate) fn serve(pool: &Shared, mut stream: UnixStream, request: Request) -> io::Result<()> {
+    if !verified(&stream) { return reply(&mut stream, Err(Invalid)) }
     let provider = match &request {
+        Request::Ownership { revision, provider, step, generation, operation, target } => {
+            if *revision != super::REVISION || !valid_id(operation) {
+                return reply(&mut stream, Err(Invalid));
+            }
+            let change = super::Change { provider: *provider, generation: *generation, id: operation.clone(), target: *target };
+            return match change.step(pool, *step) {
+                Ok(view) => writeln!(stream, "{view}"),
+                Err(e) if e == super::BUSY => reply(&mut stream, Err(Busy)),
+                Err(_) => reply(&mut stream, Err(Stale)),
+            };
+        }
         Request::NativeSwitch { change } => change.provider,
         Request::Manage { run } | Request::Check { run } => run.provider,
         Request::Login { provider, .. } | Request::NativeRoster { provider } => *provider,
     };
-    if !super::holds().contains(&(provider, super::Hold::Managed)) || !verified(&stream) {
+    if !super::holds().contains(&(provider, super::Hold::Managed)) {
         return reply(&mut stream, Err(Invalid));
     }
     let (run, check) = match request {
+        Request::Ownership { .. } => unreachable!(),
         Request::NativeSwitch { change } => return switch(pool, stream, change),
         Request::Manage { run } => (run, false),
         Request::Check { run } => (run, true),

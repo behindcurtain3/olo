@@ -2957,7 +2957,7 @@ mod tests {
         let mut pins = vec![decisions(1)];
         pins.extend(titles.iter().map(|t| pin(&t.to_lowercase(), t, false, text(t), Value::Null, 1)));
         let mut seen = std::collections::BTreeSet::new();
-        for width in [560.0f32, 780.0, 1100.0, 1600.0] {
+        for width in [560.0f32, 640.0, 780.0, 1100.0, 1600.0] {
             let shown = pins.clone();
             let window = olo_kit::open_window(WindowOptions::new("Olo Agent Armada", width, 800.0), move |cx| on_pins(shown.clone(), None, cx));
             let nodes = until_nodes(&window, "the pins", |nodes| ["Decisions"].iter().chain(&titles).all(|t| named(nodes, "Group", t).len() == 1));

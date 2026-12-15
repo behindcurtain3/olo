@@ -4447,6 +4447,7 @@ Phone
 Phone Preferences…
 Phone Settings…
 Phone number:
+Pi
 Pi uses the endpoints its own settings name.
 Pick a day
 Pick from a Month
@@ -8872,6 +8873,7 @@ Power…
 The screen saver starts after {} of inactivity. It can only lock the screen while it’s running. Both timers start together.
 Turn on the screen saver to use its password lock.
 Display timeout on battery: {}. Plugged in: {}.
+Display timeout: {}.
 Checking for a presence sensor…
 Olo found no presence sensor.
 Change wake and dim settings in Power.
@@ -10030,8 +10032,105 @@ Switch workspaces
 Four fingers sideways go back and forward.
 Four fingers sideways switch workspaces.
 Three fingers up open the Overview, and down close it.
+With no Overview open, three fingers down open the Overview of the application's windows, and up close it.
 Dragging with three fingers is on, so three-finger swipes do nothing.
 Dragging with four fingers is on, so four-finger swipes do nothing.
 Natural swiping
 Workspaces and pages follow your fingers.
 Fingers to the right bring in the next workspace and go forward.
+MCPs & Skills
+MCP Servers
+Add MCP Server
+Edit MCP Server
+Add Server
+Remove Server
+Add Variable
+Variable
+Arguments
+Header
+Affected projects
+Project and Host
+Scope
+Host only
+No projects
+No matches
+No MCP servers
+No skills
+Antigravity · Read only
+Built in
+Missing
+Conflict
+Disable
+Enable
+Needs Sign-In
+No sign-in
+Timed out
+Unavailable
+Unsupported
+Untested
+Test Connection
+Sign in with
+Sign-in expired.
+Callback URL
+Finish
+Vault item
+Vault field
+Go to Vault
+Skill
+Import Skill
+Remove Skill
+Update Skill
+Revision
+Installed Files
+Reload in Running Agents
+Armada will ask for the tool list without running any tools.
+Changes apply when agents next start.
+Choose a shared Vault field.
+Choose the folder on the host that contains SKILL.md.
+Claude Code can’t sign in here. Test OAuth in the signed-in program.
+Enter arguments as a JSON array of strings.
+Give each variable a different name.
+Remove the installed copies and keep the source folder?
+Remove this server and keep its Vault item?
+Running agents keep their current skills until they restart.
+Sign in to the server for Codex in your browser, then paste the return URL here.
+The server changed. Read it again.
+HTTP
+OAuth
+stdio
+Add Server…
+Import Skill…
+Details…
+Reload…
+Files…
+Skills…
+Armada won’t overwrite local changes. Check the marked folder.
+ASUS Display Key
+Fn+F7 opens Display Preferences
+This keyboard sends Super, then P a millisecond later, for its display key. With this on, those two keys that close together open Preferences ▸ Display. A very quick Super+P you press yourself can open it too.
+Waiting for Passwords…
+Waiting for 1Password…
+That secret is empty in 1Password.
+Sign in to 1Password on this computer, then try again.
+1Password closed the connection. If it asked whether to allow Weather, choose Allow, then try again.
+Open Weather to read its key from 1Password
+A reference looks like op://vault/item/field (1Password’s Copy Secret Reference gives one).
+Now: {}, in 1Password.
+Use a key already in 1Password
+Its secret reference, as 1Password’s Copy Secret Reference gives it. 1Password asks whether to allow Weather.
+Weather couldn’t find out which password manager is chosen. It tries again in a minute.
+That secret wasn’t found in 1Password. Check the reference in File ▸ Data Provider…
+Commands
+Add Command…
+Keys:
+Program:
+Olo couldn’t read command shortcuts. Check that the desktop is up to date.
+Olo couldn’t save the change. Check the program and its arguments.
+The commands changed. Cancel and open the shortcut again.
+Olo can’t run this program. Check the name and permissions.
+Enter a program and its arguments. Put quotes around names with spaces.
+Olo keeps these keys for typing or desktop shortcuts. Choose other keys.
+“{}” already uses these keys. Choose other keys.
+These keys will run this command instead of “{}”.
+Command shortcuts work in every keyboard profile.
+Replace Shortcut

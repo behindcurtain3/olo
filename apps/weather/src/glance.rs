@@ -25,7 +25,10 @@ use std::{
     time::Duration,
 };
 
-use olo_protocol::glance::{Body, Entry, Glance, Request, Slot, Span, Timeline};
+use olo_protocol::{
+    PasswordManager,
+    glance::{Body, Entry, Glance, Request, Slot, Span, Timeline},
+};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -41,6 +44,54 @@ const AHEAD: i64 = 24 * 3600;
 /// How many times a Next Hours widget shows.
 const SLOTS: usize = 6;
 
+/// File metadata stamp for `app_server.json` so atomic replacements with the
+/// same modification time (different inode, size or ctime) are still detected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FileStamp {
+    modified: std::time::SystemTime,
+    len: u64,
+    ino: u64,
+    ctime: i64,
+    ctime_nsec: i64,
+}
+
+impl FileStamp {
+    fn of(path: &std::path::Path) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(path).ok()?;
+        Some(Self { modified: m.modified().ok()?, len: m.len(), ino: m.ino(), ctime: m.ctime(), ctime_nsec: m.ctime_nsec() })
+    }
+}
+
+/// Cached desktop password manager choice for the widget. Never treats two
+/// missing metadata reads as equal, clears its cache on failure, and re-asks
+/// app_server whenever the settings file changes or a reference fetch is due.
+struct ManagerCache {
+    desktop: std::path::PathBuf,
+    known: Option<(FileStamp, PasswordManager)>,
+}
+
+impl ManagerCache {
+    fn new(desktop: std::path::PathBuf) -> Self {
+        Self { desktop, known: None }
+    }
+
+    fn get(&mut self, recheck: bool, ask: &mut dyn FnMut() -> Result<PasswordManager, Error>) -> Result<PasswordManager, Error> {
+        let stamp = FileStamp::of(&self.desktop);
+        if !recheck
+            && let Some(now) = stamp
+            && let Some((then, m)) = self.known
+            && then == now
+        {
+            return Ok(m);
+        }
+        self.known = None;
+        let m = ask()?;
+        self.known = stamp.map(|s| (s, m));
+        Ok(m)
+    }
+}
+
 /// Serve Deskbar's Weather widgets until it asks for none.
 pub fn serve() -> std::process::ExitCode {
     let demo = crate::demo();
@@ -48,12 +99,20 @@ pub fn serve() -> std::process::ExitCode {
     // provider follows: `olo_kit::glance::serve`.)
     let watched = vec![crate::settings_path(), provider::cache_dir(), olo_keychain::unlock_path()];
     let mut st = State::default();
-    olo_kit::glance::serve("weather", watched, move |asked| make(asked, demo, &mut st, provider::now()))
+    // The manager chosen, asked of app_server again when its settings file
+    // cannot be read, has changed, or when a reference fetch is due.
+    let desktop = std::env::var_os("OLO_APP_SERVER_SETTINGS").map(std::path::PathBuf::from).unwrap_or_else(|| olo_kit::config_dir().join("app_server.json"));
+    let mut cache = ManagerCache::new(desktop);
+    let mut manager = move |recheck| cache.get(recheck, &mut key::manager_now);
+    olo_kit::glance::serve("weather", watched, move |asked| make(asked, demo, &mut st, provider::now(), &mut manager))
 }
 
 #[derive(Default)]
 struct State {
-    source: Option<(String, key::Source)>,
+    /// What the state is for: the provider, where its key is, and for a
+    /// reference the manager it is read from (None when app_server didn't
+    /// say). Anything else and it starts again.
+    source: Option<(String, key::Source, Option<PasswordManager>)>,
     /// The counter read before Passwords answered Locked or could not be reached.
     waiting_at: Option<u64>,
     /// The key, once read from Passwords.
@@ -64,8 +123,10 @@ struct State {
 }
 
 /// Every widget asked for, from the forecast (fetched first if it's old),
-/// and when to look again.
-fn make(asked: &[Request], demo: bool, st: &mut State, now: i64) -> (Vec<(u32, Timeline)>, Option<Duration>) {
+/// and when to look again. `manager` says which password manager is
+/// chosen, asked only when the key is a reference (`true` forces a fresh
+/// query for a due fetch).
+fn make(asked: &[Request], demo: bool, st: &mut State, now: i64, manager: &mut dyn FnMut(bool) -> Result<PasswordManager, Error>) -> (Vec<(u32, Timeline)>, Option<Duration>) {
     let settings: Settings =
         if demo { Settings { provider: "demo".into(), places: vec![Place::demo()], ..Settings::default() } } else { olo_kit::store::load(&crate::settings_path()).unwrap_or_default() };
     let say = |detail: &str| asked.iter().map(|r| (r.widget, message(detail, now))).collect::<Vec<_>>();
@@ -81,12 +142,27 @@ fn make(asked: &[Request], demo: bool, st: &mut State, now: i64) -> (Vec<(u32, T
     let Some(place) = settings.places.get(settings.chosen).or(settings.places.first()).cloned() else {
         return (say("Add a place in Weather"), None);
     };
-    if st.source.as_ref().is_none_or(|(p, k)| *p != settings.provider || *k != settings.key) {
-        *st = State { source: Some((settings.provider.clone(), settings.key.clone())), ..State::default() };
-    }
     let provider = provider::by_id(&settings.provider);
     let mut forecast = provider::cached(provider, &place).filter(|f| f.provider == settings.provider);
     let old = forecast.as_ref().is_none_or(|f| now - f.fetched >= crate::FRESH);
+    let source_changed = st.source.as_ref().is_none_or(|(p, k, _)| *p != settings.provider || *k != settings.key);
+    let recheck = old && (source_changed || st.retry_at.is_none_or(|t| now >= t));
+    let manager = match &settings.key {
+        key::Source::Reference { .. } if provider.needs_key() => manager(recheck),
+        _ => Ok(PasswordManager::Olo),
+    };
+    let chosen = manager.as_ref().ok().copied().filter(|_| matches!(settings.key, key::Source::Reference { .. }));
+    if st.source.as_ref().is_none_or(|(p, k, m)| *p != settings.provider || *k != settings.key || *m != chosen) {
+        *st = State { source: Some((settings.provider.clone(), settings.key.clone(), chosen)), ..State::default() };
+    }
+    if !old {
+        // A fresh forecast written to the shared cache clears any prior wait
+        // or expired retry deadline so the widget neither wakes every minute
+        // while fresh nor replays an old unlock wait when it expires.
+        st.waiting_at = None;
+        st.retry_at = None;
+        st.error = None;
+    }
     // The watch is already armed. Sample before asking so an unlock
     // during the call still wakes us. Only a wait for Passwords can end early.
     let due = st.retry_at.is_none_or(|t| now >= t);
@@ -98,7 +174,7 @@ fn make(asked: &[Request], demo: bool, st: &mut State, now: i64) -> (Vec<(u32, T
             return locked();
         }
         st.waiting_at = None;
-        match fetch(provider, &settings, &place, st) {
+        match fetch(provider, &settings, &place, st, manager) {
             Ok(f) => {
                 provider::keep(&f, &place);
                 st.retry_at = None;
@@ -114,8 +190,14 @@ fn make(asked: &[Request], demo: bool, st: &mut State, now: i64) -> (Vec<(u32, T
                 if matches!(e, Error::PasswordsAbsent(_)) {
                     st.waiting_at = generation;
                 }
-                // (Unreachable: again in 5 minutes; anything else, 15.)
-                st.retry_at = Some(now + if matches!(e, Error::Unreachable(_)) { 300 } else { 900 });
+                // (Unreachable: again in 5 minutes; no word from app_server
+                // on the manager, in a minute; anything else, 15.)
+                let wait = match e {
+                    Error::Unreachable(_) => 300,
+                    Error::Settings => 60,
+                    _ => 900,
+                };
+                st.retry_at = Some(now + wait);
                 st.error = Some(e.to_string());
             }
         }
@@ -133,13 +215,13 @@ fn make(asked: &[Request], demo: bool, st: &mut State, now: i64) -> (Vec<(u32, T
     (made, Some(Duration::from_secs((next - now) as u64)))
 }
 
-fn fetch(provider: &'static dyn provider::Provider, settings: &Settings, place: &Place, st: &mut State) -> Result<Forecast, Error> {
+fn fetch(provider: &'static dyn provider::Provider, settings: &Settings, place: &Place, st: &mut State, manager: Result<PasswordManager, Error>) -> Result<Forecast, Error> {
     let key = match &st.key {
         Some(k) => k.clone(),
         None if !provider.needs_key() => Arc::new(Zeroizing::new(String::new())),
         None if settings.key == key::Source::None => return Err(Error::Key(olo_kit::words::tr("Open Weather to set up its data provider").into())),
         None => {
-            let k = Arc::new(key::background(provider, &settings.key)?);
+            let k = Arc::new(key::background(provider, &settings.key, manager?)?);
             st.key = Some(k.clone());
             k
         }
@@ -416,8 +498,9 @@ mod tests {
         };
         save(key::Source::Kept);
         let mut state = State::default();
+        let chosen = std::cell::RefCell::new(Ok(PasswordManager::Olo));
         let mut show = |now| {
-            let (rows, next) = make(&[ask("now", &[]), ask("hours", &[])], false, &mut state, now);
+            let (rows, next) = make(&[ask("now", &[]), ask("hours", &[])], false, &mut state, now, &mut |_| chosen.borrow().clone());
             (rows[0].1.at(now).unwrap().tip.clone(), next)
         };
         let stale = crate::tomorrow::parse(&serde_json::json!({"forecast":{"timelines":{}}}), 0).unwrap();
@@ -469,6 +552,23 @@ mod tests {
 
         save(key::Source::Reference { reference: "op://sam/weather/key".into() });
         assert!(show(100_002).0.contains("Update Passwords to use the Weather widget"));
+        assert_eq!(calls.try_iter().collect::<Vec<_>>(), ["background_reference"]);
+
+        // With 1Password chosen, Olo Passwords' refusal and its 15
+        // minutes go with it, and nothing is asked: 1Password is the app's.
+        *chosen.borrow_mut() = Ok(PasswordManager::OnePassword);
+        assert!(show(100_003).0.contains("Open Weather to read its key from 1Password"));
+        // An app_server that doesn't say which is chosen: nothing is
+        // asked, and the widget looks again in a minute.
+        *chosen.borrow_mut() = Err(Error::Settings);
+        let unknown = show(100_004);
+        assert!(unknown.0.contains("couldn’t find out which password manager"), "{unknown:?}");
+        assert_eq!(unknown.1, Some(Duration::from_secs(60)));
+        assert!(calls.try_recv().is_err());
+        // Olo Passwords chosen again is asked at once, as the waits before
+        // were another manager's.
+        *chosen.borrow_mut() = Ok(PasswordManager::Olo);
+        assert!(show(100_005).0.contains("Update Passwords to use the Weather widget"));
         assert_eq!(calls.try_iter().collect::<Vec<_>>(), ["background_reference"]);
     }
 
@@ -541,5 +641,134 @@ mod tests {
         let t = message("Add a place in Weather", 125);
         assert_eq!(t.entries[0].from, 120);
         assert_eq!(t.at(125).unwrap().detail, "Add a place in Weather");
+    }
+
+    /// A fresh forecast written to the shared cache clears a same-manager
+    /// unlock wait and an expired retry deadline, so the widget neither
+    /// wakes every minute while fresh nor replays an old wait at expiry.
+    #[test]
+    fn fresh_forecast_clears_stale_unlock_and_retry_state() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            os::unix::net::UnixListener,
+            sync::mpsc,
+            thread,
+        };
+        const CHILD: &str = "OLO_TEST_WEATHER_GLANCE_FRESH";
+        if std::env::var_os(CHILD).is_none() {
+            let home = crate::test_dir::new("wg");
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", thread::current().name().unwrap(), "--nocapture"])
+                .env_clear()
+                .env(CHILD, "1")
+                .env("HOME", home.path())
+                .env("TMPDIR", home.path())
+                .env("XDG_RUNTIME_DIR", home.path())
+                .env("OLO_KEYCHAIN_SOCKET", home.path().join("k"))
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && report.contains("test result: ok. 1 passed;"), "{report}{}", String::from_utf8_lossy(&output.stderr));
+            return;
+        }
+        const HANG_GUARD: Duration = Duration::from_secs(75);
+        thread::spawn(|| {
+            thread::sleep(HANG_GUARD);
+            std::process::exit(2);
+        });
+        let socket = olo_keychain::socket_path();
+        let listener = UnixListener::bind(&socket).unwrap();
+        let (send, calls) = mpsc::channel();
+        thread::spawn(move || {
+            for (i, mut stream) in listener.incoming().flatten().enumerate() {
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                send.send(request["type"].as_str().unwrap_or_default().to_owned()).unwrap();
+                let answer = if i == 0 { serde_json::json!({"type":"locked"}) } else { serde_json::json!({"type":"declined"}) };
+                writeln!(stream, "{answer}").unwrap();
+            }
+        });
+        let settings = Settings { key: key::Source::Kept, places: vec![Place::demo()], ..Settings::default() };
+        olo_kit::store::write(&crate::settings_path(), &serde_json::to_vec(&settings).unwrap()).unwrap();
+        let mut state = State::default();
+        let mut show = |now| make(&[ask("now", &[])], false, &mut state, now, &mut |_| Ok(PasswordManager::Olo));
+
+        // 1. Stale cache and locked Passwords: widget waits for unlock.
+        let stale = crate::tomorrow::parse(&serde_json::json!({"forecast":{"timelines":{}}}), 0).unwrap();
+        provider::keep(&stale, &Place::demo());
+        let (rows, next) = show(10_000);
+        assert_eq!(rows[0].1.at(10_000).unwrap().tip, "Unlock Passwords to update the forecast");
+        assert_eq!(next, None);
+        assert_eq!(calls.try_iter().collect::<Vec<_>>(), ["background_secrets"]);
+
+        // 2. App writes a fresh forecast while widget was waiting:
+        //    once that fresh forecast expires, Passwords must be asked
+        //    again rather than replaying the stale locked wait.
+        let fresh1 = crate::tomorrow::parse(&serde_json::json!({"forecast":{"timelines":{}}}), 10_100).unwrap();
+        provider::keep(&fresh1, &Place::demo());
+        let (_, next) = show(10_200);
+        assert_eq!(next, Some(Duration::from_secs((10_100 + crate::FRESH - 10_200) as u64)));
+        let expired = 10_100 + crate::FRESH;
+        let (rows, next) = show(expired);
+        assert_eq!(calls.try_iter().collect::<Vec<_>>(), ["background_secrets"], "fresh forecast should have cleared stale unlock wait");
+        assert!(rows[0].1.at(expired).unwrap().tip.contains("Open Weather to allow access"), "{:?}", rows[0].1.at(expired));
+        assert_eq!(next, Some(Duration::from_secs(900)));
+
+        // 3. Now a refusal retry_at is set (expired + 900). App writes a
+        //    new fresh forecast; after retry_at passes while the forecast
+        //    is still fresh, the next wake must be FRESH expiry, not 60 s.
+        let fresh2 = crate::tomorrow::parse(&serde_json::json!({"forecast":{"timelines":{}}}), expired + 100).unwrap();
+        provider::keep(&fresh2, &Place::demo());
+        let check_at = expired + 1000;
+        let (_, next) = show(check_at);
+        let expected = Duration::from_secs((expired + 100 + crate::FRESH - check_at) as u64);
+        assert_eq!(next, Some(expected), "expired retry_at must not cause 60 s wakes while forecast is fresh");
+    }
+
+    /// `ManagerCache` never treats two missing metadata reads as equal,
+    /// detects atomic file replacements even when timestamps match, clears
+    /// its cache on query errors, and re-asks when a due fetch requests it.
+    #[test]
+    fn manager_cache_rechecks_missing_changed_and_due_files() {
+        let dir = crate::test_dir::new("weather-manager-cache");
+        let path = dir.path().join("app_server.json");
+        let mut cache = ManagerCache::new(path.clone());
+        let asks = std::cell::Cell::new(0usize);
+        let query = |recheck, next: Result<PasswordManager, Error>, cache: &mut ManagerCache| {
+            cache.get(recheck, &mut || {
+                asks.set(asks.get() + 1);
+                next.clone()
+            })
+        };
+
+        // Missing file: never cached across calls.
+        assert_eq!(query(false, Ok(PasswordManager::Olo), &mut cache), Ok(PasswordManager::Olo));
+        assert_eq!(query(false, Ok(PasswordManager::OnePassword), &mut cache), Ok(PasswordManager::OnePassword));
+        assert_eq!(asks.get(), 2);
+
+        // Present unchanged file: cached when recheck is false.
+        std::fs::write(&path, b"{}").unwrap();
+        assert_eq!(query(false, Ok(PasswordManager::Olo), &mut cache), Ok(PasswordManager::Olo));
+        assert_eq!(asks.get(), 3);
+        assert_eq!(query(false, Ok(PasswordManager::OnePassword), &mut cache), Ok(PasswordManager::Olo));
+        assert_eq!(asks.get(), 3);
+
+        // Due reference fetch forces recheck even when the file did not change.
+        assert_eq!(query(true, Ok(PasswordManager::OnePassword), &mut cache), Ok(PasswordManager::OnePassword));
+        assert_eq!(asks.get(), 4);
+
+        // Atomic replace creates a new inode even within the same clock tick.
+        let tmp = dir.path().join("app_server.tmp");
+        std::fs::write(&tmp, b"{}").unwrap();
+        std::fs::rename(&tmp, &path).unwrap();
+        assert_eq!(query(false, Ok(PasswordManager::Olo), &mut cache), Ok(PasswordManager::Olo));
+        assert_eq!(asks.get(), 5);
+
+        // A failed query clears the cached manager so the next call retries.
+        assert_eq!(query(true, Err(Error::Settings), &mut cache), Err(Error::Settings));
+        assert_eq!(asks.get(), 6);
+        assert_eq!(query(false, Ok(PasswordManager::OnePassword), &mut cache), Ok(PasswordManager::OnePassword));
+        assert_eq!(asks.get(), 7);
     }
 }

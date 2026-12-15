@@ -39,8 +39,12 @@ impl ArmadaEngine {
         self.ownership.current.lock().unwrap().iter().find(|h| h.programs.contains(&cli)).cloned()
     }
 
+    pub(super) fn account_folder(&self) -> Option<std::path::PathBuf> {
+        self.pool.folder(&self.home_dir)
+    }
+
     pub(super) fn account_lock(&self) -> std::io::Result<Option<File>> {
-        let Some(folder) = self.pool.folder(&self.home_dir) else { return Ok(None) };
+        let Some(folder) = self.account_folder() else { return Ok(None) };
         olo_armada_proto::handover::account_lock(&folder)
     }
 
@@ -65,6 +69,7 @@ impl ArmadaEngine {
                 return Err(holds.iter().find(|h| h.programs.contains(&cli)).unwrap_or(&fallback).line());
             }
         };
+        if self.changing_mode(cli) { return Err("Finish changing how this program signs in before starting it.".into()) }
         let holds = self.account_holds();
         if let Some(hold) = holds.iter().find(|h| h.programs.contains(&cli)) {
             return Err(hold.line());
@@ -203,6 +208,7 @@ impl ArmadaEngine {
                 std::thread::spawn(move || {
                     if let Some(engine) = engine.upgrade() {
                         engine.account_holds();
+                        engine.account_roster_changed();
                     }
                 });
             })
@@ -238,6 +244,7 @@ impl ArmadaEngine {
                 if last.as_ref() != Some(&status) {
                     let Some(engine) = weak.upgrade() else { return };
                     engine.account_holds();
+                    engine.account_roster_changed();
                     last = Some(status);
                 }
             }

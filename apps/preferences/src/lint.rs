@@ -315,6 +315,103 @@ fn ui_lint_never_pauses_the_saved_controls_only_on_a_supported_host() {
     }
 }
 
+/// Screen Lock never shows a lock time earlier than the screen saver's
+/// start, and it shows no battery timeout on a computer without a battery.
+#[ignore = "live: rendering, headless windows"]
+#[test]
+fn ui_lint_screen_lock_shows_when_the_screen_locks_and_the_displays_turn_off() {
+    let mut lint = Lint::new();
+    if olo_kit::words::current().code != "en" {
+        return;
+    }
+    let panel = Panel::Security;
+    let (w, h) = panel.design();
+    let options = WindowOptions::new(panel.window_title(), w, h).fits_content();
+    for battery in [false, true] {
+        let mut settings = Settings::default();
+        settings.security.never_lock_by_itself = Some(false);
+        settings.screen_saver.enabled = true;
+        settings.screen_saver.run_minutes = 10;
+        settings.screen_saver.lock = true;
+        settings.screen_saver.lock_minutes = 1;
+        settings.power.display_off_minutes = 20;
+        settings.power.battery_display_off_minutes = Some(5);
+        let policy = olo_protocol::power_mode::State { percent: battery.then_some(79), ..Default::default() };
+        crate::set_for_tests(Prefs { settings: Some(settings.clone()), power: Some(PowerStatus { policy, ..Default::default() }), ..fresh_prefs() });
+        let tree = lint.trees(&options, move |cx| PanelView::new(panel, settings.clone(), cx));
+        let (_, nodes) = tree.iter().find(|(name, _)| name.as_deref() == Some("Screen Lock")).unwrap();
+        let lock_after = nodes.iter().find(|n| n.role == "Slider" && n.name.as_deref() == Some("Lock after")).expect("Lock after");
+        assert_eq!(lock_after.value.as_deref(), Some("10 minutes"));
+        let timeout = if battery { "Display timeout on battery: 5 minutes. Plugged in: 20 minutes." } else { "Display timeout: 20 minutes." };
+        let notes: Vec<_> = nodes.iter().filter_map(|n| n.name.as_deref()).filter(|name| name.starts_with("Display timeout")).collect();
+        assert_eq!(notes, [timeout], "battery: {battery}");
+    }
+}
+
+/// Click the only Reset in the window, then let its looper finish the click.
+fn click_reset(window: &olo_kit::WindowHandle<PanelView>) {
+    const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(75);
+    let (tx, rx) = std::sync::mpsc::channel();
+    window.with(move |cx| {
+        cx.flush_then(move |cx| {
+            let reset = cx.agent_nodes().into_iter().find(|n| n.role == "Button" && n.name.as_ref().is_some_and(|name| name.as_ref() == olo_kit::words::tr("Reset"))).expect("box Reset").bounds;
+            let point = olo_kit::point(reset.origin.x + reset.size.width / 2.0, reset.origin.y + reset.size.height / 2.0);
+            tx.send([true, false].map(|down| cx.headless_button(point, olo_kit::MouseButton::Left, down))).unwrap();
+        });
+    });
+    for queued in rx.recv_timeout(HANG_GUARD).unwrap() {
+        queued.recv_timeout(HANG_GUARD).unwrap();
+    }
+    let _ = olo_kit::lint::nodes(window);
+}
+
+/// The Screen Saver box's Reset follows the lock time saved, not the
+/// start of the saver the "Lock after" slider shows in its place.
+#[ignore = "live: rendering, headless windows"]
+#[test]
+fn ui_lint_screen_lock_reset_follows_the_saved_lock_time() {
+    let mut lint = Lint::new();
+    let panel = Panel::Security;
+    let (w, h) = panel.design();
+    let options = WindowOptions::new(panel.window_title(), w, h).fits_content();
+    let defaults = Settings::default().screen_saver;
+    // (The saver's start, which the slider shows; the lock time saved.)
+    for (run, lock, reset) in [(defaults.run_minutes * 2, defaults.lock_minutes, false), (defaults.run_minutes, 1, true), (defaults.run_minutes * 2, 1, true)] {
+        let mut settings = Settings::default();
+        settings.screen_saver.run_minutes = run;
+        settings.screen_saver.lock_minutes = lock;
+        crate::set_for_tests(Prefs { settings: Some(settings.clone()), ..fresh_prefs() });
+        let tree = lint.trees(&options, move |cx| PanelView::new(panel, settings.clone(), cx));
+        let (_, nodes) = tree.iter().find(|(name, _)| name.as_deref() == Some(olo_kit::words::tr("Screen Lock"))).unwrap();
+        let resets = nodes.iter().filter(|n| n.role == "Button" && n.name.as_deref() == Some(olo_kit::words::tr("Reset"))).count();
+        assert_eq!(resets, usize::from(reset), "saver after {run} minutes, lock after {lock}");
+        if reset {
+            let settings = crate::prefs().settings.clone().unwrap();
+            let window = olo_kit::open_window(options.clone(), move |cx| {
+                let mut view = PanelView::new(panel, settings, cx);
+                let crate::panel::State::Security(st) = &mut view.state else { unreachable!() };
+                crate::security::show_tab(st, "Screen Lock");
+                view
+            });
+            click_reset(&window);
+            window.close();
+        }
+        let saved = crate::prefs().settings.as_ref().unwrap().screen_saver.clone();
+        assert_eq!((saved.run_minutes, saved.lock_minutes), (run, defaults.lock_minutes));
+        // Moving the start later can mask the saved lock time. Moving it
+        // back must reveal the default, even after a one-step slider.
+        for start in [180, 1] {
+            crate::prefs().edit(|s| s.screen_saver.run_minutes = start);
+            let settings = crate::prefs().settings.clone().unwrap();
+            let tree = lint.trees(&options, move |cx| PanelView::new(panel, settings.clone(), cx));
+            let (_, nodes) = tree.iter().find(|(name, _)| name.as_deref() == Some(olo_kit::words::tr("Screen Lock"))).unwrap();
+            let slider = nodes.iter().find(|n| n.role == "Slider" && n.name.as_deref() == Some(olo_kit::words::tr("Lock after"))).unwrap();
+            assert_eq!(slider.value, Some(crate::power::minutes_text(start.max(defaults.lock_minutes))));
+            assert!(!nodes.iter().any(|n| n.role == "Button" && n.name.as_deref() == Some(olo_kit::words::tr("Reset"))));
+        }
+    }
+}
+
 #[ignore = "live: rendering, headless windows"]
 #[test]
 fn ui_lint_every_panel() {
@@ -525,22 +622,28 @@ fn ui_lint_display_automatic_choices_are_localized() {
 
 /// Keyboard's Keyboards tab (beside the Keyboard tab the panel lint
 /// sees): the made-up keyboards plugged in, the Magic Keyboard with
-/// Touch ID among them, known, in its own box with its picture.
+/// Touch ID among them, known, in its own box with its picture; and an
+/// ASUS laptop's own with a Magic Keyboard plugged into it, with the
+/// display key's box.
 #[ignore = "live: rendering, headless windows"]
 #[test]
 fn ui_lint_keyboards_tab() {
     let mut lint = Lint::new();
     fresh();
-    let (w, h) = Panel::Keyboard.size();
-    let options = WindowOptions::new(Panel::Keyboard.title(), w as f32, h as f32).fits_content();
-    let found = lint.window(&options, move |cx| {
-        let mut view = PanelView::new(Panel::Keyboard, Settings::default(), cx);
-        if let crate::panel::State::Keyboard(st) = &mut view.state {
-            crate::keyboard::keyboards_tab(st);
-        }
-        view
-    });
-    assert_clean("Keyboard's Keyboards tab", &found);
+    for asus in [false, true] {
+        crate::keyboard::ASUS_DEMO.store(asus, std::sync::atomic::Ordering::Relaxed);
+        let (w, h) = Panel::Keyboard.size();
+        let options = WindowOptions::new(Panel::Keyboard.title(), w as f32, h as f32).fits_content();
+        let found = lint.window(&options, move |cx| {
+            let mut view = PanelView::new(Panel::Keyboard, Settings::default(), cx);
+            if let crate::panel::State::Keyboard(st) = &mut view.state {
+                crate::keyboard::keyboards_tab(st);
+            }
+            view
+        });
+        crate::keyboard::ASUS_DEMO.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert_clean(if asus { "Keyboard's Keyboards tab on an ASUS laptop" } else { "Keyboard's Keyboards tab" }, &found);
+    }
 }
 
 /// Terminal ▸ General's Command Suggestions in each of its states (the
@@ -831,13 +934,16 @@ fn this_machines(name: &str) -> bool {
 
 /// A box's title as every computer has it: a display's box is "Display",
 /// a mouse's "This Mouse", Touch ID's user's "Fingerprints".
-fn generic_group(group: &str) -> String {
+fn generic_group(group: &str, name: &str) -> String {
     if this_machines(group) {
         "Display".into()
     } else if group.starts_with("Fingerprints for ") {
         "Fingerprints".into()
     } else if group == "Logitech G309 LIGHTSPEED" {
         "This Mouse".into()
+    } else if group == "Magic Keyboard with Touch ID and Numeric Keypad" && name == "Press 🌐 alone to show emoji" {
+        // Globe is shared. The function keys belong to each keyboard.
+        "Built-in Keyboard".into()
     } else {
         group.to_owned()
     }
@@ -881,10 +987,15 @@ fn ui_lint_settings_index() {
                 continue;
             }
             let (w, h) = panel.design();
-            // (As Preferences opens it: following what it shows.)
+            // (As Preferences opens it: following what it shows; Keyboard
+            // also on an ASUS laptop, for the box only its keyboard has.)
             let options = WindowOptions::new(panel.title(), w, h).fits_content();
-            for (tab, nodes) in lint.trees(&options, move |cx| PanelView::at(panel, at, Settings::default(), cx)) {
-                trees.push((section.map(|s| s.name.to_owned()).or(tab), nodes));
+            for asus in [false, true].into_iter().take(if panel == Panel::Keyboard { 2 } else { 1 }) {
+                crate::keyboard::ASUS_DEMO.store(asus, std::sync::atomic::Ordering::Relaxed);
+                for (tab, nodes) in lint.trees(&options, move |cx| PanelView::at(panel, at, Settings::default(), cx)) {
+                    trees.push((section.map(|s| s.name.to_owned()).or(tab), nodes));
+                }
+                crate::keyboard::ASUS_DEMO.store(false, std::sync::atomic::Ordering::Relaxed);
             }
         }
         let tabs = trees.len();
@@ -924,7 +1035,7 @@ fn ui_lint_settings_index() {
                 if group == "Your Kinds" {
                     continue;
                 }
-                let group = generic_group(&group);
+                let group = generic_group(&group, &name);
                 // (Each keyboard's check box, by the made-up keyboards'
                 // names: one, as every computer has it.)
                 let name = if group == "Swap Alt and the Windows Key" { "This Keyboard".to_owned() } else { name };
@@ -1045,17 +1156,7 @@ fn opening_language_leaves_other_programs_alone() {
 
     let settings = crate::prefs().settings.clone().unwrap();
     let window = olo_kit::open_window(options, move |cx| PanelView::new(panel, settings, cx));
-    let (tx, rx) = std::sync::mpsc::channel();
-    window.with(move |cx| {
-        cx.flush_now();
-        let reset = cx.agent_nodes().into_iter().find(|n| n.role == "Button" && n.name.as_ref().is_some_and(|name| name.as_ref() == "Reset")).expect("Language box Reset").bounds;
-        let point = olo_kit::point(reset.origin.x + reset.size.width / 2.0, reset.origin.y + reset.size.height / 2.0);
-        tx.send([true, false].map(|down| cx.headless_button(point, olo_kit::MouseButton::Left, down))).unwrap();
-    });
-    for queued in rx.recv().unwrap() {
-        queued.recv().unwrap();
-    }
-    let _ = olo_kit::lint::nodes(&window);
+    click_reset(&window);
     window.close();
     assert_eq!(crate::prefs().settings.as_ref().unwrap().language, Settings::default().language);
     assert_eq!(fs::read_to_string(&path).unwrap(), "LANG=it_IT.UTF-8\nLANGUAGE=\"en_US:en\"\n");

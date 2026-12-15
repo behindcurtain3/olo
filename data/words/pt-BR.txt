@@ -13410,6 +13410,9 @@ Configurações do telefone…
 Phone number:
 Número de telefone:
 
+Pi
+Pi
+
 Pi uses the endpoints its own settings name.
 O Pi usa os endpoints que suas próprias configurações indicam.
 
@@ -26882,6 +26885,9 @@ Ative o protetor de tela para usar o bloqueio por senha.
 Display timeout on battery: {}. Plugged in: {}.
 Desligar a tela na bateria: {}. Na tomada: {}.
 
+Display timeout: {}.
+Desligar a tela: {}.
+
 Checking for a presence sensor…
 Procurando um sensor de presença…
 
@@ -30381,6 +30387,9 @@ Quatro dedos para o lado alternam os espaços de trabalho.
 Three fingers up open the Overview, and down close it.
 Três dedos para cima abrem a visão geral, e para baixo a fecham.
 
+With no Overview open, three fingers down open the Overview of the application's windows, and up close it.
+Sem nenhuma visão geral aberta, três dedos para baixo abrem a visão geral das janelas do aplicativo, e para cima a fecham.
+
 Dragging with three fingers is on, so three-finger swipes do nothing.
 Arrastar com três dedos está ativado, então deslizar três dedos não faz nada.
 
@@ -30395,3 +30404,291 @@ Os espaços de trabalho e as páginas acompanham os dedos.
 
 Fingers to the right bring in the next workspace and go forward.
 Os dedos para a direita trazem o próximo espaço de trabalho e avançam.
+
+MCPs & Skills
+MCPs e habilidades
+
+MCP Servers
+Servidores MCP
+
+Add MCP Server
+Adicionar servidor MCP
+
+Edit MCP Server
+Editar servidor MCP
+
+Add Server
+Adicionar servidor
+
+Remove Server
+Remover servidor
+
+Add Variable
+Adicionar variável
+
+Variable
+Variável
+
+Arguments
+Argumentos
+
+Header
+Cabeçalho
+
+Affected projects
+Projetos afetados
+
+Project and Host
+Projeto e host
+
+Scope
+Escopo
+
+Host only
+Só host
+
+No projects
+Nenhum projeto
+
+No matches
+Nenhum resultado
+
+No MCP servers
+Nenhum servidor MCP
+
+No skills
+Nenhuma habilidade
+
+Antigravity · Read only
+Antigravity · Somente leitura
+
+Built in
+Integrado
+
+Missing
+Ausente
+
+Conflict
+Conflito
+
+Disable
+Desativar
+
+Enable
+Ativar
+
+Needs Sign-In
+Requer login
+
+No sign-in
+Sem login
+
+Timed out
+Tempo esgotado
+
+Unavailable
+Indisponível
+
+Unsupported
+Sem suporte
+
+Untested
+Não testado
+
+Test Connection
+Testar conexão
+
+Sign in with
+Entrar com
+
+Sign-in expired.
+O login expirou.
+
+Callback URL
+URL de retorno
+
+Finish
+Concluir
+
+Vault item
+Item do cofre
+
+Vault field
+Campo do cofre
+
+Go to Vault
+Ir para o cofre
+
+Skill
+Habilidade
+
+Import Skill
+Importar habilidade
+
+Remove Skill
+Remover habilidade
+
+Update Skill
+Atualizar habilidade
+
+Revision
+Revisão
+
+Installed Files
+Arquivos instalados
+
+Reload in Running Agents
+Recarregar nos agentes ativos
+
+Armada will ask for the tool list without running any tools.
+O Armada solicitará a lista de ferramentas sem executar nenhuma.
+
+Changes apply when agents next start.
+As alterações entram em vigor na próxima inicialização dos agentes.
+
+Choose a shared Vault field.
+Escolha um campo compartilhado do cofre.
+
+Choose the folder on the host that contains SKILL.md.
+Escolha a pasta do host que contém SKILL.md.
+
+Claude Code can’t sign in here. Test OAuth in the signed-in program.
+O Claude Code não pode entrar aqui. Teste o OAuth no programa conectado.
+
+Enter arguments as a JSON array of strings.
+Insira os argumentos como um array JSON de strings.
+
+Give each variable a different name.
+Use um nome diferente para cada variável.
+
+Remove the installed copies and keep the source folder?
+Remover as cópias instaladas e manter a pasta de origem?
+
+Remove this server and keep its Vault item?
+Remover este servidor e manter o item no cofre?
+
+Running agents keep their current skills until they restart.
+Os agentes ativos mantêm as habilidades atuais até reiniciar.
+
+Sign in to the server for Codex in your browser, then paste the return URL here.
+Entre pelo navegador para usar o Codex e cole aqui a URL de retorno.
+
+The server changed. Read it again.
+O servidor mudou. Recarregue-o.
+
+HTTP
+HTTP
+
+OAuth
+OAuth
+
+stdio
+stdio
+
+Add Server…
+Adicionar servidor…
+
+Import Skill…
+Importar habilidade…
+
+Details…
+Detalhes…
+
+Reload…
+Recarregar…
+
+Files…
+Arquivos…
+
+Skills…
+Habilidades…
+
+Armada won’t overwrite local changes. Check the marked folder.
+O Armada não substituirá as alterações locais. Confira a pasta marcada.
+
+ASUS Display Key
+Tecla de tela da ASUS
+
+Fn+F7 opens Display Preferences
+Fn+F7 abre as preferências de Tela
+
+This keyboard sends Super, then P a millisecond later, for its display key. With this on, those two keys that close together open Preferences ▸ Display. A very quick Super+P you press yourself can open it too.
+Este teclado envia Super e, um milissegundo depois, P para a tecla de tela. Com isso ativado, essas duas teclas tão próximas abrem Preferências ▸ Tela. Um Super+P muito rápido que você pressiona também pode abri-la.
+
+Waiting for Passwords…
+Aguardando o Passwords…
+
+Waiting for 1Password…
+Aguardando o 1Password…
+
+That secret is empty in 1Password.
+Esse segredo está vazio no 1Password.
+
+Sign in to 1Password on this computer, then try again.
+Entre no 1Password neste computador e tente de novo.
+
+1Password closed the connection. If it asked whether to allow Weather, choose Allow, then try again.
+O 1Password encerrou a conexão. Se ele pediu permissão para o Weather, escolha Permitir e tente de novo.
+
+Open Weather to read its key from 1Password
+Abra o Weather para ler a chave do 1Password
+
+A reference looks like op://vault/item/field (1Password’s Copy Secret Reference gives one).
+A referência tem a forma op://vault/item/field. Para obtê-la, escolha Copiar referência do segredo no 1Password.
+
+Now: {}, in 1Password.
+Agora: {}, no 1Password.
+
+Use a key already in 1Password
+Usar uma chave já salva no 1Password
+
+Its secret reference, as 1Password’s Copy Secret Reference gives it. 1Password asks whether to allow Weather.
+Use a referência fornecida por Copiar referência do segredo no 1Password. O 1Password pede sua permissão para o Weather.
+
+Weather couldn’t find out which password manager is chosen. It tries again in a minute.
+O Weather não conseguiu saber qual gerenciador de senhas está escolhido. Ele tentará de novo em um minuto.
+
+That secret wasn’t found in 1Password. Check the reference in File ▸ Data Provider…
+Esse segredo não foi encontrado no 1Password. Confira a referência em Arquivo ▸ Provedor de dados…
+
+Commands
+Comandos
+
+Add Command…
+Adicionar comando…
+
+Keys:
+Teclas:
+
+Program:
+Programa:
+
+Olo couldn’t read command shortcuts. Check that the desktop is up to date.
+O Olo não conseguiu ler os atalhos de comandos. Verifique se a área de trabalho está atualizada.
+
+Olo couldn’t save the change. Check the program and its arguments.
+O Olo não conseguiu salvar a alteração. Verifique o programa e seus argumentos.
+
+The commands changed. Cancel and open the shortcut again.
+Os comandos mudaram. Cancele e abra o atalho de novo.
+
+Olo can’t run this program. Check the name and permissions.
+O Olo não consegue executar este programa. Verifique o nome e as permissões.
+
+Enter a program and its arguments. Put quotes around names with spaces.
+Digite um programa e seus argumentos. Use aspas em nomes com espaços.
+
+Olo keeps these keys for typing or desktop shortcuts. Choose other keys.
+O Olo reserva essas teclas para digitar ou para atalhos da área de trabalho. Escolha outras.
+
+“{}” already uses these keys. Choose other keys.
+“{}” já usa essas teclas. Escolha outras.
+
+These keys will run this command instead of “{}”.
+Essas teclas vão executar este comando em vez de “{}”.
+
+Command shortcuts work in every keyboard profile.
+Os atalhos de comandos funcionam em todos os perfis de teclado.
+
+Replace Shortcut
+Substituir atalho

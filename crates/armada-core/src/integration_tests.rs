@@ -16,6 +16,27 @@ mod managed_integration_tests {
     }
 
     #[test]
+    fn editing_a_disabled_server_keeps_it_out_of_launches() {
+        let (eng, dir) = two_projects();
+        let send = |change| ask(&eng, &CallerContext::operator(), request(change));
+        let name = "issues".to_owned();
+        let http = |url: &str| Transport::Http { url: url.into(), auth: Auth::None };
+        let old = http("https://old.example/mcp");
+        assert!(!send(Mcp::Add { name: name.clone(), transport: old.clone(), harnesses: vec![] }).ok);
+        assert!(send(add(&name, old)).ok);
+        assert!(send(Mcp::Disable { name: name.clone(), harnesses: vec![CliKind::Claude, CliKind::Codex] }).ok);
+        let url = "https://new.example/mcp";
+        let reply = send(Mcp::Edit { name: name.clone(), transport: http(url), harnesses: vec![] });
+        assert!(reply.ok, "{:?}", reply.error);
+        let Some(ResponseData::McpServers(rows)) = send(Mcp::Show { name }).data else { panic!() };
+        assert!(matches!(&rows.managed[0].transport, Transport::Http { url: saved, .. } if saved == url));
+        assert!(rows.managed[0].harnesses.is_empty());
+        let mut args = vec!["codex".into()];
+        eng.managed_servers(&eng.db.get_agent("website", "qa").unwrap(), &dir.join("unused"), &mut args).unwrap();
+        assert_eq!(args, ["codex"]);
+    }
+
+    #[test]
     fn project_configs_keep_unrelated_account_servers_off_and_their_grants_separate() {
         let (eng, dir) = two_projects();
         let cli = CallerContext::operator();

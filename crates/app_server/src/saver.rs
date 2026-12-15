@@ -3,7 +3,8 @@
 //! `olo-screensaver` on a connection of its own; it covers every output
 //! with an overlay layer surface and draws the chosen module. Any input
 //! ends it (app_server disconnects it). If the screen locks while it runs
-//! (`screen_saver.lock`), it keeps drawing over the lock screen until then.
+//! (`screen_saver.lock`), it keeps drawing over the lock screen until then;
+//! one showing a picture of the desktop is started again without it first.
 
 use std::{
     sync::{
@@ -39,6 +40,24 @@ pub struct Saver {
     grace_until: Option<Instant>,
     /// The pointer is in the "Fade now" corner (start on entering only).
     in_corner: bool,
+    /// The picture of the unlocked desktop it was given (`DESKTOP_MODULES`),
+    /// which must not stay in view over the lock screen, nor on disk.
+    picture: Option<(std::path::PathBuf, crate::screenshot::Withdrawn)>,
+    /// How many pictures were taken. Each has a file name of its own, so
+    /// the save of one withdrawn never writes to the next saver's file.
+    pictures: u64,
+    /// Tests: savers started without a program (`use_test_launches`).
+    #[cfg(all(test, feature = "udev"))]
+    launches: Option<TestLaunches>,
+}
+
+/// The savers a test started: each one's arguments, and the other end of
+/// its connection, kept open.
+#[cfg(all(test, feature = "udev"))]
+#[derive(Debug, Default)]
+pub(crate) struct TestLaunches {
+    pub args: Vec<Vec<String>>,
+    ends: Vec<std::os::unix::net::UnixStream>,
 }
 
 impl Saver {
@@ -47,15 +66,26 @@ impl Saver {
         self.client = Some((id, Arc::new(AtomicBool::new(false))));
     }
 
+    #[cfg(all(test, feature = "udev"))]
+    pub(crate) fn use_test_launches(&mut self) {
+        self.launches = Some(TestLaunches::default());
+    }
+
+    #[cfg(all(test, feature = "udev"))]
+    pub(crate) fn test_launches(&self) -> &[Vec<String>] {
+        self.launches.as_ref().map_or(&[], |l| &l.args)
+    }
+
     pub fn running(&self) -> bool {
         self.client.as_ref().is_some_and(|(_, gone)| !gone.load(Ordering::SeqCst))
     }
 }
 
-fn desktop_picture() -> Option<std::path::PathBuf> {
+/// Where the `n`th picture of the desktop goes.
+fn desktop_picture(n: u64) -> Option<std::path::PathBuf> {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")?;
     let display = std::env::var("WAYLAND_DISPLAY").ok()?;
-    Some(std::path::PathBuf::from(dir).join(format!("olo-saver-desktop-{display}.png")))
+    Some(std::path::PathBuf::from(dir).join(format!("olo-saver-desktop-{display}-{n}.png")))
 }
 
 /// The pointer as it is shown, for `status` (`AnvilState::cursor_status`):
@@ -74,18 +104,26 @@ impl<B: Backend + 'static> AnvilState<B> {
         let ss = self.settings.screen_saver.clone();
         let options = ss.options.get(&ss.module).cloned().unwrap_or_default();
         let mut args = vec!["--module".to_owned(), ss.module.clone(), "--options".to_owned(), serde_json::to_string(&options).unwrap()];
-        if DESKTOP_MODULES.contains(&ss.module.as_str())
-            && !self.lock.locked()
-            && let Some(path) = desktop_picture()
-        {
-            // Taken with the next frame, before the saver has drawn.
-            let _ = std::fs::remove_file(&path);
-            let _ = self.request_screenshot(crate::screenshot::Shot::screen(path.clone()));
+        // (A saver that went away by itself may not be noticed yet: its
+        // picture goes first.)
+        self.drop_desktop_picture();
+        // (None over the lock screen, and none for a saver the password
+        // lock follows at once: it would be started again without it.)
+        let picture = (DESKTOP_MODULES.contains(&ss.module.as_str()) && !self.lock.locked() && !self.locks_as_saver_starts(deliberate)).then(|| desktop_picture(self.saver.pictures)).flatten();
+        if let Some(path) = &picture {
+            self.saver.pictures += 1;
+            let _ = std::fs::remove_file(path);
             args.extend(["--desktop".to_owned(), path.display().to_string()]);
         }
-        match self.spawn_private("olo-screensaver", &args) {
+        match self.launch_saver(&args) {
             Ok((id, gone)) => {
                 info!(module = ss.module, "screen saver started");
+                if let Some(path) = picture {
+                    // Taken with the next frame, before the saver has drawn.
+                    let withdrawn = crate::screenshot::Withdrawn::default();
+                    let _ = self.request_screenshot(crate::screenshot::Shot { withdrawn: Some(withdrawn.clone()), ..crate::screenshot::Shot::screen(path.clone()) });
+                    self.saver.picture = Some((path, withdrawn));
+                }
                 self.lock.over = Some(id.clone());
                 self.saver.client = Some((id, gone));
                 // (Windows programs watch are lost as it starts.)
@@ -97,13 +135,62 @@ impl<B: Backend + 'static> AnvilState<B> {
         }
     }
 
+    /// `olo-screensaver` started on a connection of its own (in tests, a
+    /// connection the test keeps, and the arguments written down).
+    fn launch_saver(&mut self, args: &[String]) -> std::io::Result<(ClientId, Arc<AtomicBool>)> {
+        #[cfg(all(test, feature = "udev"))]
+        if let Some(launches) = &mut self.saver.launches {
+            let (server, client) = std::os::unix::net::UnixStream::pair()?;
+            let gone = Arc::new(AtomicBool::new(false));
+            let state = crate::state::ClientState { gone: Some(gone.clone()), ..Default::default() };
+            let peer = self.display_handle.insert_client(server, Arc::new(state)).map_err(std::io::Error::other)?;
+            launches.args.push(args.to_vec());
+            launches.ends.push(client);
+            return Ok((peer.id(), gone));
+        }
+        self.spawn_private("olo-screensaver", args)
+    }
+
     pub fn stop_screen_saver(&mut self) {
         let Some((id, _)) = self.saver.client.take() else { return };
         info!("screen saver stopped");
         self.display_handle.backend_handle().kill_client(id, DisconnectReason::ConnectionClosed);
         self.lock.over = None;
         self.saver.grace_until = None;
+        self.drop_desktop_picture();
         self.power_changed();
+    }
+
+    /// The password lock comes in the same tick as this start: an idle
+    /// start, with the lock's time no later than the saver's.
+    fn locks_as_saver_starts(&self, deliberate: bool) -> bool {
+        let ss = &self.settings.screen_saver;
+        !deliberate && ss.lock && ss.lock_minutes <= ss.run_minutes && self.settings.security.automatic_locking()
+    }
+
+    /// The screen is locking (`cover_screen`, before its first frame): a
+    /// saver showing a picture of the desktop would keep the desktop in
+    /// view over the lock screen. Disconnect it and start the currently
+    /// selected module without the picture.
+    pub(crate) fn saver_locking(&mut self) {
+        if self.saver.picture.is_none() {
+            return;
+        }
+        let running = self.saver.running();
+        self.stop_screen_saver();
+        if running {
+            info!("the screen locked over a screen saver showing the desktop: started again without it");
+            self.start_screen_saver(false);
+        }
+    }
+
+    /// The desktop picture a saver was given gone: its capture called off
+    /// if it is still waiting for a frame, withdrawn if it is being saved,
+    /// and the file removed if it was saved.
+    fn drop_desktop_picture(&mut self) {
+        let Some((path, withdrawn)) = self.saver.picture.take() else { return };
+        self.ipc.pending_screenshots.retain(|shot| shot.withdrawn.as_ref().is_none_or(|w| !Arc::ptr_eq(w, &withdrawn)));
+        crate::screenshot::withdraw(&withdrawn, &path);
     }
 
     /// Input: end the saver (unless it was just started on purpose), and
@@ -133,6 +220,7 @@ impl<B: Backend + 'static> AnvilState<B> {
         if self.saver.client.as_ref().is_some_and(|(_, gone)| gone.load(Ordering::SeqCst)) {
             self.saver.client = None;
             self.lock.over = None;
+            self.drop_desktop_picture();
             self.power_changed();
         }
     }

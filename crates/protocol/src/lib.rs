@@ -375,6 +375,18 @@ pub enum Request {
     /// display is composed by its own GPU.
     Gpus,
     GetSettings,
+    /// Active command names and keys for shortcut help. No arguments.
+    CommandKeys,
+    /// The person's command shortcuts ([`Reply::Commands`]). They are
+    /// kept apart from [`Settings`] in a file of app_server's own
+    /// (`commands.json`), so their programs and arguments never reach
+    /// the apps that read settings.
+    Commands,
+    /// Replace the person's command shortcuts with `commands` (an empty
+    /// list clears them) and save them. `SetSettings` never changes them.
+    SetCommands {
+        commands: Vec<shortcuts::CommandShortcut>,
+    },
     /// Every theme, the icon sets, the colours of a theme that can be
     /// changed, and the palette in use: what Preferences ▸ Themes offers.
     /// Choose with `SetSettings` (`appearance.look`; what's changed of a
@@ -1159,12 +1171,21 @@ pub enum Reply {
         /// Globe key (`KeyboardSettings::fkeys_first`, `globe_emoji`).
         #[serde(default)]
         fn_row: Vec<String>,
+        /// app_server recognizes an ASUS laptop keyboard by name and USB vendor.
+        #[serde(default)]
+        asus_display_key: bool,
     },
     Gpus {
         gpus: Vec<GpuInfo>,
     },
     Settings {
         settings: Settings,
+    },
+    /// One row per active key, with its command's name.
+    CommandKeys { keys: Vec<(String, String)> },
+    /// [`Request::Commands`]' answer.
+    Commands {
+        commands: Vec<shortcuts::CommandShortcut>,
     },
     /// [`Request::Looks`]' answer: the themes in Preferences' order, the
     /// icon sets a theme can be given, the colours of one that can be
@@ -4182,6 +4203,13 @@ pub struct KeyboardSettings {
     /// F1–F12, its printed features (brightness, volume, …) with Fn held,
     /// as macOS's "Use F1, F2, etc. keys as standard function keys".
     pub fkeys_first: Vec<String>,
+    /// An ASUS laptop's display key (Fn+F7) opens Preferences ▸ Display.
+    /// Off to begin with: the firmware sends Super, then P a millisecond
+    /// later, which a quick Super+P also does. An older client omits
+    /// this field, so app_server keeps the current value. Defaults sends
+    /// `Some(false)`. Revert sends the value from when the panel opened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asus_display_key: Option<bool>,
     /// An Apple keyboard's Globe (Fn) key pressed and let go alone shows
     /// the emoji picker, as on a Mac.
     pub globe_emoji: bool,
@@ -4484,6 +4512,12 @@ impl KeyboardSettings {
     pub fn drag_key(&self) -> DragKey {
         self.drag_windows.unwrap_or_default()
     }
+
+    /// Whether an ASUS laptop's display key (Fn+F7) is Olo's: off until
+    /// the person turns it on.
+    pub fn asus_display_key(&self) -> bool {
+        self.asus_display_key.unwrap_or(false)
+    }
 }
 
 impl Default for KeyboardSettings {
@@ -4498,6 +4532,7 @@ impl Default for KeyboardSettings {
             profiles: Vec::new(),
             swap_alt_super: Vec::new(),
             fkeys_first: Vec::new(),
+            asus_display_key: None,
             globe_emoji: true,
             num_lock: true,
             command_key: None,
@@ -4734,6 +4769,12 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_old_keyboard_list_cannot_offer_the_display_key() {
+        let reply: Reply = serde_json::from_str(r#"{"type":"keyboards","names":["ASUSTeK Computer Inc. N-KEY Device"]}"#).unwrap();
+        assert!(matches!(reply, Reply::Keyboards { asus_display_key: false, .. }));
+    }
 
     #[test]
     fn the_op_link_follows_the_manager_without_losing_the_users_choice() {

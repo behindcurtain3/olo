@@ -272,7 +272,7 @@ fn main_area(w: &mut Weather, width: f32, height: f32, cx: &mut Cx<Weather>) -> 
     let Some(f) = forecast else {
         let (title, detail) = match entry.and_then(|e| e.error.as_ref()) {
             Some(err) => ("The forecast can’t be fetched", err.to_string()),
-            None => ("Fetching the forecast…", entry.and_then(|e| e.fetching.as_ref()).map(|(_, _, s)| s.to_string()).unwrap_or_default()),
+            None => ("Fetching the forecast…", entry.and_then(|e| e.fetching.as_ref()).map(|(_, _, s)| olo_kit::words::tr(s).to_owned()).unwrap_or_default()),
         };
         let mut state = EmptyState::new(title).icon("weather").detail(detail);
         if entry.is_some_and(|e| e.error.is_some()) {
@@ -363,7 +363,7 @@ fn status_line(w: &Weather) -> (String, bool) {
     let Some(entry) = w.entry() else { return (String::new(), false) };
     let provider = if w.demo { olo_kit::words::tr("Demo (made up)") } else { w.provider().name() };
     if let Some((_, _, stage)) = &entry.fetching {
-        return (format!("{stage} ({provider})"), false);
+        return (format!("{} ({provider})", olo_kit::words::tr(stage)), false);
     }
     if let Some(err) = &entry.error {
         let kept = entry.forecast.as_ref().map(|f| format!(" {}", olo_kit::tr!("Showing the forecast from {}.", ago(provider::now() - f.fetched)))).unwrap_or_default();

@@ -59,7 +59,11 @@ pub fn learn(proxy: Proxy) {
         };
         let app_id = front.as_ref().map(|w| w.app_id.clone());
         let menus = front.and_then(|w| w.pid).and_then(|p| u32::try_from(p).ok()).and_then(commands::menus);
-        let groups = groups(&profile, menus.as_ref(), app_id.as_deref());
+        let active = match ask(&Request::CommandKeys) {
+            Some(Reply::CommandKeys { keys }) => keys,
+            _ => Vec::new(),
+        };
+        let groups = groups(&profile, menus.as_ref(), app_id.as_deref(), &active);
         // Measure once on this worker. Reserve the whole chord beside
         // each translated title, even on a card narrowed by a search.
         let font = style::ui_font(FontWeight::NORMAL);
@@ -88,19 +92,26 @@ const CHROME_CARDS: &[(&str, &[&str])] = &[
 /// The sheet's cards: the front app's menus (by menu; Chrome's keys for a
 /// Chromium browser, `front` its app id), text editing, then app_server's
 /// groups.
-pub fn groups(profile: &KeyboardProfile, menus: Option<&commands::Menus>, front: Option<&str>) -> Vec<Group> {
+pub fn groups(profile: &KeyboardProfile, menus: Option<&commands::Menus>, front: Option<&str>, active: &[(String, String)]) -> Vec<Group> {
     // (The sheet paints its own words, so they are asked for as its
     // cards are made: a shortcut's title and its group are the
     // protocol's, in English; an app's menus come in its language.)
     let tr = olo_kit::words::tr;
     let mut out = Vec::new();
+    let active: Vec<_> = active.iter().filter_map(|(title, key)| Some((title, key.parse::<olo_protocol::Keys>().ok()?))).collect();
+    let free = |k: &olo_protocol::Keys| !active.iter().any(|(_, key)| key.clashes(k));
+    if !active.is_empty() {
+        let rows = active.iter().map(|(title, keys)| ((*title).clone(), keys.label(profile.platform))).collect();
+        out.push(Group { title: tr("Commands").to_owned(), rows });
+    }
     if menus.is_none() && front.is_some_and(|a| olo_protocol::app_keys::CHROMIUM_APPS.contains(&a)) {
         for (title, ids) in CHROME_CARDS {
             let rows: Vec<(String, String)> = ids
                 .iter()
                 .filter_map(|id| {
                     let e = shortcuts::entry(id)?;
-                    let keys = e.keys(profile);
+                    let mut keys = e.keys(profile);
+                    keys.retain(free);
                     (!keys.is_empty()).then(|| (tr(e.title).to_owned(), olo_protocol::Keys::labels(&keys, profile.platform)))
                 })
                 .collect();
@@ -130,7 +141,8 @@ pub fn groups(profile: &KeyboardProfile, menus: Option<&commands::Menus>, front:
             .iter()
             .filter(|i| i.group == *g)
             .filter_map(|i| {
-                let keys = shortcuts::keys_for(i, profile);
+                let mut keys = shortcuts::keys_for(i, profile);
+                keys.retain(free);
                 (!keys.is_empty()).then(|| (tr(i.title).to_owned(), olo_protocol::Keys::labels(&keys, profile.platform)))
             })
             .collect();
@@ -396,27 +408,27 @@ mod tests {
         };
         let menus = commands::Menus { app_id: "olo.tracker".into(), entries: vec![entry("File", "Open", Some("⌘O")), entry("File", "Get Info…", Some("⌘I")), entry("Edit", "Select All", None)] };
         let mac = KeyboardProfile::default();
-        let g = groups(&mac, Some(&menus), Some("olo.tracker"));
+        let g = groups(&mac, Some(&menus), Some("olo.tracker"), &[]);
         assert_eq!(g[0], Group { title: "Tracker: File".into(), rows: vec![("Open".into(), "⌘O".into()), ("Get Info".into(), "⌘I".into())] });
         assert_eq!(g[1].title, "Text");
         assert_eq!(g[1].rows[0], ("Start or end of the line".into(), "⌘←  ⌘→".into()));
         let switching = g.iter().find(|g| g.title == shortcuts::SWITCHING).unwrap();
         assert!(switching.rows.contains(&("Switch applications (Twitcher)".into(), "⌘⇥".into())));
         // Windows' names.
-        let w = groups(&KeyboardProfile::builtin(Platform::Windows), None, None);
+        let w = groups(&KeyboardProfile::builtin(Platform::Windows), None, None, &[]);
         assert_eq!(w[0].rows[0].1, "Home  End");
         let desktop = w.iter().find(|g| g.title == shortcuts::DESKTOP).unwrap();
         assert!(desktop.rows.contains(&("Keyboard shortcuts".into(), "Win+Shift+/".into())));
         // Chrome in front: its keys first, as the profile has them.
-        let c = groups(&mac, None, Some("google-chrome"));
+        let c = groups(&mac, None, Some("google-chrome"), &[]);
         assert_eq!(c[0].title, "Chrome: Tabs and Windows");
         assert_eq!(c[0].rows[0], ("New Tab".into(), "⌘T".into()));
         let tools = c.iter().find(|g| g.title == "Chrome: Bookmarks and History").unwrap();
         assert!(tools.rows.contains(&("History".into(), "⌘Y".into())), "{:?}", tools.rows);
-        let w = groups(&KeyboardProfile::builtin(Platform::Windows), None, Some("chromium"));
+        let w = groups(&KeyboardProfile::builtin(Platform::Windows), None, Some("chromium"), &[]);
         assert!(w.iter().any(|g| g.rows.contains(&("History".into(), "Ctrl+H".into()))));
         // Not for another browser.
-        assert!(groups(&mac, None, Some("firefox")).iter().all(|g| !g.title.starts_with("Chrome")));
+        assert!(groups(&mac, None, Some("firefox"), &[]).iter().all(|g| !g.title.starts_with("Chrome")));
     }
 
     #[test]

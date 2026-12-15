@@ -241,12 +241,14 @@ pub(crate) mod test_host {
         }
     }
 
-    /// A page as wide with the tabs folded into their pop-up as without: the widest window
-    /// they fold in (8-point steps down from 640, as wide as the names and their counts
-    /// make it), and one the panel's sides wider, where they don't. Folded no panel is round
-    /// the page, so it is as wide in both: what it draws there, folded and not.
+    /// Compare the same page width just below the point where the short tab names
+    /// fit and again with room for the tab panel's sides.
     pub(crate) fn folded_and_not(window: &WindowHandle<crate::ArmadaApp>, found: impl Fn(&[olo_kit_base::commands::UiNode]) -> bool + Copy) -> (Vec<olo_kit_base::commands::UiNode>, Vec<olo_kit_base::commands::UiNode>) {
-        let width = (0..30).map(|step| 640.0 - 8.0 * step as f32).find(|width| drawn_at(window, *width, |_| true).1).expect("the tabs fold in a window 400 wide");
+        let width = ask(window, |app, _| {
+            app.side_pane.set_collapsed(true);
+            let tabs = olo_kit::widgets::TabView::new("armada-tabs", crate::SHORT_TABS.map(olo_kit::SharedString::from).to_vec(), app.tab.index()).badges(app.tab_badges().0);
+            tabs.whole_width() + 2.0 * olo_kit::metrics::SPACING - 1.0
+        });
         let (folded, is) = drawn_at(window, width, found);
         let (unfolded, isnt) = drawn_at(window, width + 2.0 * olo_kit::metrics::WINDOW_INSET, found);
         assert!(is && !isnt, "the tabs folded at {width} ({is}) and not {} wider ({isnt})", 2.0 * olo_kit::metrics::WINDOW_INSET);

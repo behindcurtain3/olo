@@ -1,6 +1,6 @@
 //! Change a coding agent's launch settings on behalf of a person or the project's lead.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use olo_armada_proto::harness_change::{HarnessChoice, HarnessEffort, HarnessPreview, HarnessSettings, RemovedLaunch, supports_effort};
 use olo_armada_proto::{AgentState, CallerContext, CliKind, ConversationChange, InboxItem, InboxKind, MessageEnvelope, Request, ResponseData, UserIdentity, now_ms};
@@ -460,4 +460,45 @@ fn with_reminders(mut text: String, reminders: &[&InboxItem]) -> String {
         }
     }
     text
+}
+
+impl ArmadaEngine {
+    // The terminal was stopped and the native and readable copies were
+    // verified by the outgoing worker. Never reopen the incoming store
+    // to find a conversation from the other account.
+    pub(super) fn account_handover(&self, old: &StoredAgent, previous: &str, copy: &str) -> Result<String, Refusal> {
+        let m = &old.manifest;
+        let tree = &m.tree_id;
+        let handle = &m.handle;
+        let path = Path::new(copy);
+        let valid = |p: &Path| p.symlink_metadata().is_ok_and(|s| s.is_file() && s.len() != 0);
+        if !path.is_absolute() || !valid(path) || !valid(&path.with_extension("jsonl")) || previous.is_empty() {
+            return Err(refused("account_copy", "The saved handoff needs repair."));
+        }
+        let body = format!("You are taking over as {handle}. Read the previous session’s transcript at {copy}, including the handoff if present. Check the work on disk and continue where the previous session stopped.");
+        if old.lineage.conversation_id.is_none() && old.lineage.left.last().is_some_and(|l| l.id == previous && l.plain_copy.as_deref() == Some(copy)) {
+            let items = self.db.list_inbox(tree, handle, false).map_err(|e| e.refusal())?;
+            return items.into_iter().find(|item| item.kind == olo_armada_proto::InboxKind::HarnessHandover && item.body.starts_with(&body))
+                .map(|item| item.id).ok_or_else(|| refused("account_copy", "Check the first message before retrying."));
+        }
+        if old.lineage.conversation_id.as_deref() != Some(previous) || !matches!(old.state, AgentState::Stopped) {
+            return Err(refused("account_copy", "The stopped conversation changed."));
+        }
+        let at = self.clock_ms();
+        let (next, item) = self.db.commit_handover(old, &crate::db::unknown_sender(), |reminders| with_reminders(body, reminders), |new| {
+            let lineage = &mut new.lineage;
+            lineage.transcript_path = Some(path.with_extension("jsonl").to_string_lossy().into_owned());
+            lineage.begin_afresh(ConversationChange::New, at, m.cli);
+            if let Some(left) = lineage.left.last_mut() {
+                left.plain_copy = Some(copy.into());
+            }
+            new.manifest.conversation_id = None;
+            new.usage = Default::default();
+            new.resources = Default::default();
+        }).map_err(|e| e.refusal())?;
+        self.keep_long_text(tree, handle, &item);
+        self.mark_kept(tree, handle);
+        self.told(&next);
+        Ok(item.id)
+    }
 }

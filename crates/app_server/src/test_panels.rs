@@ -1,6 +1,6 @@
 //! Two DSI outputs in an isolated app_server. No session hardware.
 #[path = "../../../tools/dev/test_dir.rs"]
-mod test_dir;
+pub(crate) mod test_dir;
 
 use std::{
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
@@ -139,6 +139,26 @@ impl Rig {
         let peer = self.state.display_handle.insert_client(server, std::sync::Arc::new(crate::state::ClientState::default())).unwrap();
         self.state.lock.use_test_locker(peer.id());
         client
+    }
+
+    pub(crate) fn replace_commands(&mut self, commands: Vec<olo_protocol::shortcuts::CommandShortcut>) -> olo_protocol::Reply {
+        use std::{io::BufRead, os::fd::AsRawFd};
+        let (conn, peer) = crate::ipc::Conn::test_pair();
+        if let Some(reply) = self.state.handle_ipc(olo_protocol::Request::SetCommands { commands }, &conn) {
+            return reply;
+        }
+        while !ready(peer.as_raw_fd(), 0) {
+            self.step();
+        }
+        let mut line = String::new();
+        std::io::BufReader::new(peer).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    pub(crate) fn wait_for_commands(&mut self) {
+        while self.state.runnable_commands.len() != self.state.commands.len() {
+            self.step();
+        }
     }
 
     pub(crate) fn step(&mut self) {

@@ -567,8 +567,9 @@ from the device as Preferences' trainer would, 102 contacts):
   four-finger drag (libinput 1.28), drag lock (off, timeout, sticky:
   1.27), pointer acceleration (adaptive or flat), and whether three
   fingers sideways go Back and Forward or switch workspaces (four do
-  the other; three up and down open and close the Overview: app_server's
-  own, `swipe.rs`), and natural swiping (on: workspaces and pages
+  the other; three up and down open and close the Overview, and with
+  neither overview out three down and up open and close the app
+  Overview: app_server's own, `swipe.rs`), and natural swiping (on: workspaces and pages
   follow the fingers; off: they go the other way, as some set a Mac).
 - **Mouse:** speed, acceleration, left-handed, middle-click emulation,
   focus follows the pointer.

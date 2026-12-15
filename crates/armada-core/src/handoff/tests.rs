@@ -658,3 +658,135 @@ fn only_the_exact_pause_and_settlement_can_confirm_a_lost_reply() {
     update.persist(&db).unwrap();
     assert_eq!(update.after.decision(&db, NOW + 120_000).unwrap(), Decision::Offer(2));
 }
+
+#[test]
+fn a_codex_answer_cannot_pause_a_different_program() {
+    for program in [CliKind::Claude, CliKind::Antigravity] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path().join("state")).unwrap();
+        let owner = Account { program, ..SAM };
+        let kim = run("kim", 7);
+        let path = transcript(dir.path(), &kim);
+        let mut change = Change::begin(&db, owner, vec![kim.clone()], vec![], NOW, Action::Pause).unwrap();
+        let notice = change.request(&db, &kim, &path, Some("t1")).unwrap().unwrap();
+        assert!(change.ack(&db, &caller(&kim), &notice.id).unwrap());
+        accepted(&path, &notice.text);
+        end(&path, ANSWER);
+        change.observe(&db, &kim, &path).unwrap();
+        assert_eq!(change.decision(&db, NOW + 119_999).unwrap(), Decision::Wait);
+        let mut taken = Change::adopt(&db, owner, &[kim], &[]).unwrap();
+        assert_eq!(taken.decision(&db, NOW + 120_000).unwrap(), Decision::Offer(1));
+        assert_eq!(taken.decision(&db, NOW + 600_000).unwrap(), Decision::Offer(1));
+        taken.limit(&db, Action::Stop).unwrap();
+        assert_eq!(taken.decision(&db, NOW + 600_001).unwrap(), Decision::Stop);
+    }
+}
+
+#[test]
+fn confirmation_and_the_last_retry_follow_the_exact_change_across_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state");
+    let db = Db::open(&path).unwrap();
+    let mut live = [run("sam", 1), run("kim", 2)];
+    live[1].tree = "brook".into();
+    let mut change = Change::begin(&db, SAM, live.to_vec(), vec![], NOW, Action::Pause).unwrap();
+    let later = NOW + 120_000;
+    assert!(change.offer(&db, later - 1).unwrap().is_none());
+    let old = change.offer(&db, later).unwrap().unwrap();
+    assert_eq!(old.missing, 2);
+    change.manual_stop(&db, &live[1]).unwrap();
+    assert!(!change.confirm(&db, later, &old).unwrap());
+    let current = change.offer(&db, later).unwrap().unwrap();
+    assert_eq!(current.missing, 1);
+    assert!(!change.claim_stop(&db, &live[0], later).unwrap());
+    assert!(change.confirm(&db, later, &current).unwrap());
+    assert!(change.claim_stop(&db, &live[0], later).unwrap());
+    assert!(change.synced(&db, &live[0], None).is_err());
+    drop(db);
+    let db = Db::open(&path).unwrap();
+    let mut next = Change::adopt(&db, SAM, &live[..1], &[]).unwrap();
+    assert!(change.claim_stop(&db, &live[0], later).is_err());
+    assert!(next.claim_stop(&db, &live[0], later).unwrap());
+    assert!(!next.claim_stop(&db, &live[0], later).unwrap());
+    assert!(next.claim_stop(&db, &live[1], later).is_err());
+    next.exited(&db, &live[0]).unwrap();
+    assert!(next.synced(&db, &live[0], Some("transcript".into())).unwrap());
+    assert!(next.manually_stopped(&live[1]));
+}
+
+#[test]
+fn a_cold_database_keeps_holds_before_any_program_worker_starts() {
+    use caller::{Cause, hold};
+    for kind in ["project", "program", "future hold", "future program", "future repair"] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state");
+        let db = Db::open(&path).unwrap();
+        let cli = if kind == "program" { CliKind::Codex } else { CliKind::Pi };
+        let agent = db.upsert_agent(&olo_armada_proto::AgentManifest::minimal("site", "kim", cli, "/studio")).unwrap();
+        assert!(!db.account_blocked(&agent));
+        match kind {
+            "project" => hold(&db, "site", Cause::Project, "repair").unwrap(),
+            "program" => { Change::begin(&db, SAM, vec![], vec![], NOW, Action::Pause).unwrap(); }
+            "future repair" => db.conn.lock().unwrap().execute_batch("CREATE TABLE account_repair_v2 (data)").unwrap(),
+            "future hold" => db.conn.lock().unwrap().execute_batch("CREATE TABLE account_hold_v2 (data)").unwrap(),
+            _ => db.conn.lock().unwrap().execute_batch("CREATE TABLE account_handoff_v2 (data)").unwrap(),
+        }
+        drop(db);
+        let db = Db::open(&path).unwrap();
+        assert!(db.account_blocked(&agent), "{kind}");
+        assert!(db.command_blocked("site", "site/kim:7"), "{kind}");
+    }
+}
+
+#[test]
+fn the_confirmed_notice_and_the_turn_must_belong_to_the_same_run() {
+    use olo_armada_proto::{AgentManifest, DeliveryRoad};
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path().join("state")).unwrap();
+    let mut kim = run("kim", 7);
+    let manifest = AgentManifest::minimal(&kim.tree, "kim", CliKind::Codex, &kim.cwd);
+    kim.agent = db.upsert_agent(&manifest).unwrap().agent_id;
+    let path = transcript(dir.path(), &kim);
+    let mut pause = Change::begin(&db, SAM, vec![kim.clone()], vec![], NOW, Action::Pause).unwrap();
+    let queue = |change: &mut Change| change.enqueue(&db, &kim, "kim", Some(&path), Some("t1")).unwrap();
+    let notice = queue(&mut pause).unwrap();
+    let take = || db.take_kept(&kim.tree, "kim", DeliveryRoad::Typed, |_| true).unwrap();
+    let first = take();
+    assert_eq!(first[0].id, notice.id);
+    assert!(!pause.receipt(&db, &caller(&kim)).unwrap(), "the first delivery can still be returned");
+    db.put_back(std::slice::from_ref(&notice.id)).unwrap();
+    assert!(queue(&mut pause).is_none());
+    let second = take();
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].id, notice.id);
+    db.confirm_given(std::slice::from_ref(&notice.id)).unwrap();
+    let mut old = kim.clone();
+    old.spawn -= 1;
+    assert!(!pause.receipt(&db, &caller(&old)).unwrap());
+    assert!(pause.receipt(&db, &caller(&kim)).unwrap());
+    assert_eq!(pause.decision(&db, NOW).unwrap(), Decision::Wait);
+    accepted(&path, &crate::engine::deliver::entry_text(&second[0]));
+    end(&path, ANSWER);
+    pause.observe(&db, &kim, &path).unwrap();
+    assert_eq!(pause.decision(&db, NOW).unwrap(), Decision::Stop);
+}
+
+#[test]
+fn a_saved_stop_can_be_recovered_without_inviting_a_second_stop() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state");
+    let db = Db::open(&path).unwrap();
+    let sam = run("sam", 9);
+    let mut change = Change::begin(&db, SAM, vec![sam.clone()], vec![], NOW, Action::Stop).unwrap();
+    assert!(change.claim_stop(&db, &sam, NOW).unwrap());
+    change.exited(&db, &sam).unwrap();
+    assert!(Change::adopt(&db, SAM, &[], &[]).is_err(), "exit alone cannot attest the final save");
+    change.synced(&db, &sam, Some("/studio/handoff.txt".into())).unwrap();
+    drop(db);
+    let db = Db::open(&path).unwrap();
+    assert!(Change::adopt(&db, Account { sign_in: 3, ..SAM }, &[], &[]).is_err());
+    let mut next = Change::adopt(&db, SAM, &[], &[]).unwrap();
+    assert!(!next.claim_stop(&db, &sam, NOW + 1).unwrap());
+    assert!(held(&db, SAM.program).unwrap());
+    assert!(change.synced(&db, &sam, None).is_err());
+}

@@ -21,13 +21,13 @@ impl Default for Pane {
 
 #[derive(Clone)]
 pub(super) enum Action {
-    Address(String, ports::Address),
+    Address(u64, String, ports::Address),
     Select,
     New,
     Open,
     Copy,
     Stop,
-    Done(String, Result<(), String>),
+    Done(u64, String, Result<(), String>),
 }
 
 impl ArmadaApp {
@@ -43,9 +43,10 @@ impl ArmadaApp {
             pane.worker = None;
         } else {
             if pane.worker.is_none() {
+                let visit = self.connect_generation;
                 let to = cx.messenger();
                 match ports::Worker::start(conn, ticket.clone(), move |addr| {
-                    to.send(Msg::Ports(Action::Address(ticket.clone(), addr)));
+                    to.send(Msg::Ports(Action::Address(visit, ticket.clone(), addr)));
                 }) {
                     Ok(worker) => pane.worker = Some(worker),
                     Err(why) => {
@@ -71,8 +72,10 @@ impl ArmadaApp {
 
     pub(super) fn port_action(&mut self, action: Action, cx: &mut Cx<Self>) {
         let ticket = self.ports.ticket.clone();
+        let visit = self.connect_generation;
         match action {
-            Action::Address(from, (id, rev, local)) => {
+            Action::Address(n, ..) | Action::Done(n, ..) if n != visit => return,
+            Action::Address(_, from, (id, rev, local)) => {
                 if from == ticket && self.ports.rows.iter().any(|f| f.id == id && f.revision == rev) {
                     self.ports.addresses.insert(id, local);
                 }
@@ -88,7 +91,7 @@ impl ArmadaApp {
                     let change = FromApp::Add { tree_id, port };
                     std::thread::spawn(move || {
                         let result = conn.call(Request::AppPort { ticket: ticket.clone(), change }).map(|_| ());
-                        to.send(Msg::Ports(Action::Done(ticket, result)));
+                        to.send(Msg::Ports(Action::Done(visit, ticket, result)));
                     });
                 };
                 open_window(WindowOptions::new(tr("Forward Port"), 390.0, 1.0).dialog().child().fits_content(), move |cx| Add::new(Box::new(submit), cx));
@@ -96,9 +99,9 @@ impl ArmadaApp {
             Action::Stop => {
                 let (Some(row), Some(conn)) = (self.selected_port(), self.conn.clone()) else { return };
                 let request = Request::AppPort { ticket: ticket.clone(), change: FromApp::Stop { tree_id: row.tree_id.clone(), id: row.id.clone() } };
-                cx.work(move || conn.call(request).map(|_| ()), move |answer| Msg::Ports(Action::Done(ticket, answer)));
+                cx.work(move || conn.call(request).map(|_| ()), move |answer| Msg::Ports(Action::Done(visit, ticket, answer)));
             }
-            Action::Done(from, result) => {
+            Action::Done(_, from, result) => {
                 if from == ticket
                     && let Err(why) = result
                 {

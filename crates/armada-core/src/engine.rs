@@ -29,6 +29,9 @@ mod account_holds;
 pub mod status;
 #[path = "account_login.rs"]
 mod account_login;
+#[path = "account_mode.rs"]
+#[cfg_attr(not(test), allow(dead_code, reason = "The operator request comes with the provider protocol."))]
+mod account_mode;
 #[path = "quota/check.rs"]
 #[cfg_attr(not(test), expect(dead_code, reason = "No managed account selector until Account Pool is available."))]
 pub(crate) mod check;
@@ -2225,6 +2228,7 @@ impl ArmadaEngine {
                                     }
                                     continue;
                                 }
+                                let rejected = matches!(stored.state, AgentState::AuthExpired { .. });
                                 stored.state = if stored.manifest.auto_close_on_done && code == 0 { AgentState::Done } else { AgentState::Exited { code } };
                                 // (Told only once saved. Its save refused, it was told all the
                                 // same and its claim kept: its record stood "Starting" with
@@ -2253,6 +2257,7 @@ impl ArmadaEngine {
                                 if !matches!(stored.state, AgentState::Exited { .. } | AgentState::Done) {
                                     continue;
                                 }
+                                eng.account_canary(stored.manifest.cli, &sess, rejected);
                                 // (Ended as it started, not by its own work: its harness's
                                 // own words, a setting its loader refused among them, are told
                                 // with it where a person looks first, Activity's line.)
@@ -2332,6 +2337,9 @@ impl ArmadaEngine {
                             && olo_agent_screen::question_above(agent, &bottom)
                         {
                             bottom = sess.active_bottom_text(80);
+                        }
+                        if eng.ownership.programs.get().is_some() {
+                            eng.account_screen(&stored, &sess, &bottom);
                         }
                         stored.usage = parse_context_usage(&bottom, &stored.usage);
                         let prev_state = stored.state.clone();
@@ -3406,7 +3414,7 @@ impl ArmadaEngine {
                         };
                         // Preserve explicit Draining / Paused states until acked or stopped.
                         if matches!(stored.state, AgentState::Draining { .. } | AgentState::Paused { .. }) && matches!(next_state, AgentState::Working | AgentState::Idle) {
-                            if matches!(next_state, AgentState::Idle) {
+                            if matches!(next_state, AgentState::Idle) && !eng.db.account_blocked(&stored) {
                                 match &mut stored.state {
                                     AgentState::Draining { acked, .. } | AgentState::Paused { acked } => *acked = true,
                                     _ => {}
@@ -3487,6 +3495,9 @@ impl ArmadaEngine {
                             };
                             stored.state = next_state.clone();
                             stored = eng.save_look(stored, &mut read);
+                            if matches!(next_state, AgentState::AuthExpired { .. }) {
+                                eng.account_canary(stored.manifest.cli, &sess, true);
+                            }
                             if quiet.is_some() {
                                 eng.box_opened_seq.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
                             } else if let Ok(ev) = eng.emit(&stored.manifest.tree_id, Some(&stored.agent_id), Some(&stored.manifest.handle), kind, summary.clone(), payload, stored.last_message.clone()) {
@@ -3572,6 +3583,10 @@ impl ArmadaEngine {
                                 awaiting_final_turn.remove(&key);
                             }
                             stored = eng.save_look(stored, &mut read);
+                        }
+
+                        if turn_finished && eng.ownership.programs.get().is_some() {
+                            eng.account_turn(&stored, sess.run);
                         }
 
                         // Keep rejecting the old ID until the record no longer offers it.
@@ -4078,6 +4093,9 @@ impl ArmadaEngine {
                     return Err(projects::no_project_for(&tree_id, "every job runs in a project"));
                 }
                 let caller_ag = self.resolve_caller_agent(caller)?;
+                if caller_ag.as_ref().is_some_and(|agent| self.db.account_blocked(agent)) {
+                    return Err(("account_paused".into(), "Account Pool has paused this agent. Wait for it to resume before starting a job.".into()));
+                }
                 // (Refused at once, in words, where it couldn't run: a slot there is none of, its
                 // folder or its program not there.)
                 if let Some(sl) = slot_name.as_deref() {
@@ -4232,13 +4250,23 @@ impl ArmadaEngine {
             Request::SlotAcquire { name, holder, timeout_secs } => {
                 // (Nor does it take a slot's place.)
                 self.asked_by_a_source(caller)?;
+                let owner = self.resolve_caller_agent(caller)?;
+                if owner.as_ref().is_some_and(|agent| self.db.account_blocked(agent)) {
+                    return Err(("account_paused".into(), "Account Pool has paused this agent. Wait for it to resume before taking a slot.".into()));
+                }
                 self.jobs.slot_known(None, &name).map_err(|e| ("no_slot".to_owned(), e))?;
-                self.jobs.acquire_external_slot(&name, &holder, timeout_secs, caller.asker.as_ref().map(|a| a.0.clone())).map_err(|e| ("slot_timeout".into(), e))?;
+                self.jobs.acquire_slot_for(&name, &holder, timeout_secs, caller.asker.as_ref().map(|a| a.0.clone()), owner.as_ref()).map_err(|e| ("slot_timeout".into(), e))?;
                 Ok(ResponseData::SlotHeld { name, holder })
             }
 
             Request::SlotRelease { name, holder } => {
-                self.jobs.release_external_slot(&name, &holder);
+                if let Some(agent) = self.resolve_caller_agent(caller)? {
+                    if !self.jobs.release_agent_slot(&name, &holder, &agent) {
+                        return Err(("not_owner".into(), "Another agent holds this slot.".into()));
+                    }
+                } else {
+                    self.jobs.release_external_slot(&name, &holder);
+                }
                 Ok(ResponseData::Ok)
             }
             _ => Err(("invalid_request".into(), "not a request of jobs, slots or locks".into())),
@@ -5074,10 +5102,12 @@ impl ArmadaEngine {
                         continue;
                     }
                     let held = self.hold_run(&tree_id, &h, RunWork::Stop);
+                    let declined = self.db.decline_return(&tree_id, &h);
                     // (Nor started again at its turn's end by a restart deferred till then: it
                     // takes what changed at its next start.)
                     let (cli, state) = self.db.get_agent(&tree_id, &h).map(|ag| (ag.manifest.cli, ag.state)).unwrap_or((CliKind::Command, AgentState::Unknown { reason: String::new() }));
                     self.stop_run_held(&tree_id, &h, cli, &state);
+                    declined.map_err(dbe)?;
                     self.db.retire_drain_notice(&tree_id, &h).map_err(dbe)?;
                     if let Ok(mut ag) = self.db.get_agent(&tree_id, &h) {
                         ag.state = AgentState::Stopped;
@@ -5127,6 +5157,7 @@ impl ArmadaEngine {
             }
 
             Request::AgentAckDrain { tree_id, handle } => {
+                self.account_ack(&tree_id, &handle, &caller.principal);
                 let (ag, changed) = self.db.update_agent_if(&tree_id, &handle, |ag| {
                     match &mut ag.state {
                         AgentState::Draining { acked, .. } | AgentState::Paused { acked } => *acked = true,
@@ -6775,6 +6806,9 @@ impl ArmadaEngine {
             }
             Request::AgentFork { tree_id, handle, new_handle } => {
                 let orig = self.db.get_agent(&tree_id, &handle).map_err(dbe)?;
+                if self.db.account_blocked(&orig) {
+                    return Err(("account_hold".into(), "Account Pool has paused forks for this agent.".into()));
+                }
                 // (A new agent, never one that is there: a fork named as another, a sibling or
                 // a person's terminal, took its manifest and its history. A name of its own is
                 // made from the random end of an id, not its start, which is the time.)
@@ -7569,6 +7603,9 @@ impl ArmadaEngine {
         }
         let mut stored = self.db.get_agent(tree_id, handle).map_err(dbe)?;
         let refused = |why| ("account_hold".to_owned(), why);
+        if self.db.start_blocked(&stored) {
+            return Err(refused("Account Pool has paused starts for this agent.".into()));
+        }
         let managed = self.managed_launch(stored.manifest.cli);
         let mut reservation = None;
         let mut cancel = None;
@@ -7700,7 +7737,8 @@ impl ArmadaEngine {
         });
         // (Its rules, each harness its own way, with no turn spent on them: `RulesArg`. Where
         // its way can't be used, they go with the first prompt the daemon types in its run.)
-        let rules = hooks::agent_rules(&self.state_dir, &stored.agent_id, stored.manifest.cli, self.is_handle_tree_lead(&stored.manifest.tree_id, &stored.manifest.handle));
+        let mut rules = hooks::agent_rules(&self.state_dir, &stored.agent_id, stored.manifest.cli, self.is_handle_tree_lead(&stored.manifest.tree_id, &stored.manifest.handle));
+        if managed { rules.push_str(hooks::ACCOUNT_RULE); }
         // (The account's Codex settings, read once a start: whether they give its developer
         // instructions, below; its permissions and servers, further on.)
         let mut codex_account = (stored.manifest.cli == CliKind::Codex).then(|| crate::harness::CodexAccount::of(&store.codex));
@@ -8706,6 +8744,9 @@ impl ArmadaEngine {
         let receipt = |status: DeliveryStatus, via: Option<olo_armada_proto::DeliveryRoad>, why: Option<KeptBecause>| {
             Delivering::Done(SendReceipt { handle: handle.to_owned(), status, msg_id: item.id.clone(), as_command, via, kept_because: why })
         };
+        if !item.id.starts_with("account-") && self.db.account_blocked(ag) {
+            return Ok(receipt(DeliveryStatus::StoredInInbox, None, Some(KeptBecause::BehindKept)));
+        }
         let live = self.ptys.get(tree, handle).filter(|sess| sess.is_alive());
         let codex_screen = live.as_ref().filter(|_| ag.manifest.cli == CliKind::Codex).map(|sess| sess.active_bottom_text_unfaint(u16::MAX));
         if codex_screen.as_ref().is_some_and(|(screen, _)| self.codex_wait_holds(ag, screen)) {
@@ -18730,6 +18771,7 @@ exec cat"#;
     fn isolated_pool(test: &str, hosts: &[&str]) -> Option<PathBuf> {
         // Only the child inherits this proxy. Never change another test's environment.
         let Some(root) = std::env::var_os("OLO_TEST_POOL_ROOT").map(std::path::PathBuf::from) else {
+            let mut failures = Vec::new();
             for host in hosts {
                 let d = short_test_dir("pool");
                 let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -18762,12 +18804,13 @@ exec cat"#;
                 }
                 let output = child.wait_with_output().unwrap();
                 let log = String::from_utf8_lossy(&output.stdout);
-                assert!(output.status.success() && log.contains("1 passed"), "{test} did not pass in the child: {log}");
-                if host == &"private" {
+                if !output.status.success() || !log.contains("1 passed") { failures.push(format!("{host}: {log}")); }
+                if matches!(*host, "private" | "linked" | "switch" | "lost" | "auth" | "early" | "auth-exit" | "exit") {
                     proxy.set_nonblocking(true).unwrap();
                     assert!(matches!(proxy.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
                 }
             }
+            assert!(failures.is_empty(), "{test} failed in {}", failures.join("\n"));
             return None;
         };
         assert_eq!(root, std::env::temp_dir());
@@ -18779,15 +18822,28 @@ exec cat"#;
         use std::io::{BufRead, Read, Write};
         use std::os::unix::net::UnixListener;
 
-        let socket = root.join("pool.sock");
+        let pool = if std::env::var("OLO_TEST_POOL_HOST").as_deref() == Ok("linked") {
+            let link = root.join("linked");
+            std::os::unix::fs::symlink(root, &link).unwrap();
+            link
+        } else {
+            root.to_owned()
+        };
+        let socket = pool.join("pool.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let (saved, final_save) = mpsc::channel();
         let name = cli.as_str();
         let id = "000000000000000a";
-        let managed = root.join("managed").join(name).join(format!("4-{id}"));
+        let mode = std::env::var("OLO_TEST_POOL_HOST").unwrap();
+        let switch = matches!(mode.as_str(),"switch" | "lost" | "auth" | "early" | "auth-exit" | "exit");
+        let mut published = None;
+        let next_id = "000000000000000b";
+        let next = pool.join("managed").join(name).join(format!("5-{next_id}"));
+        let managed = pool.join("managed").join(name).join(format!("4-{id}"));
         std::fs::create_dir_all(&managed).unwrap();
-        std::fs::write(root.join("pool.accounts"), b"fixture").unwrap();
+        std::fs::write(pool.join("pool.accounts"), b"fixture").unwrap();
         std::thread::spawn(move || {
+            let mut switched = false;
             let mut watches = Vec::new();
             for mut stream in listener.incoming().flatten() {
                 let mut line = String::new();
@@ -18798,6 +18854,27 @@ exec cat"#;
                 let answer = match request["do"].as_str().unwrap() {
                     "watch" => { watches.push(stream); continue }
                     "view" => serde_json::json!({"version":3,"account_pool_revision":1,"account_pool":{"revision":1,"held":{(name):"managed"}}}),
+                    "native_roster" if switch => serde_json::json!({"managed":"ok",
+                        "generation":if switched {5} else {4}, "active":if switched {next_id} else {id},
+                        "accounts":[{"id":id,"revision":2,"sign_in":2},{"id":next_id,"revision":3,"sign_in":2}]}),
+                    "native_switch" if switched && mode=="lost" => {
+                        assert_eq!(published.as_ref(),Some(&request["change"]));
+                        serde_json::json!({"managed":"ok"})
+                    }
+                    "native_switch" if switch => {
+                        assert!(!switched);
+                        assert_eq!(request["change"]["from"]["id"], id);
+                        assert_eq!(request["change"]["to"]["id"], next_id);
+                        std::fs::create_dir_all(&next).unwrap();
+                        writeln!(stream, "{}", serde_json::json!({"managed":"staged"})).unwrap();
+                        let mut command = [0];
+                        if stream.read_exact(&mut command).is_err() { continue }
+                        assert_eq!(command, *b"P");
+                        assert!(next.join("settings.json").is_file());
+                        switched = true;
+                        if mode == "lost" { published = Some(request["change"].clone()); continue }
+                        serde_json::json!({"managed":"ok"})
+                    }
                     "native_roster" => serde_json::json!({"managed":"ok","generation":4,"active":id,"accounts":[{"id":id,"revision":2,"sign_in":2}]}),
                     "manage" => {
                         let run = request["run"].clone();
@@ -18865,6 +18942,7 @@ read -r later
         assert_eq!(ep.spawn, session.run);
         assert!(final_save.try_recv().is_err());
         assert!(!root.join("home/.claude/settings.json").exists());
+        assert!(eng.runs.lock().unwrap().get(&("t".into(), "kim".into())).unwrap().status.is_some(), "no quota helper for the first prompt");
         session.write_input(b"hello\n".to_vec()).unwrap();
         until("the stand-in accepted the prompt", 10, &|| root.join("received").exists());
         // Stop detaches the PTY before its reader exits. Even without a
@@ -18876,6 +18954,371 @@ read -r later
         assert_eq!(receipt["operation"], format!("{:016x}", ep.spawn));
         assert!(session.wait_exit() >= 0);
         assert!(eng.hold_account_runs(true, &[]).is_err(), "exit invented a conversation");
+    }
+
+    #[test]
+    fn a_named_slot_still_belongs_to_the_agent_that_requested_it() {
+        use crate::db::{handoff::Change, quota::{Account, Action}};
+        let (eng, dir) = test_engine();
+        lead_and_helper(&eng, &dir, CliKind::Claude);
+        eng.ownership.programs.get_or_init(Default::default);
+        let caller = agent_caller(&eng, "website", "b-1");
+        let agent = eng.db.get_agent("website", "b-1").unwrap();
+        eng.jobs.configure_slot("garden", 1);
+        let take = || Request::SlotAcquire { name: "garden".into(), holder: "paint".into(), timeout_secs: 1 };
+        let reply = ask(&eng, &caller, take());
+        assert!(reply.ok, "{:?}", reply.error);
+        let owner = Account { program: CliKind::Claude, id: "000000000000000a", generation: 4, sign_in: 2 };
+        Change::begin(&eng.db, owner, vec![], vec![], eng.clock_ms(), Action::Pause).unwrap();
+        assert!(!eng.jobs.stop_account_work("website", "b-1", &agent.agent_id));
+        assert!(ask(&eng, &caller, Request::SlotRelease { name: "garden".into(), holder: "paint".into() }).ok);
+        assert!(eng.jobs.stop_account_work("website", "b-1", &agent.agent_id));
+        assert!(!ask(&eng, &caller, take()).ok);
+    }
+
+    #[test]
+    #[ignore = "live: a managed stand-in and private quota clock"]
+    fn a_pause_blocks_starts_but_keeps_reading_until_a_verified_stop() {
+        let Some(dir) = isolated_pool("a_pause_blocks_starts_but_keeps_reading_until_a_verified_stop", &["private", "broken", "unverified", "switch", "lost", "auth", "early", "auth-exit", "exit"]) else { return };
+        let cli = CliKind::Claude;
+        let (eng, managed, saved) = managed_engine(&dir, cli);
+        // As in armadad, fork on a thread that outlives every rollout.
+        // Otherwise the init's parent-death signal ends the new terminal
+        // as soon as the thread that requested it returns.
+        let ptys = eng.ptys.clone();
+        ptys.fork_on_this_thread();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                struct Wake(Arc<olo_armada_pty::PtyManager>);
+                impl Drop for Wake {
+                    fn drop(&mut self) { self.0.wake_forker(); }
+                }
+                let _wake = Wake(eng.ptys.clone());
+                exercise_pause(eng, dir, managed, saved);
+            });
+            ptys.serve_spawns();
+        });
+    }
+
+    fn exercise_pause(eng: Arc<ArmadaEngine>, dir: PathBuf, managed: PathBuf, saved: mpsc::Receiver<serde_json::Value>) {
+        use crate::db::quota::{Account, Clock, Display, Period, Sample, Source};
+        let cli = CliKind::Claude;
+        eng.ownership.fixture.set(()).unwrap();
+        eng.agy_auth.override_cli(cli, write_fake_script(&dir, "claude", r#"#!/bin/sh
+while read -r line; do
+    case "$line" in
+        reject) echo 'API Error: Authentication expired' ;;
+        finish) exit 17 ;;
+    esac
+done
+"#));
+        let caller = CallerContext::operator();
+        let manifest = AgentManifest::minimal("t", "kim", cli, dir.to_string_lossy());
+        let reply = ask(&eng, &caller, Request::AgentUpsert { manifest, start_now: true });
+        assert!(reply.ok, "{:?}", reply.error);
+        let pty = eng.ptys.get("t", "kim").unwrap();
+        let path = managed.join("projects").join(crate::harness::claude_project_key(dir.to_str().unwrap())).join("session.jsonl");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let line = serde_json::json!({"type":"user","sessionId":"session","cwd":dir.to_str().unwrap(),
+            "message":{"role":"user","content":"Paint the gate."}});
+        std::fs::write(&path, format!("{line}\n")).unwrap();
+        let mut agent = eng.db.get_agent("t", "kim").unwrap();
+        agent.lineage.conversation_id = Some("session".into());
+        agent.lineage.transcript_path = Some(path.to_string_lossy().into_owned());
+        agent.lineage.fresh_unconfirmed = false;
+        eng.db.save_agent(&mut agent).unwrap();
+        eng.account_conversation(&agent);
+        eng.before_restart(&agent).unwrap();
+        eng.hold_clock();
+        let account = Account { program: cli, generation: 4, sign_in: 2, id: "000000000000000a" };
+        let binding = eng.runs.lock().unwrap().get(&("t".into(), "kim".into())).unwrap().status.clone().unwrap();
+        let reading = |remaining| {
+            eng.turn_clock(1);
+            let now = eng.clock_ms();
+            let sample = Sample { period: Period::Week, source: Source::Native, bucket: "account".into(), remaining,
+                observed: now, reset: None, spawn: 0 };
+            eng.account_samples(&binding, vec![sample]).unwrap();
+            until("the worker saved the reading", 30, &|| matches!(account.display(&eng.db,
+                Clock { now, since: now - 60_000 }, Some(&["account"])).unwrap(),
+                Display::Current(s) if s.remaining == remaining));
+        };
+        reading(5.01);
+        eng.before_restart(&agent).unwrap();
+        // Kim's queued job must be withdrawn without freeing the other holder.
+        eng.jobs.configure_slot("paint", 1);
+        eng.jobs.acquire_external_slot("paint", "@pat:7", 10, None).unwrap();
+        let job = || ask(&eng, &agent_caller(&eng, "t", "kim"), Request::JobRun {
+            tree_id: "t".into(), name: "gate".into(), command: vec!["/bin/true".into()],
+            cwd: dir.to_string_lossy().into_owned(), lock_name: Some("garden".into()), slot_name: Some("paint".into()),
+            output_path: None, retry_on_capacity: true, quiet: true, no_tty: true,
+        });
+        let Some(ResponseData::Job(queued)) = job().data else { panic!("the job did not queue") };
+        let unverified = std::env::var("OLO_TEST_POOL_HOST").as_deref() == Ok("unverified");
+        if unverified {
+            // A job from before the daemon stopped. No runner here
+            // can prove it ended. Never release a slot on its behalf.
+            let mut orphan = queued.clone();
+            orphan.job_id = new_id();
+            orphan.status = olo_armada_proto::JobStatus::Running;
+            eng.db.save_job(&orphan).unwrap();
+        }
+        reading(5.0);
+        assert!(eng.before_restart(&agent).is_err(), "the 5% reading left restart open");
+        let notices = || eng.db.list_inbox("t", "kim", false).unwrap().into_iter()
+            .filter(|m| m.body == "Please write a handoff in this conversation, run `oa ack-drain`, and pause work.").count();
+        until("the handoff request", 30, &|| notices() == 1);
+        let paused = eng.db.get_agent("t", "kim").unwrap();
+        assert!(eng.account_stop_offer(cli).is_none());
+        assert!(!ask(&eng, &caller, Request::AgentFork { tree_id: "t".into(), handle: "kim".into(), new_handle: Some("sam".into()) }).ok);
+        assert!(!job().ok);
+        eng.keep_going(&paused);
+        assert_eq!(eng.db.list_inbox("t", "kim", false).unwrap().len(), 1);
+        eng.db.add_inbox_entry("t", "kim", "Please keep this.", &eng.own_person(), false, olo_armada_proto::InboxKind::Message, None).unwrap();
+        assert!(eng.db.list_undelivered_inbox("t", "kim").unwrap().iter().all(|item| item.body != "Please keep this."));
+        eng.turn_clock(120_000);
+        assert_eq!(eng.account_stop_offer(cli).unwrap().missing, 1);
+        let mode = std::env::var("OLO_TEST_POOL_HOST").unwrap();
+        let replacement = matches!(mode.as_str(), "switch" | "lost" | "auth" | "early" | "auth-exit" | "exit");
+        if replacement {
+            eng.start_hold.hold(("t".into(), "kim".into()));
+        }
+        reading(1.01);
+        assert!(pty.is_alive());
+        assert!(saved.try_recv().is_err());
+        let broken = std::env::var("OLO_TEST_POOL_HOST").as_deref() == Ok("broken");
+        if broken {
+            // The first row still proves the workspace. The last row
+            // cannot be read, so the other program must wait for repair.
+            use std::io::Write;
+            writeln!(std::fs::OpenOptions::new().append(true).open(&path).unwrap(), "{{").unwrap();
+            let offer = eng.account_stop_offer(cli).unwrap();
+            assert!(eng.confirm_account_stop(cli, offer.clone()));
+            assert!(!eng.confirm_account_stop(cli, offer));
+        } else {
+            reading(1.);
+        }
+        saved.recv_timeout(Duration::from_secs(75)).unwrap();
+        assert!(!pty.is_alive());
+        assert_eq!(notices(), 1);
+        let ended = eng.jobs.wait_job(&queued.job_id, 30).unwrap();
+        assert_eq!(ended.status, olo_armada_proto::JobStatus::Cancelled);
+        let slot = eng.jobs.list_slots().into_iter().find(|s| s.name == "paint").unwrap();
+        assert_eq!(slot.held_by, ["@pat:7"]);
+        assert!(slot.queued.is_empty());
+        eng.jobs.release_external_slot("paint", "@pat:7");
+        if unverified {
+            until("the surviving job needs help", 30, &|| {
+                eng.db.list_events_since("t", 0, &[EventKind::StateChanged], 100).unwrap().iter()
+                    .any(|e| e.agent_id.as_ref() == Some(&agent.agent_id) && e.payload["account_stop_blocked"] == true)
+            });
+            assert!(eng.before_restart(&agent).is_err());
+            return;
+        }
+        if broken {
+            let mut peer = agent.clone();
+            peer.manifest.cli = CliKind::Codex;
+            peer.agent_id = "sam".into();
+            until("the project waits for repair", 30, &|| eng.db.account_blocked(&peer));
+            peer.manifest.tree_id = "unrelated".into();
+            assert!(!eng.db.account_blocked(&peer));
+            return;
+        }
+        let files = files::agent_files_dir(&eng, &agent.agent_id).unwrap();
+        until("the readable handoff copy", 30, &|| {
+            let Ok(entries) = std::fs::read_dir(&files) else { return false };
+            entries.flatten().any(|e| {
+                let path = e.path();
+                path.extension().is_some_and(|ext| ext == "txt") && path.with_extension("jsonl").is_file()
+                    && std::fs::read_to_string(path).is_ok_and(|text| text.contains("Paint the gate."))
+            })
+        });
+        if replacement {
+            use crate::db::handoff::Change;
+            let journal = || Change::resume_saved(&eng.db, cli).ok().flatten();
+            if mode == "lost" {
+                until("the host published the replacement",30,&|| eng.pool.roster(cli).is_ok_and(|r|r.generation==5));
+                until("the worker recorded a retry or a fault",30,&|| journal().is_some_and(|c|c.progress().is_some_and(|p|p.wake.is_some()))
+                    || eng.db.list_events_since("t",0,&[EventKind::StateChanged],100).unwrap().iter().any(|e|e.payload["account_stop_blocked"]==true));
+                let wake = journal().unwrap().progress().unwrap().wake.expect("a lost reply needs a wake");
+                assert!(wake > eng.clock_ms());
+                eng.turn_clock(wake-eng.clock_ms());
+                eng.account_roster_changed();
+            }
+            // Pin the point after PTY registration, before the launch returns.
+            assert!(eng.start_hold.reached(30), "the replacement did not register");
+            let first = eng.ptys.get("t", "kim").unwrap();
+            let reserved = journal().and_then(|c| c.returning(&agent.agent_id)?.spawn);
+            eng.start_hold.let_go();
+            assert_eq!(reserved, Some(first.run), "a live launch must already have a durable reservation");
+            assert!(first.run > pty.run && first.pty_id != pty.pty_id);
+            drop(eng.hold_run_queued("t", "kim", RunWork::Start));
+            assert!(first.is_alive(), "the replacement exited with {:?}", first.exit_code());
+            let current = eng.db.get_agent("t", "kim").unwrap();
+            assert_eq!(current.agent_id, agent.agent_id);
+            assert_ne!(current.lineage.conversation_id.as_deref(), Some("session"));
+            let inbox = eng.db.list_undelivered_inbox("t", "kim").unwrap();
+            assert_eq!(inbox.first().unwrap().kind, InboxKind::HarnessHandover);
+            assert_eq!(inbox.iter().filter(|i| i.kind == InboxKind::HarnessHandover).count(), 1);
+            assert!(inbox[0].body.contains(files.to_str().unwrap()));
+            assert!(inbox[0].body.starts_with("You are taking over as kim."));
+            until("the return reservation",30,&||journal().is_some_and(|c|c.returning(&agent.agent_id).is_some_and(|r|r.spawn==Some(first.run))));
+            let source = journal().unwrap().owner().into();
+            if mode=="switch" {
+                eng.db.update_agent_if("t","kim",|a| {
+                    a.lineage.conversation_id.get_or_insert_with(|| "new".into());
+                    a.lineage.fresh_unconfirmed=true;
+                    true
+                }).unwrap();
+                let staged = eng.db.get_agent("t", "kim").unwrap();
+                assert!(staged.lineage.fresh_unconfirmed);
+                assert!(first.is_alive());
+                eng.return_one(&source).expect("a new conversation can precede its first record");
+                assert!(!journal().unwrap().returning(&agent.agent_id).unwrap().done);
+            }
+            if matches!(mode.as_str(), "auth" | "auth-exit" | "exit") {
+                // Force the monitor to finish its observations before the
+                // worker can evaluate this run again.
+                let _held = eng.hold_run_queued("t", "kim", RunWork::Start);
+                if mode != "exit" {
+                    first.write_input(b"reject\n".to_vec()).unwrap();
+                    until("the terminal reports a rejected sign-in", 30, &|| {
+                        matches!(eng.db.get_agent("t", "kim").unwrap().state, AgentState::AuthExpired { .. })
+                    });
+                }
+                if mode != "auth" {
+                    first.write_input(b"finish\n".to_vec()).unwrap();
+                    assert_eq!(first.wait_exit(), 17);
+                    until("the monitor saved the exit", 30, &|| {
+                        matches!(eng.db.get_agent("t", "kim").unwrap().state, AgentState::Exited { code: 17 })
+                    });
+                }
+            }
+            if matches!(mode.as_str(), "auth" | "auth-exit") {
+                until("selection resumed", 30, &|| journal().is_some_and(|change| {
+                    !change.installed() && change.rejected(eng.pool.roster(cli).unwrap().active().unwrap())
+                }));
+                assert!(!first.is_alive(), "a rejected login kept the canary");
+                assert!(eng.db.undelivered_inbox_ids(&[inbox[0].id.clone()]).unwrap().contains(&inbox[0].id));
+                return;
+            }
+            if mode=="early" {
+                {
+                    let _held=eng.hold_run_queued("t","kim",RunWork::Stop);
+                    eng.stop_run_held("t","kim",cli,&current.state);
+                    eng.db.update_agent_if("t","kim",|a|{a.state=AgentState::Stopped;true}).unwrap();
+                }
+                assert!(first.wait_exit()>=0);
+                saved.recv_timeout(Duration::from_secs(75)).unwrap();
+                eng.account_returned(cli);
+            }
+            if matches!(mode.as_str(), "early" | "exit") {
+                if mode == "exit" {
+                    saved.recv_timeout(Duration::from_secs(75)).unwrap();
+                }
+                until("a saved exit and retry", 30, &|| journal().is_some_and(|c| {
+                    c.returning(&agent.agent_id).is_some_and(|r| r.attempts == 2 && r.spawn.is_some_and(|n| n > first.run))
+                }));
+                until("one retry after a verified exit", 30, &|| eng.ptys.get("t","kim").is_some_and(|p| p.run > first.run));
+                assert!(eng.db.undelivered_inbox_ids(&[inbox[0].id.clone()]).unwrap().contains(&inbox[0].id));
+            }
+            let reply = ask(&eng, &caller, Request::AgentStop { tree_id:"t".into(), handle:"kim".into(), tree_subtree:false });
+            assert!(reply.ok, "{:?}", reply.error);
+            assert_eq!(saved.recv_timeout(Duration::from_secs(75)).unwrap()["generation"], 5);
+        }
+    }
+
+    #[test]
+    #[ignore = "live: a private Claude stand-in, its helper and a shell hook on a run socket"]
+    fn managed_readings_follow_the_run_from_the_helper_to_the_record() {
+        use crate::db::quota::{Account, Clock, Display, Source};
+        use std::io::Write;
+        let Some(dir) = isolated_pool("managed_readings_follow_the_run_from_the_helper_to_the_record", &["private", "linked"]) else { return };
+        let cli = CliKind::Claude;
+        let (eng, managed, saved) = managed_engine(&dir, cli);
+        eng.ownership.fixture.set(()).unwrap();
+        let consent = status::Trusted::new(&managed, "studio");
+        consent.remember(&eng.db, cli, &managed, 2).unwrap();
+        std::fs::write(managed.join("settings.json"), r#"{"statusLine":{"type":"command","command":"studio"}}"#).unwrap();
+        let program = write_fake_script(&dir, "claude", "#!/bin/bash\nexec -a claude /usr/bin/python3 parent.py\n");
+        eng.agy_auth.override_cli(cli, program);
+        std::fs::write(dir.join("parent.py"), r#"
+import subprocess
+while True:
+    mode = input().strip()
+    if mode == 'hook':
+        subprocess.run(['/bin/sh', '-c', '/usr/bin/python3 child.py; :'], check=True)
+    else:
+        subprocess.run(['/usr/bin/python3', 'child.py'], check=True)
+"#).unwrap();
+        std::fs::write(dir.join("child.py"), r#"
+import socket
+s = socket.socket(socket.AF_UNIX)
+s.connect(open('endpoint').read())
+s.sendall(open('request','rb').read() + b'\n')
+open('reply','wb').write(s.makefile('rb').readline())
+"#).unwrap();
+        let caller = CallerContext::operator();
+        let manifest = AgentManifest::minimal("t", "sam", cli, dir.to_string_lossy());
+        let reply = ask(&eng, &caller, Request::AgentUpsert { manifest, start_now: true });
+        assert!(reply.ok, "{:?}", reply.error);
+        let ep = eng.endpoints.get("t", "sam").unwrap();
+        let pty = eng.ptys.get("t", "sam").unwrap();
+        std::fs::write(dir.join("endpoint"), ep.daemon_socket().as_os_str().as_encoded_bytes()).unwrap();
+        {
+            // The fixture's two scripts both execute as Python.
+            let mut runs = eng.runs.lock().unwrap();
+            let binding = runs.get_mut(&("t".into(), "sam".into())).unwrap().status.as_mut().unwrap();
+            let pinned = Arc::get_mut(binding).unwrap();
+            pinned.executable = std::fs::File::open("/usr/bin/python3").unwrap();
+            pinned.helper = pinned.executable.try_clone().unwrap();
+        }
+        eng.hold_clock();
+        let now = eng.clock_ms();
+        let account = Account { program: cli, generation: 4, sign_in: 2, id: "000000000000000a" };
+        let display = || account.display(&eng.db, Clock { now: eng.clock_ms(), since: eng.clock_ms() - 60_000 }, Some(&["account"])).unwrap();
+        let send = |kind: &str, harness, report| {
+            let envelope = RpcEnvelope { id: 1, caller: CallerContext::default(), request: Request::AgentHook { harness, report } };
+            std::fs::write(dir.join("request"), serde_json::to_vec(&envelope).unwrap()).unwrap();
+            let _ = std::fs::remove_file(dir.join("reply"));
+            pty.write_input(format!("{kind}\n").into_bytes()).unwrap();
+            until("the helper reply", 30, &|| std::fs::read(dir.join("reply")).ok().is_some_and(|b| b.ends_with(b"\n")));
+        };
+        let report = status::measure(cli, "account", br#"{"rate_limits":{"five_hour":{"used_percentage":46}}}"#, now, "").1;
+        send("hook", CliKind::Command, report.clone());
+        assert_eq!(display(), Display::Unavailable, "a shell cannot send a status report");
+        send("status", CliKind::Command, report);
+        let answer: RpcReply = serde_json::from_slice(&std::fs::read(dir.join("reply")).unwrap()).unwrap();
+        assert!(matches!(answer.data, Some(ResponseData::HookAnswer { stdout: Some(tag) }) if tag == consent.0));
+        assert!(status::Trusted::load(&eng.db, cli, &managed, 3).is_none());
+        until("the direct helper", 30, &|| matches!(display(), Display::Current(s) if s.source == Source::Status && s.remaining == 54.));
+        let path = managed.join("projects").join(crate::harness::claude_project_key(dir.to_str().unwrap())).join("session.jsonl");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{\"sessionId\":\"session\"}\n").unwrap();
+        let mut agent = eng.db.get_agent("t","sam").unwrap();
+        agent.lineage.conversation_id = Some("session".into());
+        agent.lineage.transcript_path = Some(path.to_string_lossy().into_owned());
+        agent.lineage.fresh_unconfirmed = false;
+        eng.db.save_agent(&mut agent).unwrap();
+        eng.account_conversation(&agent);
+        let failure = serde_json::json!({"hook_event_name":"StopFailure","session_id":"session",
+            "error":"rate_limit","error_details":"You've hit your weekly limit"});
+        if std::env::var("OLO_TEST_POOL_HOST").as_deref() == Ok("private") {
+            send("hook", cli, failure);
+            until("the shell hook", 30, &|| matches!(display(), Display::Current(s) if s.source == Source::StopFailure && s.remaining == 0.));
+            saved.recv_timeout(Duration::from_secs(30)).unwrap();
+            assert!(!pty.is_alive());
+            return;
+        }
+        eng.turn_clock(60_001);
+        assert_eq!(display(), Display::Unavailable);
+        let error = serde_json::json!({"type":"assistant","isApiErrorMessage":true,"sessionId":"session","cwd":dir.to_str().unwrap(),
+            "error":"rate_limit","timestamp":jiff::Timestamp::from_millisecond(eng.clock_ms()).unwrap().to_string(),
+            "message":{"content":[{"type":"text","text":"You've hit your weekly limit"}]}});
+        let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+        writeln!(file, "{error}").unwrap();
+        until("a delayed transcript write", 30, &|| matches!(display(), Display::Current(s) if s.source == Source::Transcript && s.spawn == ep.spawn));
+        saved.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert!(!pty.is_alive());
     }
 
     /// The host passes its proxy to Claude and Codex only. Pi keeps its endpoint file.

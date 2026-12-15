@@ -215,11 +215,12 @@ impl ArmadaApp {
         } else {
             (None, None)
         };
-        let badges = vec![amber(needing), amber(deciding), pins, None, amber(faults.len() as u64), None, new.clone()];
+        let badges = vec![amber(needing), amber(deciding), pins, None, None, amber(faults.len() as u64), None, new.clone()];
         let tips = vec![
             (needing > 0).then(|| olo_kit::words::count(needing, "1 agent needs you: an approval, a question or a sign-in", "{n} agents need you: an approval, a question or a sign-in").into()),
             (deciding > 0).then(|| olo_kit::words::count(deciding, "1 decision for you", "{n} decisions for you").into()),
             pins_tip,
+            None,
             None,
             providers_tip(&faults),
             None,

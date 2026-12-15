@@ -183,10 +183,9 @@ impl ArmadaApp {
 
     /// `host` is connected now: its file managers know its home and list again (the
     /// stream opened by the first, and what they show followed again).
-    pub(crate) fn file_managers_reached(&mut self, host: &str, cx: &mut Cx<Self>) {
-        let home = self.host_home();
+    pub(crate) fn file_managers_reached(&mut self, host: &str, home: &str, cx: &mut Cx<Self>) {
         for fm in self.file_managers.iter().filter(|f| f.host == host) {
-            let home = home.clone();
+            let home = home.to_owned();
             fm.view.update(cx, move |v, _| {
                 if let Some(pane) = &mut v.pane {
                     pane.within_full = home;
@@ -209,10 +208,8 @@ impl ArmadaApp {
     }
 
     /// The host connected to is no longer: its file managers say so.
-    pub(crate) fn host_let_go(&mut self, cx: &mut Cx<Self>) {
-        self.attached_agent = None;
-        let Some(host) = self.connected_host_id.take() else { return };
-        crate::file_manager::disconnected(&host);
+    pub(crate) fn file_managers_disconnected(&mut self, host: &str, cx: &mut Cx<Self>) {
+        crate::file_manager::disconnected(host);
         for fm in self.file_managers.iter().filter(|f| f.host == host) {
             fm.view.send(cx, FolderMsg::Reload(self.hidden_files));
         }

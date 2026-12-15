@@ -13360,6 +13360,9 @@ Phone Settings…
 Phone number:
 電話號碼：
 
+Pi
+Pi
+
 Pi uses the endpoints its own settings name.
 Pi 使用其自身設定中指定的端點。
 
@@ -26623,6 +26626,9 @@ Turn on the screen saver to use its password lock.
 Display timeout on battery: {}. Plugged in: {}.
 顯示器關閉時間：使用電池時為 {}，接上電源時為 {}。
 
+Display timeout: {}.
+顯示器關閉時間：{}。
+
 Checking for a presence sensor…
 正在尋找在席感測器…
 
@@ -30097,6 +30103,9 @@ Four fingers sideways switch workspaces.
 Three fingers up open the Overview, and down close it.
 三指向上滑動開啟概覽，向下滑動關閉概覽。
 
+With no Overview open, three fingers down open the Overview of the application's windows, and up close it.
+未開啟概覽時，三指向下滑動開啟應用程式視窗概覽，向上滑動關閉。
+
 Dragging with three fingers is on, so three-finger swipes do nothing.
 三指拖曳已開啟，因此三指滑動不會有作用。
 
@@ -30111,3 +30120,291 @@ Workspaces and pages follow your fingers.
 
 Fingers to the right bring in the next workspace and go forward.
 手指向右移動會顯示下一個工作區，並前進一頁。
+
+MCPs & Skills
+MCP 與技能
+
+MCP Servers
+MCP 伺服器
+
+Add MCP Server
+加入 MCP 伺服器
+
+Edit MCP Server
+編輯 MCP 伺服器
+
+Add Server
+加入伺服器
+
+Remove Server
+移除伺服器
+
+Add Variable
+加入變數
+
+Variable
+變數
+
+Arguments
+引數
+
+Header
+標頭
+
+Affected projects
+受影響的專案
+
+Project and Host
+專案與主機
+
+Scope
+範圍
+
+Host only
+僅限主機
+
+No projects
+無專案
+
+No matches
+沒有相符項目
+
+No MCP servers
+沒有 MCP 伺服器
+
+No skills
+沒有技能
+
+Antigravity · Read only
+Antigravity · 唯讀
+
+Built in
+內建
+
+Missing
+缺少
+
+Conflict
+衝突
+
+Disable
+停用
+
+Enable
+啟用
+
+Needs Sign-In
+需要登入
+
+No sign-in
+無法登入
+
+Timed out
+已逾時
+
+Unavailable
+無法使用
+
+Unsupported
+不支援
+
+Untested
+未測試
+
+Test Connection
+測試連線
+
+Sign in with
+登入方式
+
+Sign-in expired.
+登入已過期。
+
+Callback URL
+回呼網址
+
+Finish
+完成
+
+Vault item
+保管庫項目
+
+Vault field
+保管庫欄位
+
+Go to Vault
+前往保管庫
+
+Skill
+技能
+
+Import Skill
+匯入技能
+
+Remove Skill
+移除技能
+
+Update Skill
+更新技能
+
+Revision
+修訂版
+
+Installed Files
+已安裝的檔案
+
+Reload in Running Agents
+在執行中的代理程式中重新載入
+
+Armada will ask for the tool list without running any tools.
+Armada 只會要求工具清單，不會執行工具。
+
+Changes apply when agents next start.
+變更會在代理程式下次啟動時生效。
+
+Choose a shared Vault field.
+請選擇共用的保險庫欄位。
+
+Choose the folder on the host that contains SKILL.md.
+請選擇主機上包含 SKILL.md 的檔案夾。
+
+Claude Code can’t sign in here. Test OAuth in the signed-in program.
+無法在此登入 Claude Code。請在已登入的程式中測試 OAuth。
+
+Enter arguments as a JSON array of strings.
+請以 JSON 字串陣列輸入引數。
+
+Give each variable a different name.
+請為每個變數指定不同的名稱。
+
+Remove the installed copies and keep the source folder?
+移除已安裝的副本並保留來源檔案夾？
+
+Remove this server and keep its Vault item?
+移除此伺服器並保留保險庫項目？
+
+Running agents keep their current skills until they restart.
+執行中的代理程式會保留目前的技能，直到重新啟動。
+
+Sign in to the server for Codex in your browser, then paste the return URL here.
+請在瀏覽器中為 Codex 登入，然後在此貼上回傳網址。
+
+The server changed. Read it again.
+伺服器已變更。請重新載入。
+
+HTTP
+HTTP
+
+OAuth
+OAuth
+
+stdio
+stdio
+
+Add Server…
+加入伺服器…
+
+Import Skill…
+匯入技能…
+
+Details…
+詳細資訊…
+
+Reload…
+重新載入…
+
+Files…
+檔案…
+
+Skills…
+技能…
+
+Armada won’t overwrite local changes. Check the marked folder.
+Armada 不會覆寫本機變更。請檢查標記的資料夾。
+
+ASUS Display Key
+ASUS 顯示器鍵
+
+Fn+F7 opens Display Preferences
+Fn+F7 開啟顯示器偏好設定
+
+This keyboard sends Super, then P a millisecond later, for its display key. With this on, those two keys that close together open Preferences ▸ Display. A very quick Super+P you press yourself can open it too.
+這個鍵盤的顯示器鍵會先傳送 Super，一毫秒後再傳送 P。開啟後，間隔這麼近的這兩個鍵會開啟偏好設定 ▸ 顯示器。你自己按得非常快的 Super+P 也可能開啟它。
+
+Waiting for Passwords…
+正在等候 Passwords…
+
+Waiting for 1Password…
+正在等候 1Password…
+
+That secret is empty in 1Password.
+1Password 中的機密值為空。
+
+Sign in to 1Password on this computer, then try again.
+請在這台電腦上登入 1Password，然後再試一次。
+
+1Password closed the connection. If it asked whether to allow Weather, choose Allow, then try again.
+1Password 已中斷連線。如果它詢問是否允許 Weather 存取，請選擇「允許」，然後再試一次。
+
+Open Weather to read its key from 1Password
+開啟 Weather 以從 1Password 讀取金鑰
+
+A reference looks like op://vault/item/field (1Password’s Copy Secret Reference gives one).
+參照的格式為 op://vault/item/field。請在 1Password 中選擇「複製機密資料參照」來取得。
+
+Now: {}, in 1Password.
+目前：{}，存放在 1Password 中。
+
+Use a key already in 1Password
+使用已存入 1Password 的金鑰
+
+Its secret reference, as 1Password’s Copy Secret Reference gives it. 1Password asks whether to allow Weather.
+請在 1Password 中選擇「複製機密資料參照」。1Password 會詢問是否允許 Weather 存取。
+
+Weather couldn’t find out which password manager is chosen. It tries again in a minute.
+Weather 無法確定所選的密碼管理器，將在一分鐘後重試。
+
+That secret wasn’t found in 1Password. Check the reference in File ▸ Data Provider…
+1Password 中找不到該機密值。請在「檔案 ▸ 資料提供方…」中核對參照
+
+Commands
+指令
+
+Add Command…
+加入指令…
+
+Keys:
+按鍵：
+
+Program:
+程式：
+
+Olo couldn’t read command shortcuts. Check that the desktop is up to date.
+Olo 無法讀取指令快速鍵。請檢查桌面是否已更新至最新版本。
+
+Olo couldn’t save the change. Check the program and its arguments.
+Olo 無法儲存變更。請檢查程式及其引數。
+
+The commands changed. Cancel and open the shortcut again.
+指令已變更。請取消並重新開啟快速鍵。
+
+Olo can’t run this program. Check the name and permissions.
+Olo 無法執行此程式。請檢查名稱和權限。
+
+Enter a program and its arguments. Put quotes around names with spaces.
+請輸入程式及其引數。含空格的名稱請用引號括起來。
+
+Olo keeps these keys for typing or desktop shortcuts. Choose other keys.
+Olo 將這些按鍵保留給文字輸入或桌面快速鍵。請選擇其他按鍵。
+
+“{}” already uses these keys. Choose other keys.
+「{}」已使用這些按鍵。請選擇其他按鍵。
+
+These keys will run this command instead of “{}”.
+按這些鍵將執行此指令，取代「{}」。
+
+Command shortcuts work in every keyboard profile.
+指令快速鍵適用於所有鍵盤設定檔。
+
+Replace Shortcut
+取代快速鍵

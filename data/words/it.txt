@@ -13410,6 +13410,9 @@ Impostazioni telefono…
 Phone number:
 Numero di telefono:
 
+Pi
+Pi
+
 Pi uses the endpoints its own settings name.
 Pi usa gli endpoint indicati dalle sue impostazioni.
 
@@ -26882,6 +26885,9 @@ Attiva il salvaschermo per usare il blocco con password.
 Display timeout on battery: {}. Plugged in: {}.
 Spegnimento schermo a batteria: {}. Con alimentatore: {}.
 
+Display timeout: {}.
+Spegnimento schermo: {}.
+
 Checking for a presence sensor…
 Ricerca di un sensore di presenza…
 
@@ -30381,6 +30387,9 @@ Quattro dita di lato cambiano spazio di lavoro.
 Three fingers up open the Overview, and down close it.
 Tre dita verso l’alto aprono la panoramica, verso il basso la chiudono.
 
+With no Overview open, three fingers down open the Overview of the application's windows, and up close it.
+Senza alcuna panoramica aperta, tre dita verso il basso aprono la panoramica delle finestre dell’applicazione, verso l’alto la chiudono.
+
 Dragging with three fingers is on, so three-finger swipes do nothing.
 Trascina con tre dita è attivo, quindi scorrere con tre dita non fa nulla.
 
@@ -30395,3 +30404,291 @@ Spazi di lavoro e pagine seguono le dita.
 
 Fingers to the right bring in the next workspace and go forward.
 Le dita verso destra portano lo spazio di lavoro successivo e vanno avanti.
+
+MCPs & Skills
+MCP e skill
+
+MCP Servers
+Server MCP
+
+Add MCP Server
+Aggiungi server MCP
+
+Edit MCP Server
+Modifica server MCP
+
+Add Server
+Aggiungi server
+
+Remove Server
+Rimuovi server
+
+Add Variable
+Aggiungi variabile
+
+Variable
+Variabile
+
+Arguments
+Argomenti
+
+Header
+Intestazione
+
+Affected projects
+Progetti interessati
+
+Project and Host
+Progetto e host
+
+Scope
+Ambito
+
+Host only
+Solo host
+
+No projects
+Nessun progetto
+
+No matches
+Nessun risultato
+
+No MCP servers
+Nessun server MCP
+
+No skills
+Nessuna skill
+
+Antigravity · Read only
+Antigravity · Sola lettura
+
+Built in
+Integrato
+
+Missing
+Mancante
+
+Conflict
+Conflitto
+
+Disable
+Disattiva
+
+Enable
+Attiva
+
+Needs Sign-In
+Accesso richiesto
+
+No sign-in
+Accesso non disponibile
+
+Timed out
+Tempo scaduto
+
+Unavailable
+Non disponibile
+
+Unsupported
+Non supportato
+
+Untested
+Non provato
+
+Test Connection
+Prova connessione
+
+Sign in with
+Accedi con
+
+Sign-in expired.
+L’accesso è scaduto.
+
+Callback URL
+URL di ritorno
+
+Finish
+Fine
+
+Vault item
+Elemento della cassaforte
+
+Vault field
+Campo della cassaforte
+
+Go to Vault
+Apri cassaforte
+
+Skill
+Skill
+
+Import Skill
+Importa skill
+
+Remove Skill
+Rimuovi skill
+
+Update Skill
+Aggiorna skill
+
+Revision
+Revisione
+
+Installed Files
+File installati
+
+Reload in Running Agents
+Ricarica negli agenti attivi
+
+Armada will ask for the tool list without running any tools.
+Armada chiederà l’elenco degli strumenti senza eseguirli.
+
+Changes apply when agents next start.
+Le modifiche saranno attive al prossimo avvio degli agenti.
+
+Choose a shared Vault field.
+Scegli un campo condiviso della cassaforte.
+
+Choose the folder on the host that contains SKILL.md.
+Scegli la cartella sull’host che contiene SKILL.md.
+
+Claude Code can’t sign in here. Test OAuth in the signed-in program.
+Claude Code non può accedere da qui. Prova OAuth nel programma connesso.
+
+Enter arguments as a JSON array of strings.
+Inserisci gli argomenti come array JSON di stringhe.
+
+Give each variable a different name.
+Usa un nome diverso per ogni variabile.
+
+Remove the installed copies and keep the source folder?
+Rimuovere le copie installate e conservare la cartella di origine?
+
+Remove this server and keep its Vault item?
+Rimuovere il server e conservare il suo elemento nella cassaforte?
+
+Running agents keep their current skills until they restart.
+Gli agenti attivi mantengono le skill attuali fino al riavvio.
+
+Sign in to the server for Codex in your browser, then paste the return URL here.
+Accedi per Codex nel browser e incolla qui l’URL di ritorno.
+
+The server changed. Read it again.
+Il server è cambiato. Ricaricalo.
+
+HTTP
+HTTP
+
+OAuth
+OAuth
+
+stdio
+stdio
+
+Add Server…
+Aggiungi server…
+
+Import Skill…
+Importa skill…
+
+Details…
+Dettagli…
+
+Reload…
+Ricarica…
+
+Files…
+File…
+
+Skills…
+Skill…
+
+Armada won’t overwrite local changes. Check the marked folder.
+Armada non sovrascriverà le modifiche locali. Controlla la cartella contrassegnata.
+
+ASUS Display Key
+Tasto schermo ASUS
+
+Fn+F7 opens Display Preferences
+Fn+F7 apre le preferenze di Schermo
+
+This keyboard sends Super, then P a millisecond later, for its display key. With this on, those two keys that close together open Preferences ▸ Display. A very quick Super+P you press yourself can open it too.
+Questa tastiera invia Super e, un millisecondo dopo, P per il suo tasto schermo. Se è attivo, questi due tasti così ravvicinati aprono Preferenze ▸ Schermo. Anche un Super+P molto rapido premuto da te può aprirla.
+
+Waiting for Passwords…
+In attesa di Passwords…
+
+Waiting for 1Password…
+In attesa di 1Password…
+
+That secret is empty in 1Password.
+Il segreto è vuoto in 1Password.
+
+Sign in to 1Password on this computer, then try again.
+Accedi a 1Password su questo computer, poi riprova.
+
+1Password closed the connection. If it asked whether to allow Weather, choose Allow, then try again.
+1Password ha chiuso la connessione. Se ha chiesto di autorizzare Weather, scegli Consenti e riprova.
+
+Open Weather to read its key from 1Password
+Apri Weather per leggere la chiave da 1Password
+
+A reference looks like op://vault/item/field (1Password’s Copy Secret Reference gives one).
+Un riferimento ha la forma op://vault/item/field. Per ottenerlo, scegli Copia riferimento al segreto in 1Password.
+
+Now: {}, in 1Password.
+Ora: {}, in 1Password.
+
+Use a key already in 1Password
+Usa una chiave già salvata in 1Password
+
+Its secret reference, as 1Password’s Copy Secret Reference gives it. 1Password asks whether to allow Weather.
+Usa il riferimento ottenuto con Copia riferimento al segreto in 1Password. 1Password chiede se autorizzare Weather.
+
+Weather couldn’t find out which password manager is chosen. It tries again in a minute.
+Weather non è riuscito a sapere quale gestore di password è scelto. Riproverà tra un minuto.
+
+That secret wasn’t found in 1Password. Check the reference in File ▸ Data Provider…
+Il segreto non è stato trovato in 1Password. Controlla il riferimento in File ▸ Fornitore dei dati…
+
+Commands
+Comandi
+
+Add Command…
+Aggiungi comando…
+
+Keys:
+Tasti:
+
+Program:
+Programma:
+
+Olo couldn’t read command shortcuts. Check that the desktop is up to date.
+Olo non ha potuto leggere le scorciatoie dei comandi. Verifica che il desktop sia aggiornato.
+
+Olo couldn’t save the change. Check the program and its arguments.
+Olo non ha potuto salvare la modifica. Controlla il programma e i suoi argomenti.
+
+The commands changed. Cancel and open the shortcut again.
+I comandi sono cambiati. Annulla e riapri la scorciatoia.
+
+Olo can’t run this program. Check the name and permissions.
+Olo non può avviare questo programma. Controlla il nome e i permessi.
+
+Enter a program and its arguments. Put quotes around names with spaces.
+Inserisci un programma e i suoi argomenti. Racchiudi tra virgolette i nomi con spazi.
+
+Olo keeps these keys for typing or desktop shortcuts. Choose other keys.
+Olo riserva questi tasti alla scrittura o alle scorciatoie del desktop. Scegline altri.
+
+“{}” already uses these keys. Choose other keys.
+“{}” usa già questi tasti. Scegline altri.
+
+These keys will run this command instead of “{}”.
+Questi tasti eseguiranno il comando al posto di “{}”.
+
+Command shortcuts work in every keyboard profile.
+Le scorciatoie dei comandi funzionano in tutti i profili di tastiera.
+
+Replace Shortcut
+Sostituisci scorciatoia

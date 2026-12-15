@@ -210,6 +210,7 @@ impl ArmadaEngine {
             }
             action => {
                 let disable = matches!(action, Mcp::Disable { .. });
+                let allow_off = disable || matches!(action, Mcp::Edit { .. });
                 match action {
                     Mcp::Edit { transport, harnesses, .. } => {
                         validate(&transport)?;
@@ -233,7 +234,7 @@ impl ArmadaEngine {
                     Mcp::Add { .. } => {}
                     _ => unreachable!(),
                 }
-                if (!disable && row.harnesses.is_empty()) || row.harnesses.iter().any(|c| !matches!(c, CliKind::Claude | CliKind::Codex)) {
+                if (!allow_off && row.harnesses.is_empty()) || row.harnesses.iter().any(|c| !matches!(c, CliKind::Claude | CliKind::Codex)) {
                     return Err(error("Choose Claude Code, Codex or both."));
                 }
                 if !disable {

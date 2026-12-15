@@ -738,3 +738,63 @@ impl Session {
 #[cfg(test)]
 #[path = "managed_tests.rs"]
 mod tests;
+
+impl PoolAt {
+    // The host alone creates the staging folder. A disconnected client
+    // cannot publish it. A lost final reply is reconciled by reopening the
+    // same operation, including both sign-in revisions.
+    pub(crate) fn switch_native(
+        &self, cli: CliKind, generation: u64, change: &crate::db::handoff::change::Switch,
+        home: &Path, verify: impl FnOnce(&Path) -> Result<()>, publish: impl FnOnce(&mut UnixStream) -> Result<()>,
+    ) -> Result<()> {
+        let target = Selection { cli, generation: generation.checked_add(1).ok_or(Conflict)?, id: &change.to.id, operation: &change.operation };
+        let root = target.root(self, home)?;
+        if !valid_id(&change.from.id) || change.from.id == change.to.id || generation == 0 { return Err(Conflict) }
+        let request = json!({"do":"native_switch", "change":{
+            "provider":cli.as_str(), "generation":generation, "operation":change.operation, "from":change.from, "to":change.to
+        }});
+        let mut socket = UnixStream::connect(self.host().ok_or(Retry)?).map_err(|_| Retry)?;
+        socket.set_read_timeout(Some(WITHIN)).map_err(|_| Retry)?;
+        socket.set_write_timeout(Some(WITHIN)).map_err(|_| Retry)?;
+        writeln!(socket, "{request}").map_err(|_| Retry)?;
+        let mut answer = read_reply(&socket)?;
+        if answer["managed"] == "staged" {
+            verify(&root)?;
+            publish(&mut socket)?;
+            answer = read_reply(&socket)?;
+        }
+        if answer["managed"] != "ok" { return Err(refusal(&answer)) }
+        let current = self.roster(cli)?;
+        if current.generation != target.generation || current.active()? != &change.to { return Err(Conflict) }
+        Ok(())
+    }
+}
+
+// Some agy builds reopen the latest conversation without a resume flag.
+// A fresh assignment must never reach an old conversation.
+pub(crate) fn empty_conversations(root: &Path) -> Result<()> {
+    let mut base = root.to_owned();
+    for name in [".gemini","antigravity-cli"] {
+        base.push(name);
+        match base.symlink_metadata() {
+            Ok(meta) if meta.is_dir() => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            _ => return Err(Override),
+        }
+    }
+    for name in ["brain","conversations"] {
+        let path = base.join(name);
+        match path.symlink_metadata() {
+            Ok(meta) if meta.is_dir() && path.read_dir().map_err(|_| Override)?.next().is_none() => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            _ => return Err(Override),
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn can_move(m: &olo_armada_proto::AgentManifest) -> bool {
+    let args = crate::harness::build_spawn_argv(m, None);
+    !m.env.keys().chain(&m.env_strip).any(|k| override_key(k) || k.eq_ignore_ascii_case("HOME"))
+        && check_flags(m.cli, &args, None).is_ok() && check_settings(m.cli, &args, None).is_ok()
+}

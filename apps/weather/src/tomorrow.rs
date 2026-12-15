@@ -18,7 +18,7 @@
 //! day: Weather fetches a place when it's shown and its forecast is half
 //! an hour old.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 
@@ -72,8 +72,10 @@ impl Provider for TomorrowIo {
     fn fetch(&self, key: &str, place: &Place, stop: &AtomicBool) -> Result<Forecast, Error> {
         let location = format!("{:.4},{:.4}", place.lat, place.lon);
         let a = agent();
+        let stopped = || stop.load(Ordering::SeqCst);
         check(stop)?;
-        let forecast = olo_net::across_changes(std::time::Duration::from_secs(20), || {
+        let forecast = olo_net::across_changes_until(std::time::Duration::from_secs(20), &stopped, || {
+            check(stop)?;
             let reply = a.get(format!("{}/v4/weather/forecast", base())).query("location", &location).query("units", "metric").query("apikey", key).call();
             answer(reply)
         })?;
@@ -89,12 +91,14 @@ impl Provider for TomorrowIo {
             "endTime": "nowPlus5d",
             "timezone": "auto",
         });
-        let timelines = olo_net::across_changes(std::time::Duration::from_secs(20), || {
+        let timelines = olo_net::across_changes_until(std::time::Duration::from_secs(20), &stopped, || {
+            check(stop)?;
             let reply = a.post(format!("{}/v4/timelines", base())).query("apikey", key).send_json(&body);
             answer(reply)
         });
         let timelines = match timelines {
             Ok(t) => t,
+            Err(Error::Stopped) => return Err(Error::Stopped),
             Err(Error::Key(m)) => return Err(Error::Key(m)),
             Err(e) => {
                 tracing::warn!("tomorrow.io's timelines: {e}");
@@ -324,5 +328,90 @@ mod tests {
     #[test]
     fn what_isnt_a_forecast_is_said_so() {
         assert!(matches!(parse(&json!({"forecast": {"code": 401001}}), 0), Err(Error::Answer(_))));
+    }
+
+    #[test]
+    fn fetch_stops_before_second_request_when_cancelled_mid_flight() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+            sync::{
+                Arc,
+                atomic::{AtomicUsize, Ordering},
+                mpsc,
+            },
+            time::Duration,
+        };
+        const CHILD: &str = "OLO_TEST_WEATHER_TOMORROW_STOP";
+        if std::env::var_os(CHILD).is_none() {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let home = crate::test_dir::new("wt");
+            let ready_sock = home.path().join("r");
+            let go_sock = home.path().join("g");
+            let ready_listener = std::os::unix::net::UnixListener::bind(&ready_sock).unwrap();
+            let go_listener = std::os::unix::net::UnixListener::bind(&go_sock).unwrap();
+            let hits = Arc::new(AtomicUsize::new(0));
+            let hits_srv = hits.clone();
+            std::thread::spawn(move || {
+                let Ok((mut ready_stream, _)) = ready_listener.accept() else { return };
+                let Ok((mut go_stream, _)) = go_listener.accept() else { return };
+                for stream in listener.incoming().flatten() {
+                    let n = hits_srv.fetch_add(1, Ordering::SeqCst) + 1;
+                    let mut reader = BufReader::new(&stream);
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                            break;
+                        }
+                    }
+                    if n == 1 {
+                        let _ = writeln!(ready_stream, "hit");
+                        let mut buf = String::new();
+                        let _ = BufReader::new(&mut go_stream).read_line(&mut buf);
+                    }
+                    let body = r#"{"timelines":{}}"#;
+                    let _ = write!(&stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                }
+            });
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .env_clear()
+                .env(CHILD, "1")
+                .env("HOME", home.path())
+                .env("TMPDIR", home.path())
+                .env("XDG_RUNTIME_DIR", home.path())
+                .env("OLO_WEATHER_TOMORROW_URL", &url)
+                .env("OLO_TEST_READY_SOCK", &ready_sock)
+                .env("OLO_TEST_GO_SOCK", &go_sock)
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && report.contains("test result: ok. 1 passed;"), "{report}{}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(hits.load(Ordering::SeqCst), 1, "cancelled fetch must not send /v4/timelines");
+            return;
+        }
+        const HANG_GUARD: Duration = Duration::from_secs(75);
+        std::thread::spawn(|| {
+            std::thread::sleep(HANG_GUARD);
+            std::process::exit(2);
+        });
+        let ready = std::os::unix::net::UnixStream::connect(std::env::var_os("OLO_TEST_READY_SOCK").unwrap()).unwrap();
+        let mut go = std::os::unix::net::UnixStream::connect(std::env::var_os("OLO_TEST_GO_SOCK").unwrap()).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_worker = stop.clone();
+        let (done_tx, done_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let res = TomorrowIo.fetch("fake-key", &Place::demo(), &stop_worker);
+            let _ = done_tx.send(res);
+        });
+        let mut line = String::new();
+        BufReader::new(ready).read_line(&mut line).unwrap();
+        assert_eq!(line.trim(), "hit");
+        stop.store(true, Ordering::SeqCst);
+        olo_net::nudge();
+        writeln!(go, "go").unwrap();
+        let res = done_rx.recv_timeout(HANG_GUARD).expect("cancelled fetch did not exit");
+        assert!(matches!(res, Err(Error::Stopped)), "expected Err(Stopped), got {res:?}");
     }
 }

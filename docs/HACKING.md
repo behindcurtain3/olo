@@ -4866,7 +4866,9 @@ it.
   and End once it has the keyboard; `on_change` gets each value. Its
   label gives way to its value, cut short with "…" (the whole in a tip)
   where the two don't fit: Performance's Watchdog pairs met in German,
-  Spanish and French.
+  Spanish and French. Agents get its `value_text` as its value, or the
+  number when it has none, because a stepped slider's position is only
+  an index.
 - `file_panel::show(cx, title, FilePanel::open(dir) / save(dir, name) /
   folder(dir), on_done)`: the shared Open, Save and folder panels (see
   "What every app does the same way"), in a dialog window of their own; `on_done` gets an
@@ -10200,8 +10202,14 @@ lint at a time).
   `power.lock_on_display_off` and `power.lock_when_away_seconds` through
   `get_settings` and `set_settings`. Both saver timers count from the
   last input. The saver can lock the screen only while running and
-  only once both intervals have passed. Turning off the displays stops
-  the saver. The display-off lock works independently.
+  only once both intervals have passed, so the "Lock after" slider
+  starts at the saver's time, and a smaller `lock_minutes` shows as the
+  saver's time. Its Reset still compares the saved `lock_minutes` with
+  the default (`Ui::slider_with_probe`). Turning off the displays stops
+  the saver. The display-off lock works independently. The Displays
+  box shows the display timeout on battery and plugged in. On a
+  computer with no battery (no `policy.percent` in app_server's power
+  status) it shows only the plugged-in time.
 * Password Manager opens with `olo-preferences security --tab
   "Password Manager"`. The old tab name `Passwords` and the `privacy`
   argument still work. `olo-preferences passwords` opens Olo Passwords
@@ -10224,6 +10232,10 @@ lint at a time).
   1Password. Olo provides its own `op`
   link only while `manager` is `"olo"` and `op_cli` is set. Switching
   managers keeps the choice. Programs can still open Olo Passwords.
+  Weather reads an `op://` reference from the manager chosen: from
+  1Password through its app (`onepassword::resolve_here`) when
+  `manager` is `"1password"`. A key Weather kept itself stays in Olo
+  Passwords, where it was kept.
 * At sign-in, olo-session keeps any inherited `SSH_AUTH_SOCK`, even
   an empty value. Otherwise, if `security.passwords.ssh_agent` is on,
   it sets the socket for this display's Olo Passwords or
@@ -11488,7 +11500,8 @@ behind the caption. The bench
 
 App Overview (⌃↓ on every keyboard profile, `Shortcut::AppOverview`)
 shows one app's windows across workspaces. It uses the focused window's
-app. The Palette uses the window it opened over. An agent can name a
+app, and so do three fingers down (below, "The touchpad"). The Palette
+uses the window it opened over. An agent can name a
 window in `RunShortcut` or send
 `{"type":"overview","show":true,"app":APP_ID}`.
 `OverviewInfo::app` identifies the filter. If the app ID is empty or
@@ -11648,8 +11661,11 @@ in a box of its own with the row's settings. "Press 🌐 alone to show
 emoji" is one setting for every Apple keyboard, so it is shown once,
 in the first box with the row. "Use F1, F2, etc. as standard function
 keys" is each keyboard's. `OLO_KEYBOARDS_DEMO=1` lists the layout lint's
-made-up keyboards (a MacBook's own and the A2520, both with the row),
-to look at headless; `ui_lint_keyboards_tab` lints the tab with them.
+made-up keyboards (a MacBook's own and the A2520, both with the row; with
+`OLO_KEYBOARDS_DEMO=asus`, an ASUS laptop's own with the A2520 plugged
+into it) to look at headless. `ui_lint_keyboards_tab` lints the tab with
+each, and the settings index is made from both (all three on one tab
+would not fit the smallest screen).
 
 **The power button** (Preferences ▸ Keyboard ▸ Power Button, Ben
 2026-11-08; `olo_protocol::power_button`, app_server's
@@ -11828,6 +11844,72 @@ thirteenth shortcut (`defaults_never_clash` checks the limit). Give
 each new heading a translation in every catalog under `data/words`.
 Settings refer to shortcuts by ID, so moving a shortcut to another
 group preserves its keys.
+
+**Command shortcuts** start programs from Preferences ▸ Keyboard ▸
+Shortcuts. Choose Add Command…, enter a name and program, then record
+the keys. Add a Second Key makes a group. Click a row under Commands
+to change or remove it. The list searches names and keys. A command
+can replace a desktop shortcut. Preferences names the action before
+you confirm. Removing the command gives that action its keys back.
+The same list applies to every profile, subject to each profile's
+reserved keys. An older app_server can still handle the other settings.
+Preferences leaves Add Command… unavailable if the server cannot
+read commands.
+
+Each `CommandShortcut { name, command, keys }` maps to
+`Shortcut::Command(n)`. The launcher splits the program and arguments
+with `shlex` (quotes and backslashes). Use a script for variables,
+globs or pipes. A worker starts the program directly in its own
+process group, connects standard streams to the null device and reaps
+the child. `session_env` passes the session's paths, locale, bus,
+`WAYLAND_DISPLAY` and `OLO_SOCKET`. An Agent Screen keeps its
+`OLO_SCREEN`, browser profile (`CHROME_CONFIG_HOME`) and sound
+route (`PULSE_SERVER`), including mute.
+
+`shortcuts::refuse_command_keys` reserves Lock, Palette and Activity
+Monitor in the current profile. It also protects Escape, modifiers
+alone, Rescue, emergency quit (Ctrl+Alt+Backspace) and text consoles
+(Ctrl+Alt+F1 to F12). Start with Ctrl, Alt or Cmd, or use F1 to F24,
+Print or a spare launch key. Right Alt stays available for typing.
+The second key must leave protected shortcuts and their prefixes free,
+both with the first key's modifiers held and with them released.
+`bindings_with` checks again when the profile changes.
+
+`commands_live` prevents a command from starting while the screen is
+locked, during Rescue, while a layer or popup takes the keyboard or
+while the focused window inhibits shortcuts. Changes to focus, grabs
+or bindings can cancel a pending group. The login session
+(`olo-session --greeter`, which sets `OLO_GREETER`) skips commands.
+Synthetic input can trigger commands under the same rules.
+
+app_server keeps `~/.config/olo/commands.json` beside `app_server.json`.
+With `OLO_APP_SERVER_SETTINGS`, it uses the settings file's stem,
+so a named screen has `NAME-settings.commands.json`. Stopping the
+screen keeps that file. Deleting the screen removes it under the
+lifecycle lock. Only a missing file permits migration from the older
+`keyboard.commands` field. Migration copies the list and can retry a
+failed write on the next start. A malformed or unreadable file gives
+no commands. A worker checks programs at startup. A missing program
+or bad quoting leaves that row's keys free. The check looks for an
+executable file. A program can still fail to start or disappear later.
+
+`GetSettings` and `SetSettings` leave the command list alone. Help
+uses `CommandKeys` for active names and keys only. Clients with access
+to app_server's socket can read full arguments with `Commands` and
+replace the whole list with `SetCommands` (an empty list clears it).
+Keep secrets out of arguments. Only one save runs at a time. A worker
+checks the list and writes an exclusive temporary file with mode
+0600 in the same folder, then renames it into place. app_server
+updates bindings before replying. A rejected list or failed write
+leaves the previous shortcuts active.
+
+A script can send the request on app_server's socket:
+
+```json
+{ "type": "set_commands", "commands": [ { "name": "Speak Selection",
+  "command": "/opt/tts-server/venv/bin/python3 /opt/tts-server/tts_client.py",
+  "keys": ["Cmd+Q"] } ] }
+```
 
 Preferences ▸ Keyboard ▸ Shortcuts lists them and every app's; clicking one sends
 `Request::RecordShortcut`, and app_server takes the next key with its
@@ -13788,6 +13870,54 @@ app in front and can be shortcuts); the brightness keys act on the
 display under the pointer when its brightness can be set, else the
 built-in one.
 
+**An ASUS laptop's keys** (`asus_keys.rs`; a ProArt PX13, 2026-12-11).
+Its own keyboard ("N-KEY Device", USB 0b05) sends two keys of its row as
+nothing Olo knew. The display key (F7) is Windows' shortcut: Super, then
+P a millisecond later, with Super held until Fn is let go. A quick
+Super+P is the same two keys, and nothing else tells them apart (the
+vendor node and the ASUS interface send nothing for F7; its scancodes
+are Left Meta's and P's). So the key is the person's to turn on
+(Preferences ▸ Keyboard ▸ Keyboards ▸ "ASUS Display Key",
+`KeyboardSettings::asus_display_key`, off to begin with). Turned on,
+from that keyboard, a P 0.5 to 1.5 ms after its Super (not at the same
+instant, not before it) opens Preferences ▸ Display. Recorded on the PX13 (2026-12-15), Super to P took 0.8 to 1.0 ms
+in 20 presses of Fn+F7, and 2, 4, 9, 11, 18 ms and up in 22 chords pressed
+as fast as a person could; the margin is under a millisecond, which is
+why it starts off. app_server lets Super go at once (no palette) and
+takes the late release of Super and the release of P. A Super+P a person
+types stays Super+P unless it comes as quickly as the firmware's (the
+quickest of 22 chords was 2 ms), and every one does while the setting is
+off. An older client omits the setting, so app_server keeps its value
+(`keep_omitted_rex_settings`). Defaults sends `Some(false)`. Revert sends
+the value from when the panel opened, with a missing value counted as
+off. Preferences shows the control when `Reply::Keyboards` reports an
+ASUS laptop keyboard. The same name on another vendor's device does
+not qualify.
+
+`asus_keys::Keyboards` pairs Super and P only on the same keyboard. It
+records each physical Alt and Super by device and key code, along with
+the key sent to the seat after that keyboard's swap. A release, F7 or
+unplugging a keyboard releases that logical key only when its last owner
+lets go. The firmware's late Super release has no claim left. This also
+works if the external keyboard was holding a key before the laptop
+keyboard appeared. Fn+F7, the ASUS key and the other keys that open a program
+(emoji, notifications, search, overview, Display) open nothing over the
+lock screen. The keyboard's name, which that swap needs, is
+read only for Alt and Super, never for each key typed. ASUS's own key
+(KEY_PROG1, F12) opens Preferences ▸ Power. Any keyboard's emoji key
+(KEY_EMOJI_PICKER, 585) opens the emoji picker.
+
+**The keyboard's light, as its hardware changes it.** Some keyboards
+change their light themselves: an ASUS laptop's light key sends nothing,
+and the kernel cycles `asus::kbd_backlight`. Olo had read the level once
+at start, so the indicator never showed, Preferences was wrong, and
+waking the displays put the start's level back. app_server now follows
+`brightness_hw_changed` (`Backlight::watch_hw_changed`: a thread asleep
+in `poll` until sysfs says it changed), keeps the new level and shows
+it. The light keys step a light of few levels (that one has four, 0 to
+3) a level at a time (`backlight::step`); in sixteenths on the
+perceptual curve, eleven presses went by on its first level.
+
 **A display's brightness in HDR is SDR's white** (Ben, 2026-11-17:
 "the brightness settings on my builtin monitor are broken i can't turn
 them up or down ... it's like i change it and then it just goes back
@@ -13946,10 +14076,25 @@ input disconnects it (after 1.5 s grace for a deliberate start). With
 `screen_saver.lock` it locks underneath after the longer of
 `run_minutes` and `lock_minutes` has elapsed since the last input. It keeps
 drawing over the lock screen (`Lock::over`) until the first input. The
-displays turning off ends it. app_server hides the pointer while it runs
-(`saver::shown_cursor`, in every backend and in screenshots): the
-saver's own `CursorIcon::None` only counts once the pointer is on its
-surface, which takes a move, and a move ends it.
+displays turning off ends it. While it covers the lock screen, the
+displays turn off at Power's display-off time, not the lock screen's
+minute. Until 2026-12-14 the lock screen's minute applied: idle counts
+from the last input, so that minute had already passed when the saver
+locked, and the displays went off on the next tick, five seconds after
+the saver started. A saver showing a picture of the desktop (Flip,
+Lens) would show the unlocked desktop over the lock screen, so as the
+screen locks (`cover_screen`, before the lock screen's first frame)
+`saver_locking` disconnects it. If it was still running, app_server
+starts the module currently selected in Preferences without a desktop
+picture. If that fails, the lock screen stays up. Stopping the saver
+cancels a queued capture or withdraws a picture already in progress
+or saved. Each launch in this server gets a new picture name
+(`olo-saver-desktop-DISPLAY-N.png`). An automatic start skips the
+picture if the lock delay is no longer than the start delay.
+app_server hides the pointer while it runs (`saver::shown_cursor`, in
+every backend and in screenshots): the saver's own `CursorIcon::None`
+only counts once the pointer is on its surface, which takes a move, and
+a move ends it.
 
 **A program hiding the pointer** (`crates/app_server/src/pointer_hide.rs`;
 Ben, 2026-11-18: "the cursor shouldn't disappear when over a video at
@@ -16083,10 +16228,15 @@ settle of up to 260 ms, so `Request::Workspaces` already says the new
 one; past the first or last workspace the slide gives a little
 (`PULL`) and comes back. Three fingers up bring the Overview out as
 they go (`hold_overview`: 400 points is all the way, `OVERVIEW_TRAVEL`)
-and down put it away; it stays where it would be more than half way
-when they lift, and a swipe up while it is leaving takes it back from
-there. "Would be": fingers still moving as they lift carry on, as on a
-Mac. Their speed is measured as momentum scrolling measures a scroll's
+and down put it away. With neither overview open, three fingers down
+show the focused app’s windows in App Overview (`Swipe::Overview`’s
+`app`). Swipe up to close it. Repeating the opening gesture does nothing.
+Either overview stays open if the swipe, including any glide after
+lift, takes it at least halfway out. A new swipe can pick up the same
+overview mid-animation. The other overview starts from the desktop.
+Cancelling the new swipe lets the previous opening or closing finish.
+Fingers still moving as they lift carry on, as on a Mac.
+Their speed is measured as momentum scrolling measures a scroll's
 (`momentum::flick`, on the events' own times) and the swipe lands
 where a glide from it would come to rest (`momentum::coast`), so a
 short flick does what a long swipe does; a flick back stops where the
@@ -16429,6 +16579,17 @@ with that output's next frame (`screenshot::take`): the screen via
 shape, or only the client's area). A thread then draws the pointer in
 (the cursor it is showing, from `cursor.rs`), unpremultiplies, encodes and
 writes `NAME.part` and renames it, so readers never see half a file.
+The saver can withdraw a desktop picture even after capture. The worker
+encodes it in memory, creates a private `NAME.part` exclusively and
+writes through the open file. It holds the picture's mutex during
+creation and again when it checks for withdrawal before renaming.
+It releases the mutex for the write so the screen can lock even if
+the write stalls. `screenshot::withdraw` marks the picture withdrawn
+and unlinks the worker's staging file or the finished picture. A late
+writer cannot recreate either name. A write or rename error also
+triggers cleanup. If an unlink fails for any reason except a missing
+file, app_server logs the error kind. A file can remain in that case.
+Other shots go straight into `NAME.part`.
 Window shots are refused while the screen is locked. The picture's
 target texture is kept for the next shot of its size in its GL context
 (`render::kept_target`), and smithay's GLES renderer keeps the last
@@ -19977,7 +20138,8 @@ Olo does with each:
   down and up, the keyboard's light, brightness down and up, the
   display key, emoji, the microphone, the camera, Print Screen and
   ASUS's own key. The light key sends nothing: the kernel cycles
-  `asus::kbd_backlight` (0 to 3) itself. Folding the screen back sends
+  `asus::kbd_backlight` (0 to 3) itself, and Olo follows it. The display
+  key, emoji and ASUS's own key are Olo's ("An ASUS laptop's keys"). Folding the screen back sends
   KEY_PROG2 from "Asus WMI hotkeys".
 - **Touchpad**: "ASCF1A00:00 2808:0220 Touchpad" (I2C HID). It reports
   positions and tool types, with no pressure and no contact size, so
@@ -30664,9 +30826,11 @@ keyboard focus away and starts `olo-lock` on a socket pair of its own
 (WAYLAND_SOCKET): ext-session-lock is offered to that one client only. The
 locker is restarted if it dies (at most every 2 s); the screen stays
 black meanwhile, so the lock never fails open. While locked, input reaches
-lock surfaces only, keybindings are off, and the displays sleep after a
-minute. A marker, `$XDG_RUNTIME_DIR/olo-locked-$WAYLAND_DISPLAY`
-holding olo-session's pid, makes an app_server that reloaded or crashed
+lock surfaces only, keybindings are off, and the displays sleep a
+minute after the last input (at Power's time while the screen saver
+draws over the lock screen). A marker,
+`$XDG_RUNTIME_DIR/olo-locked-$WAYLAND_DISPLAY` holding olo-session's
+pid, makes an app_server that reloaded or crashed
 come back locked (only in the same session: display names get reused). Before sleep,
 app_server holds a logind delay inhibitor until every output shows the lock
 surface or three seconds pass.
@@ -32856,6 +33020,19 @@ JSON (or `{name, message}` on failure). 1Password asks the user to allow
 each app and unlocks itself; users turn on Settings ▸ Developer ▸ Integrate
 with other apps. Service-account (token) access is not implemented: that
 needs 1Password's closed core.
+
+`onepassword::resolve_here(reference, integration, version)` reads a
+reference's secret for an app that has no account of its own to name
+(Weather's key with 1Password chosen). It looks in each account
+`accounts::local()` lists, in turn, for the reference's vault and item
+(by ID or name, `VaultsList` and `ItemsList`), and resolves the
+reference in the first account that has both. A missing vault or item
+is the only reason it moves on to the next account. Any other error is
+the answer: `DesktopAppUnavailable`, `ConnectionDropped` (the person
+declined), a limit reached or a reply it can't read, so the person
+isn't asked again for another account. It answers `NotFound` when no
+account has them and `NoAccount` when none is signed in.
+`OLO_1PASSWORD_SOCKET` points it at a stand-in.
 
 `onepassword::accounts::local()` lists the accounts signed in to the
 app (name, email, sign-in address, UUID) from the summaries in its
@@ -36057,15 +36234,46 @@ next start if it couldn't be). `OLO_WEATHER_TOMORROW_URL`,
 `OLO_WEATHER_GEOCODE_URL`, `OLO_WEATHER_ADDRESS_URL` and
 `OLO_WEATHER_ZONE_URL` point them elsewhere (tests).
 
-**The key** (`key.rs`), always in Passwords: typed once in File ▸ Data
-Provider… and kept as Weather's own Password item ("Weather: tomorrow.io
-API key", `KeepSecret`, read back with `Secrets`), or a secret reference
-to one already there (`op://vault/item/[section/]field`, read with
-`Reference`, which Passwords answers once the person allows Weather
-that secret: "The keychain"). Either waits for Passwords to be
-unlocked. The key is held in memory while Weather runs, zeroed when
-dropped, and written nowhere else. With no key, the forecast's place
-says what's needed and offers Give a Key….
+**The key** (`key.rs`): typed once in File ▸ Data Provider… and kept
+as Weather's own Password item in Olo Passwords ("Weather: tomorrow.io
+API key", `KeepSecret`, read back with `Secrets`), or a secret
+reference to one already in the password manager chosen in Preferences
+▸ Security (`op://vault/item/[section/]field`). With Olo Passwords
+chosen, the reference is read with `Reference`, which Passwords answers
+once the person allows Weather that secret ("The keychain"). With
+1Password chosen, it is read from the 1Password app
+(`onepassword::resolve_here`, as "Olo Weather"), which asks the person
+whether to allow Weather; the Data Provider dialog and the fetch's
+"Waiting for 1Password…" name 1Password then. A missing 1Password
+reference (`onepassword::Error::NotFound`) shows a localized Weather
+message without exposing vault or item names. Weather follows the
+manager app_server names through `olo_kit::settings::watch_status`,
+which subscribes to settings events before taking its initial snapshot
+(and retries if that snapshot fails) so a manager change in the gap is
+never missed. Inside Olo, Weather waits for that watch to settle the
+initial manager choice before starting a reference read, and reports
+`Error::Settings` if app_server cannot be reached; outside Olo, Olo
+Passwords is selected at startup. `olo-weather --print --fetch` calls
+`key::manager_now()` only for `op://` references, so a settings outage
+does not block a kept key. A key read through a reference belongs to
+the manager it came from (`key::Keys`, by `key::Binding`: the provider,
+the key's source and the manager). When another manager is chosen, the
+key is let go of. A live binding and publication guard coordinates
+`remove_place`, `retire_superseded`, `tomorrow.rs`
+(`olo_net::across_changes_until` and `olo_net::nudge`) and
+`provider::keep`: a read or fetch for a removed place or superseded
+manager stops before starting a stale read, retrying on network changes
+or writing a cache file, and the place is fetched again from the new
+manager at once. Key and settings refusals are tracked against the
+current `key::Binding` apart from per-place provider rate limits, so
+newly added places honor an active wait and switching managers clears
+the previous manager's refusal without disturbing fresh places or
+provider limits. Refresh or a change of settings asks again, and an
+open Data Provider dialog updates its words while preserving unsaved
+edits in its fields. Either manager may wait to be unlocked. The key is
+held in memory while Weather runs, zeroed when dropped, and written
+nowhere else. With no key, the forecast's place says what's needed and
+offers Give a Key….
 
 **Deskbar's widgets** (`glance.rs`; Ben, 2026-11-15: "the weather app
 should make available a deskbar widget that is customizable and can
@@ -36093,8 +36301,23 @@ key and tries again when the counter or the key source changes. If
 Passwords was not running, the same counter lets the widget try again
 as soon as Passwords unlocks. The 15-minute retry still covers a missed
 notification. Unlocking does not shorten the wait after a denial. A
-fresh forecast from the app still appears immediately. Tests can use
-the "demo" provider for a forecast without a key.
+fresh forecast from the app still appears immediately. A widget never
+asks 1Password for a reference, because 1Password would show the
+person a window to allow or unlock it. With 1Password chosen, the
+widget shows the app's forecasts and asks the person to open Weather
+once they are 30 minutes old. The widget's state (the key it read, its
+wait for an unlock, its next try) is for one provider, key source and,
+for a reference, one manager: when Preferences changes the manager,
+app_server rewrites its settings file, the kit wakes the widget
+(`olo_kit::glance::serve` follows that file), and the widget starts
+again for the new manager. `ManagerCache` tracks `app_server.json` by
+modification time, size, inode and ctime (never treating two missing
+metadata reads as equal), clears its cache on query failure, and
+rechecks app_server when the file changes or when a reference fetch is
+due. Writing a fresh forecast to the shared cache clears any prior
+same-manager unlock wait, retry deadline and error so the widget
+neither wakes every minute while fresh nor replays an old wait at
+expiry. Tests can use the "demo" provider for a forecast without a key.
 
 **A place's own name** (Ben, 2026-11-15: "in the weather app i should
 be able to set custom names for places i've added"): File ▸ Rename
@@ -44199,6 +44422,21 @@ typed road is what is left where none is open
   but its login command couldn't see it. Antigravity 1.5.30 lists the
   host's servers. Armada reads their names only. Pi has no managed MCP
   support. Leave account connectors under their existing switch.
+
+  In Armada, open MCPs & Skills after Vault. The View menu and
+  `olo-armada --tab mcps` or `--tab skills` open the same lists. A
+  project and its host can each have a server with the same name.
+  Keep the selected entry's scope, ID and revision with its dialog.
+  Check them on the host before changing an existing server. The Vault
+  picker uses the project's item summaries and never reads a value.
+  Closing Sign In cancels the pending request. Never put the return URL
+  in the window's saved state.
+
+  Import Skill previews the files and every destination. Compare the
+  preview again before copying. Each preview of a new import gets a
+  temporary ID, so compare the contents and destinations independently
+  of that ID. Open Files to check an installed copy, or Reload to see
+  when each agent can use the revision.
 
   The start supplies one Codex `mcp_servers` table. Two overrides lost
   the account's disables in a private probe. Claude Code receives a

@@ -13410,6 +13410,9 @@ Telefoon instellen…
 Phone number:
 Telefoonnummer:
 
+Pi
+Pi
+
 Pi uses the endpoints its own settings name.
 Pi gebruikt de endpoints die zijn eigen instellingen noemen.
 
@@ -26877,6 +26880,9 @@ Schakel de schermbeveiliging in voor vergrendeling met een wachtwoord.
 Display timeout on battery: {}. Plugged in: {}.
 Scherm uit op batterij: {}. Op netstroom: {}.
 
+Display timeout: {}.
+Scherm uit: {}.
+
 Checking for a presence sensor…
 Aanwezigheidssensor zoeken…
 
@@ -30376,6 +30382,9 @@ Vier vingers opzij wisselen van werkblad.
 Three fingers up open the Overview, and down close it.
 Drie vingers omhoog openen het Overzicht, en omlaag sluiten het.
 
+With no Overview open, three fingers down open the Overview of the application's windows, and up close it.
+Als er geen Overzicht open is, veeg dan met drie vingers omlaag voor de vensters van het actieve programma. Veeg omhoog om het Overzicht te sluiten.
+
 Dragging with three fingers is on, so three-finger swipes do nothing.
 Slepen met drie vingers staat aan, dus vegen met drie vingers doet niets.
 
@@ -30390,3 +30399,291 @@ Werkbladen en pagina’s volgen uw vingers.
 
 Fingers to the right bring in the next workspace and go forward.
 Vingers naar rechts halen het volgende werkblad erbij en gaan vooruit.
+
+MCPs & Skills
+MCP’s en skills
+
+MCP Servers
+MCP-servers
+
+Add MCP Server
+MCP-server toevoegen
+
+Edit MCP Server
+MCP-server bewerken
+
+Add Server
+Server toevoegen
+
+Remove Server
+Server verwijderen
+
+Add Variable
+Variabele toevoegen
+
+Variable
+Variabele
+
+Arguments
+Argumenten
+
+Header
+Header
+
+Affected projects
+Betrokken projecten
+
+Project and Host
+Project en host
+
+Scope
+Bereik
+
+Host only
+Alleen host
+
+No projects
+Geen projecten
+
+No matches
+Geen resultaten
+
+No MCP servers
+Geen MCP-servers
+
+No skills
+Geen skills
+
+Antigravity · Read only
+Antigravity · Alleen-lezen
+
+Built in
+Ingebouwd
+
+Missing
+Ontbreekt
+
+Conflict
+Conflict
+
+Disable
+Uitschakelen
+
+Enable
+Inschakelen
+
+Needs Sign-In
+Aanmelden vereist
+
+No sign-in
+Geen aanmelding
+
+Timed out
+Time-out
+
+Unavailable
+Niet beschikbaar
+
+Unsupported
+Niet ondersteund
+
+Untested
+Niet getest
+
+Test Connection
+Verbinding testen
+
+Sign in with
+Aanmelden met
+
+Sign-in expired.
+De aanmelding is verlopen.
+
+Callback URL
+Retour-URL
+
+Finish
+Voltooien
+
+Vault item
+Kluisitem
+
+Vault field
+Kluisveld
+
+Go to Vault
+Naar kluis
+
+Skill
+Skill
+
+Import Skill
+Skill importeren
+
+Remove Skill
+Skill verwijderen
+
+Update Skill
+Skill bijwerken
+
+Revision
+Revisie
+
+Installed Files
+Geïnstalleerde bestanden
+
+Reload in Running Agents
+Opnieuw laden in actieve agents
+
+Armada will ask for the tool list without running any tools.
+Armada vraagt de lijst met hulpmiddelen op zonder ze uit te voeren.
+
+Changes apply when agents next start.
+Wijzigingen gelden zodra de agents opnieuw starten.
+
+Choose a shared Vault field.
+Kies een gedeeld kluisveld.
+
+Choose the folder on the host that contains SKILL.md.
+Kies de map met SKILL.md op de host.
+
+Claude Code can’t sign in here. Test OAuth in the signed-in program.
+Claude Code kan hier niet aanmelden. Test OAuth in het aangemelde programma.
+
+Enter arguments as a JSON array of strings.
+Voer argumenten in als een JSON-array met tekenreeksen.
+
+Give each variable a different name.
+Geef elke variabele een andere naam.
+
+Remove the installed copies and keep the source folder?
+Geïnstalleerde kopieën verwijderen en de bronmap behouden?
+
+Remove this server and keep its Vault item?
+Deze server verwijderen en het kluisitem behouden?
+
+Running agents keep their current skills until they restart.
+Actieve agents behouden hun huidige skills tot ze opnieuw starten.
+
+Sign in to the server for Codex in your browser, then paste the return URL here.
+Meld u in uw browser aan voor Codex en plak hier de retour-URL.
+
+The server changed. Read it again.
+De server is gewijzigd. Laad hem opnieuw.
+
+HTTP
+HTTP
+
+OAuth
+OAuth
+
+stdio
+stdio
+
+Add Server…
+Server toevoegen…
+
+Import Skill…
+Skill importeren…
+
+Details…
+Details…
+
+Reload…
+Opnieuw laden…
+
+Files…
+Bestanden…
+
+Skills…
+Skills…
+
+Armada won’t overwrite local changes. Check the marked folder.
+Armada overschrijft lokale wijzigingen niet. Controleer de gemarkeerde map.
+
+ASUS Display Key
+ASUS-schermtoets
+
+Fn+F7 opens Display Preferences
+Fn+F7 opent de voorkeuren van Scherm
+
+This keyboard sends Super, then P a millisecond later, for its display key. With this on, those two keys that close together open Preferences ▸ Display. A very quick Super+P you press yourself can open it too.
+Dit toetsenbord stuurt voor zijn schermtoets Super en een milliseconde later P. Als dit aanstaat, openen die twee toetsen zo kort na elkaar Voorkeuren ▸ Scherm. Een zeer snelle Super+P die u zelf indrukt, kan het ook openen.
+
+Waiting for Passwords…
+Wachten op Passwords…
+
+Waiting for 1Password…
+Wachten op 1Password…
+
+That secret is empty in 1Password.
+Dit geheim is leeg in 1Password.
+
+Sign in to 1Password on this computer, then try again.
+Meld u op deze computer aan bij 1Password en probeer het opnieuw.
+
+1Password closed the connection. If it asked whether to allow Weather, choose Allow, then try again.
+1Password heeft de verbinding verbroken. Als het om toestemming voor Weather vroeg, kies dan Toestaan en probeer het opnieuw.
+
+Open Weather to read its key from 1Password
+Open Weather om de sleutel uit 1Password te lezen
+
+A reference looks like op://vault/item/field (1Password’s Copy Secret Reference gives one).
+Een verwijzing ziet eruit als op://vault/item/field. U vindt deze in 1Password via Geheimverwijzing kopiëren.
+
+Now: {}, in 1Password.
+Nu: {} in 1Password.
+
+Use a key already in 1Password
+Een al in 1Password bewaarde sleutel gebruiken
+
+Its secret reference, as 1Password’s Copy Secret Reference gives it. 1Password asks whether to allow Weather.
+Gebruik de verwijzing die 1Password geeft bij Geheimverwijzing kopiëren. 1Password vraagt of Weather toegang mag hebben.
+
+Weather couldn’t find out which password manager is chosen. It tries again in a minute.
+Weather kon niet nagaan welke wachtwoordbeheerder is gekozen. Het probeert het over een minuut opnieuw.
+
+That secret wasn’t found in 1Password. Check the reference in File ▸ Data Provider…
+Dit geheim is niet gevonden in 1Password. Controleer de verwijzing in Bestand ▸ Gegevensaanbieder…
+
+Commands
+Opdrachten
+
+Add Command…
+Opdracht toevoegen…
+
+Keys:
+Toetsen:
+
+Program:
+Programma:
+
+Olo couldn’t read command shortcuts. Check that the desktop is up to date.
+Olo kon de sneltoetsen voor opdrachten niet lezen. Controleer of het bureaublad is bijgewerkt.
+
+Olo couldn’t save the change. Check the program and its arguments.
+Olo kon de wijziging niet opslaan. Controleer het programma en de argumenten.
+
+The commands changed. Cancel and open the shortcut again.
+De opdrachten zijn gewijzigd. Annuleer en open de sneltoets opnieuw.
+
+Olo can’t run this program. Check the name and permissions.
+Olo kan dit programma niet starten. Controleer de naam en de rechten.
+
+Enter a program and its arguments. Put quotes around names with spaces.
+Voer een programma met argumenten in. Zet namen met spaties tussen aanhalingstekens.
+
+Olo keeps these keys for typing or desktop shortcuts. Choose other keys.
+Olo gebruikt deze toetsen voor typen of voor het bureaublad. Kies andere toetsen.
+
+“{}” already uses these keys. Choose other keys.
+“{}” gebruikt deze toetsen al. Kies andere toetsen.
+
+These keys will run this command instead of “{}”.
+Deze toetsen voeren deze opdracht uit in plaats van “{}”.
+
+Command shortcuts work in every keyboard profile.
+Sneltoetsen voor opdrachten werken in elk toetsenbordprofiel.
+
+Replace Shortcut
+Sneltoets vervangen

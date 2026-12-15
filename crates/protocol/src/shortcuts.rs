@@ -537,6 +537,27 @@ pub enum Shortcut {
     RestoreOrHide,
     /// Close the focused window, whatever the app (Windows' Alt+F4).
     CloseWindow,
+    /// Start a program of the person's own: the `n`th of their command shortcuts
+    /// ([`CommandShortcut`]), as Cinnamon's and GNOME's custom shortcuts do.
+    Command(u16),
+}
+
+/// A program of the person's own started by keys, whatever the keyboard profile (kept in
+/// app_server's `commands.json`, apart from the settings): a
+/// text-to-speech client reading the selection, a script. app_server
+/// starts it in the session, with the session's environment, without a
+/// shell.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CommandShortcut {
+    /// What it is called where it is listed: "Speak Selection".
+    pub name: String,
+    /// The program and its arguments, split as a shell splits them
+    /// (quotes and backslashes; no variables, pipes or globs):
+    /// `/opt/tts-server/venv/bin/python3 /opt/tts-server/tts_client.py`.
+    pub command: String,
+    /// Its keys, written as every shortcut's are ("Cmd+Q").
+    pub keys: Vec<String>,
 }
 
 /// A part of a display a window can be tiled into.
@@ -1192,7 +1213,121 @@ pub fn keys_for(info: &ShortcutInfo, profile: &KeyboardProfile) -> Vec<Keys> {
 /// Every shortcut's keys and what they do in `profile` (the first
 /// shortcut wins a clash).
 pub fn bindings(profile: &KeyboardProfile) -> Vec<(Keys, Shortcut)> {
+    bindings_with(profile, &[])
+}
+
+/// The shortcuts a command shortcut can never take: what gets the person
+/// out of trouble or into the desktop's own tools.
+pub const KEPT_FROM_COMMANDS: [Shortcut; 3] = [Shortcut::Lock, Shortcut::Palette, Shortcut::ActivityMonitor];
+
+/// Why a command shortcut can't have `keys` in `profile`, or `None` when
+/// it can. Kept are: the keys of [`KEPT_FROM_COMMANDS`] in this profile,
+/// Olo Rescue (Ctrl+Shift+Cmd+Delete or Backspace), the emergency quit
+/// (Ctrl+Alt+Backspace), switching to a text console (Ctrl+Alt+F1 to
+/// F12), Escape, a modifier alone, and keys that type: a first part needs
+/// Ctrl, Alt or Cmd unless it's a key meant for shortcuts (F1 to F24,
+/// Print, the spare launch keys). A second part is checked both as
+/// written and as pressed with the first's modifiers still held. The reason is for the person and never
+/// names the program.
+pub fn refuse_command_keys(keys: &Keys, profile: &KeyboardProfile) -> Option<String> {
+    // Every chord the keys are pressed as: the first, and a second part
+    // both as written and with the first's modifiers still held (the
+    // keymap takes either: `Keys::picked_by`).
+    let mut pressed = vec![(true, keys.first)];
+    if let Some(then) = keys.then {
+        let f = keys.first;
+        let held = Chord { ctrl: then.ctrl || f.ctrl, alt: then.alt || f.alt, shift: then.shift || f.shift, cmd: then.cmd || f.cmd, key: then.key };
+        pressed.push((false, then));
+        pressed.push((false, held));
+    }
+    for (first, chord) in pressed {
+        if let Some(why) = kept_chord(chord) {
+            return Some(why.into());
+        }
+        let plain = !(chord.ctrl || chord.alt || chord.cmd);
+        // (The second part of two may be a plain key: "Ctrl+Alt+Cmd+Z V".)
+        if first && plain && !assignable_alone(chord.key) {
+            return Some("Keys that type are kept for typing. Add Ctrl, Alt or Cmd.".into());
+        }
+        for info in SHORTCUTS.iter().filter(|i| KEPT_FROM_COMMANDS.contains(&i.action)) {
+            let theirs = keys_for(info, profile);
+            let taken = if first { theirs.iter().any(|k| k.clashes(keys)) } else { theirs.iter().any(|k| k.first == chord) };
+            if taken {
+                let what = match info.action {
+                    Shortcut::Lock => "locking the screen",
+                    Shortcut::Palette => "the Palette",
+                    _ => "Activity Monitor",
+                };
+                return Some(format!("These keys are kept for {what} in this keyboard profile."));
+            }
+        }
+    }
+    None
+}
+
+/// A key that types nothing and is meant for shortcuts, so it may start
+/// a command alone: F1 to F24, Print, and the spare launch keys
+/// (Prog1 to Prog4). Not media, brightness or other keys with jobs of
+/// their own.
+fn assignable_alone(key: u32) -> bool {
+    const PRINT: u32 = 99;
+    matches!(key, 59..=68 | 87 | 88 | 183..=194 | PRINT | 148 | 149 | 202 | 203)
+}
+
+/// Why `chord` is kept whatever the profile, if it is: a modifier alone,
+/// Escape, Olo Rescue, the emergency quit, a switch to a text console.
+fn kept_chord(chord: Chord) -> Option<&'static str> {
+    const ESC: u32 = 1;
+    const BACKSPACE: u32 = 14;
+    const DELETE: u32 = 111;
+    let f1_to_f12 = (59..=68).contains(&chord.key) || chord.key == 87 || chord.key == 88;
+    if MODIFIER_KEYS.contains(&chord.key) {
+        Some("A modifier key alone can't start a command.")
+    } else if chord.key == ESC {
+        Some("Escape is kept for cancelling.")
+    } else if chord.ctrl && chord.shift && chord.cmd && matches!(chord.key, DELETE | BACKSPACE) {
+        Some("These keys are kept for Olo Rescue.")
+    } else if chord.ctrl && chord.alt && chord.key == BACKSPACE {
+        Some("Ctrl+Alt+Backspace is kept for quitting Olo in an emergency.")
+    } else if chord.ctrl && chord.alt && f1_to_f12 {
+        Some("Ctrl+Alt and a function key are kept for switching to a text console.")
+    } else {
+        None
+    }
+}
+
+/// Whether `chord` must reach the desktop even in the middle of a group
+/// of shortcuts waiting for its second key: Lock, the Palette or
+/// Activity Monitor in `bindings`, or a key kept whatever the profile.
+pub fn desktop_keeps(chord: Chord, bindings: &[(Keys, Shortcut)]) -> bool {
+    (!MODIFIER_KEYS.contains(&chord.key) && chord.key != 1 && kept_chord(chord).is_some())
+        || bindings.iter().any(|(k, s)| KEPT_FROM_COMMANDS.contains(s) && k.first == chord)
+}
+
+/// [`bindings`], with the person's own programs ([`CommandShortcut`])
+/// before every shortcut but those kept from them
+/// ([`refuse_command_keys`]): keys they gave a program are the
+/// program's, unless a change of profile gave them to Lock, the Palette
+/// or Activity Monitor since.
+pub fn bindings_with(profile: &KeyboardProfile, commands: &[CommandShortcut]) -> Vec<(Keys, Shortcut)> {
     let mut out: Vec<(Keys, Shortcut)> = Vec::new();
+    for info in SHORTCUTS.iter().filter(|i| KEPT_FROM_COMMANDS.contains(&i.action)) {
+        for c in keys_for(info, profile) {
+            if !out.iter().any(|(o, _)| o.clashes(&c)) {
+                out.push((c, info.action));
+            }
+        }
+    }
+    for (n, command) in commands.iter().enumerate().take(usize::from(u16::MAX)) {
+        if command.command.trim().is_empty() {
+            continue;
+        }
+        for c in command.keys.iter().filter_map(|k| k.parse::<Keys>().ok()) {
+            if refuse_command_keys(&c, profile).is_none() && !out.iter().any(|(o, _)| o.clashes(&c)) {
+                out.push((c, Shortcut::Command(n as u16)));
+            }
+        }
+    }
     // What the person chose before what comes with the platform: a chord
     // they gave a shortcut isn't taken from it by a group that begins
     // with that chord in a newer Olo.
@@ -1966,6 +2101,47 @@ impl TilingSettings {
 
 #[cfg(test)]
 mod tests {
+    /// Keys that get the person out of trouble, or
+    /// type, can't start a command, and a change of profile that gives a
+    /// command's keys to Lock gives them to Lock.
+    #[test]
+    fn command_keys_kept_for_the_desktop() {
+        use super::*;
+        let mac = KeyboardProfile::builtin(Platform::Mac);
+        let refused = |keys: &str, p: &KeyboardProfile| refuse_command_keys(&keys.parse().unwrap(), p);
+        for keys in ["Ctrl+Cmd+Q", "Cmd+Space", "Alt+Cmd+Escape", "Ctrl+Shift+Cmd+Delete", "Ctrl+Shift+Cmd+Backspace", "Ctrl+Alt+Backspace", "Ctrl+Alt+F2", "Escape", "Q", "Shift+Q", "Ctrl+Alt+Y Escape"] {
+            assert!(refused(keys, &mac).is_some(), "{keys} was let start a command");
+        }
+        // A modifier alone (Alt, written by its code), with or without others.
+        assert!(refused("Key56", &mac).is_some_and(|why| why.contains("modifier")) && refused("Ctrl+Key56", &mac).is_some());
+        for keys in ["Cmd+Q", "Ctrl+Alt+T", "F5", "Ctrl+Alt+Y U"] {
+            assert_eq!(refused(keys, &mac), None, "{keys}");
+        }
+        // A second part as pressed with the first's modifiers still held:
+        // Cmd+Y then L is Cmd+L (Lock on Windows), and the others likewise.
+        let windows = KeyboardProfile::builtin(Platform::Windows);
+        for keys in ["Cmd+Y L", "Cmd+Y Cmd+L", "Ctrl+Alt+Y Backspace", "Ctrl+Y Alt+F2", "Ctrl+Shift+Cmd+Y Delete"] {
+            assert!(refused(keys, &windows).is_some(), "{keys} was let start a command");
+        }
+        assert_eq!(refused("Cmd+Y K", &windows), None);
+        // Alone: F13 and the launch keys may; brightness (225) may not.
+        assert_eq!(refused("Key183", &mac), None);
+        assert!(refused("Key225", &mac).is_some());
+        let mut custom = windows.clone();
+        custom.shortcuts.insert("lock".into(), vec!["Cmd+K L".into()]);
+        for keys in ["Ctrl+Y Cmd+K", "Cmd+Y K"] {
+            assert!(refused(keys, &custom).is_some(), "{keys} would take the start of Lock");
+        }
+        assert!(refused("Cmd+K T", &custom).is_none(), "a different second key in the group still works");
+        // Cmd+L is free on the Mac profile and Lock's on Windows.
+        let lock_keys: Keys = "Cmd+L".parse().unwrap();
+        let mine = [CommandShortcut { name: "Mine".into(), command: "/bin/true".into(), keys: vec!["Cmd+L".into()] }];
+        assert!(bindings_with(&mac, &mine).contains(&(lock_keys, Shortcut::Command(0))));
+        assert!(refused("Cmd+L", &windows).is_some_and(|why| why.contains("locking")));
+        let after = bindings_with(&windows, &mine);
+        assert!(after.contains(&(lock_keys, Shortcut::Lock)) && !after.iter().any(|(_, s)| matches!(s, Shortcut::Command(_))));
+    }
+
     /// Each workspace's layout its own once chosen, else the default;
     /// the presets read back from the layout and place.
     /// An app's pin: kept, changed, taken away; the part a window's

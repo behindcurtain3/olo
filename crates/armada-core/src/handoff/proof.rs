@@ -14,7 +14,7 @@ use std::{
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Proof {
+pub(crate) struct Proof {
     dev: u64,
     ino: u64,
     offset: u64,

@@ -67,6 +67,12 @@ struct State {
     moved_ms: HashMap<String, i64>,
     /// Agents (project, handle) whose sources start no run: being pruned.
     held: HashSet<Key>,
+    // A refused prune must not release an independent quota hold.
+    account_held: HashSet<Key>,
+    pruning: HashSet<Key>,
+    // A pin can be replaced between spawn and wait. Keep its owner's
+    // outstanding count until the original child has been reaped.
+    awaiting_exit: HashMap<Key, usize>,
     /// The runs under way, by their process (their group's leader): whose.
     runs: HashMap<libc::pid_t, Key>,
     /// Whether the thread that starts runs is there.
@@ -325,9 +331,31 @@ impl ArmadaEngine {
                 Ok(())
             });
         }
+        let identity = self.ownership.programs.get().map(|_| (key.0.clone(), owner.to_owned()));
+        if let Some(identity) = &identity {
+            let blocked = self.db.account_blocked(&agent);
+            let mut st = self.sources_lock();
+            if blocked || st.held.contains(identity) {
+                return Outcome::Failed("Account Pool has paused this source.".into());
+            }
+            *st.awaiting_exit.entry(identity.clone()).or_default() += 1;
+        }
+        let finished = || {
+            if let Some(identity) = &identity {
+                let mut st = self.sources_lock();
+                if let Some(count) = st.awaiting_exit.get_mut(identity) {
+                    *count -= 1;
+                    if *count == 0 { st.awaiting_exit.remove(identity); }
+                }
+                self.sources.poke(&mut st);
+            }
+        };
         let mut child = match cmd.spawn() {
             Ok(child) => child,
-            Err(e) => return Outcome::Failed(format!("it couldn't start: {e}")),
+            Err(e) => {
+                finished();
+                return Outcome::Failed(format!("it couldn't start: {e}"));
+            }
         };
         let pid = child.id() as libc::pid_t;
         let ours = {
@@ -361,6 +389,7 @@ impl ArmadaEngine {
         // (Let go of before it is reaped: another thread signals it only while it is here.)
         self.sources_lock().runs.remove(&pid);
         let status = child.wait();
+        if status.is_ok() { finished(); }
         let (printed, said_err) = match read {
             Ok(read) => read,
             Err(why) => return Outcome::Failed(why),
@@ -869,8 +898,48 @@ impl ArmadaEngine {
     /// is given back is dropped (a prune refused changes nothing), or its sources are ended
     /// ([`Self::sources_end_owner`]).
     pub(super) fn sources_hold_owner(&self, tree: &str, handle: &str) -> SourcesHeld<'_> {
-        self.sources_lock().held.insert((tree.to_owned(), handle.to_owned()));
-        SourcesHeld { eng: self, key: (tree.to_owned(), handle.to_owned()) }
+        let key = (tree.to_owned(), handle.to_owned());
+        let mut st = self.sources_lock();
+        st.pruning.insert(key.clone());
+        st.held.insert(key.clone());
+        SourcesHeld { eng: self, key }
+    }
+
+    pub(super) fn release_account_sources(&self, tree: &str, handle: &str) {
+        let key = (tree.to_owned(), handle.to_owned());
+        let mut st = self.sources_lock();
+        if st.account_held.remove(&key) && !st.pruning.contains(&key) {
+            st.held.remove(&key);
+            drop(st);
+            self.sources_wake();
+        }
+    }
+
+    pub(super) fn hold_account_sources(&self, tree: &str, handle: &str) {
+        let mut st = self.sources_lock();
+        st.account_held.insert((tree.into(), handle.into()));
+        st.held.insert((tree.into(), handle.into()));
+        self.sources.poke(&mut st);
+    }
+
+    // Keep the pin and its settings. Recheck the recorded owner under
+    // the sources lock before signalling the group we still own.
+    pub(super) fn stop_account_sources(&self, tree: &str, handle: &str) -> bool {
+        let mut st = self.sources_lock();
+        let owner = (tree.to_owned(), handle.to_owned());
+        let pending = |state: &State| state.awaiting_exit.contains_key(&owner)
+            || state.known.iter().any(|(key, k)| key.0 == tree && k.owner == handle && k.running.is_some());
+        for sig in [libc::SIGTERM, libc::SIGKILL] {
+            for (key, k) in &st.known {
+                if key.0 == tree && k.owner == handle && let Some(Some(pid)) = k.running && st.runs.get(&pid) == Some(key) {
+                    signal_run(&st, pid, sig);
+                }
+            }
+            let (next, _) = self.sources.woken.wait_timeout_while(st, GRACE, |s| pending(s)).unwrap_or_else(|e| e.into_inner());
+            st = next;
+            if !pending(&st) { return true }
+        }
+        false
     }
 
     /// Agent `handle` of `tree` removed: its sources' runs under way ended and waited for
@@ -1042,7 +1111,12 @@ pub(super) struct SourcesHeld<'a> {
 
 impl Drop for SourcesHeld<'_> {
     fn drop(&mut self) {
-        self.eng.sources_lock().held.remove(&self.key);
+        let mut st = self.eng.sources_lock();
+        st.pruning.remove(&self.key);
+        if !st.account_held.contains(&self.key) {
+            st.held.remove(&self.key);
+        }
+        drop(st);
         self.eng.sources_wake();
     }
 }
@@ -1449,6 +1523,33 @@ mod tests {
         let pin = kept(&eng, "b");
         assert!(pin.source.is_none() && pin.source_state.is_none(), "{:?}", pin.source);
         sams.close();
+    }
+
+    #[test]
+    fn an_account_stop_waits_for_its_own_source_and_keeps_the_pin() {
+        let (eng, dir) = test_engine();
+        let work = dir.join("work");
+        site(&eng, &work);
+        eng.ownership.programs.get_or_init(Default::default);
+        for owner in ["b-1", "b-2"] {
+            let caller = agent_caller(&eng, "site", owner);
+            pin_made(&eng, &caller, owner, serde_json::json!({}));
+            let command = format!("echo $$ > {owner}.pid; exec sleep 60");
+            assert!(source(&eng, &caller, owner, set(30, &["sh", "-c", &command])).ok);
+        }
+        let mut view = Present::open(&eng, &user("sam"), None, None);
+        view.says(at("site", PlaceTab::Pins, None));
+        let [a, b] = ["b-1", "b-2"].map(|name| until("the source started", || pid_in(&work.join(format!("{name}.pid")))));
+        eng.hold_account_sources("site", "b-1");
+        drop(eng.sources_hold_owner("site", "b-1"));
+        let stopped = eng.stop_account_sources("site", "b-1");
+        let result = (ended(a), ended(b));
+        view.close();
+        eng.sources_end_owner("site", "b-2");
+        assert!(stopped);
+        assert_eq!(result, (true, false));
+        assert!(kept(&eng, "b-1").source.is_some());
+        assert!(!source(&eng, &person("ana"), "b-1", SourceAsk::Run).ok);
     }
 
     /// A source's run takes no slot and starts no job: asked on its owner's socket (as its

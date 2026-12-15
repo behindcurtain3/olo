@@ -1487,6 +1487,10 @@ fn losing_ownership_withdraws_a_dispatch_already_issued() {
 
 #[test]
 fn only_the_adopted_terminal_can_finish_its_writer() {
+    for paused in [false, true] { adopted_exit(paused); }
+}
+
+fn adopted_exit(paused: bool) {
     use account_pool::{Source, Worker};
     use std::{io::{Read, Write}, os::unix::net::UnixStream, time::Duration};
 
@@ -1510,7 +1514,8 @@ fn only_the_adopted_terminal_can_finish_its_writer() {
     });
     let run = verified(&Start { tree: "studio".into(), agent: "kim-id".into(), spawn: OLD });
     let session = crate::pool::managed::Session::for_update_test(stream, &dir.join("run"));
-    let worker = Worker::resume(&engine, Source::from(OWNER), Some((run, "kim-pty".into(), session))).unwrap();
+    let change = paused.then(|| Change::begin(&engine.db, OWNER, vec![run.clone()], vec![], 40, crate::db::quota::Action::Pause).unwrap());
+    let worker = Worker::resume(&engine, Source::from(OWNER), Some((run, "kim-pty".into(), session, change))).unwrap();
     worker.reported_exit(OLD, "kim-pty", -1);
     worker.reported_exit(OLD - 1, "kim-pty", 0);
     worker.reported_exit(OLD, "other-pty", 0);
@@ -1532,6 +1537,9 @@ fn only_the_adopted_terminal_can_finish_its_writer() {
     done.set_read_timeout(Some(guard)).unwrap();
     assert_eq!(done.read(&mut [0]).unwrap(), 0);
     assert!(worker.saving().unwrap().is_none());
+    if paused {
+        assert!(worker.reserve("studio", "sam", "/studio").is_err());
+    }
     drop(worker);
     peer.join().unwrap();
 }

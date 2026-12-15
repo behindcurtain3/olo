@@ -173,6 +173,22 @@ pub fn to_level(raw: u32, max: u32) -> f32 {
     if max == 0 { 0.0 } else { (raw.min(max) as f32 / max as f32).sqrt() }
 }
 
+/// A key's step from `level`, up or down, on a backlight of `max`: `fine`
+/// of the way (snapped to that grid, so up then down comes back) where it
+/// has that many levels, else the next of its own. A keyboard's light
+/// often has three or four (an ASUS ProArt PX13's 0 to 3): in sixteenths
+/// on the perceptual curve, eleven presses went by on its first level
+/// before the light changed.
+pub fn step(level: f32, up: bool, max: u32, fine: f32) -> f32 {
+    if max as f32 * fine >= 1.0 || max == 0 {
+        let delta = if up { fine } else { -fine };
+        return (((level + delta) / fine).round() * fine).clamp(0.0, 1.0);
+    }
+    let raw = to_raw(level, max);
+    let raw = if up { (raw + 1).min(max) } else { raw.saturating_sub(1) };
+    to_level(raw, max)
+}
+
 impl Backlight {
     pub fn raw(&self) -> Option<u32> {
         read(&self.dir.join("brightness"))?.parse().ok()
@@ -194,6 +210,51 @@ impl Backlight {
         })
     }
 
+    /// Follows the changes the hardware makes to this light by itself
+    /// (`brightness_hw_changed`: an ASUS laptop's keyboard-light key,
+    /// which the kernel handles, cycling the light with nothing sent to
+    /// the session), on a thread that sleeps in the kernel between them.
+    /// `changed` gets each new raw level, and the thread ends when it
+    /// says false. None where the driver doesn't say (no such attribute).
+    pub fn watch_hw_changed(&self, mut changed: impl FnMut(u32) -> bool + Send + 'static) -> Option<()> {
+        use std::os::{fd::AsRawFd as _, unix::fs::FileExt as _};
+        let file = std::fs::File::open(self.dir.join("brightness_hw_changed")).ok()?;
+        let read = move |file: &std::fs::File| {
+            let mut buf = [0u8; 16];
+            // (ENODATA until the hardware has changed it once.)
+            let n = file.read_at(&mut buf, 0).ok()?;
+            std::str::from_utf8(&buf[..n]).ok()?.trim().parse::<u32>().ok()
+        };
+        let _ = read(&file);
+        std::thread::Builder::new()
+            .name("backlight-hw".into())
+            .spawn(move || {
+                loop {
+                    // sysfs says a change with POLLPRI and POLLERR.
+                    let mut fd = libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLPRI, revents: 0 };
+                    // SAFETY: one pollfd of ours, for as long as the call.
+                    let n = unsafe { libc::poll(&mut fd, 1, -1) };
+                    if n < 0 {
+                        if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                            continue;
+                        }
+                        break;
+                    }
+                    if fd.revents & libc::POLLNVAL != 0 {
+                        break;
+                    }
+                    // (Read, the attribute is armed again; unreadable, the
+                    // device is going, and waiting on would spin.)
+                    let Some(raw) = read(&file) else { break };
+                    if !changed(raw) {
+                        break;
+                    }
+                }
+            })
+            .ok()?;
+        Some(())
+    }
+
     pub fn set_level(&self, level: f32) -> Result<()> {
         self.set_raw(to_raw(level, self.max))
     }
@@ -212,6 +273,22 @@ mod tests {
         for raw in [1, 58, 125, 333, 500] {
             assert_eq!(to_raw(to_level(raw, 500), 500), raw);
         }
+    }
+
+    /// A keyboard light of four levels (0 to 3, an ASUS ProArt PX13's)
+    /// moves a level a press, both ways, and a fine one by sixteenths.
+    #[test]
+    fn a_key_moves_a_coarse_light_a_level() {
+        let mut level = 0.0;
+        let mut raws = Vec::new();
+        for _ in 0..4 {
+            level = step(level, true, 3, 1.0 / 16.0);
+            raws.push(to_raw(level, 3));
+        }
+        assert_eq!(raws, [1, 2, 3, 3]);
+        level = step(level, false, 3, 1.0 / 16.0);
+        assert_eq!(to_raw(level, 3), 2);
+        assert_eq!(step(0.5, true, 400_000, 1.0 / 16.0), 0.5625);
     }
 
     /// Writes the current brightness back (no visible change).

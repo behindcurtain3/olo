@@ -11,8 +11,25 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 *01:52* — Issue #89, as BeOS's Deskbar did. Closing Mail's window leaves Mail running, its row where it was, in the panel's ink; Tracker keeps its row too. Preferences ▸ Deskbar can put them under a Running heading after the workspaces. Every row's menu ends with Quit; a row with no windows has Quit alone.
 
 ![Deskbar lists applications with no windows](2026-12-15/015245-deskbar-lists-applications-with-no-windows.png)
+### Open a program with a keyboard shortcut
+
+*02:45* — In Preferences ▸ Keyboard ▸ Shortcuts, choose Add Command… and enter a program. Record one shortcut or add a second key to choose among commands.
+
+![Open a program with a keyboard shortcut](2026-12-15/024513-open-a-program-with-a-keyboard-shortcut.png)
 
 ## 2026-12-14
+
+### The ASUS display key in Keyboard preferences
+
+*23:25* — On ASUS laptops with an N-KEY keyboard, you can set Fn+F7 to open Display preferences. The setting starts off because a quick Super+P can send the same keys.
+
+![The ASUS display key in Keyboard preferences](2026-12-14/232546-the-asus-display-key-in-keyboard-preferences.png)
+
+### MCPs & Skills in Armada
+
+*21:29* — The new tab beside Vault shows project and host servers together. Select a server to see which programs can use it and where you need to sign in. Switch to Skills to preview files and check for local changes before an update.
+
+![MCPs & Skills in Armada](2026-12-14/212907-mcps-skills-in-armada.png)
 
 ### The lock screen shows when to try again
 
@@ -38,6 +55,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ![Deskbar: another app named like one of Olo's says where it comes from](2026-12-14/180035-deskbar-another-app-named-like-one-of-olo-s-says.png)
 
+### Security: Screen Lock shows the times that apply
+
+*15:14* — Lock after now starts at the screen saver's start, 10 minutes here. It offered 1 minute before, which the lock could never use, because the lock comes only while the saver runs. On a computer with no battery, Displays gives only the plugged-in timeout.
+
+![Security: Screen Lock shows the times that apply](2026-12-14/151459-security-screen-lock-shows-the-times-that-apply.png)
+
 ### Find a named window in a Tab Bundle
 
 *14:23* — The seedling, memo and house distinguish three Tracker windows. Use App Names Only hides their names and emoji together.
@@ -61,6 +84,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 *13:15* — In Preferences, open Security and choose Screen Lock. “Never lock by itself” pauses automatic locks and keeps your saved delays. Anyone who picks up the unlocked computer can use it. You can still choose Lock Screen in Deskbar.
 
 ![Keep a handheld unlocked after sleep](2026-12-14/131525-keep-a-handheld-unlocked-after-sleep.png)
+
+### Three fingers down, in Preferences
+
+*12:22* — Touchpad & Mouse ▸ Gestures ▸ Swiping says what three fingers down and up do with no Overview open: the app Overview of the application's windows comes out and goes away.
+
+![Three fingers down, in Preferences](2026-12-14/122241-three-fingers-down-in-preferences.png)
 
 ### The app Overview in dark
 
@@ -91,6 +120,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 *11:18* — Camera explains in German that it couldn’t save a video because the camera sent no picture.
 
 ![A recording error in German](2026-12-14/111856-camera-a-failed-capture-s-reason-in-the-person-s.png)
+
+### Weather reads its key from 1Password when it is chosen
+
+*10:57* — With 1Password chosen in Preferences ▸ Security ▸ Password Manager, Weather reads an op:// reference from the 1Password app, not from Olo Passwords, and Data Provider names 1Password.
+
+![Weather reads its key from 1Password when it is chosen](2026-12-14/105722-weather-reads-its-key-from-1password-when-it-is-.png)
 
 ### A camera that sends no picture
 

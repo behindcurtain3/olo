@@ -1,7 +1,8 @@
 //! Weather's dialogs: Add Place (find a place by its name or its street
 //! address, or give its coordinates), Rename Place (a name of the person's own for it) and
 //! Data Provider (which provider, and its key: typed once and kept in
-//! Passwords, or a reference to one already there).
+//! Passwords, or a reference to one already in Passwords, or in 1Password
+//! when that is the password manager chosen).
 
 use std::{
     sync::atomic::{AtomicU64, Ordering},
@@ -233,6 +234,8 @@ pub struct KeyDialog {
     reference: olo_kit::Child<TextField>,
     /// Where the key is now.
     now: key::Source,
+    /// Which manager a reference is read from.
+    manager: olo_protocol::PasswordManager,
     note: String,
     wrong: bool,
     saving: bool,
@@ -244,7 +247,7 @@ pub enum KeyMsg {
 }
 
 impl KeyDialog {
-    pub fn open(provider: String, now: key::Source, to_main: ToMain) -> WindowHandle<KeyDialog> {
+    pub fn open(provider: String, now: key::Source, manager: olo_protocol::PasswordManager, to_main: ToMain) -> WindowHandle<KeyDialog> {
         olo_kit::open_window(WindowOptions::new("Data Provider", 500.0, 280.0).dialog(), move |cx| {
             let key = text_field(cx, |f| f.name("API key").password(true).hint("Paste the key"));
             let reference = text_field(cx, |f| f.name("Reference").hint("op://vault/item/field"));
@@ -272,7 +275,41 @@ impl KeyDialog {
                 key.focus(cx)
             }
             let provider = provider::all().iter().position(|p| p.id() == provider).unwrap_or(0);
-            KeyDialog { provider, by_reference, key, reference, now, note: String::new(), wrong: false, saving: false, to_main }
+            KeyDialog { provider, by_reference, key, reference, now, manager, note: String::new(), wrong: false, saving: false, to_main }
+        })
+    }
+
+    fn onepassword(&self) -> bool {
+        self.manager == olo_protocol::PasswordManager::OnePassword
+    }
+
+    /// Another manager was chosen in Preferences while the dialog is open
+    /// (or app_server named it only now): its words follow. What is typed
+    /// in the fields stays as it is.
+    pub fn set_manager(&mut self, manager: olo_protocol::PasswordManager, cx: &mut Cx<Self>) {
+        if manager == self.manager {
+            return;
+        }
+        let bad = self.wrong && self.note == self.bad_reference();
+        self.manager = manager;
+        if bad {
+            self.note = self.bad_reference().into();
+        }
+        cx.invalidate();
+    }
+
+    #[cfg(test)]
+    pub fn set_reference_text(&mut self, text: &str, cx: &mut Cx<Self>) {
+        let text = text.to_owned();
+        self.reference.update(cx, move |f, cx| f.set_text(&text, cx));
+    }
+
+    /// What is said of a reference that isn't one.
+    fn bad_reference(&self) -> &'static str {
+        olo_kit::words::tr(if self.onepassword() {
+            "A reference looks like op://vault/item/field (1Password’s Copy Secret Reference gives one)."
+        } else {
+            "A reference looks like op://vault/item/field (Passwords’ Copy Secret Reference gives one)."
         })
     }
 
@@ -289,7 +326,7 @@ impl KeyDialog {
         if self.by_reference {
             let r = self.reference.read(cx).text().trim().to_owned();
             if !key::is_reference(&r) {
-                self.note = olo_kit::words::tr("A reference looks like op://vault/item/field (Passwords’ Copy Secret Reference gives one).").into();
+                self.note = self.bad_reference().into();
                 self.wrong = true;
                 return cx.invalidate();
             }
@@ -354,6 +391,7 @@ impl View for KeyDialog {
             let now = match &self.now {
                 key::Source::None => olo_kit::words::tr("No key yet.").to_owned(),
                 key::Source::Kept => olo_kit::tr!("Now: kept in Passwords as “{}”.", key::title(provider)),
+                key::Source::Reference { reference } if self.onepassword() => olo_kit::tr!("Now: {}, in 1Password.", reference),
                 key::Source::Reference { reference } => olo_kit::tr!("Now: {}, in Passwords.", reference),
             };
             col = col.child(div().pl(px(DIVIDER)).pt(px(m::TIGHT)).child(StringView::new(now).wrap(true)));
@@ -367,16 +405,21 @@ impl View for KeyDialog {
                         v.key.focus(cx);
                         cx.invalidate();
                     })))
-                    .child(RadioButton::new("Use a key already in Passwords", self.by_reference).id("by-reference").on_select(cx.listener(|v: &mut KeyDialog, _: &(), cx| {
-                        v.by_reference = true;
-                        v.reference.focus(cx);
-                        cx.invalidate();
-                    }))),
+                    .child(RadioButton::new(if self.onepassword() { "Use a key already in 1Password" } else { "Use a key already in Passwords" }, self.by_reference).id("by-reference").on_select(
+                        cx.listener(|v: &mut KeyDialog, _: &(), cx| {
+                            v.by_reference = true;
+                            v.reference.focus(cx);
+                            cx.invalidate();
+                        }),
+                    )),
             );
             if self.by_reference {
-                col = col.child(TextControl::new(cx, &self.reference).label("Reference:").divider(DIVIDER)).child(div().pl(px(DIVIDER)).child(
-                    StringView::new("Its secret reference, as Passwords’ Copy Secret Reference gives it. Passwords asks once, while it runs, whether Weather may have it.").dim(true).wrap(true),
-                ));
+                let about = if self.onepassword() {
+                    "Its secret reference, as 1Password’s Copy Secret Reference gives it. 1Password asks whether to allow Weather."
+                } else {
+                    "Its secret reference, as Passwords’ Copy Secret Reference gives it. Passwords asks once, while it runs, whether Weather may have it."
+                };
+                col = col.child(TextControl::new(cx, &self.reference).label("Reference:").divider(DIVIDER)).child(div().pl(px(DIVIDER)).child(StringView::new(about).dim(true).wrap(true)));
             } else {
                 let url = provider.key_url();
                 col = col.child(TextControl::new(cx, &self.key).label("API key:").divider(DIVIDER)).child(

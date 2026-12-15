@@ -42,7 +42,7 @@ impl Run<'_> {
         {
             return None;
         }
-        Some(Sample { bucket: self.bucket.into(), period, source, remaining, observed, reset })
+        Some(Sample { spawn: 0, bucket: self.bucket.into(), period, source, remaining, observed, reset })
     }
 
     /// The status command uses only these fields, before formatting the
@@ -291,9 +291,15 @@ impl Transcript {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum UsageError {
+    Shape,
+    Missing,
+}
+
 /// Read only the printmode quota object from agy usage --json. Names
 /// are display text. Only a known ID can identify a model's bucket.
-pub(crate) fn usage(bytes: &[u8], required: &[String], at: i64) -> Option<Vec<Sample>> {
+pub(crate) fn usage(bytes: &[u8], required: &[String], at: i64) -> Result<Vec<Sample>, UsageError> {
     #[derive(Deserialize)]
     struct Quota {
         groups: Vec<Group>,
@@ -311,7 +317,7 @@ pub(crate) fn usage(bytes: &[u8], required: &[String], at: i64) -> Option<Vec<Sa
         reset_time: Option<String>,
     }
 
-    let quota: Quota = serde_json::from_slice(bytes).ok()?;
+    let quota: Quota = serde_json::from_slice(bytes).map_err(|_| UsageError::Shape)?;
     let mut seen = std::collections::BTreeMap::new();
     for bucket in quota.groups.into_iter().flat_map(|group| group.buckets) {
         let Some(id) = bucket.id else { continue };
@@ -319,19 +325,19 @@ pub(crate) fn usage(bytes: &[u8], required: &[String], at: i64) -> Option<Vec<Sa
             continue;
         }
         if bucket.disabled || seen.contains_key(&id) {
-            return None;
+            return Err(UsageError::Missing);
         }
         let reset = match bucket.reset_time {
             None => None,
-            Some(time) => Some(time.parse::<jiff::Timestamp>().ok()?.as_millisecond()),
+            Some(time) => Some(time.parse::<jiff::Timestamp>().map_err(|_| UsageError::Missing)?.as_millisecond()),
         };
-        let fraction = bucket.remaining_fraction?;
+        let fraction = bucket.remaining_fraction.ok_or(UsageError::Missing)?;
         if !(0.0..=1.0).contains(&fraction) || reset.is_some_and(|time| time <= at)
             || id.is_empty() || id.len() > 128 || id.chars().any(char::is_control)
         {
-            return None;
+            return Err(UsageError::Missing);
         }
-        seen.insert(id.clone(), Sample { bucket: id, period: Period::Model, source: Source::Native, remaining: fraction * 100., observed: at, reset });
+        seen.insert(id.clone(), Sample { spawn: 0, bucket: id, period: Period::Model, source: Source::Native, remaining: fraction * 100., observed: at, reset });
     }
-    (!required.is_empty() && seen.len() == required.len()).then(|| seen.into_values().collect())
+    (!required.is_empty() && seen.len() == required.len()).then(|| seen.into_values().collect()).ok_or(UsageError::Missing)
 }

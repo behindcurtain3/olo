@@ -13360,6 +13360,9 @@ Phone Settings…
 Phone number:
 전화번호:
 
+Pi
+Pi
+
 Pi uses the endpoints its own settings name.
 Pi는 자체 설정에 적힌 엔드포인트를 사용합니다.
 
@@ -26623,6 +26626,9 @@ Turn on the screen saver to use its password lock.
 Display timeout on battery: {}. Plugged in: {}.
 화면 꺼짐 시간은 배터리 사용 시 {}, 전원 연결 시 {}입니다.
 
+Display timeout: {}.
+화면 꺼짐 시간은 {}입니다.
+
 Checking for a presence sensor…
 재실 센서를 찾는 중…
 
@@ -30097,6 +30103,9 @@ Four fingers sideways switch workspaces.
 Three fingers up open the Overview, and down close it.
 세 손가락으로 위로 쓸어올리면 개요가 열리고, 아래로 쓸어내리면 닫힙니다.
 
+With no Overview open, three fingers down open the Overview of the application's windows, and up close it.
+개요가 열려 있지 않을 때 세 손가락으로 아래로 쓸어내리면 응용 프로그램 창 개요가 열리고, 위로 쓸어올리면 닫힙니다.
+
 Dragging with three fingers is on, so three-finger swipes do nothing.
 세 손가락 드래그가 켜져 있어 세 손가락으로 쓸어넘겨도 아무 일도 일어나지 않습니다.
 
@@ -30111,3 +30120,291 @@ Workspaces and pages follow your fingers.
 
 Fingers to the right bring in the next workspace and go forward.
 손가락을 오른쪽으로 움직이면 다음 작업 공간이 나타나고 페이지는 앞으로 이동합니다.
+
+MCPs & Skills
+MCP 및 스킬
+
+MCP Servers
+MCP 서버
+
+Add MCP Server
+MCP 서버 추가
+
+Edit MCP Server
+MCP 서버 편집
+
+Add Server
+서버 추가
+
+Remove Server
+서버 제거
+
+Add Variable
+변수 추가
+
+Variable
+변수
+
+Arguments
+인수
+
+Header
+헤더
+
+Affected projects
+영향을 받는 프로젝트
+
+Project and Host
+프로젝트 및 호스트
+
+Scope
+범위
+
+Host only
+호스트 전용
+
+No projects
+프로젝트 없음
+
+No matches
+일치 항목 없음
+
+No MCP servers
+MCP 서버 없음
+
+No skills
+스킬 없음
+
+Antigravity · Read only
+Antigravity · 읽기 전용
+
+Built in
+내장
+
+Missing
+누락됨
+
+Conflict
+충돌
+
+Disable
+비활성화
+
+Enable
+활성화
+
+Needs Sign-In
+로그인 필요
+
+No sign-in
+로그인 불가
+
+Timed out
+시간 초과
+
+Unavailable
+사용 불가
+
+Unsupported
+지원 안 됨
+
+Untested
+미확인
+
+Test Connection
+연결 테스트
+
+Sign in with
+로그인 방식
+
+Sign-in expired.
+로그인 시간이 만료됐습니다.
+
+Callback URL
+콜백 URL
+
+Finish
+완료
+
+Vault item
+금고 항목
+
+Vault field
+금고 필드
+
+Go to Vault
+금고로 이동
+
+Skill
+스킬
+
+Import Skill
+스킬 가져오기
+
+Remove Skill
+스킬 제거
+
+Update Skill
+스킬 업데이트
+
+Revision
+리비전
+
+Installed Files
+설치된 파일
+
+Reload in Running Agents
+실행 중인 에이전트에서 다시 로드
+
+Armada will ask for the tool list without running any tools.
+Armada는 도구를 실행하지 않고 목록만 요청합니다.
+
+Changes apply when agents next start.
+에이전트를 다음에 시작할 때 변경 사항이 적용됩니다.
+
+Choose a shared Vault field.
+금고에서 공유된 필드를 선택하세요.
+
+Choose the folder on the host that contains SKILL.md.
+호스트에서 SKILL.md가 있는 폴더를 선택하세요.
+
+Claude Code can’t sign in here. Test OAuth in the signed-in program.
+여기서는 Claude Code에 로그인할 수 없습니다. 로그인한 프로그램에서 OAuth를 테스트하세요.
+
+Enter arguments as a JSON array of strings.
+인수를 JSON 문자열 배열로 입력하세요.
+
+Give each variable a different name.
+변수마다 다른 이름을 지정하세요.
+
+Remove the installed copies and keep the source folder?
+원본 폴더를 남기고 설치된 복사본을 제거할까요?
+
+Remove this server and keep its Vault item?
+금고 항목을 남기고 이 서버를 제거할까요?
+
+Running agents keep their current skills until they restart.
+실행 중인 에이전트는 다시 시작할 때까지 기존 스킬을 사용합니다.
+
+Sign in to the server for Codex in your browser, then paste the return URL here.
+브라우저에서 Codex용으로 로그인한 뒤 반환 URL을 여기에 붙여넣으세요.
+
+The server changed. Read it again.
+서버가 변경되었습니다. 다시 불러오세요.
+
+HTTP
+HTTP
+
+OAuth
+OAuth
+
+stdio
+stdio
+
+Add Server…
+서버 추가…
+
+Import Skill…
+스킬 가져오기…
+
+Details…
+자세히…
+
+Reload…
+새로고침…
+
+Files…
+파일…
+
+Skills…
+스킬…
+
+Armada won’t overwrite local changes. Check the marked folder.
+Armada는 로컬 변경 사항을 덮어쓰지 않습니다. 표시된 폴더를 확인하세요.
+
+ASUS Display Key
+ASUS 디스플레이 키
+
+Fn+F7 opens Display Preferences
+Fn+F7로 디스플레이 환경설정 열기
+
+This keyboard sends Super, then P a millisecond later, for its display key. With this on, those two keys that close together open Preferences ▸ Display. A very quick Super+P you press yourself can open it too.
+이 키보드는 디스플레이 키로 Super를 보내고 1밀리초 뒤에 P를 보냅니다. 켜면 이처럼 간격이 매우 짧은 두 키가 환경설정 ▸ 디스플레이를 엽니다. 직접 누른 Super+P도 아주 빠르면 열릴 수 있습니다.
+
+Waiting for Passwords…
+Passwords를 기다리는 중…
+
+Waiting for 1Password…
+1Password를 기다리는 중…
+
+That secret is empty in 1Password.
+1Password의 비밀 값이 비어 있습니다.
+
+Sign in to 1Password on this computer, then try again.
+이 컴퓨터에서 1Password에 로그인한 다음 다시 시도하세요.
+
+1Password closed the connection. If it asked whether to allow Weather, choose Allow, then try again.
+1Password가 연결을 닫았습니다. Weather를 허용할지 물으면 ‘허용’을 선택한 다음 다시 시도하세요.
+
+Open Weather to read its key from 1Password
+Weather를 열어 1Password에서 키를 읽으세요
+
+A reference looks like op://vault/item/field (1Password’s Copy Secret Reference gives one).
+참조 형식은 op://vault/item/field입니다. 1Password에서 ‘비밀 참조 복사’로 가져올 수 있습니다.
+
+Now: {}, in 1Password.
+현재: {}, 1Password에 보관.
+
+Use a key already in 1Password
+1Password에 있는 키 사용
+
+Its secret reference, as 1Password’s Copy Secret Reference gives it. 1Password asks whether to allow Weather.
+1Password의 ‘비밀 참조 복사’로 얻은 참조를 입력하세요. 1Password가 Weather를 허용할지 묻습니다.
+
+Weather couldn’t find out which password manager is chosen. It tries again in a minute.
+Weather에서 선택된 암호 관리자를 확인하지 못했습니다. 1분 후에 다시 시도합니다.
+
+That secret wasn’t found in 1Password. Check the reference in File ▸ Data Provider…
+1Password에서 해당 비밀 값을 찾지 못했습니다. 파일 ▸ 데이터 제공자…에서 참조를 확인하세요
+
+Commands
+명령
+
+Add Command…
+명령 추가…
+
+Keys:
+키:
+
+Program:
+프로그램:
+
+Olo couldn’t read command shortcuts. Check that the desktop is up to date.
+Olo가 명령 단축키를 읽지 못했습니다. 데스크톱이 최신 버전인지 확인하세요.
+
+Olo couldn’t save the change. Check the program and its arguments.
+Olo가 변경 사항을 저장하지 못했습니다. 프로그램과 인수를 확인하세요.
+
+The commands changed. Cancel and open the shortcut again.
+명령이 변경되었습니다. 취소한 뒤 단축키를 다시 여세요.
+
+Olo can’t run this program. Check the name and permissions.
+Olo가 이 프로그램을 실행할 수 없습니다. 이름과 권한을 확인하세요.
+
+Enter a program and its arguments. Put quotes around names with spaces.
+프로그램과 인수를 입력하세요. 공백이 있는 이름은 따옴표로 묶으세요.
+
+Olo keeps these keys for typing or desktop shortcuts. Choose other keys.
+Olo가 이 키를 문자 입력이나 데스크톱 단축키에 사용합니다. 다른 키를 선택하세요.
+
+“{}” already uses these keys. Choose other keys.
+“{}”에서 이 키를 이미 사용합니다. 다른 키를 선택하세요.
+
+These keys will run this command instead of “{}”.
+이 키를 누르면 “{}” 대신 이 명령을 실행합니다.
+
+Command shortcuts work in every keyboard profile.
+명령 단축키는 모든 키보드 프로필에서 작동합니다.
+
+Replace Shortcut
+단축키 바꾸기

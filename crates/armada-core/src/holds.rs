@@ -42,6 +42,10 @@ pub fn serve_hold(engine: &ArmadaEngine, said: &str, conn: UnixStream, principal
     // are every tree's, and a person sees whose each holder is. An agent is told those of its
     // own tree by their handles, as `oa slot list` tells it.)
     let (tree, who) = match engine.who(&caller) {
+        Ok(Who::Agent(agent)) if engine.db.account_blocked(&agent) => {
+            say(HoldSaid::Refused { why: "Account Pool has paused new commands for this agent.".into() });
+            return;
+        }
         Ok(Who::Agent(agent)) => (Some(agent.manifest.tree_id.clone()), format!("{}/{}", agent.manifest.tree_id, agent.manifest.handle)),
         Ok(Who::Person) => (None, format!("@{}", std::env::var("USER").unwrap_or_else(|_| "person".into()))),
         Err((_, why)) => {

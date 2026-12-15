@@ -46,6 +46,7 @@ fn only_the_person_can_return_to_the_terminal_and_replacement_waits() {
     project(&eng, "site");
     let host = UnixListener::bind(socket).unwrap();
     let (capture, captured) = mpsc::channel();
+    let (reports, reported) = mpsc::channel();
     let stage = root.join("managed");
     std::thread::spawn(move || {
         let mut watches = Vec::new();
@@ -53,7 +54,10 @@ fn only_the_person_can_return_to_the_terminal_and_replacement_waits() {
             let mut line = String::new();
             if BufReader::new(&stream).read_line(&mut line).is_err() { continue }
             let request: Value = serde_json::from_str(&line).unwrap();
-            if request["do"] == "login" {
+            if request["do"] == "native_roster" {
+                reports.send(request["provider"].as_str().unwrap().to_owned()).unwrap();
+                writeln!(stream, "{}", json!({"managed":"ok","generation":2,"active":null,"accounts":[]})).unwrap();
+            } else if request["do"] == "login" {
                 let operation = request["operation"].as_str().unwrap();
                 let path = stage.join(request["provider"].as_str().unwrap()).join(format!(".login-{operation}"));
                 assert!(!path.exists());
@@ -128,9 +132,17 @@ printf 'finished\n'
         open.user.auth_level = AuthLevel::ClaimedHandle { handle: "ana".into(), email: String::new() };
         refused(connect(&eng, &open, Principal::Operator, true, None));
         open.user = user.clone();
+        let choice = eng.choose_account(cli).unwrap();
+        refused(connect(&eng, &open, Principal::Operator, true, None));
+        drop(choice);
         let mut app = connect(&eng, &open, Principal::Operator, true, None);
         let key = expect(&mut app, Kind::Key);
         assert!(expect(&mut app, Kind::Output).starts_with(b"fictional-display"));
+        assert_eq!(reported.try_recv().as_deref(), Ok(cli.as_str()), "staging without verifying ownership");
+        refused(connect(&eng, &open, Principal::Operator, true, None));
+        assert!(eng.choose_account(cli).is_none(), "a switch overtook sign-in");
+        let other = if cli == CliKind::Claude { CliKind::Codex } else { CliKind::Claude };
+        assert!(eng.choose_account(other).is_some());
         assert!(eng.replace_after_login(true).is_none());
         let (wake, woken) = mpsc::channel();
         for reading in 0..2 {
@@ -183,7 +195,10 @@ printf 'finished\n'
             assert_eq!(captured.recv_timeout(HANG_GUARD).unwrap(), 0);
         }
         assert_eq!(woken.recv_timeout(HANG_GUARD).unwrap(), 1);
+        assert!(eng.choose_account(cli).is_some(), "sign-in stranded a switch");
         assert!(woken.try_recv().is_err());
+        assert_eq!(reported.try_recv().as_deref(), Ok(cli.as_str()), "quota resumed before reopening the roster");
+        assert!(reported.try_recv().is_err());
         until("deferred replacement went ahead", HANG_GUARD.as_secs(), &|| eng.replace_after_login(false).is_some());
         refused(connect(&eng, &open, Principal::Operator, true, Some(&key)));
     }
@@ -206,4 +221,77 @@ printf 'finished\n'
             if ty.is_file() { safe(&std::fs::read(entry.path()).unwrap()); }
         }
     }
+}
+
+#[test]
+#[ignore = "live: a private worker reopens an active roster after sign-in"]
+fn a_changed_roster_after_login_blocks_an_active_worker() {
+    let Some(root) = isolated_pool("login_tests::a_changed_roster_after_login_blocks_an_active_worker", &["generation", "sign_in", "missing"]) else { return };
+    let cli = CliKind::Codex;
+    let (eng, _, _) = managed_engine(&root, cli);
+    eng.ownership.fixture.set(()).unwrap();
+    let agent = eng.db.upsert_agent(&AgentManifest::minimal("t", "kim", cli, root.to_string_lossy())).unwrap();
+    let stop = crate::pool::managed::Cancel::new().unwrap();
+    drop(eng.reserve_account(&agent, &stop).unwrap());
+    eng.before_restart(&agent).unwrap();
+    let mut reopened = eng.pool.roster(cli).unwrap();
+    let owner = match std::env::var("OLO_TEST_POOL_HOST").unwrap().as_str() {
+        "generation" => { reopened.generation += 1; Some(reopened) }
+        "sign_in" => { reopened.accounts[0].sign_in += 1; Some(reopened) }
+        _ => None,
+    };
+    eng.login_finished(cli, owner);
+    assert!(eng.before_restart(&agent).is_err(), "a stale generation allowed a restart");
+    assert!(eng.reserve_account(&agent, &stop).is_err());
+}
+
+#[test]
+#[ignore = "live: a private reset and subtree deadline while the person is signing in"]
+fn signing_in_defers_recovery_but_keeps_the_original_child_deadline() {
+    use crate::db::{handoff::{Change, Run}, quota::{Account, Action, Clock, Period, Sample, Source}};
+    let Some(root) = isolated_pool("login_tests::signing_in_defers_recovery_but_keeps_the_original_child_deadline", &["private"]) else { return };
+    let cli = CliKind::Codex;
+    let (eng, _, _) = managed_engine(&root, cli);
+    eng.ownership.fixture.set(()).unwrap();
+    eng.hold_clock();
+    let db = &eng.db;
+    let lead = db.upsert_agent(&AgentManifest::minimal("t", "lead", cli, root.to_string_lossy())).unwrap();
+    let mut child = AgentManifest::minimal("t", "api", CliKind::Claude, root.to_string_lossy());
+    child.parent_handle = Some("lead".into());
+    db.upsert_agent(&child).unwrap();
+    let owner = Account { program: cli, id: "000000000000000a", generation: 4, sign_in: 2 };
+    let run = Run { agent: lead.agent_id.clone(), tree: "t".into(), session: "old".into(), spawn: 7, cwd: lead.manifest.cwd.clone() };
+    let now = eng.clock_ms();
+    let mut change = Change::begin(db, owner, vec![run.clone()], vec![], now, Action::Stop).unwrap();
+    assert!(change.claim_stop(db, &run, now).unwrap());
+    change.exited(db, &run).unwrap();
+    change.synced(db, &run, Some("saved.txt".into())).unwrap();
+    let reading = |remaining| {
+        let now = eng.clock_ms();
+        let clock = Clock { now, since: now-60_000 };
+        owner.observe(db, clock, &["account"], vec![Sample {
+            period: Period::Week, remaining, source: Source::Native, observed: now,
+            bucket: "account".into(), spawn: 0, reset: None,
+        }], false).unwrap();
+        clock
+    };
+    change.choose(db, &eng.pool.roster(cli).unwrap().accounts, &["account".into()], reading(0.)).unwrap();
+    change.drain_children(db, now, |_,_| None).unwrap();
+    let deadline = now + 600_000;
+    assert_eq!(change.stop_due(), Some(deadline));
+    let stop = crate::pool::managed::Cancel::new().unwrap();
+    assert!(eng.reserve_account(&lead, &stop).is_err());
+    let saved = || Change::resume_saved(db, cli).unwrap().unwrap();
+    eng.with_busy_login(cli, person("ana").user.unwrap(), |_| {
+        eng.turn_clock(599_999);
+        reading(80.);
+        eng.account_roster_changed();
+        assert!(eng.before_restart(&lead).is_err());
+        assert_eq!(saved().stop_due(), Some(deadline));
+        eng.turn_clock(1);
+        eng.account_roster_changed();
+        until("original subtree deadline", 10, &|| saved().stop_due().is_none());
+        assert!(!saved().installed());
+    });
+    until("recovered quota on the same account", 10, &|| saved().installed());
 }

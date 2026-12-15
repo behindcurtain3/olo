@@ -230,3 +230,209 @@ fn stop_wakes_a_managed_start() {
     assert!(alive);
     assert_eq!(result.unwrap(), State::Cancelled);
 }
+
+#[test]
+#[ignore = "live: private ownership peer with a stale plan and a lost finish reply"]
+fn mode_changes_verify_each_project_and_reopen_the_committed_generation() {
+    use super::super::account_mode::{Mode, Problem};
+    use crate::pool::managed::Cancel;
+    let Some(root) = isolated_pool("account_holds::mode_changes_verify_each_project_and_reopen_the_committed_generation", &["private", "ack", "codex", "legacy"]) else { return };
+    let (state, home, run) = (root.join("state"), root.join("home"), root.join("run"));
+    std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700).create(&run).unwrap();
+    let socket = root.join("pool.sock");
+    let temp = crate::temp::AccountTemp::find(&home, &state, None);
+    let eng = ArmadaEngine::open_with(state, root.join("daemon.sock"), home.clone(), "sam".into(), run.clone(), run.join("olo-armada"), temp, crate::pool::PoolAt::Named(socket.clone())).unwrap();
+    eng.ownership.fixture.set(()).unwrap();
+    let case = std::env::var("OLO_TEST_POOL_HOST").unwrap();
+    let cli = if case == "codex" { CliKind::Codex } else { CliKind::Claude };
+    eng.agy_auth.override_cli(cli, write_fake_script(&root, "claude", "#!/bin/sh\nexit 1\n"));
+    for tree in ["site", "studio"] {
+        project(&eng, tree);
+        let mut agent = AgentManifest::minimal(tree, "api", cli, root.to_string_lossy());
+        agent.provider_account = Some(format!("old-{tree}"));
+        eng.db.upsert_agent(&agent).unwrap();
+    }
+    let listener = UnixListener::bind(socket).unwrap();
+    let (steps, received) = std::sync::mpsc::channel();
+    let path = root.join("pool.accounts");
+    std::thread::spawn(move || {
+        let mut pending = Value::Null;
+        let mut generation = 0;
+        let mut mode = "token_pool";
+        let mut watches = Vec::new();
+        for mut peer in listener.incoming().flatten() {
+            let mut line = String::new();
+            if std::io::BufReader::new(&peer).read_line(&mut line).unwrap() == 0 { continue }
+            let req: Value = serde_json::from_str(&line).unwrap();
+            match req["do"].as_str().unwrap() {
+                "watch" => { watches.push(peer); continue }
+                "view" => {
+                    if generation == 0 {
+                        writeln!(peer, "{}", json!({"version":3,"account_pool_revision":1})).unwrap();
+                        continue;
+                    }
+                    let hold = if pending.is_null() { "managed" } else { "unfinished" };
+                    writeln!(peer, "{}", json!({"version":3,"account_pool_revision":1,"account_pool":{"revision":1,"held":{(cli.as_str()):hold}}})).unwrap();
+                    continue;
+                }
+                "client" => { writeln!(peer, "{}", json!({"ok":true})).unwrap(); continue }
+                "ownership" => {}
+                _ => continue,
+            }
+            let step = req["step"].as_str().unwrap();
+            if step != "inspect" {
+                steps.send((step.to_string(), req["operation"].clone())).unwrap();
+                match step {
+                    "begin" => {
+                        std::fs::write(&path,b"private").unwrap();
+                        generation = 1;
+                        pending = req["operation"].clone();
+                        continue;
+                    }
+                    "drain" => assert_eq!(req["operation"], pending),
+                    "finish" => {
+                        assert_eq!(req["operation"], pending);
+                        mode = "account_pool";
+                        pending = Value::Null;
+                        continue; // The store committed. Lose only the reply.
+                    }
+                    _ => panic!("unexpected step"),
+                }
+            }
+            writeln!(peer, "{}", json!({"managed":"ok","provider":cli.as_str(),"revision":1,"mode":mode,
+                "target":(!pending.is_null()).then_some("account_pool"),"generation":generation,"pending":pending,
+                "proxy_ready":false,"busy":false})).unwrap();
+        }
+    });
+    let toggle = |cli| ask(&eng, &CallerContext::operator(), Request::ProviderSetPoolEnabled { cli, enabled: true }).ok;
+    assert!(toggle(cli));
+    let preview = || eng.mode_plan(cli, Mode::AccountPool, 1).unwrap();
+    let stop = Cancel::new().unwrap();
+    let apply = |plan: &super::super::account_mode::Plan, consent| eng.apply_mode(plan, consent, &stop, &|| Ok(vec![]));
+    let pins = preview();
+    assert_eq!(pins.affected.len(), 2);
+    assert!(apply(&pins, true).is_err());
+    eng.clear_mode_pin(&pins, "site", "api").unwrap();
+    assert_eq!(eng.db.get_agent("studio", "api").unwrap().manifest.provider_account.as_deref(), Some("old-studio"));
+    assert!(eng.clear_mode_pin(&pins, "site", "api").is_err());
+    eng.clear_mode_pin(&preview(), "studio", "api").unwrap();
+    let ready = preview();
+    assert!(apply(&ready, false).is_err());
+    let change = |enabled| eng.db.update_agent("site","api", |a| a.manifest.policy.allow_token_pool = enabled).unwrap();
+    change(false);
+    assert!(apply(&ready, true).is_err());
+    assert!(preview().affected.iter().any(|a| a.problems.contains(&Problem::OptOut)));
+    change(true);
+    eng.db.update_agent("site","api", |a| { a.manifest.env.insert("ANTHROPIC_API_KEY".into(),"fictional".into()); }).unwrap();
+    assert!(apply(&preview(), true).is_err());
+    eng.db.update_agent("site","api", |a| a.manifest.env.clear()).unwrap();
+    eng.with_busy_login(cli, person("ana").user.unwrap(), |_| assert!(apply(&preview(), true).is_err()));
+    let plan = preview();
+    assert!(eng.apply_mode(&plan, true, &stop, &|| {
+        change(false);
+        Ok(vec![])
+    }).is_err());
+    change(true);
+    assert!(received.try_recv().is_err());
+    // Start the stand-in on the test thread. It owns the child until
+    // the verified stop below, including every simulated clock tick.
+    eng.hold_clock();
+    *eng.agent_init.lock().unwrap() = Some(write_fake_script(&root, "init", "#!/bin/sh\nwhile test \"$1\" != --; do shift; done\nshift\nexec \"$@\"\n"));
+    eng.agy_auth.override_cli(cli, write_fake_script(&root, "claude", "#!/bin/sh\nexec /bin/cat\n"));
+    if cli == CliKind::Codex { fake_codex(&eng, &root, "yes", false); }
+    let manifest = eng.db.get_agent("site", "api").unwrap().manifest;
+    let launched = ask(&eng, &CallerContext::operator(), Request::AgentUpsert { manifest, start_now: true });
+    assert!(launched.ok, "{:?}", launched.error);
+    let pty = eng.ptys.get("site","api").unwrap();
+    let id = olo_armada_proto::new_id();
+    let path = if cli == CliKind::Codex {
+        home.join(".codex/sessions").join(format!("rollout-{id}.jsonl"))
+    } else {
+        home.join(".claude/projects").join(crate::harness::claude_project_key(root.to_str().unwrap())).join(format!("{id}.jsonl"))
+    };
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let line = if cli == CliKind::Codex {
+        json!({"type":"session_meta","payload":{"id":id,"cwd":root}})
+    } else {
+        json!({"type":"user","sessionId":id,"cwd":root,"message":{"role":"user","content":"Paint the gate."}})
+    };
+    std::fs::write(&path, format!("{line}\n")).unwrap();
+    eng.db.update_agent("site","api", |a| {
+        a.lineage.conversation_id = Some(id.clone());
+        a.lineage.transcript_path = Some(path.to_string_lossy().into_owned());
+        a.lineage.fresh_unconfirmed = false;
+    }).unwrap();
+    if case == "legacy" {
+        let old = olo_armada_proto::new_id();
+        let mut line = line.clone();
+        line["sessionId"] = json!(old);
+        std::fs::write(path.with_file_name(format!("{old}.jsonl")), format!("{line}\n")).unwrap();
+        eng.db.update_agent("studio", "api", |a| a.manifest.conversation_id = Some(old)).unwrap();
+    }
+    let plan = preview();
+    assert_eq!(apply(&plan,true), Err(crate::pool::managed::State::Waiting));
+    assert!(eng.admit_program(cli).is_err());
+    assert!(received.try_recv().is_err());
+    assert!(!toggle(cli));
+    assert!(toggle(if cli == CliKind::Claude { CliKind::Codex } else { CliKind::Claude }));
+    if case == "private" {
+        assert!(eng.choose_account(cli).is_none(), "an outstanding handoff must prevent automatic selection");
+    }
+    if case == "ack" || case == "codex" {
+        let notice = eng.db.list_inbox("site","api", false).unwrap().into_iter().find(|i| i.id.starts_with("account-mode-")).unwrap();
+        let principal = eng.endpoints.get("site","api").unwrap().principal();
+        if notice.delivered_at.is_none() {
+            eng.db.take_kept("site","api", olo_armada_proto::DeliveryRoad::Typed, |_| true).unwrap();
+            eng.account_ack("site","api",&principal);
+            assert_eq!(apply(&plan,true), Err(crate::pool::managed::State::Waiting));
+        }
+        eng.db.confirm_given(std::slice::from_ref(&notice.id)).unwrap();
+        eng.account_ack("site","api",&principal);
+        if cli == CliKind::Codex {
+            assert_eq!(apply(&plan,true), Err(crate::pool::managed::State::Waiting));
+            let request = format!("[Olo Agent Armada; id {}]\n{}", notice.id, notice.body);
+            let answer = "Handoff\nWork so far: I painted the gate.\nNext steps: Check the latch.";
+            let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+            writeln!(file, "{}", json!({"type":"response_item","payload":{"type":"message",
+                "role":"user","content":[{"type":"input_text","text":"Paint the gate."}]}})).unwrap();
+            for payload in [
+                json!({"type":"task_started","turn_id":"one"}),
+                json!({"type":"item_completed","turn_id":"one","thread_id":id,
+                    "item":{"type":"UserMessage","content":[{"type":"text","text":request}]}}),
+                json!({"type":"item_completed","turn_id":"one","thread_id":id,
+                    "item":{"type":"AgentMessage","id":"msg-one","content":[{"type":"Text","text":answer}]}}),
+                json!({"type":"task_complete","turn_id":"one","last_agent_message":answer}),
+            ] { writeln!(file, "{}", json!({"type":"event_msg","payload":payload})).unwrap(); }
+        }
+    } else {
+        eng.turn_clock(119_999);
+        assert!(eng.mode_stop_offer(&plan).unwrap().is_none());
+        eng.turn_clock(1);
+        let offer = eng.mode_stop_offer(&plan).unwrap().unwrap();
+        assert!(pty.is_alive());
+        assert_eq!(offer.missing.len(), 1);
+        eng.confirm_mode_stop(&plan,&offer).unwrap();
+        assert!(eng.confirm_mode_stop(&plan,&offer).is_err());
+    }
+    // The first begin changed the owner and lost its reply. The next
+    // preview must name that exact operation and reuse the handover.
+    assert_eq!(apply(&preview(),true), Err(crate::pool::managed::State::Retry), "only the begin reply was lost");
+    assert!(!pty.is_alive());
+    assert!(eng.admit_program(cli).is_err());
+    apply(&preview(),true).unwrap();
+    let inbox = eng.db.list_inbox("site","api", false).unwrap();
+    assert_eq!(inbox.iter().filter(|i| i.kind == olo_armada_proto::InboxKind::HarnessHandover).count(), 1);
+    assert_eq!(inbox.iter().filter(|i| i.id.starts_with("account-mode-")).count(), 1);
+    let sent: Vec<_> = received.try_iter().collect();
+    assert_eq!(sent.iter().map(|(s,_)|s.as_str()).collect::<Vec<_>>(), ["begin","drain","finish"]);
+    assert!(sent.iter().all(|(_,id)| *id == sent[0].1));
+    assert!(eng.managed_launch(cli));
+    assert!(eng.choose_account(cli).is_some());
+    assert!(!toggle(cli));
+    let studio = eng.db.get_agent("studio","api").unwrap();
+    assert!(studio.lineage.conversation_id.is_none() && studio.manifest.conversation_id.is_none());
+    if case == "legacy" { assert!(studio.lineage.left.last().unwrap().plain_copy.is_some()); }
+    let back = eng.mode_plan(cli, Mode::TokenPool, 1).unwrap();
+    assert!(apply(&back,true).is_err());
+    assert!(received.try_recv().is_err());
+}

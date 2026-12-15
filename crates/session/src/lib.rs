@@ -807,6 +807,10 @@ impl Session {
             fds.push(proxied.as_raw_fd());
         }
         let mut env = vec![("OLO_WAYLAND_FD", fds[0].to_string()), ("OLO_IPC_FD", fds[1].to_string())];
+        if self.greeter {
+            // (The login screen: app_server reads and starts no command shortcuts.)
+            env.push(("OLO_GREETER", "1".into()));
+        }
         if std::mem::take(&mut self.rescue_next) {
             // (olo_protocol::rescue::START_ENV.)
             env.push(("OLO_RESCUE", "1".into()));

@@ -240,7 +240,7 @@ pub enum ActivityMsg {
     /// Saving ended: why it stopped short, if it did, and whether the person stopped it.
     SavingEnded(Option<String>, bool),
     /// The host's answer to an archive or a removal, and what to say of it.
-    Done(Result<(), String>, String),
+    Done(u64, Result<(), String>, String),
     /// The preview split divider was dragged or double-clicked.
     SplitMoved,
     /// An async preview load finished or a picture preview was clicked.
@@ -670,6 +670,8 @@ impl ArmadaApp {
         if self.activity.tree_id == self.active_tree && self.activity.host == host {
             return;
         }
+        self.activity.asking = false;
+        self.activity.again = false;
         self.activity.tree_id = self.active_tree.clone();
         self.activity.host = host;
         self.activity.items.clear();
@@ -821,9 +823,11 @@ impl ArmadaApp {
 
     fn activity_listed(&mut self, conn: Weak<ArmadaConn>, asked: Asked, page: Result<ActivityPage, String>, cx: &mut Cx<Self>) {
         let Asked { tree, filter, sort, past } = asked;
+        if !self.still_connected_by(&conn) {
+            return;
+        }
         self.activity.asking = false;
-        let current = self.conn.as_ref().is_some_and(|c| Weak::ptr_eq(&Arc::downgrade(c), &conn));
-        if current && self.activity.tree_id.as_deref() == Some(tree.as_str()) && self.activity.filter == filter && self.activity_order() == sort {
+        if self.activity.tree_id.as_deref() == Some(tree.as_str()) && self.activity.filter == filter && self.activity_order() == sort {
             match page {
                 Ok(page) => self.activity_took(page, past, cx),
                 // (Said where the list is; the last list stays.)
@@ -988,13 +992,14 @@ impl ArmadaApp {
     /// The person's marks put on events `seqs` on a worker; said, where `said`.
     pub(crate) fn activity_mark(&mut self, seqs: Vec<u64>, seen: Option<bool>, archived: Option<bool>, said: Option<String>, cx: &mut Cx<Self>) {
         let (Some(conn), Some(tree)) = (self.conn.clone(), self.activity.tree_id.clone()) else { return };
+        let project = self.project_generation;
         cx.work(
             move || match conn.call(Request::ActivityMark { tree_id: tree, seqs, seen, archived }) {
                 Ok(ResponseData::Ok) => Ok(()),
                 Ok(_) => Err(olo_kit::tr!("The host’s answer wasn’t understood.").to_owned()),
                 Err(e) => Err(olo_kit_base::words::of_said(&e).to_string()),
             },
-            move |answer| Msg::Activity(ActivityMsg::Done(answer, said.unwrap_or_default())),
+            move |answer| Msg::Activity(ActivityMsg::Done(project, answer, said.unwrap_or_default())),
         );
     }
 
@@ -1276,12 +1281,13 @@ impl ArmadaApp {
                 let (Some(ids), Some(conn)) = (self.activity.confirm.take(), self.conn.clone()) else { return };
                 let said = olo_kit::words::count(ids.len() as u64, "1 file removed from the host.", "{n} files removed from the host.");
                 let tree_id = self.activity.tree_id.clone().unwrap_or_default();
+                let project = self.project_generation;
                 cx.work(
                     move || match conn.call(Request::DeliveryRemove { tree_id, item_ids: ids }) {
                         Ok(_) => Ok(()),
                         Err(e) => Err(olo_kit_base::words::of_said(&e).to_string()),
                     },
-                    move |answer| Msg::Activity(ActivityMsg::Done(answer, said)),
+                    move |answer| Msg::Activity(ActivityMsg::Done(project, answer, said)),
                 );
                 cx.invalidate();
             }
@@ -1314,12 +1320,13 @@ impl ArmadaApp {
                     say(self, olo_kit::tr!("Saved in {}.", folder.display()), false, cx);
                 }
             }
-            ActivityMsg::Done(Ok(()), said) => {
+            ActivityMsg::Done(project, ..) if project != self.project_generation => {}
+            ActivityMsg::Done(_, Ok(()), said) => {
                 if !said.is_empty() {
                     say(self, said, false, cx);
                 }
             }
-            ActivityMsg::Done(Err(why), _) => say(self, why, true, cx),
+            ActivityMsg::Done(_, Err(why), _) => say(self, why, true, cx),
             ActivityMsg::SplitMoved => cx.invalidate(),
             ActivityMsg::Preview(pmsg) => self.activity_preview_message(pmsg, cx),
         }

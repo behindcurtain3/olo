@@ -37,6 +37,9 @@ pub enum TouchId {
     SealedToAMac,
 }
 
+/// What hid-asus calls an ASUS laptop's own keyboard, in its name.
+pub const ASUS_LAPTOP: &str = "N-KEY Device";
+
 pub const KNOWN: &[Model] = &[Model {
     name: "Magic Keyboard with Touch ID and Numeric Keypad",
     maker: "Apple",

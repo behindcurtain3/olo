@@ -1,8 +1,9 @@
 //! Touchpad swipes on a headless app_server, made as agents make them
 //! (`SyntheticEvent::SwipeBegin`, `SwipeMove`, `SwipeEnd` and `Swipe`):
 //! a workspace follows the fingers and settles on the nearer one, three
-//! fingers up and down open and close the Overview, a flick goes as far
-//! as a long swipe, natural swiping off turns the workspaces round,
+//! fingers up and down open and close the Overview and, the other way
+//! round, the app Overview, a flick goes as far as a long swipe, natural
+//! swiping off turns the workspaces round,
 //! the window under the pointer gets every swipe app_server doesn't use,
 //! as Preferences ▸ Touchpad & Mouse sets it, and a swipe gives way to a
 //! click or a finger on the touch screen.
@@ -56,8 +57,14 @@ impl Server {
     }
 
     fn overview_shown(&self) -> bool {
+        self.overview().0
+    }
+
+    /// Whether an overview is out, and the app it's of if it's the app
+    /// Overview.
+    fn overview(&self) -> (bool, Option<String>) {
         let Reply::Overview { overview } = self.request(&Request::Overview { show: None, app: None }) else { panic!("no overview") };
-        overview.shown
+        (overview.shown, overview.app)
     }
 
     fn scale(&self) -> f64 {
@@ -441,6 +448,60 @@ fn three_fingers_up_open_the_overview_and_down_close_it() {
     assert!(server.overview_shown());
     server.swipe(vec![S::SwipeEnd { cancelled: true, ms: None }]);
     assert!(!server.overview_shown(), "a swipe called off left the Overview out");
+}
+
+/// With no overview out, three fingers down bring out the focused app's
+/// windows (the app Overview, ⌃↓) as they go, and up put them away; down
+/// again with them out does nothing, and neither does down with no app
+/// to show. The Overview still comes out with fingers up and goes with
+/// them down. A swipe down left to the window, the full Overview opened
+/// in its place, an app Overview that stayed out from a short swipe or
+/// that up left out would fail here.
+#[test]
+fn three_fingers_down_bring_out_the_apps_windows_and_up_put_them_away() {
+    let server = Server::start();
+    server.swipe(vec![S::Swipe { fingers: 3, dx: 0.0, dy: 300.0 }]);
+    assert_eq!(server.overview(), (false, None), "three fingers down with no app brought out an overview");
+
+    let mut app = App::open(&server, "olo.test.swipe");
+    let id = server.id("olo.test.swipe");
+    let c = server.content(id);
+    server.ask(Request::Synthetic { events: vec![S::MoveOn { window: id, x: f64::from(c.width) / 2.0, y: f64::from(c.height) / 2.0 }] });
+    let swipe = Some("olo.test.swipe".to_owned());
+    let short = TRAVEL / 8.0;
+    server.swipe(vec![S::SwipeBegin { fingers: 3 }, S::SwipeMove { dx: 0.0, dy: 60.0, ms: None }]);
+    assert_eq!(server.overview(), (true, swipe.clone()), "the app Overview comes out with the fingers");
+    server.swipe(vec![lift()]);
+    assert!(!server.overview_shown(), "a short swipe down leaves the app Overview away");
+
+    server.swipe(vec![S::Swipe { fingers: 3, dx: 0.0, dy: 300.0 }]);
+    assert_eq!(server.overview(), (true, swipe.clone()));
+    // (Down again with it out: nothing.)
+    server.swipe(vec![S::Swipe { fingers: 3, dx: 0.0, dy: 300.0 }]);
+    assert_eq!(server.overview(), (true, swipe.clone()));
+    server.swipe(quick(3, 0.0, -short, 100));
+    assert!(server.overview_shown(), "rested fingers closed the app Overview");
+    server.swipe(quick(3, 0.0, -short, 8));
+    assert!(!server.overview_shown(), "a flick up left the app Overview open");
+
+    server.swipe(quick(3, 0.0, -short, 100));
+    assert!(!server.overview_shown(), "the full Overview took over the app’s progress");
+    server.swipe(vec![S::Swipe { fingers: 3, dx: 0.0, dy: -300.0 }]);
+    assert_eq!(server.overview(), (true, None), "three fingers up bring out every window");
+    server.swipe(vec![S::Swipe { fingers: 3, dx: 0.0, dy: 300.0 }]);
+    assert!(!server.overview_shown());
+    server.swipe(quick(3, 0.0, short, 100));
+    assert!(!server.overview_shown(), "the app Overview took over the full Overview’s progress");
+    server.swipe(quick(3, 0.0, short, 8));
+    assert_eq!(server.overview(), (true, swipe), "a flick down left the app Overview closed");
+    server.swipe(vec![S::Swipe { fingers: 3, dx: 0.0, dy: -300.0 }]);
+    assert!(!server.overview_shown(), "three fingers up left the app Overview out");
+    assert!(app.swipes().is_empty(), "the window was sent a swipe app_server kept");
+
+    let _unnamed = App::open(&server, "");
+    server.ask(Request::Activate { id: server.id("") });
+    server.swipe(quick(3, 0.0, short, 8));
+    assert!(!server.overview_shown(), "a window without an app ID opened an overview");
 }
 
 /// Fingers still moving fast as they lift carry on, as a flick does on a

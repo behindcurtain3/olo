@@ -47,6 +47,14 @@ pub enum Error {
     DesktopAppUnavailable,
     #[error("the 1Password app dropped the connection. Make sure it is running and Settings > Developer > Integrate with other apps is on")]
     ConnectionDropped,
+    /// No account is signed in to the 1Password app on this computer
+    /// ([`resolve_here`]).
+    #[error("no account is signed in to the 1Password app on this computer")]
+    NoAccount,
+    /// No account signed in to the app has the reference's vault and
+    /// item ([`resolve_here`]).
+    #[error("{0}")]
+    NotFound(String),
     /// The app's session for this client ended (locked, or the
     /// authorisation lapsed); calls retry once on a fresh client.
     #[error("{0}")]
@@ -90,6 +98,40 @@ impl Error {
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// The secret `reference` points to, read through the 1Password app on
+/// this computer for the app named `integration`. 1Password shows that
+/// name when it asks the person whether to allow the app. The reference
+/// names no account, so each account signed in to the app
+/// ([`accounts::local`]) is looked in, in turn, for its vault and item,
+/// and the first that has both answers. Only a missing vault or item
+/// moves on to the next account: any other error (the app unreachable,
+/// the person declining, a limit reached) is the answer, so the person
+/// isn't asked again for another account. `OLO_1PASSWORD_SOCKET` names a
+/// stand-in app's socket (tests).
+pub fn resolve_here(reference: &str, integration: &str, version: &str) -> Result<String> {
+    let wanted = reference::validate(reference)?;
+    let accounts = accounts::local();
+    if accounts.is_empty() {
+        return Err(Error::NoAccount);
+    }
+    let socket = std::env::var("OLO_1PASSWORD_SOCKET").unwrap_or_else(|_| desktop::SOCKET.into());
+    for account in &accounts {
+        let client = Client::builder().desktop_app_integration(&account.uuid).integration_info(integration, version).desktop_socket(&socket).build()?;
+        if holds(&client, &wanted)? {
+            return client.secrets().resolve(reference);
+        }
+    }
+    Err(Error::NotFound(format!("no account signed in to 1Password has the vault “{}” with the item “{}”", wanted.vault, wanted.item)))
+}
+
+/// Whether `client`'s account has the vault and the item `r` names, each
+/// by its ID or its name.
+fn holds(client: &Client, r: &reference::SecretReference) -> Result<bool> {
+    let named = |id: &str, title: &str, key: &str| id == key || title.eq_ignore_ascii_case(key);
+    let Some(vault) = client.vaults().list(None)?.into_iter().find(|v| named(&v.id, &v.title, &r.vault)) else { return Ok(false) };
+    Ok(client.items().list(&vault.id, &[])?.iter().any(|i| named(&i.id, &i.title, &r.item)))
+}
 
 /// Describes the client to 1Password (the app shows the integration's name
 /// when it asks to allow it).

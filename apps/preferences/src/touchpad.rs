@@ -476,7 +476,7 @@ fn gestures(ui: &mut Ui, t: &TouchpadSettings) {
                 strings(ui, "accel", "Acceleration:", &ACCELS, &t.accel_profile, |s, v| tuned(s, |t| t.accel_profile = v));
             });
             // Swipes app_server keeps (its `swipe.rs`): workspaces on
-            // three fingers or four, the Overview on three. A personal
+            // three fingers or four, both overviews on three. A personal
             // choice: no profile sets it.
             ui.bbox("Swiping", |ui| {
                 let three = t.workspace_fingers();
@@ -485,6 +485,7 @@ fn gestures(ui: &mut Ui, t: &TouchpadSettings) {
                 ui.choose("three-finger-swipe", &swipes, &three, |f| f.label("Three fingers:").divider(DIVIDER).width(width), |s, v| tuned(s, |t| t.workspace_swipe = Some(v)));
                 ui.note(if three == 3 { "Four fingers sideways go back and forward." } else { "Four fingers sideways switch workspaces." });
                 ui.note("Three fingers up open the Overview, and down close it.");
+                ui.note("With no Overview open, three fingers down open the Overview of the application's windows, and up close it.");
                 // (libinput makes a drag of what the fingers dragging take
                 // would swipe: none of it reaches app_server or a window.)
                 match t.three_finger_drag {

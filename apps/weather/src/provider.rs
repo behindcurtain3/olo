@@ -30,6 +30,9 @@ pub enum Error {
     Locked,
     /// Passwords was not running when the widget asked for the key.
     PasswordsAbsent(String),
+    /// app_server didn't say which password manager is chosen, so no
+    /// reference was read (asked again in a minute).
+    Settings,
     /// The provider didn't take the key.
     Key(String),
     /// The provider's limit for now is reached; it said when to come
@@ -47,6 +50,7 @@ impl std::fmt::Display for Error {
         match self {
             Error::Locked => f.write_str(olo_kit::words::tr("Unlock Passwords to update the forecast")),
             Error::NoKey => f.write_str("There’s no API key yet."),
+            Error::Settings => f.write_str(olo_kit::words::tr("Weather couldn’t find out which password manager is chosen. It tries again in a minute.")),
             Error::PasswordsAbsent(m) | Error::Key(m) | Error::Limit(m, _) | Error::Unreachable(m) | Error::Answer(m) => f.write_str(m),
             Error::Stopped => f.write_str("Stopped."),
         }
@@ -108,7 +112,7 @@ pub fn agent() -> ureq::Agent {
 
 /// `stop` checked: Err(Stopped) once it's set.
 pub fn check(stop: &AtomicBool) -> Result<(), Error> {
-    if stop.load(Ordering::Relaxed) { Err(Error::Stopped) } else { Ok(()) }
+    if stop.load(Ordering::SeqCst) { Err(Error::Stopped) } else { Ok(()) }
 }
 
 /// What's kept of a fetch.

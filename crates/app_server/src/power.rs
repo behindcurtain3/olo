@@ -69,6 +69,8 @@ pub mod keys {
     /// MacBook's own), which sends it, doesn't suspend the computer):
     /// asleep, as logind would.
     pub const SLEEP: u32 = 142;
+    /// The emoji key (an ASUS ProArt PX13's F8): the emoji picker.
+    pub const EMOJI_PICKER: u32 = 585;
 }
 
 enum Job {
@@ -193,6 +195,10 @@ pub struct Power {
     keyboard_level: Option<f32>,
     /// The level before a toggle turned it off.
     keyboard_was: f32,
+    /// The keyboard light's levels as its hardware changes them by itself
+    /// (`Backlight::watch_hw_changed`: an ASUS laptop's light key, which
+    /// the kernel handles); taken by state set-up.
+    pub keyboard_changed: Option<calloop::channel::Channel<u32>>,
     /// Simulated volume and mute (not the session), for the indicator.
     volume: Option<(f32, bool)>,
     /// The volume after a key, from the worker (session only); taken by
@@ -238,12 +244,18 @@ impl Power {
         } else {
             (None, None)
         };
-        let (keyboard, keyboard_level) = if is_session {
+        let (keyboard, keyboard_level, keyboard_changed) = if is_session {
             let k = olo_system::backlight::keyboard();
+            // Armed before the level is read: a change between the two
+            // reaches the channel, and nothing is lost to the gap.
+            let changed = k.as_ref().and_then(|k| {
+                let (tx, rx) = calloop::channel::channel();
+                k.watch_hw_changed(move |raw| tx.send(raw).is_ok()).map(|()| rx)
+            });
             let level = k.as_ref().and_then(|k| k.level());
-            (k, level)
+            (k, level, changed)
         } else {
-            (None, Some(0.5))
+            (None, Some(0.5), None)
         };
         let (jobs, volume, volume_feedback, displays_found) = if is_session {
             let (tx, rx) = channel();
@@ -278,6 +290,7 @@ impl Power {
             keyboard,
             keyboard_level,
             keyboard_was: 0.5,
+            keyboard_changed,
             volume,
             volume_feedback,
             mic_muted: false,
@@ -927,9 +940,13 @@ impl<B: Backend> AnvilState<B> {
         let mut lock = false;
         let mut went_dark = false;
         let minutes = |m: u32| Duration::from_secs(m as u64 * 60);
-        // On the lock screen nobody is working: displays go off after a minute.
+        // On the lock screen nobody is working, so the displays go off a
+        // minute after the last input. While the screen saver draws over
+        // the lock screen, Power's own time applies instead: the saver locks
+        // after more than a minute idle, so the lock screen's minute would
+        // turn the displays off on the next tick, five seconds into the saver.
         let (display_off, sleep) = settings.idle_minutes(p.policy.on_battery);
-        let display_off = if self.lock.locked() { 1 } else { display_off };
+        let display_off = if self.lock.locked() && !self.saver.running() { 1 } else { display_off };
         let saver_dim = dims_at_rest && !awake && !p.dimmed && !p.display_asleep && !p.panel_off && idle >= Duration::from_secs(30);
         if saver_dim {
             p.dimmed_at_rest = true;
@@ -1371,6 +1388,7 @@ impl<B: Backend> AnvilState<B> {
             keys::MIC_MUTE => |s| s.volume_key(Job::ToggleMicMute),
             keys::RFKILL => |s| s.volume_key(Job::ToggleAirplane),
             keys::SWITCH_VIDEO_MODE => |s| s.spawn_program("olo-preferences", &["display"]),
+            keys::EMOJI_PICKER => |s| s.spawn_program("olo-emoji-picker", &["--toggle"]),
             keys::NOTIFICATION_CENTER => |s| s.spawn_program("olo-notifications", &["--history"]),
             keys::SCALE => |s| s.toggle_overview(),
             keys::SEARCH => |s| s.spawn_program("olo-palette", &["--toggle"]),
@@ -1396,7 +1414,10 @@ impl<B: Backend> AnvilState<B> {
             },
             _ => return false,
         };
-        if pressed {
+        // The keys that open a program open none over the lock screen
+        // (the others, brightness and volume, are as useful there).
+        let opens_a_program = matches!(key, keys::SWITCH_VIDEO_MODE | keys::EMOJI_PICKER | keys::NOTIFICATION_CENTER | keys::SCALE | keys::SEARCH);
+        if pressed && !(opens_a_program && self.lock.locked()) {
             action(self);
         }
         true
@@ -1466,12 +1487,47 @@ impl<B: Backend> AnvilState<B> {
         self.show_indicator(crate::osd::Indicator::Brightness(level));
     }
 
+    /// A keyboard-light key: a step of the light's own where it has few
+    /// (`backlight::step`), else a sixteenth.
     fn step_keyboard(&mut self, delta: f32) {
         if let Some(level) = self.power.keyboard_level {
-            let level = (((level + delta) / STEP).round() * STEP).clamp(0.0, 1.0);
+            let max = self.power.keyboard.as_ref().map_or(0, |k| k.max);
+            let level = olo_system::backlight::step(level, delta > 0.0, max, STEP);
             self.set_keyboard_backlight(level);
             self.show_indicator(crate::osd::Indicator::KeyboardBacklight(level));
         }
+    }
+
+    pub(crate) fn listen_to_keyboard_light(&mut self) {
+        if let Some(changed) = self.power.keyboard_changed.take() {
+            let _ = self.handle.insert_source(changed, |event, _, state| {
+                if let calloop::channel::Event::Msg(raw) = event {
+                    state.keyboard_changed_by_hardware(raw);
+                }
+            });
+        }
+    }
+
+    /// The keyboard's light changed by its hardware (`raw`, of its own
+    /// levels): kept as the level, so waking the displays doesn't put the
+    /// one before back, and shown as the light keys show theirs.
+    pub fn keyboard_changed_by_hardware(&mut self, raw: u32) {
+        let Some(k) = &self.power.keyboard else { return };
+        // (Without a level, the first read failed: this one is the first
+        // Olo knows.)
+        let before = self.power.keyboard_level;
+        // (Olo's own writes come back as the same raw level: nothing new.)
+        if before.is_some_and(|before| olo_system::backlight::to_raw(before, k.max) == raw) {
+            return;
+        }
+        let level = olo_system::backlight::to_level(raw, k.max);
+        info!(raw, "the keyboard's light changed by its hardware");
+        if let Some(before) = before.filter(|before| *before > 0.0) {
+            self.power.keyboard_was = before;
+        }
+        self.power.keyboard_level = Some(level);
+        self.show_indicator(crate::osd::Indicator::KeyboardBacklight(level));
+        self.power_changed();
     }
 
     pub fn set_keyboard_backlight(&mut self, level: f32) {
@@ -1548,6 +1604,112 @@ mod tests {
                 assert_eq!(state.power.display_asleep, blank);
                 assert_eq!(state.saver.running(), !blank);
             }
+        });
+    }
+
+    /// The saver keeps drawing after its password lock until Power's time
+    /// turns the displays off. Once someone is back on the lock screen, the
+    /// lock screen's minute applies.
+    #[cfg(feature = "udev")]
+    #[test]
+    fn the_saver_draws_over_its_lock_until_the_displays_turn_off() {
+        use crate::test_panels::{Rig, isolated};
+        isolated("power::tests::the_saver_draws_over_its_lock_until_the_displays_turn_off", || {
+            let mut rig = Rig::start();
+            let _locker = rig.locker();
+            let state = &mut rig.state;
+            let (server, _saver) = std::os::unix::net::UnixStream::pair().unwrap();
+            let peer = state.display_handle.insert_client(server, Arc::new(crate::state::ClientState::default())).unwrap();
+            state.saver.use_test_saver(peer.id());
+            state.settings.security.never_lock_by_itself = Some(false);
+            state.settings.power.display_off_minutes = 5;
+            state.settings.power.battery_display_off_minutes = None;
+            let saver = &mut state.settings.screen_saver;
+            saver.enabled = true;
+            saver.run_minutes = 2;
+            saver.lock = true;
+            saver.lock_minutes = 1;
+            state.power.last_activity = Instant::now() - Duration::from_secs(120);
+            state.power_tick();
+            assert!(state.lock.locked());
+            // The next tick, five seconds on.
+            state.power_tick();
+            assert!(state.saver.running(), "the saver ended a tick after it locked");
+            assert!(!state.power.display_asleep);
+            state.power.last_activity = Instant::now() - Duration::from_secs(300);
+            state.power_tick();
+            assert!(state.power.display_asleep);
+            assert!(!state.saver.running());
+            state.power_activity();
+            assert!(!state.power.display_asleep);
+            state.power.last_activity = Instant::now() - Duration::from_secs(61);
+            state.power_tick();
+            assert!(state.power.display_asleep, "the lock screen keeps its minute");
+        });
+    }
+
+    /// Lens and Flip draw a picture of the desktop taken as they start.
+    /// Kept over the lock screen, that picture would show the unlocked
+    /// desktop until the displays turn off. The saver is started again
+    /// without it before the lock screen's first frame, and a picture not
+    /// taken yet is called off. When the password lock comes as the saver
+    /// starts, no picture is taken at all.
+    #[cfg(feature = "udev")]
+    #[test]
+    fn a_saver_showing_the_desktop_starts_again_without_it_as_the_screen_locks() {
+        use crate::test_panels::{Rig, isolated_with_env};
+        use smithay::wayland::session_lock::SessionLockHandler;
+        let case = "power::tests::a_saver_showing_the_desktop_starts_again_without_it_as_the_screen_locks";
+        isolated_with_env(case, &[("WAYLAND_DISPLAY", "wayland-test")], || {
+            let mut rig = Rig::start();
+            let _locker = rig.locker();
+            let state = &mut rig.state;
+            state.saver.use_test_launches();
+            // The picture the last saver started was given, if any.
+            let picture = |state: &AnvilState<_>| {
+                let args = state.saver.test_launches().last().unwrap();
+                args.iter().position(|a| a == "--desktop").map(|at| std::path::PathBuf::from(&args[at + 1]))
+            };
+            let shots = |state: &AnvilState<_>| state.ipc.pending_screenshots.iter().filter(|s| s.withdrawn.is_some()).count();
+            state.settings.security.never_lock_by_itself = Some(false);
+            state.settings.power.display_off_minutes = 20;
+            state.settings.power.battery_display_off_minutes = None;
+            let saver = &mut state.settings.screen_saver;
+            saver.enabled = true;
+            saver.module = "Lens".into();
+            saver.run_minutes = 2;
+            saver.lock = true;
+            saver.lock_minutes = 1;
+            // The password lock as the saver starts.
+            state.power.last_activity = Instant::now() - Duration::from_secs(120);
+            state.power_tick();
+            assert!(state.lock.locked() && state.saver.running());
+            assert_eq!(picture(state), None);
+            assert_eq!(shots(state), 0);
+            SessionLockHandler::unlock(state);
+            state.stop_screen_saver();
+            // The lock three minutes after the saver: it starts with the
+            // picture, and Ctrl+⌘Q locks before a frame has taken it.
+            state.settings.screen_saver.lock_minutes = 5;
+            state.power.last_activity = Instant::now() - Duration::from_secs(120);
+            state.power_tick();
+            assert!(!state.lock.locked() && state.saver.running());
+            let taken = picture(state).expect("Lens started without a picture");
+            assert_eq!(shots(state), 1);
+            // (A picture an earlier frame saved goes too.)
+            std::fs::write(&taken, b"the desktop").unwrap();
+            let shown = state.lock.over.clone();
+            state.lock_screen();
+            assert!(state.lock.locked() && state.saver.running());
+            assert_ne!(state.lock.over, shown, "the saver with the picture still drew over the lock screen");
+            assert_eq!(state.saver.test_launches().len(), 3);
+            assert_eq!(picture(state), None);
+            assert_eq!(shots(state), 0);
+            assert!(!taken.exists());
+            // The saver without it draws on over the lock screen.
+            state.power.last_activity = Instant::now() - Duration::from_secs(150);
+            state.power_tick();
+            assert!(state.saver.running() && !state.power.display_asleep);
         });
     }
 
@@ -1800,6 +1962,44 @@ mod tests {
         crate::test_panels::isolated_with_env("power::tests::built_in_panels", &[("OLO_INTERNAL_OUTPUT", "DP-1")], check);
         #[cfg(not(feature = "udev"))]
         check();
+    }
+
+    #[cfg(feature = "udev")]
+    #[test]
+    fn wake_restores_the_keyboard_light_set_by_hardware_during_startup() {
+        crate::test_panels::isolated("power::tests::wake_restores_the_keyboard_light_set_by_hardware_during_startup", || {
+            let root = std::env::temp_dir();
+            let device = root.join("leds/asus::kbd_backlight");
+            std::fs::create_dir_all(&device).unwrap();
+            std::fs::write(device.join("max_brightness"), "3").unwrap();
+            let lights = Backlights::read_from(&root.join("leds"), &root);
+            let light = lights.internal().unwrap();
+
+            // The first read failed. The watch has a level waiting
+            // before app_server registers its receiver.
+            let mut rig = crate::test_panels::Rig::start();
+            let (tx, rx) = calloop::channel::channel();
+            let (jobs, writes) = channel();
+            rig.state.power.jobs = Some(jobs);
+            rig.state.power.keyboard = Some(light.clone());
+            rig.state.power.keyboard_level = light.level();
+            assert_eq!(rig.state.power_status().keyboard_backlight, None);
+            tx.send(2).unwrap();
+            rig.state.power.keyboard_changed = Some(rx);
+            rig.state.listen_to_keyboard_light();
+            rig.step();
+            assert_eq!(rig.state.power_status().keyboard_backlight, Some(olo_system::backlight::to_level(2, 3)));
+
+            rig.state.backend_data.woken.clear();
+            tx.send(2).unwrap();
+            rig.step();
+            assert!(rig.state.backend_data.woken.is_empty(), "a duplicate woke the display");
+            assert!(writes.try_recv().is_err(), "a report wrote back to the keyboard");
+
+            rig.state.power.display_asleep = true;
+            rig.state.power_activity();
+            assert!(matches!(writes.try_recv(), Ok(Job::KeyboardBacklight(2))));
+        });
     }
 
     #[cfg(feature = "udev")]

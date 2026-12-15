@@ -267,8 +267,8 @@ fn usage_must_cover_each_model_in_use_exactly_once() {
     };
     let studio = json!({"id":"studio","remaining_fraction":0.4821});
     let review = json!({"id":"review","remaining_fraction":0.049,"reset_time":"2031-01-01T00:00:00Z"});
-    assert!(read(json!([studio])).is_none());
-    assert!(read(json!([studio,review,review])).is_none());
+    assert_eq!(read(json!([studio])), Err(reader::UsageError::Missing));
+    assert_eq!(read(json!([studio,review,review])), Err(reader::UsageError::Missing));
     for bad in [
         json!({"name":"review","remaining_fraction":0.0}),
         json!({"id":"review","remaining_amount":0}),
@@ -277,7 +277,7 @@ fn usage_must_cover_each_model_in_use_exactly_once() {
         json!({"id":"review","remaining_fraction":0.0,"reset_time":"2020-01-01T00:00:00Z"}),
         json!({"id":"review","remaining_fraction":0.0,"reset_time":"tomorrow"}),
     ] {
-        assert!(read(json!([studio,bad])).is_none());
+        assert_eq!(read(json!([studio,bad])), Err(reader::UsageError::Missing));
     }
     let samples = read(json!([studio,review,{"id":"unused","remaining_fraction":0}])).unwrap();
     assert_eq!(samples.len(), 2);
@@ -286,5 +286,37 @@ fn usage_must_cover_each_model_in_use_exactly_once() {
     assert_eq!(sample.observed, NOW);
     assert!((sample.remaining - 4.9).abs() < 1e-10);
     assert_eq!(sample.reset, Some(1_924_992_000_000));
-    assert!(reader::usage(br#"{"quota":{"review":{"remaining_fraction":0}}}"#, &ids, NOW).is_none());
+    assert_eq!(reader::usage(br#"{"quota":{"review":{"remaining_fraction":0}}}"#, &ids, NOW), Err(reader::UsageError::Shape));
+}
+
+#[test]
+fn conflicting_sources_show_the_lowest_precise_reading() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path().join("state")).unwrap();
+    let run = run(CliKind::Codex);
+    let mut first = run.sample(Period::FiveHours, Source::Rollout, 0.96, NOW, Some(NOW + 120_000)).unwrap();
+    first.spawn = 1;
+    let mut later = run.sample(Period::FiveHours, Source::Rollout, 55., NOW + 1, None).unwrap();
+    later.spawn = 2;
+    let measure = |at, active: &[u64], batch| CODEX.measure(&db, clock(at), &["standard"], batch, false, Some(active)).unwrap();
+    assert_eq!(CODEX.display(&db, clock(NOW), None).unwrap(), Display::Unavailable);
+    assert!(!db.conn.lock().unwrap().table_exists(None, "account_quota_v1").unwrap());
+    let decision = measure(NOW + 1, &[1,2], vec![first.clone(), later.clone()]);
+    assert_eq!(decision.action, Action::Stop);
+    assert_eq!(decision.lowest.as_ref(), Some(&first));
+    assert!(decision.recheck);
+    assert!(matches!(CODEX.display(&db, clock(NOW + 1), Some(&["standard"])).unwrap(), Display::Conflict(values) if values.len() == 2));
+    assert!(!measure(NOW + 1, &[1,2], vec![]).recheck);
+    assert_eq!(decision.expires, Some(NOW + 60_001));
+    let old = measure(NOW + 60_001, &[1,2], vec![]);
+    assert_eq!(old.lowest, Some(later.clone()));
+    assert_eq!(old.resets, Some(NOW + 120_000));
+    assert_eq!(measure(NOW + 120_000, &[1,2], vec![]).resets, None);
+    assert_eq!(CODEX.display(&db, clock(NOW + 120_000), Some(&["standard"])).unwrap(), Display::Unavailable);
+    assert_eq!(CODEX.display(&db, clock(NOW + 120_000), None).unwrap(), Display::LastSession(later));
+    let other = Account { sign_in: 2, ..CODEX };
+    assert_eq!(other.display(&db, clock(NOW + 120_000), None).unwrap(), Display::Unavailable);
+    first.observed += 120_000;
+    first.reset = None;
+    assert_eq!(measure(first.observed, &[2], vec![first]).action, Action::None);
 }

@@ -68,7 +68,15 @@ fn folder(cli: CliKind, root: &Path) -> Result<HeldDir> {
         return Err(Override);
     }
     let mut dir = HeldDir::open(Path::new("/")).map_err(|_| Retry)?;
-    let mut path = root.to_owned();
+    // A configured home may have a symlinked ancestor. Resolve only
+    // the pool folder. Open every managed component without following
+    // links, including the program and the selected generation.
+    let mut path = match root.ancestors().nth(3) {
+        Some(parent) if root.parent().and_then(Path::parent) == Some(parent.join("managed").as_path()) => {
+            parent.canonicalize().map_err(|_| Retry)?.join(root.strip_prefix(parent).map_err(|_| Override)?)
+        }
+        _ => root.to_owned(),
+    };
     if cli == CliKind::Antigravity {
         path.push(".gemini/antigravity-cli");
     }
@@ -357,4 +365,24 @@ pub(crate) fn original(cli: CliKind, root: &Path) -> Option<String> {
     let record: Record = serde_json::from_slice(&bytes).ok()?;
     if record.version != 1 || record.program != cli.as_str() || record.pending.is_some() { return None; }
     record.original.command
+}
+
+// The writer is still held. A settings change between preparation and
+// dispatch must fail the launch even if the replacement looks usable.
+pub(crate) fn verify(cli: CliKind, root: &Path, program: &Path) -> Result<()> {
+    let dir = folder(cli, root)?;
+    let name = if cli == CliKind::Codex { "config.toml" } else { "settings.json" };
+    let (_, keys) = Document::parse(cli, read(&dir, name)?.as_deref())?;
+    let mut expected = keys.clone();
+    expected.install(cli, program)?;
+    if keys != expected {
+        return Err(SettingsChanged);
+    }
+    if let Some(receipt) = read(&dir, RECEIPT)? {
+        let record: Record = serde_json::from_slice(&receipt).map_err(|_| Conflict)?;
+        if record.version != 1 || record.program != cli.as_str() || record.pending.is_some() || record.applied != keys {
+            return Err(SettingsChanged);
+        }
+    }
+    Ok(())
 }

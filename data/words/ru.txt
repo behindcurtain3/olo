@@ -13510,6 +13510,9 @@ Phone Settings…
 Phone number:
 Номер телефона:
 
+Pi
+Pi
+
 Pi uses the endpoints its own settings name.
 Pi использует конечные точки, указанные в его собственных настройках.
 
@@ -27388,6 +27391,9 @@ Turn on the screen saver to use its password lock.
 Display timeout on battery: {}. Plugged in: {}.
 Отключение экрана от батареи: {}. От сети: {}.
 
+Display timeout: {}.
+Отключение экрана: {}.
+
 Checking for a presence sensor…
 Поиск датчика присутствия…
 
@@ -30937,6 +30943,9 @@ Four fingers sideways switch workspaces.
 Three fingers up open the Overview, and down close it.
 Смахивание тремя пальцами вверх открывает обзор, а вниз закрывает его.
 
+With no Overview open, three fingers down open the Overview of the application's windows, and up close it.
+Если обзор не открыт, смахивание тремя пальцами вниз открывает обзор окон приложения, а вверх закрывает его.
+
 Dragging with three fingers is on, so three-finger swipes do nothing.
 Перетаскивание тремя пальцами включено, поэтому смахивание тремя пальцами ничего не делает.
 
@@ -30951,3 +30960,291 @@ Workspaces and pages follow your fingers.
 
 Fingers to the right bring in the next workspace and go forward.
 Пальцы вправо открывают следующее рабочее пространство и переходят вперёд.
+
+MCPs & Skills
+MCP и навыки
+
+MCP Servers
+Серверы MCP
+
+Add MCP Server
+Добавить сервер MCP
+
+Edit MCP Server
+Изменить сервер MCP
+
+Add Server
+Добавить сервер
+
+Remove Server
+Удалить сервер
+
+Add Variable
+Добавить переменную
+
+Variable
+Переменная
+
+Arguments
+Аргументы
+
+Header
+Заголовок
+
+Affected projects
+Затронутые проекты
+
+Project and Host
+Проект и узел
+
+Scope
+Область
+
+Host only
+Только узел
+
+No projects
+Нет проектов
+
+No matches
+Нет совпадений
+
+No MCP servers
+Нет серверов MCP
+
+No skills
+Нет навыков
+
+Antigravity · Read only
+Antigravity · Только чтение
+
+Built in
+Встроено
+
+Missing
+Отсутствует
+
+Conflict
+Конфликт
+
+Disable
+Отключить
+
+Enable
+Включить
+
+Needs Sign-In
+Нужен вход
+
+No sign-in
+Вход недоступен
+
+Timed out
+Время истекло
+
+Unavailable
+Недоступно
+
+Unsupported
+Не поддерживается
+
+Untested
+Не проверено
+
+Test Connection
+Проверить соединение
+
+Sign in with
+Войти через
+
+Sign-in expired.
+Время входа истекло.
+
+Callback URL
+URL возврата
+
+Finish
+Завершить
+
+Vault item
+Запись сейфа
+
+Vault field
+Поле сейфа
+
+Go to Vault
+Открыть сейф
+
+Skill
+Навык
+
+Import Skill
+Импортировать навык
+
+Remove Skill
+Удалить навык
+
+Update Skill
+Обновить навык
+
+Revision
+Версия
+
+Installed Files
+Установленные файлы
+
+Reload in Running Agents
+Перезагрузить у активных агентов
+
+Armada will ask for the tool list without running any tools.
+Armada запросит список инструментов, не запуская их.
+
+Changes apply when agents next start.
+Изменения вступят в силу при следующем запуске агентов.
+
+Choose a shared Vault field.
+Выберите доступное проекту поле сейфа.
+
+Choose the folder on the host that contains SKILL.md.
+Выберите на узле папку с файлом SKILL.md.
+
+Claude Code can’t sign in here. Test OAuth in the signed-in program.
+Войти через Claude Code здесь нельзя. Проверьте OAuth в программе, где вы вошли.
+
+Enter arguments as a JSON array of strings.
+Введите аргументы в виде массива строк JSON.
+
+Give each variable a different name.
+Задайте каждой переменной отдельное имя.
+
+Remove the installed copies and keep the source folder?
+Удалить установленные копии и оставить исходную папку?
+
+Remove this server and keep its Vault item?
+Удалить сервер и оставить запись в сейфе?
+
+Running agents keep their current skills until they restart.
+Запущенные агенты используют текущие навыки до перезапуска.
+
+Sign in to the server for Codex in your browser, then paste the return URL here.
+Войдите для Codex в браузере и вставьте сюда URL возврата.
+
+The server changed. Read it again.
+Сервер изменился. Загрузите его снова.
+
+HTTP
+HTTP
+
+OAuth
+OAuth
+
+stdio
+stdio
+
+Add Server…
+Добавить сервер…
+
+Import Skill…
+Импортировать навык…
+
+Details…
+Подробности…
+
+Reload…
+Обновить…
+
+Files…
+Файлы…
+
+Skills…
+Навыки…
+
+Armada won’t overwrite local changes. Check the marked folder.
+Armada не перезапишет локальные изменения. Проверьте отмеченную папку.
+
+ASUS Display Key
+Клавиша дисплея ASUS
+
+Fn+F7 opens Display Preferences
+Fn+F7 открывает настройки дисплея
+
+This keyboard sends Super, then P a millisecond later, for its display key. With this on, those two keys that close together open Preferences ▸ Display. A very quick Super+P you press yourself can open it too.
+Для клавиши дисплея эта клавиатура отправляет Super, а через миллисекунду P. Если включить, две клавиши, нажатые так близко друг к другу, открывают Настройки ▸ Дисплей. Очень быстрое Super+P, нажатое вами самим, тоже может её открыть.
+
+Waiting for Passwords…
+Ожидание Passwords…
+
+Waiting for 1Password…
+Ожидание 1Password…
+
+That secret is empty in 1Password.
+В 1Password это секретное значение пусто.
+
+Sign in to 1Password on this computer, then try again.
+Войдите в 1Password на этом компьютере и повторите попытку.
+
+1Password closed the connection. If it asked whether to allow Weather, choose Allow, then try again.
+1Password закрыл соединение. Если появится запрос на доступ для Weather, нажмите «Разрешить» и повторите попытку.
+
+Open Weather to read its key from 1Password
+Откройте Weather, чтобы прочитать ключ из 1Password
+
+A reference looks like op://vault/item/field (1Password’s Copy Secret Reference gives one).
+Ссылка имеет вид op://vault/item/field. Её можно получить командой «Скопировать ссылку на секрет» в 1Password.
+
+Now: {}, in 1Password.
+Сейчас: {}, в 1Password.
+
+Use a key already in 1Password
+Использовать ключ из 1Password
+
+Its secret reference, as 1Password’s Copy Secret Reference gives it. 1Password asks whether to allow Weather.
+Укажите ссылку из команды «Скопировать ссылку на секрет» в 1Password. 1Password спросит, разрешить ли доступ приложению Weather.
+
+Weather couldn’t find out which password manager is chosen. It tries again in a minute.
+Weather не удалось узнать, какой менеджер паролей выбран. Повторная попытка через минуту.
+
+That secret wasn’t found in 1Password. Check the reference in File ▸ Data Provider…
+В 1Password это секретное значение не найдено. Проверьте ссылку в меню «Файл ▸ Поставщик данных…»
+
+Commands
+Команды
+
+Add Command…
+Добавить команду…
+
+Keys:
+Клавиши:
+
+Program:
+Программа:
+
+Olo couldn’t read command shortcuts. Check that the desktop is up to date.
+Olo не удалось прочитать сочетания клавиш для команд. Проверьте, обновлён ли рабочий стол.
+
+Olo couldn’t save the change. Check the program and its arguments.
+Olo не удалось сохранить изменение. Проверьте программу и её аргументы.
+
+The commands changed. Cancel and open the shortcut again.
+Команды изменились. Нажмите «Отмена» и откройте сочетание клавиш снова.
+
+Olo can’t run this program. Check the name and permissions.
+Olo не может запустить эту программу. Проверьте имя и права доступа.
+
+Enter a program and its arguments. Put quotes around names with spaces.
+Введите программу и её аргументы. Имена с пробелами заключите в кавычки.
+
+Olo keeps these keys for typing or desktop shortcuts. Choose other keys.
+Olo использует эти клавиши для ввода или команд рабочего стола. Выберите другие.
+
+“{}” already uses these keys. Choose other keys.
+«{}» уже использует эти клавиши. Выберите другие.
+
+These keys will run this command instead of “{}”.
+Эти клавиши запустят эту команду вместо «{}».
+
+Command shortcuts work in every keyboard profile.
+Сочетания клавиш для команд работают во всех профилях клавиатуры.
+
+Replace Shortcut
+Заменить сочетание

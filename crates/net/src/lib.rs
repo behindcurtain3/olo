@@ -423,6 +423,12 @@ pub fn across_changes<T, E: std::fmt::Display>(patience: Duration, attempt: impl
     retry(patience, &|| false, |_| true, attempt)
 }
 
+/// Like [`across_changes`], stopping early without retrying or waiting
+/// offline once `stop` returns true.
+pub fn across_changes_until<T, E: std::fmt::Display>(patience: Duration, stop: &dyn Fn() -> bool, attempt: impl FnMut() -> Result<T, E>) -> Result<T, E> {
+    retry(patience, stop, |_| true, attempt)
+}
+
 fn retry<T, E: std::fmt::Display>(patience: Duration, stop: &dyn Fn() -> bool, retryable: impl Fn(&E) -> bool, mut attempt: impl FnMut() -> Result<T, E>) -> Result<T, E> {
     watch();
     let mut tries = 0;
@@ -618,5 +624,41 @@ mod tests {
         nudge();
         assert!(!result.recv_timeout(HANG_GUARD).expect("Stop did not wake the offline worker"));
         waiter.join().unwrap();
+    }
+
+    #[test]
+    fn across_changes_until_stops_without_retrying() {
+        const HANG_GUARD: Duration = Duration::from_secs(75);
+        {
+            let _shared = network(true);
+            let stop = AtomicBool::new(false);
+            let mut tries = 0;
+            let r = across_changes_until(Duration::from_secs(60), &|| stop.load(SeqCst), || {
+                tries += 1;
+                NET.generation.fetch_add(1, SeqCst);
+                stop.store(true, SeqCst);
+                Err::<(), _>("stopped during network change")
+            });
+            assert_eq!((r, tries), (Err("stopped during network change"), 1));
+        }
+        {
+            let _shared = network(false);
+            let stop = Arc::new(AtomicBool::new(false));
+            let cancel = stop.clone();
+            let (done, result) = std::sync::mpsc::channel();
+            let worker = std::thread::spawn(move || {
+                let mut tries = 0;
+                let r = across_changes_until(Duration::from_secs(60), &|| cancel.load(SeqCst), || {
+                    tries += 1;
+                    Err::<(), _>("offline")
+                });
+                done.send((r, tries)).unwrap();
+            });
+            testing::wait_for_waiter();
+            stop.store(true, SeqCst);
+            nudge();
+            assert_eq!(result.recv_timeout(HANG_GUARD).expect("stop did not end offline retry"), (Err("offline"), 1));
+            worker.join().unwrap();
+        }
     }
 }

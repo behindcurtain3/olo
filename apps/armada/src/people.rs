@@ -59,11 +59,6 @@ impl People {
         self.mine.filter(|_| self.current)
     }
 
-    /// This app's channel on the connection it has now, if it was told it.
-    pub fn mine(&self) -> Option<u64> {
-        self.mine
-    }
-
     /// A connection gone: whoever was here is no longer known to be, and the next channel
     /// tells this one's number again.
     pub fn gone(&mut self) {

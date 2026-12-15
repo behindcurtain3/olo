@@ -322,6 +322,8 @@ impl<B: Backend + 'static> AnvilState<B> {
         }
         ACTIVE.store(true, Ordering::Relaxed);
         self.rescue = Some(Rescue { real, workspace, before, since: Instant::now() });
+        // (Now that Rescue is on: its keys are Olo's own, not the person's commands.)
+        self.rebind_keys();
         self.brighten_for_rescue();
         self.tell_workspaces();
         self.power_changed();

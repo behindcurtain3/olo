@@ -337,6 +337,11 @@ impl Fleet {
         self.flows.clear();
         self.hover = None;
     }
+
+    pub fn new_connection(&mut self) {
+        self.jobs_asking = false;
+        self.jobs_again = false;
+    }
 }
 
 #[derive(Clone)]
@@ -724,6 +729,7 @@ impl ArmadaApp {
             return;
         }
         fleet.jobs_asking = true;
+        let visit = self.connect_generation;
         cx.work(
             move || {
                 // (The archived too: the list leaves them out unless its search names them. A
@@ -742,7 +748,7 @@ impl ArmadaApp {
                 };
                 (tree_id, jobs, slots, locks)
             },
-            |(tree_id, jobs, slots, locks)| Msg::JobsLoaded(tree_id, jobs, slots, locks),
+            move |(tree_id, jobs, slots, locks)| Msg::JobsLoaded(visit, tree_id, jobs, slots, locks),
         );
     }
 

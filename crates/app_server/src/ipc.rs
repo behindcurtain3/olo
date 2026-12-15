@@ -673,7 +673,7 @@ fn accept<B: Backend + 'static>(state: &mut AnvilState<B>, stream: UnixStream) {
 }
 
 impl<B: Backend + 'static> AnvilState<B> {
-    /// Handle one request. `None` means the reply is sent later (screenshots).
+    /// Handle one request. `None` means the reply is sent later (screenshots or command shortcuts).
     pub fn handle_ipc(&mut self, req: Request, conn: &Rc<Conn>) -> Option<Reply> {
         // Several requests can arrive in one read, with no desktop tick
         // between them. Even a window list or a shortcut can use the tree.
@@ -697,6 +697,8 @@ impl<B: Backend + 'static> AnvilState<B> {
                 | Request::Subscribe
                 | Request::SubscribeTo { .. }
                 | Request::GetSettings
+                | Request::CommandKeys
+                | Request::Commands
                 | Request::Workspaces
                 | Request::Outputs
                 | Request::UsableAreas
@@ -1218,7 +1220,11 @@ impl<B: Backend + 'static> AnvilState<B> {
             Request::InputDevices => Reply::InputDevices { devices: self.backend_data.input_devices() },
             Request::Keyboards => {
                 let all = self.backend_data.keyboards();
-                Reply::Keyboards { fn_row: all.iter().filter(|(_, row)| *row).map(|(n, _)| n.clone()).collect(), names: all.into_iter().map(|(n, _)| n).collect() }
+                Reply::Keyboards {
+                    asus_display_key: self.asus_rows.has_asus(),
+                    fn_row: all.iter().filter(|(_, row)| *row).map(|(n, _)| n.clone()).collect(),
+                    names: all.into_iter().map(|(n, _)| n).collect(),
+                }
             }
             Request::Gpus => {
                 let now = self.backend_data.render_node();
@@ -1429,6 +1435,14 @@ impl<B: Backend + 'static> AnvilState<B> {
                 Err(message) => Reply::Error { message },
             },
             Request::GetSettings => Reply::Settings { settings: self.told_settings() },
+            Request::CommandKeys => Reply::CommandKeys {
+                keys: self.keymap.command_keys().map(|(keys, i)| (self.commands[i].name.clone(), keys.to_string())).collect(),
+            },
+            Request::Commands => Reply::Commands { commands: self.commands.clone() },
+            Request::SetCommands { commands } => match self.set_commands(commands, conn.clone()) {
+                Ok(()) => return None,
+                Err(message) => Reply::Error { message },
+            },
             Request::Looks => Reply::Looks {
                 themes: olo_protocol::LookInfo::all(&self.settings.appearance),
                 icon_sets: olo_protocol::IconSetInfo::all(),
@@ -1529,7 +1543,7 @@ impl<B: Backend + 'static> AnvilState<B> {
                 Reply::Ok
             }
             Request::Screenshot { path, output, window, border, pointer, format, as_shown } => {
-                let shot = crate::screenshot::Shot { path: PathBuf::from(path), conn: Some(conn.clone()), output, window, border, pointer, format, as_shown };
+                let shot = crate::screenshot::Shot { path: PathBuf::from(path), conn: Some(conn.clone()), output, window, border, pointer, format, as_shown, withdrawn: None };
                 match self.request_screenshot(shot) {
                     Ok(()) => return None,
                     Err(message) => Reply::Error { message },

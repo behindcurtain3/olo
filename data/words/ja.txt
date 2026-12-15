@@ -13360,6 +13360,9 @@ Phone Settings…
 Phone number:
 電話番号:
 
+Pi
+Pi
+
 Pi uses the endpoints its own settings name.
 Pi は自身の設定に書かれたエンドポイントを使います。
 
@@ -26623,6 +26626,9 @@ Turn on the screen saver to use its password lock.
 Display timeout on battery: {}. Plugged in: {}.
 画面が消えるまでの時間はバッテリー使用時は {}、電源接続時は {} です。
 
+Display timeout: {}.
+画面が消えるまでの時間は {} です。
+
 Checking for a presence sensor…
 在席センサーを探しています…
 
@@ -30097,6 +30103,9 @@ Four fingers sideways switch workspaces.
 Three fingers up open the Overview, and down close it.
 3本指で上にスワイプすると概要を開き、下にスワイプすると閉じます。
 
+With no Overview open, three fingers down open the Overview of the application's windows, and up close it.
+概要が開いていないときは、3本指で下にスワイプするとアプリケーションのウィンドウの概要を開き、上にスワイプすると閉じます。
+
 Dragging with three fingers is on, so three-finger swipes do nothing.
 3本指のドラッグがオンのため、3本指のスワイプでは何も起きません。
 
@@ -30111,3 +30120,291 @@ Workspaces and pages follow your fingers.
 
 Fingers to the right bring in the next workspace and go forward.
 指を右に動かすと次のワークスペースが現れ、ページは進みます。
+
+MCPs & Skills
+MCPとスキル
+
+MCP Servers
+MCPサーバー
+
+Add MCP Server
+MCPサーバーを追加
+
+Edit MCP Server
+MCPサーバーを編集
+
+Add Server
+サーバーを追加
+
+Remove Server
+サーバーを削除
+
+Add Variable
+変数を追加
+
+Variable
+変数
+
+Arguments
+引数
+
+Header
+ヘッダー
+
+Affected projects
+対象のプロジェクト
+
+Project and Host
+プロジェクトとホスト
+
+Scope
+範囲
+
+Host only
+ホストのみ
+
+No projects
+プロジェクトなし
+
+No matches
+該当なし
+
+No MCP servers
+MCPサーバーなし
+
+No skills
+スキルなし
+
+Antigravity · Read only
+Antigravity · 読み取り専用
+
+Built in
+内蔵
+
+Missing
+見つかりません
+
+Conflict
+競合
+
+Disable
+無効にする
+
+Enable
+有効にする
+
+Needs Sign-In
+ログインが必要
+
+No sign-in
+ログイン不可
+
+Timed out
+時間切れ
+
+Unavailable
+利用不可
+
+Unsupported
+未対応
+
+Untested
+未テスト
+
+Test Connection
+接続をテスト
+
+Sign in with
+ログイン方法
+
+Sign-in expired.
+ログインの有効期限が切れました。
+
+Callback URL
+コールバックURL
+
+Finish
+完了
+
+Vault item
+保管庫の項目
+
+Vault field
+保管庫のフィールド
+
+Go to Vault
+保管庫を開く
+
+Skill
+スキル
+
+Import Skill
+スキルを読み込む
+
+Remove Skill
+スキルを削除
+
+Update Skill
+スキルを更新
+
+Revision
+リビジョン
+
+Installed Files
+インストール済みファイル
+
+Reload in Running Agents
+実行中のエージェントで再読み込み
+
+Armada will ask for the tool list without running any tools.
+Armadaはツールを実行せず、一覧だけを取得します。
+
+Changes apply when agents next start.
+変更はエージェントの次回起動時に適用されます。
+
+Choose a shared Vault field.
+保管庫の共有フィールドを選択してください。
+
+Choose the folder on the host that contains SKILL.md.
+ホストでSKILL.mdを含むフォルダーを選択してください。
+
+Claude Code can’t sign in here. Test OAuth in the signed-in program.
+ここではClaude Codeにログインできません。ログインしたアプリでOAuthをテストしてください。
+
+Enter arguments as a JSON array of strings.
+引数を文字列のJSON配列で入力してください。
+
+Give each variable a different name.
+変数ごとに異なる名前を指定してください。
+
+Remove the installed copies and keep the source folder?
+元のフォルダーを残してインストール済みのコピーを削除しますか？
+
+Remove this server and keep its Vault item?
+保管庫の項目を残してサーバーを削除しますか？
+
+Running agents keep their current skills until they restart.
+実行中のエージェントは再起動まで現在のスキルを使います。
+
+Sign in to the server for Codex in your browser, then paste the return URL here.
+ブラウザーでCodex用にログインし、戻り先のURLをここに貼り付けてください。
+
+The server changed. Read it again.
+サーバーが変更されました。再読み込みしてください。
+
+HTTP
+HTTP
+
+OAuth
+OAuth
+
+stdio
+stdio
+
+Add Server…
+サーバーを追加…
+
+Import Skill…
+スキルを読み込む…
+
+Details…
+詳細…
+
+Reload…
+再読み込み…
+
+Files…
+ファイル…
+
+Skills…
+スキル…
+
+Armada won’t overwrite local changes. Check the marked folder.
+Armada はローカルの変更を上書きしません。印の付いたフォルダーを確認してください。
+
+ASUS Display Key
+ASUSのディスプレイキー
+
+Fn+F7 opens Display Preferences
+Fn+F7でディスプレイ環境設定を開く
+
+This keyboard sends Super, then P a millisecond later, for its display key. With this on, those two keys that close together open Preferences ▸ Display. A very quick Super+P you press yourself can open it too.
+このキーボードはディスプレイキーに対して、Superを送り、1ミリ秒後にPを送ります。オンにすると、これほど間隔の近いこの2つのキーで環境設定 ▸ ディスプレイを開きます。ご自分で押した場合でも、非常に素早いSuper+Pで開くことがあります。
+
+Waiting for Passwords…
+Passwordsを待機中…
+
+Waiting for 1Password…
+1Passwordを待機中…
+
+That secret is empty in 1Password.
+1Password内の秘密情報が空です。
+
+Sign in to 1Password on this computer, then try again.
+このコンピューターで1Passwordにサインインしてから、もう一度お試しください。
+
+1Password closed the connection. If it asked whether to allow Weather, choose Allow, then try again.
+1Passwordが接続を閉じました。Weatherを許可するか聞かれた場合は「許可」を選び、もう一度お試しください。
+
+Open Weather to read its key from 1Password
+Weatherを開いて1Passwordからキーを読み込んでください
+
+A reference looks like op://vault/item/field (1Password’s Copy Secret Reference gives one).
+参照はop://vault/item/fieldの形式です。1Passwordの「シークレット参照をコピー」で取得できます。
+
+Now: {}, in 1Password.
+現在：{}（1Password内）。
+
+Use a key already in 1Password
+1Passwordに保存済みのキーを使う
+
+Its secret reference, as 1Password’s Copy Secret Reference gives it. 1Password asks whether to allow Weather.
+1Passwordの「シークレット参照をコピー」で取得した参照を指定します。Weatherを許可するかどうか、1Passwordが確認します。
+
+Weather couldn’t find out which password manager is chosen. It tries again in a minute.
+Weatherは選択されているパスワードマネージャを確認できませんでした。1分後にもう一度試します。
+
+That secret wasn’t found in 1Password. Check the reference in File ▸ Data Provider…
+1Password内にその秘密情報が見つかりませんでした。「ファイル」▸「データ提供元…」で参照を確認してください
+
+Commands
+コマンド
+
+Add Command…
+コマンドを追加…
+
+Keys:
+キー:
+
+Program:
+プログラム:
+
+Olo couldn’t read command shortcuts. Check that the desktop is up to date.
+Olo はコマンドのショートカットを読み込めませんでした。デスクトップが最新か確認してください。
+
+Olo couldn’t save the change. Check the program and its arguments.
+Olo は変更を保存できませんでした。プログラムと引数を確認してください。
+
+The commands changed. Cancel and open the shortcut again.
+コマンドが変更されました。キャンセルしてショートカットを開き直してください。
+
+Olo can’t run this program. Check the name and permissions.
+Olo はこのプログラムを実行できません。名前と権限を確認してください。
+
+Enter a program and its arguments. Put quotes around names with spaces.
+プログラムと引数を入力してください。空白を含む名前は引用符で囲みます。
+
+Olo keeps these keys for typing or desktop shortcuts. Choose other keys.
+Olo はこのキーを文字入力やデスクトップのショートカットに使います。別のキーを選んでください。
+
+“{}” already uses these keys. Choose other keys.
+「{}」がこのキーを使用中です。別のキーを選んでください。
+
+These keys will run this command instead of “{}”.
+このキーで「{}」の代わりにこのコマンドを実行します。
+
+Command shortcuts work in every keyboard profile.
+コマンドのショートカットはどのキーボードプロファイルでも使えます。
+
+Replace Shortcut
+ショートカットを置き換える

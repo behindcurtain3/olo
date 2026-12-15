@@ -1494,7 +1494,7 @@ mod tests {
         // never double-nesting `olo/olo/screens`.
         // (In this crate's tests the root is the tests' own folder, never the person's:
         // `screens::own_folders`. What a program gets is what is under it here.)
-        assert!(root().starts_with("/var/tmp") && root().ends_with("state/screens"), "{:?}", root());
+        assert!(root().starts_with(crate::test_dir::root()) && root().ends_with("state/screens"), "{:?}", root());
         let r = olo_xdg::screens_state_dir();
         let s = r.to_string_lossy();
         assert!(!s.ends_with("/olo/olo/screens"), "unexpected double-nested history root: {s}");

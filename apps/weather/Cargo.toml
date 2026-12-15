@@ -16,6 +16,7 @@ olo-protocol.workspace = true
 olo-theme.workspace = true
 olo-xdg.workspace = true
 olo-keychain.workspace = true
+olo-onepassword.workspace = true
 olo-ai.workspace = true
 olo-net = { workspace = true, features = ["ureq"] }
 serde.workspace = true

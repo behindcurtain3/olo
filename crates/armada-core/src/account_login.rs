@@ -4,7 +4,7 @@ use super::ArmadaEngine;
 use olo_armada_proto::{AccountReason, CliKind, UserIdentity, account_login::{self as wire, Kind, Open}};
 use olo_armada_pty::SpawnedPty;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{self, BufReader, Read, Write},
     net::Shutdown,
     os::unix::net::UnixStream,
@@ -25,6 +25,7 @@ pub(super) struct Sessions(Mutex<Book>);
 #[derive(Default)]
 struct Book {
     live: HashMap<CliKind, Arc<Session>>,
+    choosing: HashSet<CliKind>,
     pending: bool,
     replacing: bool,
 }
@@ -51,6 +52,28 @@ enum Event {
     Time(Instant),
 }
 
+// A choice includes publishing the selected generation and reopening it.
+// The worker can lend this permit across I/O without holding the book lock.
+pub(super) struct Choice(std::sync::Weak<ArmadaEngine>, CliKind);
+
+impl Drop for Choice {
+    fn drop(&mut self) {
+        if let Some(engine) = self.0.upgrade() {
+            let mut book = engine.sign_ins.0.lock().unwrap();
+            book.choosing.remove(&self.1);
+            if book.pending && book.live.is_empty() && book.choosing.is_empty() {
+                engine.ptys.wake_forker();
+            }
+        }
+    }
+}
+
+impl Sessions {
+    pub(super) fn active(&self, cli: CliKind) -> bool {
+        self.0.lock().unwrap().live.contains_key(&cli)
+    }
+}
+
 struct Lease {
     engine: Arc<ArmadaEngine>,
     program: CliKind,
@@ -58,11 +81,15 @@ struct Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
+        // Keep the program reserved until the staging peer has closed.
+        // Reopen even on cancel. A reset may have arrived in the meantime.
+        let roster = self.engine.pool.roster(self.program);
         let mut book = self.engine.sign_ins.0.lock().unwrap();
         let session = book.live.remove(&self.program);
-        if book.pending && book.live.is_empty() {
+        if book.pending && book.live.is_empty() && book.choosing.is_empty() {
             self.engine.ptys.wake_forker();
         }
+        self.engine.login_finished(self.program, roster.ok());
         drop(book);
         if let Some(s) = session && let Some(recheck) = s.recheck.lock().unwrap().take() {
             recheck();
@@ -81,12 +108,27 @@ impl Drop for Replacing<'_> {
 }
 
 impl ArmadaEngine {
+    pub(super) fn choose_account(self: &Arc<Self>, cli: CliKind) -> Option<Choice> {
+        // The mode worker drops its permit while it waits for handoffs.
+        // Check its saved intent after taking the same permit.
+        let permit = self.mode_permit(cli)?;
+        (!self.changing_mode(cli)).then_some(permit)
+    }
+
+    pub(super) fn mode_permit(self: &Arc<Self>, cli: CliKind) -> Option<Choice> {
+        let mut book = self.sign_ins.0.lock().unwrap();
+        if book.live.contains_key(&cli) || book.replacing || !book.choosing.insert(cli) {
+            return None;
+        }
+        Some(Choice(Arc::downgrade(self), cli))
+    }
+
     /// Leave the fork loop available to the daemon while sign-in finishes.
     /// The last worker wakes it. Hold this permit through exec.
     pub fn replace_after_login(&self, requested: bool) -> Option<Replacing<'_>> {
         let mut book = self.sign_ins.0.lock().unwrap();
         book.pending |= requested;
-        if !book.pending || !book.live.is_empty() || book.replacing {
+        if !book.pending || !book.live.is_empty() || !book.choosing.is_empty() || book.replacing {
             return None;
         }
         book.pending = false;
@@ -152,10 +194,11 @@ impl ArmadaEngine {
         let session = Arc::new(Session { owner: open.user.clone(), key, stop: false.into(), pool: Mutex::default(), attached: false.into(), recheck: Mutex::default(), events: tx });
         {
             let mut book = self.sign_ins.0.lock().unwrap();
-            if book.pending || book.replacing || book.live.contains_key(&program) { return None }
+            if book.pending || book.replacing || book.choosing.contains(&program) || book.live.contains_key(&program) { return None }
             book.live.insert(program, session.clone());
         }
         let lease = Lease { engine: self.clone(), program };
+        if self.changing_mode(program) { return None }
         let s = session.clone();
         thread::Builder::new().name("private-sign-in".into()).spawn(move || {
             let mut terminal = Terminal::new();
@@ -262,6 +305,7 @@ impl Terminal {
         let deadline = Instant::now() + DEADLINE;
         let Ok(Event::Connect(app)) = rx.recv_timeout(DEADLINE) else { return Ok(NoAccount) };
         self.connect(app, session);
+        if !lease.engine.login_owner(lease.program) { return Ok(NoAccount) }
         let (mut stage, root) = Stage::open(lease, deadline, session)?;
         let stopped = || Instant::now() >= deadline || session.stop.load(Ordering::Acquire);
         if stopped() { return Ok(NoAccount) }
@@ -383,5 +427,23 @@ impl Sessions {
     }
     pub(super) fn detached(&self, cli: CliKind) -> bool {
         self.0.lock().unwrap().live.get(&cli).is_some_and(|s| !s.attached.load(Ordering::Acquire))
+    }
+}
+
+#[cfg(test)]
+impl ArmadaEngine {
+    // Hold the terminal worker at a full command queue. The peer sees
+    // shutdown even when the worker cannot take another command.
+    pub(super) fn with_busy_login(self: &Arc<Self>, program: CliKind, user: UserIdentity, run: impl FnOnce(UnixStream)) {
+        let (pool, peer) = UnixStream::pair().unwrap();
+        let (events, _rx) = mpsc::sync_channel(1);
+        events.send(Event::Disconnect).unwrap();
+        let session = Arc::new(Session {
+            owner: user, key: Zeroizing::new([0; wire::KEY_BYTES]), events,
+            stop: false.into(), pool: Mutex::new(Some(pool)), attached: false.into(), recheck: Mutex::default(),
+        });
+        assert!(self.sign_ins.0.lock().unwrap().live.insert(program, session).is_none());
+        let _lease = Lease { engine: self.clone(), program };
+        run(peer);
     }
 }

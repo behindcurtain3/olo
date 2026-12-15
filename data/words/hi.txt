@@ -13410,6 +13410,9 @@ Phone Settings…
 Phone number:
 फ़ोन नंबर:
 
+Pi
+Pi
+
 Pi uses the endpoints its own settings name.
 Pi वे एंडपॉइंट इस्तेमाल करता है जो उसकी अपनी सेटिंग में लिखे हैं।
 
@@ -26880,6 +26883,9 @@ Turn on the screen saver to use its password lock.
 Display timeout on battery: {}. Plugged in: {}.
 बैटरी पर डिस्प्ले बंद होने का समय: {}। बिजली से जुड़े होने पर: {}।
 
+Display timeout: {}.
+डिस्प्ले बंद होने का समय: {}।
+
 Checking for a presence sensor…
 उपस्थिति सेंसर खोजा जा रहा है…
 
@@ -30379,6 +30385,9 @@ Four fingers sideways switch workspaces.
 Three fingers up open the Overview, and down close it.
 तीन उँगलियों से ऊपर स्वाइप करने पर अवलोकन खुलता है, और नीचे करने पर बंद होता है।
 
+With no Overview open, three fingers down open the Overview of the application's windows, and up close it.
+कोई अवलोकन खुला न हो, तो तीन उँगलियों से नीचे स्वाइप करने पर ऐप्लिकेशन की विंडो का अवलोकन खुलता है, और ऊपर करने पर बंद होता है।
+
 Dragging with three fingers is on, so three-finger swipes do nothing.
 तीन उँगलियों से खींचना चालू है, इसलिए तीन उँगलियों से स्वाइप करने पर कुछ नहीं होता।
 
@@ -30393,3 +30402,291 @@ Workspaces and pages follow your fingers.
 
 Fingers to the right bring in the next workspace and go forward.
 दाईं ओर उँगलियाँ चलाने से अगला कार्यक्षेत्र आता है और पन्ना आगे जाता है।
+
+MCPs & Skills
+MCP और कौशल
+
+MCP Servers
+MCP सर्वर
+
+Add MCP Server
+MCP सर्वर जोड़ें
+
+Edit MCP Server
+MCP सर्वर बदलें
+
+Add Server
+सर्वर जोड़ें
+
+Remove Server
+सर्वर हटाएँ
+
+Add Variable
+वेरिएबल जोड़ें
+
+Variable
+वेरिएबल
+
+Arguments
+आर्ग्युमेंट
+
+Header
+हेडर
+
+Affected projects
+प्रभावित प्रोजेक्ट
+
+Project and Host
+प्रोजेक्ट और होस्ट
+
+Scope
+दायरा
+
+Host only
+केवल होस्ट
+
+No projects
+कोई प्रोजेक्ट नहीं
+
+No matches
+कोई मेल नहीं
+
+No MCP servers
+कोई MCP सर्वर नहीं
+
+No skills
+कोई कौशल नहीं
+
+Antigravity · Read only
+Antigravity · केवल पढ़ें
+
+Built in
+अंतर्निहित
+
+Missing
+अनुपलब्ध
+
+Conflict
+टकराव
+
+Disable
+बंद करें
+
+Enable
+चालू करें
+
+Needs Sign-In
+साइन इन ज़रूरी
+
+No sign-in
+साइन इन नहीं
+
+Timed out
+समय समाप्त
+
+Unavailable
+उपलब्ध नहीं
+
+Unsupported
+समर्थित नहीं
+
+Untested
+जाँचा नहीं
+
+Test Connection
+कनेक्शन जाँचें
+
+Sign in with
+इससे साइन इन करें
+
+Sign-in expired.
+साइन इन का समय समाप्त हुआ।
+
+Callback URL
+वापसी URL
+
+Finish
+पूरा करें
+
+Vault item
+तिजोरी की प्रविष्टि
+
+Vault field
+तिजोरी का फ़ील्ड
+
+Go to Vault
+तिजोरी पर जाएँ
+
+Skill
+कौशल
+
+Import Skill
+कौशल आयात करें
+
+Remove Skill
+कौशल हटाएँ
+
+Update Skill
+कौशल अपडेट करें
+
+Revision
+संशोधन
+
+Installed Files
+इंस्टॉल की गई फ़ाइलें
+
+Reload in Running Agents
+चल रहे एजेंट में फिर लोड करें
+
+Armada will ask for the tool list without running any tools.
+Armada कोई टूल चलाए बिना उनकी सूची माँगेगा।
+
+Changes apply when agents next start.
+एजेंट अगली बार शुरू होने पर बदलाव लागू होंगे।
+
+Choose a shared Vault field.
+तिजोरी का कोई साझा फ़ील्ड चुनें।
+
+Choose the folder on the host that contains SKILL.md.
+होस्ट पर SKILL.md वाला फ़ोल्डर चुनें।
+
+Claude Code can’t sign in here. Test OAuth in the signed-in program.
+Claude Code यहाँ साइन इन नहीं कर सकता। जिस प्रोग्राम में साइन इन किया है उसमें OAuth जाँचें।
+
+Enter arguments as a JSON array of strings.
+आर्ग्युमेंट JSON स्ट्रिंग ऐरे के रूप में दर्ज करें।
+
+Give each variable a different name.
+हर वेरिएबल का अलग नाम रखें।
+
+Remove the installed copies and keep the source folder?
+स्रोत फ़ोल्डर रखकर इंस्टॉल की गई प्रतियाँ हटाएँ?
+
+Remove this server and keep its Vault item?
+तिजोरी की प्रविष्टि रखकर यह सर्वर हटाएँ?
+
+Running agents keep their current skills until they restart.
+चल रहे एजेंट दोबारा शुरू होने तक मौजूदा कौशल रखते हैं।
+
+Sign in to the server for Codex in your browser, then paste the return URL here.
+ब्राउज़र में Codex के लिए साइन इन करें, फिर वापसी URL यहाँ चिपकाएँ।
+
+The server changed. Read it again.
+सर्वर बदल गया है। इसे दोबारा लोड करें।
+
+HTTP
+HTTP
+
+OAuth
+OAuth
+
+stdio
+stdio
+
+Add Server…
+सर्वर जोड़ें…
+
+Import Skill…
+कौशल आयात करें…
+
+Details…
+विवरण…
+
+Reload…
+फिर लोड करें…
+
+Files…
+फ़ाइलें…
+
+Skills…
+कौशल…
+
+Armada won’t overwrite local changes. Check the marked folder.
+Armada स्थानीय बदलावों को नहीं मिटाएगा। चिह्नित फ़ोल्डर देखें।
+
+ASUS Display Key
+ASUS डिस्प्ले कुंजी
+
+Fn+F7 opens Display Preferences
+Fn+F7 डिस्प्ले वरीयताएँ खोलती है
+
+This keyboard sends Super, then P a millisecond later, for its display key. With this on, those two keys that close together open Preferences ▸ Display. A very quick Super+P you press yourself can open it too.
+यह कीबोर्ड अपनी डिस्प्ले कुंजी के लिए Super भेजता है, और एक मिलीसेकंड बाद P। इसे चालू करने पर इतने पास आई ये दो कुंजियाँ वरीयताएँ ▸ डिस्प्ले खोलती हैं। आपके स्वयं दबाए गए बहुत तेज़ Super+P से भी यह खुल सकता है।
+
+Waiting for Passwords…
+Passwords की प्रतीक्षा…
+
+Waiting for 1Password…
+1Password की प्रतीक्षा…
+
+That secret is empty in 1Password.
+1Password में यह गोपनीय मान खाली है।
+
+Sign in to 1Password on this computer, then try again.
+इस कंप्यूटर पर 1Password में साइन इन करें, फिर कोशिश करें।
+
+1Password closed the connection. If it asked whether to allow Weather, choose Allow, then try again.
+1Password ने कनेक्शन बंद कर दिया। अगर उसने Weather को अनुमति देने के लिए पूछा है, तो “अनुमति दें” चुनकर फिर कोशिश करें।
+
+Open Weather to read its key from 1Password
+1Password से कुंजी पढ़ने के लिए Weather खोलें
+
+A reference looks like op://vault/item/field (1Password’s Copy Secret Reference gives one).
+संदर्भ का रूप op://vault/item/field है। इसे 1Password में “गोपनीय मान का संदर्भ कॉपी करें” से लें।
+
+Now: {}, in 1Password.
+अभी: {}, 1Password में।
+
+Use a key already in 1Password
+1Password में पहले से रखी कुंजी इस्तेमाल करें
+
+Its secret reference, as 1Password’s Copy Secret Reference gives it. 1Password asks whether to allow Weather.
+1Password में “गोपनीय मान का संदर्भ कॉपी करें” से मिला संदर्भ दें। 1Password पूछेगा कि Weather को अनुमति दें या नहीं।
+
+Weather couldn’t find out which password manager is chosen. It tries again in a minute.
+Weather यह पता नहीं लगा सका कि कौन-सा पासवर्ड मैनेजर चुना गया है। यह एक मिनट में फिर कोशिश करेगा।
+
+That secret wasn’t found in 1Password. Check the reference in File ▸ Data Provider…
+1Password में यह गोपनीय मान नहीं मिला। फ़ाइल ▸ डेटा प्रदाता… में संदर्भ जाँचें
+
+Commands
+कमांड
+
+Add Command…
+कमांड जोड़ें…
+
+Keys:
+कुंजियाँ:
+
+Program:
+प्रोग्राम:
+
+Olo couldn’t read command shortcuts. Check that the desktop is up to date.
+Olo कमांड के शॉर्टकट नहीं पढ़ सका। जाँचें कि डेस्कटॉप अप टू डेट है।
+
+Olo couldn’t save the change. Check the program and its arguments.
+Olo बदलाव नहीं सहेज सका। प्रोग्राम और उसके आर्ग्युमेंट जाँचें।
+
+The commands changed. Cancel and open the shortcut again.
+कमांड बदल गए हैं। रद्द करें और शॉर्टकट फिर से खोलें।
+
+Olo can’t run this program. Check the name and permissions.
+Olo यह प्रोग्राम नहीं चला सकता। नाम और अनुमतियाँ जाँचें।
+
+Enter a program and its arguments. Put quotes around names with spaces.
+प्रोग्राम और उसके आर्ग्युमेंट दर्ज करें। खाली जगह वाले नाम उद्धरण चिह्नों में लिखें।
+
+Olo keeps these keys for typing or desktop shortcuts. Choose other keys.
+Olo इन कुंजियों को टाइप करने या डेस्कटॉप के शॉर्टकट के लिए रखता है। दूसरी कुंजियाँ चुनें।
+
+“{}” already uses these keys. Choose other keys.
+“{}” पहले से इन कुंजियों का उपयोग करता है। दूसरी कुंजियाँ चुनें।
+
+These keys will run this command instead of “{}”.
+इन कुंजियों से “{}” के बजाय यह कमांड चलेगा।
+
+Command shortcuts work in every keyboard profile.
+कमांड के शॉर्टकट सभी कीबोर्ड प्रोफ़ाइल में काम करते हैं।
+
+Replace Shortcut
+शॉर्टकट बदलें

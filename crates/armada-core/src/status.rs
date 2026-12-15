@@ -1,7 +1,9 @@
 //! The status command sends one typed observation. Nothing from its
 //! input can name an account or invoke a hook on the run's behalf.
 use super::{ArmadaEngine, follow::asker_pid};
-use crate::db::quota::{Account, Clock, Period, Source, reader::Run};
+use crate::db::quota::{Period, Source, reader::Run};
+#[cfg(test)]
+use crate::db::quota::{Account, Clock};
 use olo_armada_proto::{Asker, CallerContext, CliKind, Principal, ResponseData};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -113,7 +115,7 @@ pub(crate) struct Binding {
     pub agent: String,
     pub spawn: u64,
     pub program: CliKind,
-    pub process: Asker,
+    pub process: std::sync::OnceLock<Asker>,
     pub executable: File,
     pub helper: File,
     pub account: String,
@@ -121,7 +123,8 @@ pub(crate) struct Binding {
     pub sign_in: u64,
     pub bucket: String,
     pub trusted: Option<Trusted>,
-    pub decisions: std::sync::mpsc::Sender<crate::db::quota::Decision>,
+    #[cfg(test)]
+    pub decisions: Option<std::sync::mpsc::Sender<crate::db::quota::Decision>>,
 }
 
 fn same_program(pid: i32, expected: &File) -> bool {
@@ -130,7 +133,7 @@ fn same_program(pid: i32, expected: &File) -> bool {
 }
 
 impl Binding {
-    fn accepts(&self, caller: &CallerContext, root: i32) -> Option<()> {
+    pub(super) fn accepts(&self, caller: &CallerContext, root: i32, hook: bool) -> Option<()> {
         use olo_armada_pty::tree::{Below, below, parent_of};
         let Principal::Agent { agent_id, spawn } = &caller.principal else { return None };
         if !caller.verified_from_socket || *spawn != self.spawn || *agent_id != self.agent {
@@ -138,14 +141,44 @@ impl Binding {
         }
         let peer = caller.asker.as_ref()?;
         let helper = asker_pid(peer)?;
-        let parent = asker_pid(&self.process)?;
+        let direct = parent_of(helper)?;
+        // quota-v1 uses exec. Claude's StopFailure command can leave
+        // one shell waiting for the helper. Pin that shell as well.
+        let shell = if hook && self.program == CliKind::Claude && !same_program(direct, &self.executable) {
+            let pin = Asker(Arc::new(crate::pool::managed::process(direct).ok()?));
+            if !["/bin/sh", "/bin/bash"].iter().any(|path| File::open(path).is_ok_and(|f| same_program(direct, &f))) {
+                return None;
+            }
+            Some(pin)
+        } else { None };
+        let parent = if shell.is_some() { parent_of(direct)? } else { direct };
         if parent != root && !matches!(below(parent, root), Below::At(_)) {
             return None;
         }
-        if !same_program(helper, &self.helper) || parent_of(helper) != Some(parent) || !same_program(parent, &self.executable) {
+        if !same_program(helper, &self.helper) || parent_of(helper) != Some(direct) || !same_program(parent, &self.executable) {
             return None;
         }
-        (asker_pid(&self.process) == Some(parent) && asker_pid(peer) == Some(helper)).then_some(())
+        // The program can start after registration. Pin its first
+        // verified process, never an arbitrary descendant running a copy.
+        if self.process.get().is_none() {
+            let name = match self.program {
+                CliKind::Claude => "claude",
+                CliKind::Antigravity => "agy",
+                _ => return None,
+            };
+            let process = Asker(Arc::new(crate::pool::managed::process(parent).ok()?));
+            if super::process_below(root.try_into().ok()?, name)? != parent as u32
+                || !same_program(parent, &self.executable) || parent_of(helper) != Some(direct)
+            {
+                return None;
+            }
+            let _ = self.process.set(process);
+        }
+        if let Some(pin) = shell && (asker_pid(&pin) != Some(direct) || parent_of(direct) != Some(parent)) {
+            return None;
+        }
+        (asker_pid(self.process.get()?) == Some(parent) && asker_pid(peer) == Some(helper)
+            && parent_of(helper) == Some(direct)).then_some(())
     }
 }
 
@@ -174,7 +207,7 @@ impl ArmadaEngine {
         if run.program != me.manifest.cli || session.run != run.spawn || !session.is_alive() {
             return None;
         }
-        run.accepts(caller, i32::try_from(session.pid).ok()?)?;
+        run.accepts(caller, i32::try_from(session.pid).ok()?, false)?;
         let report = Report::deserialize(report).ok()?;
         if report.quota_v1 != run.program || report.bucket != digest(run.bucket.as_bytes()) || report.readings.len() > 2 {
             return None;
@@ -195,9 +228,14 @@ impl ArmadaEngine {
         if !session.is_alive() || !Arc::ptr_eq(&run, &binding()?) {
             return None;
         }
-        let account = Account { program: run.program, id: &run.account, generation: run.generation, sign_in: run.sign_in };
-        let decision = account.observe(&self.db, Clock { now, since: now.saturating_sub(60_000) }, &[&run.bucket], samples, false).ok()?;
-        run.decisions.send(decision).ok()?;
+        #[cfg(test)]
+        if let Some(decisions) = &run.decisions {
+            let account = Account { program: run.program, id: &run.account, generation: run.generation, sign_in: run.sign_in };
+            let decision = account.observe(&self.db, Clock { now, since: now.saturating_sub(60_000) }, &[&run.bucket], samples, false).ok()?;
+            decisions.send(decision).ok()?;
+            return Some(String::new());
+        }
+        self.account_samples(&run, samples)?;
         Some(run.trusted.as_ref().map_or_else(String::new, |t| t.0.clone()))
     }
 }
@@ -213,7 +251,24 @@ fn digest(data: &[u8]) -> String {
 }
 
 impl Trusted {
-    #[cfg_attr(not(test), expect(dead_code, reason = "Only fixtures select managed runs."))]
+    // Setup records the two digests only after the operator approves
+    // this exact command. A settings receipt cannot approve itself.
+    fn key(program: CliKind, root: &Path, sign_in: u64) -> String {
+        format!("quota-tail/{}/{}/{}", program.as_str(), digest(root.as_os_str().as_encoded_bytes()), sign_in)
+    }
+
+    pub(super) fn load(db: &crate::Db, program: CliKind, root: &Path, sign_in: u64) -> Option<Self> {
+        let value = db.get_meta(&Self::key(program, root, sign_in)).ok()??;
+        let command = crate::pool::managed::settings::original(program, root)?;
+        let expected = Self::new(root, &command);
+        (value == expected.0).then_some(expected)
+    }
+
+    #[cfg_attr(not(test), expect(dead_code, reason = "The operator confirms the original command during setup."))]
+    pub(crate) fn remember(&self, db: &crate::Db, program: CliKind, root: &Path, sign_in: u64) -> Result<(), crate::DbError> {
+        db.set_meta(&Self::key(program, root, sign_in), Some(&self.0))
+    }
+
     pub(crate) fn new(root: &Path, command: &str) -> Self {
         Self(format!("{}:{}", digest(root.as_os_str().as_encoded_bytes()), digest(command.as_bytes())))
     }
@@ -353,7 +408,7 @@ for line in s.makefile("rb"):
                 agent: engine.db.get_agent("t", "sam").unwrap().agent_id,
                 spawn,
                 program: CliKind::Antigravity,
-                process: pinned.clone(),
+                process: pinned.clone().into(),
                 executable: File::open(python).unwrap(),
                 helper: File::open(helper).unwrap(),
                 account: "000000000000000a".into(),
@@ -361,7 +416,7 @@ for line in s.makefile("rb"):
                 sign_in: 1,
                 bucket: "studio".into(),
                 trusted: None,
-                decisions: decisions.clone(),
+                decisions: Some(decisions.clone()),
             };
             engine.runs.lock().unwrap().insert(key.clone(), RunMarks { status: Some(Arc::new(binding)), ..RunMarks::new() });
         };

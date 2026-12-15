@@ -106,6 +106,8 @@ pub struct Entry {
     pub forecast: Option<Arc<Forecast>>,
     /// The fetch under way: its number, its stop, and what it's doing.
     pub fetching: Option<(u64, Arc<AtomicBool>, &'static str)>,
+    /// What the fetch under way obtains its key for.
+    pub fetch_for: Option<key::Binding>,
     pub error: Option<Error>,
     /// The cache has been asked for, and has answered.
     pub loaded: bool,
@@ -129,8 +131,11 @@ pub enum Msg {
     Loaded(String, Option<Arc<Forecast>>),
     /// What fetch `n` is doing now.
     Stage(u64, &'static str),
-    /// Fetch `n` for a place is done; the key, if it was read for it.
-    Fetched(u64, String, Result<Arc<Forecast>, Error>, Option<Arc<Zeroizing<String>>>),
+    /// Fetch `n` reads its key now, for this (the manager named).
+    Reading(u64, key::Binding),
+    /// Fetch `n` for a place is done: the key, if it was read for it, and
+    /// what the key was for.
+    Fetched(u64, String, Result<Arc<Forecast>, Error>, Option<Arc<Zeroizing<String>>>, key::Binding),
     /// Time to look whether the shown forecast is old (by its number).
     Due(u64),
     Asked(assistant::Asked),
@@ -144,13 +149,50 @@ pub enum Msg {
     /// A kept place's own name (Rename Place; empty: the name it was
     /// found as).
     RenamePlace(usize, String),
+    /// The password manager chosen in Preferences ▸ Security, now and
+    /// after each change.
+    Manager(olo_protocol::PasswordManager),
+    /// app_server could not be reached for the initial password manager choice.
+    SettingsUnavailable,
+}
+
+/// Shared live binding and publication guard between the view, settings watch
+/// and fetch workers so retired or removed workers never start stale reads or
+/// recreate cache files after removal or a manager switch.
+struct Live {
+    binding: key::Binding,
+    watched: Option<olo_protocol::PasswordManager>,
+}
+
+impl Live {
+    fn allows(&self, used: &key::Binding) -> bool {
+        if used.superseded_by(&self.binding) {
+            return false;
+        }
+        if matches!(used.source(), key::Source::Reference { .. })
+            && let (Some(a), Some(b)) = (used.manager(), self.watched)
+            && a != b
+        {
+            return false;
+        }
+        true
+    }
 }
 
 pub struct Weather {
     pub settings: Settings,
     demo: bool,
     pub entries: HashMap<String, Entry>,
-    key: Option<Arc<Zeroizing<String>>>,
+    /// The key held, the manager chosen, and which reads still count.
+    keys: key::Keys,
+    /// Shared live binding and cache-publication guard.
+    live: Arc<std::sync::Mutex<Live>>,
+    /// True after the settings watch failed to read an initial manager choice
+    /// and before a manager has arrived.
+    settings_unavailable: bool,
+    /// Shared refusal wait for a specific key binding, kept apart from each
+    /// place's own provider failure or rate-limit wait.
+    key_wait: Option<(key::Binding, Error, i64)>,
     fetches: u64,
     due: u64,
     /// Each range's own scroll (each keeps its place).
@@ -172,6 +214,9 @@ pub struct Weather {
     rename_dialog: Option<WindowHandle<dialogs::RenamePlace>>,
     /// The places whose time zone is being looked up, by id.
     locating: std::collections::HashSet<String>,
+    /// Fetch numbers whose worker has finished and reported back.
+    #[cfg(test)]
+    settled: std::collections::HashSet<u64>,
 }
 
 /// What's kept across an upgrade in place.
@@ -223,11 +268,22 @@ impl Weather {
                 v.ask_typed(cx);
             }
         });
+        let mut keys = key::Keys::default();
+        if !demo && olo_protocol::socket_path().is_none() {
+            // Outside Olo there is no app_server to ask, so the manager is
+            // known immediately as Olo Passwords.
+            keys.set_manager(olo_protocol::PasswordManager::Olo);
+        }
+        let initial_binding = keys.binding(&settings.provider, &settings.key);
+        let live = Arc::new(std::sync::Mutex::new(Live { binding: initial_binding, watched: None }));
         let mut w = Weather {
             settings,
             demo,
             entries: HashMap::new(),
-            key: None,
+            keys,
+            live,
+            settings_unavailable: false,
+            key_wait: None,
             fetches: 0,
             due: 0,
             scrolls: [ScrollHandle::new(), ScrollHandle::new(), ScrollHandle::new()],
@@ -243,7 +299,34 @@ impl Weather {
             add_dialog: None,
             rename_dialog: None,
             locating: Default::default(),
+            #[cfg(test)]
+            settled: Default::default(),
         };
+        if !demo && olo_protocol::socket_path().is_some() {
+            // (Told only of a change of manager, or initial unavailability,
+            // not of every setting.)
+            let to_view = cx.messenger();
+            let live_watch = w.live.clone();
+            let last = std::sync::Mutex::new(None::<Option<olo_protocol::PasswordManager>>);
+            olo_kit::settings::watch_status(move |s| match s {
+                Some(s) => {
+                    let manager = s.security.passwords.manager;
+                    live_watch.lock().unwrap_or_else(|e| e.into_inner()).watched = Some(manager);
+                    let mut g = last.lock().unwrap_or_else(|e| e.into_inner());
+                    if *g != Some(Some(manager)) {
+                        *g = Some(Some(manager));
+                        to_view.send(Msg::Manager(manager));
+                    }
+                }
+                None => {
+                    let mut g = last.lock().unwrap_or_else(|e| e.into_inner());
+                    if g.is_none() {
+                        *g = Some(None);
+                        to_view.send(Msg::SettingsUnavailable);
+                    }
+                }
+            });
+        }
         w.refresh(false, cx);
         w.locate_missing(cx);
         w
@@ -317,13 +400,40 @@ impl Weather {
         if reading || self.entries.values().any(|e| e.fetching.is_some()) {
             return;
         }
+        if force {
+            self.key_wait = None;
+        }
+        // Inside Olo, wait for the settings watch to settle the initial
+        // password manager choice before issuing any reference lookup.
+        if !self.demo && provider.needs_key() && matches!(self.settings.key, key::Source::Reference { .. }) && self.keys.manager().is_none() {
+            if self.settings_unavailable {
+                for &i in &order {
+                    let id = place_id(&self.settings.places[i]);
+                    if let Some(e) = self.entries.get_mut(&id) {
+                        let stale = e.forecast.as_ref().is_none_or(|f| f.provider != self.settings.provider || now - f.fetched >= FRESH);
+                        if stale {
+                            e.error = Some(Error::Settings);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        let active_wait = self.active_key_wait(now).map(|(err, until)| (err.clone(), until));
         let mut next: Option<i64> = None;
         for &i in &order {
             let place = self.settings.places[i].clone();
-            let Some(e) = self.entries.get(&place_id(&place)) else { continue };
+            let id = place_id(&place);
+            let Some(e) = self.entries.get_mut(&id) else { continue };
             let kept = e.forecast.as_ref().filter(|f| f.provider == self.settings.provider);
             let old_at = kept.map_or(now, |f| f.fetched + FRESH);
-            let due = e.retry_at.map_or(old_at, |t| t.max(old_at));
+            let mut due = e.retry_at.map_or(old_at, |t| t.max(old_at));
+            if let Some((wait_err, wait_until)) = &active_wait {
+                due = due.max(*wait_until);
+                if old_at <= now && e.error.is_none() {
+                    e.error = Some(wait_err.clone());
+                }
+            }
             if due <= now || (force && i == chosen) {
                 self.fetch(place, cx);
                 return;
@@ -333,6 +443,16 @@ impl Weather {
         if let Some(t) = next {
             self.look_again_in(t - now, cx);
         }
+    }
+
+    fn sync_live(&self) {
+        let binding = self.keys.binding(&self.settings.provider, &self.settings.key);
+        self.live.lock().unwrap_or_else(|e| e.into_inner()).binding = binding;
+    }
+
+    fn active_key_wait(&self, now: i64) -> Option<(&Error, i64)> {
+        let cur = self.keys.binding(&self.settings.provider, &self.settings.key);
+        self.key_wait.as_ref().filter(|(b, _, until)| *b == cur && *until > now).map(|(_, err, until)| (err, *until))
     }
 
     /// Fetch `place`'s forecast on a worker (the key read from Passwords
@@ -346,35 +466,68 @@ impl Weather {
         let stop = Arc::new(AtomicBool::new(false));
         let id = place_id(&place);
         let provider = self.provider();
-        let source = self.settings.key.clone();
-        let held = self.key.clone();
-        let first = if held.is_none() && provider.needs_key() { "Waiting for Passwords…" } else { "Fetching…" };
+        let binding = self.keys.binding(&self.settings.provider, &self.settings.key);
+        let held = self.keys.held(&binding);
+        let first = if held.is_none() && provider.needs_key() { key::waiting(&self.settings.key, self.keys.manager().unwrap_or_default()) } else { "Fetching…" };
         let entry = self.entries.entry(id.clone()).or_default();
         entry.fetching = Some((n, stop.clone(), first));
+        entry.fetch_for = Some(binding.clone());
         let stage = cx.messenger();
+        let live = self.live.clone();
         cx.work(
             move || {
-                let (key, read) = match held {
-                    Some(k) => (k, None),
-                    None if !provider.needs_key() => (Arc::new(Zeroizing::new(String::new())), None),
-                    None => match key::read(provider, &source) {
-                        Ok(k) => {
-                            let k = Arc::new(k);
-                            (k.clone(), Some(k))
-                        }
-                        Err(e) => return (Err(e), None),
-                    },
-                };
-                stage.send(Msg::Stage(n, "Fetching…"));
-                let result = provider.fetch(&key, &place, &stop).map(|f| {
-                    provider::keep(&f, &place);
-                    Arc::new(f)
+                let is_stopped = |used: &key::Binding| stop.load(Ordering::SeqCst) || !live.lock().unwrap_or_else(|e| e.into_inner()).allows(used);
+                let got = key::obtain(provider, binding, held, &is_stopped, &|b| {
+                    stage.send(Msg::Reading(n, b.clone()));
                 });
-                (result, read)
+                let key = match got.key {
+                    Ok(k) => k,
+                    Err(e) => return (Err(e), None, got.used),
+                };
+                let read = got.read.then(|| key.clone());
+                // (Retired while its key was read: nothing fetched or kept.)
+                if is_stopped(&got.used) {
+                    return (Err(Error::Stopped), None, got.used);
+                }
+                stage.send(Msg::Stage(n, "Fetching…"));
+                let result = provider.fetch(&key, &place, &stop).and_then(|f| {
+                    let guard = live.lock().unwrap_or_else(|e| e.into_inner());
+                    if stop.load(Ordering::SeqCst) || !guard.allows(&got.used) {
+                        return Err(Error::Stopped);
+                    }
+                    provider::keep(&f, &place);
+                    Ok(Arc::new(f))
+                });
+                (result, read, got.used)
             },
-            move |(result, read)| Msg::Fetched(n, id, result, read),
+            move |(result, read, used)| Msg::Fetched(n, id, result, read, used),
         );
         cx.invalidate();
+    }
+
+    /// Stop the fetches under way for what isn't chosen now (another
+    /// manager, provider or key source): what they bring would count for
+    /// nothing. Whether any was.
+    fn retire_superseded(&mut self) -> bool {
+        let now = self.keys.binding(&self.settings.provider, &self.settings.key);
+        let mut retired = false;
+        {
+            let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
+            live.binding = now.clone();
+            for e in self.entries.values_mut() {
+                if e.fetch_for.as_ref().is_some_and(|b| b.superseded_by(&now)) {
+                    if let Some((_, stop, _)) = e.fetching.take() {
+                        stop.store(true, Ordering::SeqCst);
+                        retired = true;
+                    }
+                    e.fetch_for = None;
+                }
+            }
+        }
+        if retired {
+            olo_net::nudge();
+        }
+        retired
     }
 
     /// Look again in `seconds` whether a forecast is old.
@@ -435,15 +588,27 @@ impl Weather {
             return;
         }
         let gone = self.settings.places.remove(i);
-        provider::forget(&gone);
-        self.entries.remove(&place_id(&gone));
+        let id = place_id(&gone);
+        let mut stopped = false;
+        {
+            let _guard = self.live.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = self.entries.remove(&id)
+                && let Some((_, stop, _)) = entry.fetching
+            {
+                stop.store(true, Ordering::SeqCst);
+                stopped = true;
+            }
+            provider::forget(&gone);
+        }
+        if stopped {
+            olo_net::nudge();
+        }
         if self.settings.chosen >= self.settings.places.len() {
             self.settings.chosen = self.settings.places.len().saturating_sub(1);
         }
         self.spans.clear();
         self.save();
         self.refresh(false, cx);
-        cx.invalidate();
         cx.invalidate();
     }
 
@@ -501,7 +666,7 @@ impl Weather {
         if olo_kit::raise(self.key_dialog.as_ref()) {
             return;
         }
-        self.key_dialog = Some(dialogs::KeyDialog::open(self.settings.provider.clone(), self.settings.key.clone(), cx.messenger()));
+        self.key_dialog = Some(dialogs::KeyDialog::open(self.settings.provider.clone(), self.settings.key.clone(), self.keys.manager().unwrap_or_default(), cx.messenger()));
     }
 
     /// Ask what's typed in the assistant's field.
@@ -565,7 +730,7 @@ impl Weather {
         let has = self.place().is_some();
         let u = self.settings.units;
         let unit = |label: &'static str, command: &'static str, on: bool| (label, command, on);
-        let groups: [(&str, Vec<(&str, &str, bool)>); 6] = [
+        let groups = [
             ("Temperature", vec![unit("Celsius (°C)", "units:c", u.temperature == units::Temperature::Celsius), unit("Fahrenheit (°F)", "units:f", u.temperature == units::Temperature::Fahrenheit)]),
             (
                 "Wind",
@@ -662,15 +827,65 @@ impl View for Weather {
                     }
                 }
             }
-            Msg::Fetched(n, id, result, read) => {
+            Msg::Reading(n, used) => {
+                let now = self.keys.binding(&self.settings.provider, &self.settings.key);
+                let Some(e) = self.entries.values_mut().find(|e| e.fetching.as_ref().is_some_and(|(m, ..)| *m == n)) else { return };
+                // Asked of a manager no longer chosen (app_server named it
+                // to the read before Preferences changed): retired, and
+                // asked of the one chosen now.
+                if used.superseded_by(&now) {
+                    if let Some((_, stop, _)) = e.fetching.take() {
+                        stop.store(true, Ordering::SeqCst);
+                        olo_net::nudge();
+                    }
+                    e.fetch_for = None;
+                    self.refresh(false, cx);
+                } else {
+                    if let Some((_, _, s)) = &mut e.fetching {
+                        *s = used.waiting();
+                    }
+                    e.fetch_for = Some(used);
+                }
+            }
+            Msg::Fetched(n, id, result, read, used) => {
+                #[cfg(test)]
+                self.settled.insert(n);
                 let Some(e) = self.entries.get_mut(&id) else { return };
                 if e.fetching.as_ref().is_none_or(|(m, ..)| *m != n) {
                     return;
                 }
                 e.fetching = None;
-                if let Some(k) = read {
-                    self.key = Some(k);
+                e.fetch_for = None;
+                // What was obtained for another manager, provider or key
+                // source than is chosen now counts for nothing: not its
+                // key, its forecast or its failure. The place is fetched
+                // again for what is chosen.
+                let before_manager = self.keys.manager();
+                let counts = self.keys.counts(&used, &self.settings.provider, &self.settings.key);
+                if self.keys.manager() != before_manager {
+                    self.sync_live();
+                    if let Some(manager) = self.keys.manager()
+                        && let Some(dialog) = &self.key_dialog
+                    {
+                        dialog.update(move |v, cx| v.set_manager(manager, cx));
+                    }
                 }
+                if !counts {
+                    self.refresh(false, cx);
+                    cx.invalidate();
+                    return;
+                }
+                if let Some(k) = read {
+                    self.keys.keep(used.clone(), k);
+                    self.key_wait = None;
+                    // A key read again ends every place's wait for one.
+                    for other in self.entries.values_mut() {
+                        if matches!(other.error, Some(Error::Key(_) | Error::Settings)) {
+                            other.error = None;
+                        }
+                    }
+                }
+                let Some(e) = self.entries.get_mut(&id) else { return };
                 match result {
                     Ok(f) => {
                         e.forecast = Some(f);
@@ -682,21 +897,35 @@ impl View for Weather {
                         tracing::warn!("weather: {err}");
                         // A key refused is let go of, to be read again.
                         if matches!(err, Error::Key(_)) {
-                            self.key = None;
+                            self.keys.forget();
                         }
                         let retry = match &err {
                             Error::Limit(_, Some(s)) => *s as i64,
                             Error::Limit(..) => 15 * 60,
                             Error::Unreachable(_) => 5 * 60,
+                            Error::Settings => 60,
                             _ => FRESH,
                         };
-                        let at = provider::now() + retry;
-                        e.retry_at = Some(at);
-                        // (A limit is the key's: every place waits.)
-                        if matches!(err, Error::Limit(..)) {
+                        let now = provider::now();
+                        let at = now + retry;
+                        // Key and settings refusals belong to the binding,
+                        // apart from per-place provider errors and rate limits,
+                        // so newly added places honor the wait and switching
+                        // managers never leaves an old delay on fresh places.
+                        if matches!(err, Error::Key(_) | Error::Settings) {
+                            self.key_wait = Some((used, err.clone(), at));
+                            for other in self.entries.values_mut() {
+                                let stale = other.forecast.as_ref().is_none_or(|f| f.provider != self.settings.provider || now - f.fetched >= FRESH);
+                                if stale {
+                                    other.error = Some(err.clone());
+                                }
+                            }
+                        } else if matches!(err, Error::Limit(..)) {
                             for other in self.entries.values_mut() {
                                 other.retry_at = Some(other.retry_at.map_or(at, |t| t.max(at)));
                             }
+                        } else {
+                            e.retry_at = Some(at);
                         }
                         if let Some(e) = self.entries.get_mut(&id) {
                             e.error = Some(err);
@@ -765,13 +994,47 @@ impl View for Weather {
                 cx.invalidate();
             }
             Msg::RenamePlace(i, name) => self.rename_place(i, &name, cx),
+            Msg::Manager(manager) => {
+                self.settings_unavailable = false;
+                let changed = self.keys.set_manager(manager);
+                self.sync_live();
+                if let Some(dialog) = &self.key_dialog {
+                    dialog.update(move |v, cx| v.set_manager(manager, cx));
+                }
+                // With a reference, the reads under way for the manager
+                // before are retired, and what it refused (or what wasn't
+                // asked while the choice was unknown) is asked of this one.
+                if changed && matches!(self.settings.key, key::Source::Reference { .. }) {
+                    self.key_wait = None;
+                    // (A fetch retired is made again, for the manager now.)
+                    let mut asked = self.retire_superseded();
+                    let chosen_id = self.place().map(place_id);
+                    for (id, e) in &mut self.entries {
+                        if matches!(e.error, Some(Error::Key(_) | Error::Settings)) {
+                            e.error = None;
+                            if chosen_id.as_deref() == Some(id.as_str()) {
+                                asked = true;
+                            }
+                        }
+                    }
+                    self.refresh(asked, cx);
+                }
+            }
+            Msg::SettingsUnavailable => {
+                self.settings_unavailable = true;
+                if self.keys.manager().is_none() && self.provider().needs_key() && matches!(self.settings.key, key::Source::Reference { .. }) {
+                    self.refresh(false, cx);
+                }
+            }
             Msg::Provider(provider, source) => {
                 let changed = provider != self.settings.provider || source != self.settings.key;
                 self.settings.provider = provider;
                 if source != key::Source::None || !self.provider().needs_key() {
                     self.settings.key = source;
                 }
-                self.key = None;
+                self.keys.forget();
+                self.key_wait = None;
+                self.retire_superseded();
                 self.save();
                 if changed {
                     for e in self.entries.values_mut() {
@@ -905,10 +1168,15 @@ impl View for Weather {
 
     fn window_closing(&mut self, _: &mut Cx<Self>) {
         self.stop_asking();
+        let mut stopped = false;
         for e in self.entries.values() {
             if let Some((_, stop, _)) = &e.fetching {
-                stop.store(true, Ordering::Relaxed);
+                stop.store(true, Ordering::SeqCst);
+                stopped = true;
             }
+        }
+        if stopped {
+            olo_net::nudge();
         }
     }
 }
@@ -929,7 +1197,11 @@ fn print(args: &[String]) -> std::process::ExitCode {
     let provider = provider::by_id(&settings.provider);
     let forecast = if fetch || provider::cached(provider, place).is_none() {
         let key = if provider.needs_key() {
-            match key::read(provider, &settings.key) {
+            let manager = match &settings.key {
+                key::Source::Reference { .. } => key::manager_now(),
+                _ => Ok(olo_protocol::PasswordManager::Olo),
+            };
+            match manager.and_then(|manager| key::read(provider, &settings.key, manager)) {
                 Ok(k) => k,
                 Err(e) => {
                     eprintln!("olo-weather: {e}");
@@ -984,3 +1256,619 @@ fn main() -> std::process::ExitCode {
 
 /// For the dialogs: the main view's messages.
 pub type ToMain = Messenger<Msg>;
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+
+    use olo_protocol::PasswordManager;
+
+    use super::*;
+
+    const HANG_GUARD: Duration = Duration::from_secs(75);
+    const REFERENCE: &str = "op://Personal/GitHub/password";
+    /// What the 1Password stand-in holds there.
+    const ONEPASSWORD_KEY: &str = "tusk-Ample-dimly-9-Rover";
+
+    /// A key read through a reference belongs to the manager it came from.
+    /// Each choice of manager below comes as app_server's watch delivers it,
+    /// and each read goes to a stand-in: Olo Passwords (which answers only
+    /// when the test says, the barrier for a read in flight), the 1Password
+    /// app, and tomorrow.io, which tells the key each forecast was asked
+    /// with. Before the fix, a key read from Olo Passwords was used after
+    /// 1Password was chosen, a read in flight held back the new manager's,
+    /// each place with an old forecast asked again after a refusal, and an
+    /// open Data Provider dialog kept the manager it opened with.
+    #[test]
+    #[ignore = "live: rendering, headless windows"]
+    fn a_key_read_from_one_manager_is_not_used_once_another_is_chosen() {
+        use onepassword::fake::{Fake, UUID, local_account, sample};
+        const CHILD: &str = "OLO_TEST_WEATHER_MANAGERS";
+        if std::env::var_os(CHILD).is_none() {
+            let home = crate::test_dir::new("wm");
+            let events_sock = home.path().join("e");
+            let url = tomorrow_io_over_socket(&events_sock);
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture", "--include-ignored"])
+                .env_clear()
+                .env(CHILD, "1")
+                .env("HOME", home.path())
+                .env("TMPDIR", home.path())
+                .env("XDG_RUNTIME_DIR", home.path())
+                .env("OLO_KEYCHAIN_SOCKET", home.path().join("k"))
+                .env("OLO_1PASSWORD_DATA", home.path())
+                .env("OLO_1PASSWORD_SOCKET", format!("olo-weather-managers-{}", std::process::id()))
+                .env("OLO_WEATHER_TOMORROW_URL", &url)
+                .env("OLO_TEST_TOMORROW_EVENTS", &events_sock)
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && report.contains("test result: ok. 1 passed;"), "{report}{}", String::from_utf8_lossy(&output.stderr));
+            return;
+        }
+        let key_used = connect_tomorrow_events();
+        std::thread::spawn(|| {
+            std::thread::sleep(HANG_GUARD);
+            std::process::exit(2);
+        });
+        let (asked, passwords_asked) = mpsc::channel();
+        let (answer, answers) = mpsc::channel();
+        passwords(&olo_keychain::socket_path(), asked, answers);
+        let account = sample("Home");
+        assert_eq!(account.uuid, UUID);
+        let data = std::path::PathBuf::from(std::env::var_os("OLO_1PASSWORD_DATA").unwrap());
+        onepassword::accounts::write_fixture(&data.join("1password.sqlite"), &[local_account(&account)]).unwrap();
+        let onepassword = Fake::start(&std::env::var("OLO_1PASSWORD_SOCKET").unwrap(), account).unwrap();
+        let asked_of_1password = || onepassword.requests.load(Ordering::SeqCst);
+
+        // Two places, the second's forecast old: both are fetched.
+        let second = Place { name: "Second Field".into(), lat: 46.0, lon: 8.0, ..Place::demo() };
+        let settings = Settings { provider: "tomorrow.io".into(), key: key::Source::Reference { reference: REFERENCE.into() }, places: vec![Place::demo(), second.clone()], ..Settings::default() };
+        olo_kit::store::write(&settings_path(), &serde_json::to_vec(&settings).unwrap()).unwrap();
+        provider::keep(&crate::tomorrow::parse(&serde_json::json!({ "forecast": { "timelines": {} } }), 0).unwrap(), &second);
+
+        let passwords_is_asked = || assert_eq!(passwords_asked.recv_timeout(HANG_GUARD).expect("Passwords is asked for the key"), "reference");
+        // (Each forecast is two requests; then the window takes it in.)
+        let fetched_with = |window: &WindowHandle<Weather>, key: &str, places: usize| {
+            for _ in 0..places * 2 {
+                assert_eq!(key_used.recv_timeout(HANG_GUARD).expect("tomorrow.io is asked"), key);
+            }
+            until(window, "the forecasts fetched are taken in", |w| w.entries.values().all(|e| e.fetching.is_none()));
+        };
+
+        let _lint = olo_kit::lint::Lint::new();
+        let window = olo_kit::open_window(WindowOptions::new("Weather", 960.0, 640.0), Weather::new);
+
+        // Outside Olo the reference is Olo Passwords'. Refused there, the
+        // place with an old forecast waits too, asking nothing more.
+        passwords_is_asked();
+        answer.send(serde_json::json!({ "type": "error", "message": "Weather isn’t allowed it" })).unwrap();
+        until(&window, "both places say the key was refused", |w| w.entries.len() == 2 && w.entries.values().all(|e| e.fetching.is_none() && matches!(e.error, Some(Error::Key(_)))));
+        assert!(passwords_asked.try_recv().is_err(), "Passwords was asked again for the second place");
+
+        // Refresh tries again, and the key read serves both places.
+        ask(&window, |w, cx| w.command("refresh", cx));
+        passwords_is_asked();
+        answer.send(serde_json::json!({ "type": "secrets", "values": ["olo-key"] })).unwrap();
+        fetched_with(&window, "olo-key", 2);
+        until(&window, "both forecasts come", |w| w.entries.values().all(|e| e.error.is_none() && e.forecast.as_ref().is_some_and(|f| f.fetched > 0)));
+
+        // 1Password chosen: Olo Passwords' key is let go of, and the next
+        // fetch reads 1Password's.
+        let before = asked_of_1password();
+        ask(&window, |w, cx| {
+            w.message(Msg::Manager(PasswordManager::OnePassword), cx);
+            w.command("refresh", cx);
+        });
+        fetched_with(&window, ONEPASSWORD_KEY, 1);
+        assert!(asked_of_1password() > before);
+        assert!(passwords_asked.try_recv().is_err());
+
+        // Olo Passwords again, its read held back; 1Password chosen while it
+        // waits: 1Password is asked at once, and the late answer is no use.
+        ask(&window, |w, cx| {
+            w.message(Msg::Manager(PasswordManager::Olo), cx);
+            w.command("refresh", cx);
+        });
+        passwords_is_asked();
+        let retired_success = ask(&window, |w, _| w.fetches);
+        ask(&window, |w, cx| w.message(Msg::Manager(PasswordManager::OnePassword), cx));
+        fetched_with(&window, ONEPASSWORD_KEY, 1);
+        answer.send(serde_json::json!({ "type": "secrets", "values": ["olo-late"] })).unwrap();
+        until_arg(&window, "retired worker finished after late success", retired_success, |w, n| w.settled.contains(n));
+        let before = asked_of_1password();
+        ask(&window, |w, cx| w.command("refresh", cx));
+        fetched_with(&window, ONEPASSWORD_KEY, 1);
+        assert_eq!(asked_of_1password(), before, "1Password's key is held");
+        assert!(passwords_asked.try_recv().is_err());
+        assert!(key_used.try_iter().all(|k| k != "olo-late"));
+
+        // Repeat with a late refusal from the retired manager: 1Password's
+        // held key, forecasts and error state must stay intact.
+        ask(&window, |w, cx| {
+            w.message(Msg::Manager(PasswordManager::Olo), cx);
+            w.command("refresh", cx);
+        });
+        passwords_is_asked();
+        let retired_refusal = ask(&window, |w, _| w.fetches);
+        ask(&window, |w, cx| w.message(Msg::Manager(PasswordManager::OnePassword), cx));
+        fetched_with(&window, ONEPASSWORD_KEY, 1);
+        answer.send(serde_json::json!({ "type": "error", "message": "Late refusal from Olo" })).unwrap();
+        until_arg(&window, "retired worker finished after late refusal", retired_refusal, |w, n| w.settled.contains(n));
+        assert!(ask(&window, |w, _| w.key_wait.is_none() && w.entries.values().all(|e| e.error.is_none())));
+        let before = asked_of_1password();
+        ask(&window, |w, cx| w.command("refresh", cx));
+        fetched_with(&window, ONEPASSWORD_KEY, 1);
+        assert_eq!(asked_of_1password(), before, "late refusal from Olo must not clear 1Password's held key");
+
+        // The Data Provider dialog follows the manager chosen, keeping an
+        // unsaved edit in its reference field.
+        ask(&window, |w, cx| w.open_key_dialog(cx));
+        let dialog = ask(&window, |w, _| w.key_dialog.clone().expect("the dialog opens"));
+        let unsaved = "op://Personal/Draft/api_key";
+        let (edited_tx, edited_rx) = mpsc::channel();
+        dialog.update(move |d, cx| {
+            d.set_reference_text(unsaved, cx);
+            let _ = edited_tx.send(());
+        });
+        edited_rx.recv_timeout(HANG_GUARD).expect("dialog updated reference text");
+        let shows = |dialog: &WindowHandle<dialogs::KeyDialog>, words: &str| {
+            let guard = Instant::now() + HANG_GUARD;
+            loop {
+                let nodes = olo_kit::lint::nodes(dialog);
+                if nodes.iter().any(|n| n.name.as_deref() == Some(words)) {
+                    return nodes;
+                }
+                assert!(Instant::now() < guard, "the dialog doesn't say {words:?}: {:?}", nodes.iter().filter_map(|n| n.name.clone()).collect::<Vec<_>>());
+            }
+        };
+        shows(&dialog, "Use a key already in 1Password");
+        ask(&window, |w, cx| w.message(Msg::Manager(PasswordManager::Olo), cx));
+        let nodes = shows(&dialog, "Use a key already in Passwords");
+        assert!(nodes.iter().any(|n| n.value.as_deref() == Some(unsaved)), "the reference field kept its unsaved edit");
+        dialog.close();
+        window.close();
+    }
+
+    /// `f` done in Weather's window, and what it answers.
+    fn ask<R: Send + 'static>(window: &WindowHandle<Weather>, f: impl FnOnce(&mut Weather, &mut Cx<Weather>) -> R + Send + 'static) -> R {
+        let (tx, rx) = mpsc::channel();
+        window.update(move |w, cx| {
+            let _ = tx.send(f(w, cx));
+        });
+        rx.recv_timeout(HANG_GUARD).expect("Weather's window answers")
+    }
+
+    /// Asks the window until `done` holds of it (what its workers bring
+    /// comes to it in its own time).
+    fn until(window: &WindowHandle<Weather>, what: &str, done: fn(&Weather) -> bool) {
+        let guard = Instant::now() + HANG_GUARD;
+        while !ask(window, move |w, _| done(w)) {
+            assert!(Instant::now() < guard, "{what}");
+        }
+    }
+
+    /// A stand-in for Olo Passwords at `socket`: each request's type told to
+    /// `asked`, and answered with what `answers` gives next, once it does.
+    fn passwords(socket: &std::path::Path, asked: mpsc::Sender<String>, answers: mpsc::Receiver<serde_json::Value>) {
+        let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                asked.send(request["type"].as_str().unwrap_or_default().to_owned()).unwrap();
+                let Ok(answer) = answers.recv() else { return };
+                writeln!(stream, "{answer}").unwrap();
+            }
+        });
+    }
+
+    /// A stand-in for tomorrow.io hosted in the parent process, sending each
+    /// used key over `events_sock` so the child receives `OLO_WEATHER_TOMORROW_URL`
+    /// at spawn time with no post-thread `set_var`.
+    fn tomorrow_io_over_socket(events_sock: &std::path::Path) -> String {
+        let (keys_tx, keys_rx) = mpsc::channel::<String>();
+        let events = std::os::unix::net::UnixListener::bind(events_sock).unwrap();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = events.accept() else { return };
+            for key in keys_rx {
+                if writeln!(stream, "{key}").is_err() {
+                    break;
+                }
+            }
+        });
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let keys = keys_tx.clone();
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(&stream);
+                    let (mut first, mut length) = (String::new(), 0);
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        if line == "\r\n" {
+                            break;
+                        }
+                        if first.is_empty() {
+                            first = line;
+                        } else if let Some((name, value)) = line.split_once(':')
+                            && name.eq_ignore_ascii_case("content-length")
+                        {
+                            length = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                    let _ = reader.read_exact(&mut vec![0; length]);
+                    let key = first.split("apikey=").nth(1).and_then(|rest| rest.split(['&', ' ']).next()).unwrap_or_default();
+                    let _ = keys.send(key.to_owned());
+                    let body = r#"{"timelines":{}}"#;
+                    let _ = write!(&stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                });
+            }
+        });
+        url
+    }
+
+    fn connect_tomorrow_events() -> mpsc::Receiver<String> {
+        let sock = std::env::var_os("OLO_TEST_TOMORROW_EVENTS").expect("OLO_TEST_TOMORROW_EVENTS set");
+        let stream = std::os::unix::net::UnixStream::connect(sock).expect("connect tomorrow events");
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        rx
+    }
+
+    /// `--print --fetch` with a kept key reads from Olo Passwords directly
+    /// without querying app_server for the chosen password manager.
+    #[test]
+    fn print_fetch_with_kept_key_ignores_settings_outage() {
+        const CHILD: &str = "OLO_TEST_WEATHER_PRINT_KEPT";
+        if std::env::var_os(CHILD).is_none() {
+            let home = crate::test_dir::new("wp");
+            let events_sock = home.path().join("e");
+            let url = tomorrow_io_over_socket(&events_sock);
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .env_clear()
+                .env(CHILD, "1")
+                .env("HOME", home.path())
+                .env("TMPDIR", home.path())
+                .env("XDG_RUNTIME_DIR", home.path())
+                .env("OLO_SOCKET", home.path().join("m"))
+                .env("OLO_KEYCHAIN_SOCKET", home.path().join("k"))
+                .env("OLO_WEATHER_TOMORROW_URL", &url)
+                .env("OLO_TEST_TOMORROW_EVENTS", &events_sock)
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && report.contains("test result: ok. 1 passed;"), "{report}{}", String::from_utf8_lossy(&output.stderr));
+            return;
+        }
+        std::thread::spawn(|| {
+            std::thread::sleep(HANG_GUARD);
+            std::process::exit(2);
+        });
+        let key_used = connect_tomorrow_events();
+        let (asked, passwords_asked) = mpsc::channel();
+        let (answer, answers) = mpsc::channel();
+        passwords(&olo_keychain::socket_path(), asked, answers);
+        let settings = Settings { provider: "tomorrow.io".into(), key: key::Source::Kept, places: vec![Place::demo()], ..Settings::default() };
+        olo_kit::store::write(&settings_path(), &serde_json::to_vec(&settings).unwrap()).unwrap();
+        answer.send(serde_json::json!({ "type": "secrets", "values": ["kept-secret"] })).unwrap();
+        let code = print(&["--print".into(), "--fetch".into()]);
+        assert_eq!(code, std::process::ExitCode::SUCCESS);
+        assert_eq!(passwords_asked.recv_timeout(HANG_GUARD).unwrap(), "secrets");
+        assert_eq!(key_used.recv_timeout(HANG_GUARD).unwrap(), "kept-secret");
+    }
+
+    /// Removing a place during a held key read must retire the detached
+    /// worker so it never fetches with the old key or recreates the cache,
+    /// and a binding-scoped refusal must cover newly added places without
+    /// leaving stale delays on still-fresh places after switching managers.
+    #[test]
+    #[ignore = "live: rendering, headless windows"]
+    fn removed_place_and_refusal_follow_manager_changes() {
+        use onepassword::fake::{Fake, UUID, local_account, sample};
+        const CHILD: &str = "OLO_TEST_WEATHER_REMOVE_AND_REFUSAL";
+        if std::env::var_os(CHILD).is_none() {
+            let home = crate::test_dir::new("wr");
+            let events_sock = home.path().join("e");
+            let url = tomorrow_io_over_socket(&events_sock);
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture", "--include-ignored"])
+                .env_clear()
+                .env(CHILD, "1")
+                .env("HOME", home.path())
+                .env("TMPDIR", home.path())
+                .env("XDG_RUNTIME_DIR", home.path())
+                .env("OLO_KEYCHAIN_SOCKET", home.path().join("k"))
+                .env("OLO_1PASSWORD_DATA", home.path())
+                .env("OLO_1PASSWORD_SOCKET", format!("olo-weather-remove-{}", std::process::id()))
+                .env("OLO_WEATHER_TOMORROW_URL", &url)
+                .env("OLO_TEST_TOMORROW_EVENTS", &events_sock)
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && report.contains("test result: ok. 1 passed;"), "{report}{}", String::from_utf8_lossy(&output.stderr));
+            return;
+        }
+        let key_used = connect_tomorrow_events();
+        std::thread::spawn(|| {
+            std::thread::sleep(HANG_GUARD);
+            std::process::exit(2);
+        });
+        let (asked, passwords_asked) = mpsc::channel();
+        let (answer, answers) = mpsc::channel();
+        passwords(&olo_keychain::socket_path(), asked, answers);
+        let account = sample("Home");
+        assert_eq!(account.uuid, UUID);
+        let data = std::path::PathBuf::from(std::env::var_os("OLO_1PASSWORD_DATA").unwrap());
+        onepassword::accounts::write_fixture(&data.join("1password.sqlite"), &[local_account(&account)]).unwrap();
+        let _onepassword = Fake::start(&std::env::var("OLO_1PASSWORD_SOCKET").unwrap(), account).unwrap();
+
+        let removable = Place { name: "Removable Field".into(), lat: 47.0, lon: 9.0, ..Place::demo() };
+        let keep_place = Place::demo();
+        let settings = Settings {
+            provider: "tomorrow.io".into(),
+            key: key::Source::Reference { reference: REFERENCE.into() },
+            places: vec![removable.clone(), keep_place.clone()],
+            ..Settings::default()
+        };
+        olo_kit::store::write(&settings_path(), &serde_json::to_vec(&settings).unwrap()).unwrap();
+        // Keep a fresh forecast for keep_place so only removable starts fetching.
+        let fresh = crate::tomorrow::parse(&serde_json::json!({ "forecast": { "timelines": {} } }), provider::now()).unwrap();
+        provider::keep(&fresh, &keep_place);
+
+        let _lint = olo_kit::lint::Lint::new();
+        let window = olo_kit::open_window(WindowOptions::new("Weather", 960.0, 640.0), Weather::new);
+
+        // 1. Hold Olo Passwords' answer, remove the place, switch to
+        //    1Password, then let Olo Passwords answer late.
+        assert_eq!(passwords_asked.recv_timeout(HANG_GUARD).unwrap(), "reference");
+        let retired_fetch = ask(&window, |w, _| w.fetches);
+        ask(&window, |w, cx| {
+            w.remove_place(0, cx);
+            w.message(Msg::Manager(PasswordManager::OnePassword), cx);
+        });
+        answer.send(serde_json::json!({ "type": "secrets", "values": ["olo-removed-late"] })).unwrap();
+        until_arg(&window, "detached worker finished", retired_fetch, |w, n| w.settled.contains(n));
+        assert!(key_used.try_iter().all(|k| k != "olo-removed-late"), "removed place worker fetched with old key");
+        assert!(provider::cached(&crate::tomorrow::TomorrowIo, &removable).is_none(), "removed place worker recreated cache");
+
+        // 2. Switch back to Olo Passwords, refuse on a stale place, then add
+        //    a brand-new place: the new place must honor the binding refusal
+        //    instead of asking Passwords again, while keep_place (still fresh)
+        //    keeps no lingering retry_at after switching back to 1Password.
+        let stale_place = Place { name: "Stale Field".into(), lat: 48.0, lon: 10.0, ..Place::demo() };
+        ask(&window, move |w, cx| {
+            w.message(Msg::Manager(PasswordManager::Olo), cx);
+            w.message(Msg::AddPlace(stale_place), cx);
+        });
+        assert_eq!(passwords_asked.recv_timeout(HANG_GUARD).unwrap(), "reference");
+        answer.send(serde_json::json!({ "type": "error", "message": "Weather isn’t allowed it" })).unwrap();
+        until(&window, "refusal recorded", |w| w.entries.values().all(|e| e.fetching.is_none()) && w.entries.values().any(|e| matches!(e.error, Some(Error::Key(_)))));
+
+        let added = Place { name: "Third Field".into(), lat: 49.0, lon: 11.0, ..Place::demo() };
+        let added_id = place_id(&added);
+        ask(&window, move |w, cx| w.message(Msg::AddPlace(added), cx));
+        until_arg(&window, "newly added place loaded", added_id.clone(), |w, id| w.entries.get(id).is_some_and(|e| e.loaded && e.fetching.is_none()));
+        assert!(passwords_asked.try_recv().is_err(), "newly added place ignored active binding refusal");
+        assert!(ask(&window, move |w, _| matches!(w.entries.get(&added_id).and_then(|e| e.error.as_ref()), Some(Error::Key(_)))), "newly added place should show refusal error");
+
+        // Switching to 1Password leaves zero lingering retry_at on the still-fresh place.
+        let keep_id = place_id(&keep_place);
+        ask(&window, |w, cx| w.message(Msg::Manager(PasswordManager::OnePassword), cx));
+        assert_eq!(ask(&window, move |w, _| w.entries.get(&keep_id).and_then(|e| e.retry_at)), None, "still-fresh place kept stale manager A retry_at");
+
+        window.close();
+    }
+
+    fn until_arg<A: Clone + Send + 'static>(window: &WindowHandle<Weather>, what: &str, arg: A, done: fn(&Weather, &A) -> bool) {
+        let guard = Instant::now() + HANG_GUARD;
+        while !ask(window, {
+            let arg = arg.clone();
+            move |w, _| done(w, &arg)
+        }) {
+            assert!(Instant::now() < guard, "{what}");
+        }
+    }
+
+    /// Inside Olo, a reference fetch waits for the initial manager from the
+    /// settings watch instead of racing a second `GetSettings` with an
+    /// unresolved binding, and a reconnect with a new manager retires a held
+    /// fetch from the previous manager.
+    #[test]
+    #[ignore = "live: rendering, headless windows"]
+    fn delayed_first_manager_and_reconnect_switch() {
+        use std::os::unix::net::{UnixListener, UnixStream};
+
+        use olo_protocol::{Event, Reply, Request, Settings as DesktopSettings};
+        use onepassword::fake::{Fake, UUID, local_account, sample};
+
+        const CHILD: &str = "OLO_TEST_WEATHER_WATCH_RECONNECT";
+        if std::env::var_os(CHILD).is_none() {
+            let home = crate::test_dir::new("ww");
+            let events_sock = home.path().join("e");
+            let url = tomorrow_io_over_socket(&events_sock);
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture", "--include-ignored"])
+                .env_clear()
+                .env(CHILD, "1")
+                .env("HOME", home.path())
+                .env("TMPDIR", home.path())
+                .env("XDG_RUNTIME_DIR", home.path())
+                .env("OLO_SOCKET", home.path().join("o"))
+                .env("OLO_KEYCHAIN_SOCKET", home.path().join("k"))
+                .env("OLO_1PASSWORD_DATA", home.path())
+                .env("OLO_1PASSWORD_SOCKET", format!("olo-weather-watch-{}", std::process::id()))
+                .env("OLO_WEATHER_TOMORROW_URL", &url)
+                .env("OLO_TEST_TOMORROW_EVENTS", &events_sock)
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && report.contains("test result: ok. 1 passed;"), "{report}{}", String::from_utf8_lossy(&output.stderr));
+            return;
+        }
+        let key_used = connect_tomorrow_events();
+        std::thread::spawn(|| {
+            std::thread::sleep(HANG_GUARD);
+            std::process::exit(2);
+        });
+
+        let desktop_with = |manager: PasswordManager| {
+            let mut s = DesktopSettings::default();
+            s.security.passwords.manager = manager;
+            s
+        };
+        let send_reply = |stream: &mut UnixStream, reply: &Reply| {
+            let mut bytes = serde_json::to_vec(reply).unwrap();
+            bytes.push(b'\n');
+            stream.write_all(&bytes)
+        };
+
+        enum ServerCmd {
+            ReleaseFirst(PasswordManager),
+            Broadcast(PasswordManager),
+            DropSubscribersAndSet(PasswordManager),
+        }
+        let (cmd_tx, cmd_rx) = mpsc::channel::<ServerCmd>();
+        let (get_tx, get_rx) = mpsc::channel::<usize>();
+        let sock = olo_protocol::socket_path().expect("OLO_SOCKET set");
+        let listener = UnixListener::bind(&sock).unwrap();
+        let state = Arc::new(std::sync::Mutex::new((PasswordManager::OnePassword, Vec::<UnixStream>::new())));
+        let state_cmd = state.clone();
+        let (first_wait_tx, first_wait_rx) = mpsc::channel::<PasswordManager>();
+        let hold_next_get = Arc::new(AtomicBool::new(false));
+        std::thread::spawn(move || {
+            for cmd in cmd_rx {
+                match cmd {
+                    ServerCmd::ReleaseFirst(m) => {
+                        state_cmd.lock().unwrap().0 = m;
+                        let _ = first_wait_tx.send(m);
+                    }
+                    ServerCmd::Broadcast(m) => {
+                        let mut g = state_cmd.lock().unwrap();
+                        g.0 = m;
+                        let ev = Reply::Event { event: Event::SettingsChanged { settings: desktop_with(m) } };
+                        g.1.retain_mut(|s| send_reply(s, &ev).is_ok());
+                    }
+                    ServerCmd::DropSubscribersAndSet(m) => {
+                        let mut g = state_cmd.lock().unwrap();
+                        g.0 = m;
+                        g.1.clear();
+                    }
+                }
+            }
+        });
+        let first_wait_rx = Arc::new(std::sync::Mutex::new(first_wait_rx));
+        let hold_srv = hold_next_get.clone();
+        std::thread::spawn(move || {
+            let mut held_gets = 0usize;
+            for mut stream in listener.incoming().flatten() {
+                let mut line = String::new();
+                if BufReader::new(&stream).read_line(&mut line).unwrap_or(0) == 0 {
+                    continue;
+                }
+                let Ok(req) = serde_json::from_str::<Request>(&line) else { continue };
+                match req {
+                    Request::SubscribeTo { .. } | Request::Subscribe => {
+                        if send_reply(&mut stream, &Reply::Ok).is_ok() {
+                            state.lock().unwrap().1.push(stream);
+                        }
+                    }
+                    Request::GetSettings => {
+                        let should_hold = hold_srv.load(Ordering::SeqCst);
+                        let n = if should_hold {
+                            held_gets += 1;
+                            let _ = get_tx.send(held_gets);
+                            held_gets
+                        } else {
+                            0
+                        };
+                        let state = state.clone();
+                        let first_rx = first_wait_rx.clone();
+                        std::thread::spawn(move || {
+                            let manager = if n == 1 {
+                                first_rx.lock().unwrap().recv().unwrap()
+                            } else {
+                                state.lock().unwrap().0
+                            };
+                            let _ = send_reply(&mut stream, &Reply::Settings { settings: desktop_with(manager) });
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        });
+
+        let (asked, passwords_asked) = mpsc::channel();
+        let (answer, answers) = mpsc::channel();
+        passwords(&olo_keychain::socket_path(), asked, answers);
+        let account = sample("Home");
+        assert_eq!(account.uuid, UUID);
+        let data = std::path::PathBuf::from(std::env::var_os("OLO_1PASSWORD_DATA").unwrap());
+        onepassword::accounts::write_fixture(&data.join("1password.sqlite"), &[local_account(&account)]).unwrap();
+        let _onepassword = Fake::start(&std::env::var("OLO_1PASSWORD_SOCKET").unwrap(), account).unwrap();
+
+        let settings = Settings { provider: "tomorrow.io".into(), key: key::Source::Reference { reference: REFERENCE.into() }, places: vec![Place::demo()], ..Settings::default() };
+        olo_kit::store::write(&settings_path(), &serde_json::to_vec(&settings).unwrap()).unwrap();
+
+        let _lint = olo_kit::lint::Lint::new();
+        // Prime the theme palette before arming the barrier so the headless
+        // UI thread does not issue a blocking GetSettings during first paint.
+        let _ = olo_kit::theme::palette();
+        hold_next_get.store(true, Ordering::SeqCst);
+        let window = olo_kit::open_window(WindowOptions::new("Weather", 960.0, 640.0), Weather::new);
+
+        // Wait for cache load AND settings watch's first GetSettings.
+        until(&window, "initial place loaded", |w| w.entries.values().any(|e| e.loaded));
+        assert_eq!(get_rx.recv_timeout(HANG_GUARD).unwrap(), 1);
+        // Before the initial manager is settled, Weather must not start a
+        // reference fetch or send a racing GetSettings from key::obtain.
+        assert_eq!(ask(&window, |w, _| w.fetches), 0, "fetch started before initial manager settled");
+        assert!(get_rx.try_recv().is_err(), "racing GetSettings sent before initial manager settled");
+        assert!(passwords_asked.try_recv().is_err());
+
+        // Release first manager reply as 1Password: Weather fetches from 1Password directly.
+        cmd_tx.send(ServerCmd::ReleaseFirst(PasswordManager::OnePassword)).unwrap();
+        for _ in 0..2 {
+            assert_eq!(key_used.recv_timeout(HANG_GUARD).unwrap(), ONEPASSWORD_KEY);
+        }
+        until(&window, "1Password forecast taken in", |w| w.entries.values().all(|e| e.fetching.is_none() && e.forecast.is_some()));
+        assert!(passwords_asked.try_recv().is_err());
+
+        // Switch to Olo Passwords via SettingsChanged, start a held read,
+        // then drop app_server's subscriber socket and reconnect with 1Password.
+        cmd_tx.send(ServerCmd::Broadcast(PasswordManager::Olo)).unwrap();
+        until(&window, "manager switched to Olo", |w| w.keys.manager() == Some(PasswordManager::Olo));
+        ask(&window, |w, cx| w.command("refresh", cx));
+        assert_eq!(passwords_asked.recv_timeout(HANG_GUARD).unwrap(), "reference");
+        let retired_fetch = ask(&window, |w, _| w.fetches);
+
+        cmd_tx.send(ServerCmd::DropSubscribersAndSet(PasswordManager::OnePassword)).unwrap();
+        // Watch reconnects, learns 1Password, retires held Olo fetch, and fetches from 1Password.
+        for _ in 0..2 {
+            assert_eq!(key_used.recv_timeout(HANG_GUARD).unwrap(), ONEPASSWORD_KEY);
+        }
+        until(&window, "reconnected 1Password fetch taken in", |w| w.entries.values().all(|e| e.fetching.is_none()));
+
+        answer.send(serde_json::json!({ "type": "secrets", "values": ["olo-reconnect-late"] })).unwrap();
+        until_arg(&window, "retired Olo worker settled after reconnect", retired_fetch, |w, n| w.settled.contains(n));
+        assert!(key_used.try_iter().all(|k| k != "olo-reconnect-late"), "retired worker used old key after reconnect");
+
+        window.close();
+    }
+}

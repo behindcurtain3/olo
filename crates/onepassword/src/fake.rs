@@ -376,7 +376,7 @@ fn invoke_method(account: &mut FakeAccount, method: &str, params: &Value) -> Res
             let id = arg(params, "item_id")?;
             let item = vault.items.iter().find(|i| i.id == id).ok_or_else(|| error("Internal", "item not found"))?;
             // As 1Password: apps can't read archived items.
-            if vault.archived.contains(&id.to_string()) {
+            if vault.archived.iter().any(|i| i == id) {
                 return Err(error("Internal", "item is not in an active state"));
             }
             (value(&computed(item.clone()))?, false)

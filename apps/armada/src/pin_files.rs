@@ -384,7 +384,7 @@ mod tests {
         let pins: Vec<PinInfo> = std::iter::once(docs).chain(others).collect();
         let saved: crate::activity_tab::Saved = serde_json::from_value(serde_json::json!({ "hosts": { "": { "t": { "i-summary.md": dir.join("summary.md") } } } })).unwrap();
         let (mut widths, mut under) = (Vec::new(), false);
-        for width in [760.0, 955.0, 1500.0] {
+        for width in [760.0, 923.0, 955.0, 1500.0] {
             let options = WindowOptions::new("Olo Agent Armada", width, 760.0);
             let build = {
                 let (pins, saved) = (pins.clone(), saved.clone());

@@ -10,6 +10,7 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use base64::Engine as _;
 use olo_armada_proto::{PIN_DRAWN_MAX_BYTES, PinDrawnPicture, PinInfo, Request};
@@ -17,7 +18,7 @@ use olo_kit::metrics as m;
 use olo_kit::{Cx, Element, IntoElement as _, ParentElement as _, Styled as _, View, div, px};
 
 use crate::pins::{PinHost, PinsMsg, PinsPane};
-use crate::{ArmadaApp, Msg};
+use crate::{ArmadaApp, ArmadaConn, Msg};
 
 /// The narrowest a column of pins is: two columns at their least (the tab's two-column
 /// width, 600 points within its well, less its gutter, halved).
@@ -30,11 +31,15 @@ const WIDTHS_DIFFER: f32 = 8.0;
 /// The asks to draw, and the one being drawn.
 #[derive(Default)]
 pub(crate) struct Drawing {
-    waiting: VecDeque<(u64, Box<PinInfo>)>,
+    waiting: VecDeque<Now>,
     now: Option<Now>,
 }
 
 struct Now {
+    // Each daemon numbers its own requests. Keep its connection through every
+    // width, including a second attempt after the person switches hosts.
+    conn: Arc<ArmadaConn>,
+    owner: Option<(olo_armada_proto::CliKind, bool)>,
     ask: u64,
     pin: Box<PinInfo>,
     /// The widths left to draw, the last first.
@@ -57,19 +62,13 @@ struct Width {
 impl ArmadaApp {
     /// The daemon asks this app to draw pin `pin` for its agent (ask `ask`).
     pub(crate) fn pin_draw_asked(&mut self, ask: u64, pin: Box<PinInfo>, cx: &mut Cx<Self>) {
-        if self.pin_drawing.waiting.len() >= WAITING_MOST {
-            self.pin_drawing.waiting.pop_front();
+        if let Some(conn) = self.conn.clone() {
+            let owner = self.agents.iter().find(|a| a.tree_id == pin.tree_id && a.handle == pin.owner).map(|a| (a.cli, a.state.is_live()));
+            self.pin_draw_on(conn, ask, pin, owner, cx);
         }
-        self.pin_drawing.waiting.push_back((ask, pin));
-        self.pin_draw_next(cx);
     }
 
-    /// The next ask drawn, where none is being.
-    fn pin_draw_next(&mut self, cx: &mut Cx<Self>) {
-        if self.pin_drawing.now.is_some() {
-            return;
-        }
-        let Some((ask, pin)) = self.pin_drawing.waiting.pop_front() else { return };
+    pub(super) fn pin_draw_on(&mut self, conn: Arc<ArmadaConn>, ask: u64, pin: Box<PinInfo>, owner: Option<(olo_armada_proto::CliKind, bool)>, cx: &mut Cx<Self>) {
         let mut columns = vec![NARROWEST_COLUMN];
         if let Some((column, wide)) = self.pins_pane.widths {
             let theirs = if pin.is_wide() { wide } else { column };
@@ -79,8 +78,18 @@ impl ArmadaApp {
         }
         let scale = olo_kit::scale_factor();
         let widths = columns.into_iter().rev().map(|column| Width { column, scale, past: None }).collect();
-        self.pin_drawing.now = Some(Now { ask, pin, widths, drawn: Vec::new(), not_sent: Vec::new() });
-        self.pin_draw_one(cx);
+        if self.pin_drawing.waiting.len() >= WAITING_MOST {
+            self.pin_drawing.waiting.pop_front();
+        }
+        self.pin_drawing.waiting.push_back(Now { conn, owner, ask, pin, widths, drawn: Vec::new(), not_sent: Vec::new() });
+        self.pin_draw_next(cx);
+    }
+
+    fn pin_draw_next(&mut self, cx: &mut Cx<Self>) {
+        if self.pin_drawing.now.is_none() {
+            self.pin_drawing.now = self.pin_drawing.waiting.pop_front();
+            self.pin_draw_one(cx);
+        }
     }
 
     /// The next width of the ask being drawn; once all are, the answer sent.
@@ -97,22 +106,22 @@ impl ArmadaApp {
                 }
                 None => (!now.not_sent.is_empty()).then(|| now.not_sent.join("; ")),
             };
-            self.pin_drawn_send(now.ask, now.drawn, error);
+            Self::pin_drawn_send(now.conn, now.ask, now.drawn, error);
             self.pin_draw_next(cx);
             return;
         };
         let (ask, pin) = (now.ask, now.pin.clone());
-        // (Its pictures' bytes, where the tab has them: not fetched again.)
-        let seeds: Vec<(String, String, std::sync::Arc<Vec<u8>>)> =
-            pin.pictures.iter().filter_map(|p| self.pins_pane.pictures.bytes(&p.sha256).map(|bytes| (p.sha256.clone(), p.item_id.clone(), bytes))).collect();
-        let conn = self.conn.clone();
+        // A second host can have a pin with the same name, owner and picture IDs.
+        let seeds = if self.conn.as_ref().is_some_and(|current| Arc::ptr_eq(current, &now.conn)) {
+            pin.pictures.iter().filter_map(|p| self.pins_pane.pictures.bytes(&p.sha256).map(|bytes| (p.sha256.clone(), p.item_id.clone(), bytes))).collect()
+        } else {
+            Vec::new()
+        };
+        let conn = Some(now.conn.clone());
         let said: Rc<RefCell<Vec<String>>> = Rc::default();
         let decided = said.clone();
         let to = cx.messenger();
-        // (Its owner as the tab knows it, for what the tab says of it: a program's attach
-        // blocks, a press's receipt.)
-        let owners: std::collections::HashMap<String, (olo_armada_proto::CliKind, bool)> =
-            self.agents.iter().filter(|a| a.tree_id == pin.tree_id && a.handle == pin.owner).map(|a| (a.handle.clone(), (a.cli, a.state.is_live()))).collect();
+        let owners = now.owner.map(|owner| (pin.owner.clone(), owner)).into_iter().collect();
         let folded = pin.is_folded();
         let most = PIN_DRAWN_MAX_BYTES / 1024;
         // (Which width, said where it isn't sent.)
@@ -161,7 +170,7 @@ impl ArmadaApp {
             },
         );
         if !started {
-            self.pin_drawn_send(ask, Vec::new(), Some("a window to draw it in couldn’t be made".into()));
+            Self::pin_drawn_send(now.conn.clone(), ask, Vec::new(), Some("a window to draw it in couldn’t be made".into()));
             self.pin_drawing.now = None;
             self.pin_draw_next(cx);
         }
@@ -188,8 +197,7 @@ impl ArmadaApp {
     }
 
     /// The answer to ask `ask`, sent on a thread of its own (it is up to 2 MiB).
-    fn pin_drawn_send(&mut self, ask: u64, drawn: Vec<PinDrawnPicture>, error: Option<String>) {
-        let Some(conn) = self.conn.clone() else { return };
+    fn pin_drawn_send(conn: Arc<ArmadaConn>, ask: u64, drawn: Vec<PinDrawnPicture>, error: Option<String>) {
         let sent = std::thread::Builder::new().name("armada-pin-drawn".into()).spawn(move || {
             // (Not taken, the agent is told by the daemon's own wait.)
             let _ = conn.call_reply(Request::PinDrawn { ask, drawn, error });
@@ -356,7 +364,7 @@ mod tests {
         // (The narrowest drawn, the person's width not sent.)
         let (first, second) = (pin.clone(), picture.clone());
         window.update(move |app, cx| {
-            app.pin_drawing.now = Some(Now { ask: 7, pin: Box::new(first), widths: Vec::new(), drawn: vec![second], not_sent: Vec::new() });
+            app.pin_drawing.now = Some(Now { conn: app.conn.clone().unwrap(), owner: None, ask: 7, pin: Box::new(first), widths: Vec::new(), drawn: vec![second], not_sent: Vec::new() });
             app.message(Msg::Pins(PinsMsg::DrawnForAgent(7, Err(too_big.into()))), cx);
         });
         let (ask, drawn, error) = answer(&told);
@@ -365,7 +373,7 @@ mod tests {
         // (Neither sent: why each, as the error.)
         let narrowest = "at the narrowest column, 290 points: its PNG is 1200 KiB, more than 1024: none is sent";
         window.update(move |app, cx| {
-            app.pin_drawing.now = Some(Now { ask: 8, pin: Box::new(pin), widths: Vec::new(), drawn: Vec::new(), not_sent: vec![narrowest.into()] });
+            app.pin_drawing.now = Some(Now { conn: app.conn.clone().unwrap(), owner: None, ask: 8, pin: Box::new(pin), widths: Vec::new(), drawn: Vec::new(), not_sent: vec![narrowest.into()] });
             app.message(Msg::Pins(PinsMsg::DrawnForAgent(8, Err(too_big.into()))), cx);
         });
         let (ask, drawn, error) = answer(&told);

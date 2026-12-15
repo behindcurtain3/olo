@@ -813,6 +813,7 @@ impl Panel {
                 saved.retain(|p| !from.keyboard.profiles.iter().any(|f| f.name == p.name));
                 let drag_windows = settings.keyboard.drag_windows;
                 settings.keyboard = from.keyboard.clone();
+                settings.keyboard.asus_display_key = Some(from.keyboard.asus_display_key());
                 settings.keyboard.profiles.extend(saved);
                 settings.keyboard.drag_windows = drag_windows;
             }
@@ -994,7 +995,12 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
         let p = theme::palette();
         return framed(root.items_center().justify_center().child(StringView::new("Waiting for app_server…").color(style::disabled_text(&p))));
     }
-    let s = settings.unwrap_or_default();
+    let mut s = settings.unwrap_or_default();
+    if page == Page::Whole(Panel::Keyboard) {
+        // Compare the same explicit values the footer sends, even when
+        // the settings file predates the display key.
+        s.keyboard.asus_display_key = Some(s.keyboard.asus_display_key());
+    }
     // Power edits are immediate. Per-setting undo is available from Edit.
     let resettable = page.resettable() && !matches!(&v.state, State::Power(_));
     if page.places_revert()
@@ -1019,7 +1025,7 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
             (Page::Accounts(tabs), State::Integrations(st)) => integrations::ui_of(&mut ui, st, tabs),
             (Page::Ai(parts), _) => ai::ui_of(&mut ui, parts),
             (Page::Passwords, _) => security::passwords_ui(&mut ui),
-            (Page::Security(_), State::Security(st)) => security::ui(&mut ui, st),
+            (Page::Security(_), State::Security(st)) => security::ui(&mut ui, st, power.is_some_and(|p| p.policy.percent.is_some())),
             (Page::Whole(panel), state) => match (panel, state) {
                 (Panel::Appearance, _) => appearance::ui(&mut ui),
                 (Panel::Backgrounds, State::Backgrounds(st)) => workspaces::backgrounds_ui(&mut ui, st),
@@ -1155,6 +1161,24 @@ mod tests {
         assert!(settings.security.passwords.unlock_with_screen);
         manager.reset(&mut settings, &security, false);
         assert!(settings == security, "Revert did not restore the manager's settings");
+    }
+
+    #[test]
+    fn keyboard_defaults_and_revert_send_the_display_key() {
+        let page = Page::Whole(Panel::Keyboard);
+        let mut opened = Settings::default();
+        opened.keyboard.asus_display_key = Some(true);
+        let mut settings = opened.clone();
+        let wire = |s: &Settings| serde_json::to_value(s).unwrap()["keyboard"]["asus_display_key"].clone();
+        page.reset(&mut settings, &Settings::default(), true);
+        assert_eq!(wire(&settings), false, "omitting the field leaves F7 on");
+        let off = settings.clone();
+        page.reset(&mut settings, &Settings::default(), true);
+        assert_eq!(settings, off);
+        page.reset(&mut settings, &opened, false);
+        assert_eq!(wire(&settings), true);
+        page.reset(&mut settings, &Settings::default(), false);
+        assert_eq!(wire(&settings), false);
     }
 
     #[test]

@@ -397,7 +397,7 @@ fn a_swipe_does_nothing_over_a_press_rescue_or_a_held_window() {
         assert!(rig.state.overview.is_none(), "three fingers up opened the Overview over Olo Rescue");
         rig.state.leave_rescue();
 
-        rig.state.hold_overview(1.0);
+        rig.state.hold_overview(1.0, None);
         rig.state.let_go_overview(true);
         let frame = rig.state.overview_info().windows[0].frame;
         let (x, y) = (f64::from(frame.x) + f64::from(frame.width) / 2.0, f64::from(frame.y) + f64::from(frame.height) / 2.0);

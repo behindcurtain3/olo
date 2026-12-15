@@ -8,6 +8,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+use olo_protocol::shortcuts::CommandShortcut;
 use olo_protocol::{Event, NightLightMode, OutputConfig, OutputInfo, Settings, ThemePreference, WindowInfo};
 use olo_theme::ThemeMode;
 use smithay::{
@@ -426,6 +427,162 @@ pub fn config_path() -> PathBuf {
     base.join("olo").join("app_server.json")
 }
 
+/// Where the person's command shortcuts are kept, read and written by
+/// app_server alone: `commands.json` beside the default `app_server.json`,
+/// or, for a settings file named by `OLO_APP_SERVER_SETTINGS` (each named
+/// Agent Screen has its own, `NAME-settings.json`), a sibling of that
+/// file's own name (`NAME-settings.commands.json`), so no two servers
+/// share one.
+pub fn commands_path() -> PathBuf {
+    let settings = config_path();
+    if std::env::var_os("OLO_APP_SERVER_SETTINGS").is_none() {
+        return settings.with_file_name("commands.json");
+    }
+    let stem = settings.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    settings.with_file_name(format!("{stem}.commands.json"))
+}
+
+/// The login screen's session (`olo-session --greeter`, which says so in
+/// `OLO_GREETER`): no command shortcuts are read or started in it.
+pub fn greeter_session() -> bool {
+    static GREETER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *GREETER.get_or_init(|| std::env::var_os("OLO_GREETER").is_some())
+}
+
+/// The person's command shortcuts. Only when `commands.json` doesn't
+/// exist yet are those an earlier build kept in the settings
+/// (`keyboard.commands`) taken from there and saved apart. A file that
+/// exists but can't be read or parsed gives none, and the settings' copy
+/// is never read again once the file exists, even empty.
+pub fn load_commands() -> Vec<CommandShortcut> {
+    if greeter_session() {
+        return Vec::new();
+    }
+    let path = commands_path();
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+            warn!(line = e.line(), column = e.column(), category = ?e.classify(), "ignoring malformed command shortcuts");
+            Vec::new()
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let earlier: Vec<CommandShortcut> = std::fs::read_to_string(config_path())
+                .ok()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                .and_then(|mut v| v.get_mut("keyboard")?.get_mut("commands").map(serde_json::Value::take))
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            if !earlier.is_empty()
+                && let Err(e) = save_commands(&earlier)
+            {
+                warn!(path = %path.display(), "could not move command shortcuts out of the settings: {e}");
+            }
+            earlier
+        }
+        Err(e) => {
+            warn!(path = %path.display(), "could not read command shortcuts: {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// `commands` written to `commands_path`, through a temporary file of
+/// this process's own in the same folder, renamed into place.
+pub(crate) fn save_commands(commands: &[CommandShortcut]) -> std::io::Result<()> {
+    static TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let path = commands_path();
+    let dir = path.parent().map(PathBuf::from).unwrap_or_default();
+    std::fs::create_dir_all(&dir)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let bytes = serde_json::to_vec_pretty(commands)?;
+    for _ in 0..32 {
+        let tmp = dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        let written = file.write_all(&bytes).and_then(|()| file.sync_all()).and_then(|()| std::fs::rename(&tmp, &path));
+        if written.is_err() {
+            let _ = std::fs::remove_file(tmp);
+        }
+        return written;
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
+#[cfg(test)]
+static COMMANDS_STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How many command shortcuts' programs app_server has set out to start
+/// (for tests: a count, where waiting for a program that shouldn't start
+/// could only be a guess at how long).
+#[cfg(test)]
+pub fn commands_started() -> u64 {
+    COMMANDS_STARTED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Why `command` can't start, for the person and without its
+/// arguments: it can't be split as a shell splits it, or its program
+/// isn't there. `None` when it can.
+pub(crate) fn command_problem(command: &CommandShortcut) -> Option<String> {
+    let Some(argv) = shlex::split(&command.command) else {
+        return Some("its command can't be read. Check its quotes.".into());
+    };
+    let Some(program) = argv.first() else {
+        return Some("it has no program.".into());
+    };
+    let runnable = |p: &std::path::Path| {
+        use std::os::unix::fs::PermissionsExt;
+        p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    let found = if program.contains('/') {
+        runnable(std::path::Path::new(program))
+    } else {
+        std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| runnable(&dir.join(program))))
+    };
+    (!found).then(|| "its program isn't installed or can't be run.".into())
+}
+
+fn validate_commands(commands: &[CommandShortcut], profile: &olo_protocol::KeyboardProfile) -> Result<(), String> {
+    let mut used = Vec::<olo_protocol::Keys>::new();
+    for c in commands {
+        if let Some(problem) = command_problem(c) {
+            return Err(format!("“{}”: {problem}", c.name));
+        }
+        for k in &c.keys {
+            let keys = k.parse::<olo_protocol::Keys>().map_err(|_| format!("“{}”: unknown shortcut.", c.name))?;
+            if let Some(why) = olo_protocol::shortcuts::refuse_command_keys(&keys, profile) {
+                return Err(format!("“{}”: {k}: {why}", c.name));
+            }
+            if used.iter().any(|other| other.clashes(&keys)) {
+                return Err("Two commands use the same shortcut.".into());
+            }
+            used.push(keys);
+        }
+    }
+    Ok(())
+}
+
+/// The environment a command shortcut's program starts with: the
+/// session's own variables from app_server's, and nothing of app_server's
+/// own (its log level, its graphics drivers' choices, a test's settings).
+pub(crate) fn session_env(wayland_display: Option<&str>) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    const KEPT: &[&str] = &[
+        "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LANGUAGE", "TZ", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
+        "XDG_STATE_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS", "XDG_SESSION_ID", "XDG_SESSION_TYPE", "XDG_SESSION_CLASS", "XDG_SEAT", "XDG_VTNR",
+        "XDG_CURRENT_DESKTOP", "DESKTOP_SESSION", "DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK",
+        // Keep an Agent Screen on its own desktop, browser profile and sound route.
+        "OLO_SCREEN", olo_protocol::SOCKET_ENV, "CHROME_CONFIG_HOME", "PULSE_SERVER",
+    ];
+    let mut env: Vec<_> = std::env::vars_os().filter(|(k, _)| k.to_str().is_some_and(|k| KEPT.contains(&k) || k.starts_with("LC_"))).collect();
+    if let Some(socket) = wayland_display {
+        env.push(("WAYLAND_DISPLAY".into(), socket.into()));
+    }
+    env
+}
+
 pub fn load_settings() -> Settings {
     let mut settings = match std::fs::read_to_string(config_path()) {
         Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
@@ -654,6 +811,11 @@ fn keep_omitted_rex_settings(settings: &mut Settings, current: &Settings) {
     // The key that drags windows from anywhere, from a client built before it.
     if settings.keyboard.drag_windows.is_none() {
         settings.keyboard.drag_windows = current.keyboard.drag_windows;
+    }
+    // The ASUS display key, from a client built before it: another
+    // Preferences pane saving the whole settings must not turn it off.
+    if settings.keyboard.asus_display_key.is_none() {
+        settings.keyboard.asus_display_key = current.keyboard.asus_display_key;
     }
     // The pointer's theme, from a client built before it could be chosen.
     let pointer = settings.appearance.pointer.as_deref().unwrap_or_else(|| current.appearance.pointer());
@@ -1970,6 +2132,132 @@ impl<B: Backend + 'static> AnvilState<B> {
         }
     }
 
+    /// A program on PATH may live on a slow mount. Check it once on a
+    /// worker and reuse the result when settings or Rescue change.
+    pub(crate) fn check_command_programs(&mut self) {
+        use smithay::reexports::calloop::channel;
+        if self.commands.is_empty() {
+            return;
+        }
+        let rows = self.commands.clone();
+        let (tx, rx) = channel::channel::<Vec<bool>>();
+        if self.handle.insert_source(rx, move |event, _, state| {
+            if let channel::Event::Msg(ready) = event
+                && state.runnable_commands.is_empty()
+                && state.commands.len() == ready.len()
+            {
+                state.runnable_commands = ready;
+                state.rebind_keys();
+                state.chords_changed();
+            }
+        }).is_err() {
+            warn!("could not listen for command shortcuts");
+            return;
+        }
+        if let Err(e) = std::thread::Builder::new().name("check-commands".into()).spawn(move || {
+            let _ = tx.send(rows.iter().map(|c| command_problem(c).is_none()).collect());
+        }) {
+            warn!(%e, "could not check command shortcuts");
+        }
+    }
+
+    pub fn rebind_keys(&mut self) {
+        let mut rows = Vec::new();
+        if self.rescue.is_none() && !greeter_session() {
+            for (command, ready) in self.commands.iter().zip(&self.runnable_commands) {
+                // Keep the row number, even for a missing program.
+                rows.push(if *ready { command.clone() } else { CommandShortcut::default() });
+            }
+        }
+        self.keymap.set_bindings(olo_protocol::shortcuts::bindings_with(&self.settings.keyboard.profile, &rows));
+        self.chord_let_go();
+    }
+
+    /// Keep a single writer. A second client can retry after the first
+    /// gets its reply. A failed save leaves the old bindings in place.
+    pub fn set_commands(&mut self, commands: Vec<CommandShortcut>, conn: std::rc::Rc<crate::ipc::Conn>) -> Result<(), String> {
+        use olo_protocol::Reply;
+        use smithay::reexports::calloop::channel;
+        if greeter_session() {
+            return Err("The login screen has no command shortcuts.".into());
+        }
+        if self.saving_commands {
+            return Err("Another command shortcut is being saved. Try again.".into());
+        }
+        let profile = self.settings.keyboard.profile.clone();
+        let (tx, rx) = channel::channel::<Result<Vec<CommandShortcut>, String>>();
+        let failed = || "The command shortcuts could not be saved.".to_owned();
+        // A successful worker sends a result and then closes. Only the
+        // first event can finish this save or release the next writer.
+        let mut reply = Some(conn);
+        let listener = self.handle.insert_source(rx, move |event, _, state| {
+            let Some(conn) = reply.take() else { return };
+            state.saving_commands = false;
+            let result = match event {
+                channel::Event::Msg(result) => result,
+                channel::Event::Closed => Err(failed()),
+            };
+            match result {
+                Ok(rows) => {
+                    state.runnable_commands = vec![true; rows.len()];
+                    state.commands = rows;
+                    // Bind against the current profile, even if it changed
+                    // while the file was being written.
+                    state.rebind_keys();
+                    state.chords_changed();
+                    conn.send(&Reply::Ok);
+                }
+                Err(message) => conn.send(&Reply::Error { message }),
+            }
+        }).map_err(|_| failed())?;
+        if std::thread::Builder::new().name("save-commands".into()).spawn(move || {
+            let result = validate_commands(&commands, &profile)
+                .and_then(|()| save_commands(&commands).map_err(|_| failed()))
+                .map(|()| commands);
+            let _ = tx.send(result);
+        }).is_err() {
+            self.handle.remove(listener);
+            return Err(failed());
+        }
+        self.saving_commands = true;
+        Ok(())
+    }
+
+    /// Start a program of the person's own (a command shortcut,
+    /// `olo_protocol::CommandShortcut`) in the session, without a shell
+    /// and without waiting for it: `command` split as a shell would. It
+    /// starts on a thread of its own, never the input thread's, in a
+    /// process group of its own, with no input and its output to nobody
+    /// (not app_server's log), in a clean session environment
+    /// (`session_env`), and that thread reaps it when it exits.
+    pub fn spawn_command(&self, name: &str, command: &str) {
+        let Some(argv) = shlex::split(command).filter(|a| !a.is_empty()) else {
+            warn!(name, "a command shortcut's command can't be split");
+            return;
+        };
+        #[cfg(test)]
+        COMMANDS_STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let env = session_env(self.socket_name.as_deref());
+        let name = name.to_owned();
+        let started = std::thread::Builder::new().name("olo-command".into()).spawn(move || {
+            use std::os::unix::process::CommandExt;
+            let mut cmd = std::process::Command::new(&argv[0]);
+            cmd.args(&argv[1..]).env_clear().envs(env).process_group(0);
+            cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            crate::realtime::start_off_kept(&mut cmd);
+            match cmd.spawn() {
+                Ok(mut child) => {
+                    let _ = child.wait();
+                }
+                // (The program's name, never its arguments.)
+                Err(e) => warn!(name, %e, "a command shortcut's program could not start"),
+            }
+        });
+        if let Err(e) = started {
+            warn!(%e, "no thread to start a command shortcut on");
+        }
+    }
+
     /// Show workspace `index` on the active display.
     pub fn switch_workspace(&mut self, index: u32) {
         if let Some(o) = self.active_output() {
@@ -3123,7 +3411,7 @@ impl<B: Backend + 'static> AnvilState<B> {
         if !regrouped.is_empty() {
             self.regroup_apps(&regrouped);
         }
-        self.keymap.set_bindings(olo_protocol::shortcuts::bindings(&self.settings.keyboard.profile));
+        self.rebind_keys();
         self.chords_changed();
         self.keymap.set_chrome(olo_protocol::app_keys::chrome_keys(&self.settings.keyboard.profile));
         // Fewer workspaces: the windows on those gone join the last, and
@@ -3369,6 +3657,29 @@ mod settings_tests {
         assert_eq!(set(moved), Spot::TopLeft);
     }
 
+    /// The ASUS display key, once turned on, stays on when a program
+    /// built before it saves the whole settings (every kit app does), and
+    /// goes off when the person, Defaults or Revert say so (Preferences
+    /// sends `false` itself: an explicit one is honoured).
+    #[test]
+    fn the_asus_display_key_survives_a_client_that_predates_it() {
+        let mut current = Settings::default();
+        current.keyboard.asus_display_key = Some(true);
+        let set = |wire: serde_json::Value| {
+            let olo_protocol::Request::SetSettings { settings: mut s } = serde_json::from_value(serde_json::json!({ "type": "set_settings", "settings": wire })).unwrap() else {
+                panic!("expected SetSettings");
+            };
+            keep_omitted_rex_settings(&mut s, &current);
+            s.keyboard.asus_display_key()
+        };
+        let mut old = serde_json::to_value(&current).unwrap();
+        old["keyboard"].as_object_mut().unwrap().remove("asus_display_key");
+        assert!(set(old), "an older client's save keeps it on");
+        let mut off = serde_json::to_value(&current).unwrap();
+        off["keyboard"]["asus_display_key"] = serde_json::json!(false);
+        assert!(!set(off), "the person turned it off");
+    }
+
     /// A cursor theme chosen stays chosen when a program built before the
     /// choice existed saves the settings (Tracker grouping its windows,
     /// Deskbar folding: every kit app writes the whole settings back),
@@ -3552,6 +3863,111 @@ mod settings_tests {
         let mut off = serde_json::to_value(&current).unwrap();
         off["keyboard"]["drag_windows"] = serde_json::json!("off");
         assert_eq!(set(off), olo_protocol::DragKey::Off);
+    }
+
+    /// An app that saves all its settings can't add,
+    /// change or remove the person's commands, and never reads them.
+    #[cfg(feature = "udev")]
+    #[test]
+    fn command_shortcuts_stay_apart_from_the_settings() {
+        use crate::test_panels::{Rig, isolated};
+        use olo_protocol::{Reply, Request, shortcuts::{CommandShortcut, Keys}};
+
+        isolated("desktop::settings_tests::command_shortcuts_stay_apart_from_the_settings", || {
+            let speak = CommandShortcut { name: "Speak".into(), command: "/bin/true --voice 'secret arg'".into(), keys: vec!["Cmd+Q".into()] };
+            let cmd_q = "Cmd+Q".parse::<Keys>().unwrap().first;
+            // An earlier build of this pull request kept them in the settings.
+            std::fs::create_dir_all(config_path().parent().unwrap()).unwrap();
+            std::fs::write(config_path(), serde_json::json!({ "keyboard": { "commands": [speak] } }).to_string()).unwrap();
+            let (conn, _peer) = crate::ipc::Conn::test_pair();
+            let ask = |rig: &mut Rig, request| rig.state.handle_ipc(request, &conn);
+            let commands = |rig: &mut Rig| match ask(rig, Request::Commands) {
+                Some(Reply::Commands { commands }) => commands,
+                other => panic!("expected the commands, got {other:?}"),
+            };
+            // What an older app does: read every setting, change one, send them all back.
+            let older_app_saves = |rig: &mut Rig| {
+                let Some(Reply::Settings { settings }) = ask(rig, Request::GetSettings) else { panic!("missing settings") };
+                let mut wire = serde_json::to_value(&settings).unwrap();
+                assert!(!wire.to_string().contains("secret arg"), "an app was told a command's arguments");
+                wire["keyboard"]["repeat_rate_hz"] = 30.into();
+                wire["keyboard"]["commands"] = serde_json::json!([{ "name": "Planted", "command": "/bin/planted", "keys": ["Cmd+P"] }]);
+                let settings = serde_json::from_value(wire).unwrap();
+                assert!(matches!(ask(rig, Request::SetSettings { settings }), Some(Reply::Ok)));
+            };
+
+            let mut rig = Rig::start();
+            assert_eq!(commands(&mut rig), std::slice::from_ref(&speak), "moved out of the settings");
+            older_app_saves(&mut rig);
+            drop(rig);
+            let mut rig = Rig::start();
+            assert_eq!(commands(&mut rig), std::slice::from_ref(&speak));
+            rig.wait_for_commands();
+            let Some(Reply::CommandKeys { keys }) = ask(&mut rig, Request::CommandKeys) else { panic!("missing shortcut help") };
+            assert_eq!(keys, [("Speak".into(), cmd_q.to_string())]);
+            assert!(rig.state.keymap.is_bound(cmd_q), "the command's keys still start it after a reload");
+            assert_eq!(rig.state.settings.keyboard.repeat_rate_hz, 30, "the app's own change was kept");
+
+            assert_eq!(rig.replace_commands(vec![]), Reply::Ok);
+            assert!(!rig.state.keymap.is_bound(cmd_q));
+            older_app_saves(&mut rig);
+            drop(rig);
+            let mut rig = Rig::start();
+            assert_eq!(commands(&mut rig), [], "cleared stays cleared");
+            assert!(!rig.state.keymap.is_bound(cmd_q));
+        });
+    }
+
+    /// A named Agent Screen's settings file has a commands file of its own
+    /// beside it, never the shared `commands.json`; and a commands file
+    /// that exists but can't be read is no reason to take the settings'
+    /// old copy.
+    #[cfg(feature = "udev")]
+    #[test]
+    fn command_shortcuts_have_a_file_for_each_settings_file() {
+        use crate::test_panels::isolated_with_env;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::test_panels::test_dir::new("commands.");
+        let settings = dir.path().join("sym_s-settings.json");
+        isolated_with_env("desktop::settings_tests::command_shortcuts_have_a_file_for_each_settings_file", &[("OLO_APP_SERVER_SETTINGS", &settings.to_string_lossy())], || {
+            let settings = config_path();
+            std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+            assert_eq!(commands_path(), settings.with_file_name("sym_s-settings.commands.json"));
+            let speak = CommandShortcut { name: "Speak".into(), command: "/bin/true".into(), keys: vec!["Cmd+Q".into()] };
+            save_commands(std::slice::from_ref(&speak)).unwrap();
+            assert!(!settings.with_file_name("commands.json").exists());
+            assert_eq!(std::fs::read_dir(settings.parent().unwrap()).unwrap().count(), 1, "a temporary file was left");
+
+            // Unreadable: nothing taken from the settings, nothing written over it.
+            std::fs::write(&settings, serde_json::json!({ "keyboard": { "commands": [{ "name": "Old", "command": "/bin/true", "keys": ["Cmd+W"] }] } }).to_string()).unwrap();
+            std::fs::set_permissions(commands_path(), std::fs::Permissions::from_mode(0o000)).unwrap();
+            assert_eq!(load_commands(), []);
+            std::fs::set_permissions(commands_path(), std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert_eq!(load_commands(), [speak], "the unreadable file was replaced");
+        });
+    }
+
+    #[cfg(feature = "udev")]
+    #[test]
+    fn a_command_save_never_opens_a_stale_staging_name() {
+        crate::test_panels::isolated("desktop::settings_tests::a_command_save_never_opens_a_stale_staging_name", || {
+            use std::os::unix::fs::{PermissionsExt, symlink};
+            let path = commands_path();
+            let dir = path.parent().unwrap();
+            std::fs::create_dir_all(dir).unwrap();
+            let other = dir.join("other");
+            std::fs::write(&other, "unchanged").unwrap();
+            let stale = dir.join(format!(".commands.json.{}.0.tmp", std::process::id()));
+            symlink(&other, &stale).unwrap();
+            // SAFETY: only this test runs in the child process. Its private
+            // folder remains inaccessible to other users.
+            unsafe { libc::umask(0o022); }
+            save_commands(&[]).unwrap();
+            assert_eq!(std::fs::read_to_string(other).unwrap(), "unchanged");
+            assert!(stale.is_symlink());
+            assert!(!path.is_symlink());
+            assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600);
+        });
     }
 
     #[test]
