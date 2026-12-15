@@ -229,7 +229,6 @@ fn a_changed_roster_after_login_blocks_an_active_worker() {
     let Some(root) = isolated_pool("login_tests::a_changed_roster_after_login_blocks_an_active_worker", &["generation", "sign_in", "missing"]) else { return };
     let cli = CliKind::Codex;
     let (eng, _, _) = managed_engine(&root, cli);
-    eng.ownership.fixture.set(()).unwrap();
     let agent = eng.db.upsert_agent(&AgentManifest::minimal("t", "kim", cli, root.to_string_lossy())).unwrap();
     let stop = crate::pool::managed::Cancel::new().unwrap();
     drop(eng.reserve_account(&agent, &stop).unwrap());
@@ -252,13 +251,32 @@ fn signing_in_defers_recovery_but_keeps_the_original_child_deadline() {
     let Some(root) = isolated_pool("login_tests::signing_in_defers_recovery_but_keeps_the_original_child_deadline", &["private"]) else { return };
     let cli = CliKind::Codex;
     let (eng, _, _) = managed_engine(&root, cli);
-    eng.ownership.fixture.set(()).unwrap();
     eng.hold_clock();
     let db = &eng.db;
     let lead = db.upsert_agent(&AgentManifest::minimal("t", "lead", cli, root.to_string_lossy())).unwrap();
-    let mut child = AgentManifest::minimal("t", "api", CliKind::Claude, root.to_string_lossy());
-    child.parent_handle = Some("lead".into());
-    db.upsert_agent(&child).unwrap();
+    db.upsert_tree(&serde_json::from_value(json!({
+        "tree_id":"other", "name":"Library", "root_cwd":root
+    })).unwrap()).unwrap();
+    eng.agy_auth.override_cli(CliKind::Pi, write_fake_script(&root, "pi", "#!/bin/sh\nexec /bin/cat\n"));
+    let start = |tree: &str, handle: &str, parent: Option<&str>| {
+        let mut manifest = AgentManifest::minimal(tree, handle, CliKind::Pi, root.to_string_lossy());
+        manifest.parent_handle = parent.map(str::to_owned);
+        let reply = ask(&eng, &CallerContext::operator(), Request::AgentUpsert { manifest, start_now: true });
+        assert!(reply.ok, "{:?}", reply.error);
+        eng.ptys.get(tree, handle).unwrap()
+    };
+    let api = start("t", "api", Some("lead"));
+    let qa = start("t", "qa", Some("api"));
+    let other = start("other", "api", None);
+    eng.jobs.configure_slot("proof", 1);
+    let job = ask(&eng, &agent_caller(&eng, "t", "qa"), Request::JobRun {
+        tree_id: "t".into(), name: "verify".into(), command: vec!["/bin/sleep".into(), "600".into()],
+        cwd: root.to_string_lossy().into_owned(), lock_name: Some("docs".into()), slot_name: Some("proof".into()),
+        output_path: None, retry_on_capacity: true, quiet: true, no_tty: true,
+    });
+    let Some(ResponseData::Job(job)) = job.data else { panic!("job failed: {:?}", job.error) };
+    let running = || db.get_job(&job.job_id).unwrap().unwrap().status == olo_armada_proto::JobStatus::Running;
+    until("the grandchild took the slot", 15, &running);
     let owner = Account { program: cli, id: "000000000000000a", generation: 4, sign_in: 2 };
     let run = Run { agent: lead.agent_id.clone(), tree: "t".into(), session: "old".into(), spawn: 7, cwd: lead.manifest.cwd.clone() };
     let now = eng.clock_ms();
@@ -276,22 +294,38 @@ fn signing_in_defers_recovery_but_keeps_the_original_child_deadline() {
         clock
     };
     change.choose(db, &eng.pool.roster(cli).unwrap().accounts, &["account".into()], reading(0.)).unwrap();
-    change.drain_children(db, now, |_,_| None).unwrap();
+    change.drain_children(db, now, |tree, handle| {
+        eng.ptys.get(tree, handle).map(|p| (p.run, p.pty_id.clone()))
+    }).unwrap();
+    let requests = |tree, handle| db.list_inbox(tree, handle, false).unwrap().into_iter()
+        .filter(|m| m.body == "Please wrap up your work and jobs now, write a handoff in this conversation, run `oa ack-drain`, and pause work.").count();
+    assert_eq!((requests("t", "api"), requests("t", "qa"), requests("other", "api")), (1, 1, 0));
     let deadline = now + 600_000;
     assert_eq!(change.stop_due(), Some(deadline));
-    let stop = crate::pool::managed::Cancel::new().unwrap();
-    assert!(eng.reserve_account(&lead, &stop).is_err());
+    drop(change);
     let saved = || Change::resume_saved(db, cli).unwrap().unwrap();
     eng.with_busy_login(cli, person("ana").user.unwrap(), |_| {
+        // Start a new worker from the saved journal with one millisecond left.
         eng.turn_clock(599_999);
+        // SAFETY: this cold start passes no descriptors or update plan.
+        unsafe { eng.take_account_runs(None, &[]) }.unwrap();
         reading(80.);
         eng.account_roster_changed();
         assert!(eng.before_restart(&lead).is_err());
         assert_eq!(saved().stop_due(), Some(deadline));
+        assert!(running() && api.is_alive() && qa.is_alive());
         eng.turn_clock(1);
         eng.account_roster_changed();
         until("original subtree deadline", 10, &|| saved().stop_due().is_none());
         assert!(!saved().installed());
+        assert!(!api.is_alive() && !qa.is_alive() && other.is_alive());
+        assert_eq!(eng.jobs.wait_job(&job.job_id, 10).unwrap().status, olo_armada_proto::JobStatus::Cancelled);
+        assert!(eng.jobs.list_slots().iter().find(|s| s.name == "proof").unwrap().held_by.is_empty());
+        assert!(db.list_inbox("other", "api", false).unwrap().is_empty());
     });
     until("recovered quota on the same account", 10, &|| saved().installed());
+    let reply = ask(&eng, &CallerContext::operator(), Request::AgentStop {
+        tree_id: "other".into(), handle: "api".into(), tree_subtree: false,
+    });
+    assert!(reply.ok, "{:?}", reply.error);
 }

@@ -3769,7 +3769,7 @@ impl ArmadaEngine {
         let pty_id = live.as_ref().map(|s| s.pty_id.clone());
         let pid = live.as_ref().filter(|s| s.is_alive()).map(|s| s.pid);
         let mut view = self.db.to_agent_view(stored, pty_id, pid);
-        view.account_hold = self.account_hold(view.cli);
+        view.account_hold = self.account_hold(view.cli).filter(|h| self.report_hold(h));
         if pid.is_some() && view.cli == CliKind::Codex {
             view.lineage.codex_footer = self.with_run(&(view.tree_id.clone(), view.handle.clone()), |run| run.codex_wait.footer.clone());
             if let Some(saved) = view.effort {
@@ -7644,10 +7644,12 @@ impl ArmadaEngine {
         if self.db.start_blocked(&stored) {
             return Err(refused("Account Pool has paused starts for this agent.".into()));
         }
-        let managed = self.managed_launch(stored.manifest.cli);
+        let route = self.start_route(stored.manifest.cli).map_err(refused)?;
         let mut reservation = None;
         let mut cancel = None;
-        let (_admitted, store) = if managed {
+        let (_admitted, store) = if let account_holds::StartRoute::Ordinary(lock) = route {
+            (lock, self.store_of(&stored.manifest))
+        } else {
             if account.is_some() {
                 return Err(refused("A Token Pool restore cannot change a managed account.".into()));
             }
@@ -7662,10 +7664,8 @@ impl ArmadaEngine {
             cancel = Some(stop);
             reservation = Some(start);
             (None, store)
-        } else {
-            let lock = self.admit_program(stored.manifest.cli).map_err(refused)?;
-            (lock, self.store_of(&stored.manifest))
         };
+        let managed = reservation.is_some();
         // The last run may have ended without an explicit stop. Retire its
         // request before the new run can ask for messages on its socket.
         self.db.retire_drain_notice(tree_id, handle).map_err(dbe)?;
@@ -8918,7 +8918,7 @@ impl ArmadaEngine {
         let rel = self.host_sync.release();
         DaemonStatus {
             account_pool_revision: Some(olo_armada_proto::ACCOUNT_POOL_REVISION),
-            account_holds: self.account_holds(),
+            account_holds: self.account_holds().into_iter().filter(|h| self.report_hold(h)).collect(),
             wire: olo_armada_proto::WIRE_LEVEL,
             version: env!("CARGO_PKG_VERSION").into(),
             protocol_version: PROTOCOL_VERSION,
@@ -18847,7 +18847,7 @@ exec cat"#;
                 let output = child.wait_with_output().unwrap();
                 let log = String::from_utf8_lossy(&output.stdout);
                 if !output.status.success() || !log.contains("1 passed") { failures.push(format!("{host}: {log}")); }
-                if matches!(*host, "manual" | "operator" | "private" | "linked" | "switch" | "lost" | "auth" | "early" | "auth-exit" | "exit") {
+                if matches!(*host, "late" | "manual" | "operator" | "private" | "linked" | "switch" | "lost" | "auth" | "early" | "auth-exit" | "exit") {
                     proxy.set_nonblocking(true).unwrap();
                     assert!(matches!(proxy.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
                 }
@@ -18878,6 +18878,7 @@ exec cat"#;
         let id = "000000000000000a";
         let mode = std::env::var("OLO_TEST_POOL_HOST").unwrap();
         let switch = matches!(mode.as_str(),"switch" | "lost" | "auth" | "early" | "auth-exit" | "exit" | "manual");
+        let late = root.join("ownership-changed");
         let mut published = None;
         let next_id = "000000000000000b";
         let next = pool.join("managed").join(name).join(format!("5-{next_id}"));
@@ -18896,6 +18897,7 @@ exec cat"#;
                 let request: serde_json::Value = serde_json::from_str(&line).unwrap();
                 let answer = match request["do"].as_str().unwrap() {
                     "watch" => { watches.push(stream); continue }
+                    "view" if mode == "late" && !late.exists() => serde_json::json!({"version":3,"account_pool_revision":1}),
                     "view" => serde_json::json!({"version":3,"account_pool_revision":1,"account_pool":{"revision":1,"held":{(name):"managed"}}}),
                     "native_directory" => {
                         assert_eq!(request["provider"], name);
@@ -18970,7 +18972,7 @@ exec cat"#;
     #[test]
     #[ignore = "live: private account host and a stand-in Claude terminal"]
     fn a_managed_start_keeps_its_writer_through_the_first_prompt() {
-        let Some(root) = isolated_pool("a_managed_start_keeps_its_writer_through_the_first_prompt", &["private"]) else { return };
+        let Some(root) = isolated_pool("a_managed_start_keeps_its_writer_through_the_first_prompt", &["late"]) else { return };
         let cli = CliKind::Claude;
         let (eng, managed, final_save) = managed_engine(&root, cli);
         let fake = write_fake_script(&root, "claude", r#"#!/bin/sh
@@ -18988,9 +18990,9 @@ read -r later
         let caller = CallerContext::operator();
         let manifest = AgentManifest::minimal("t", "kim", cli, root.to_string_lossy());
         let upsert = || ask(&eng, &caller, Request::AgentUpsert { manifest: manifest.clone(), start_now: true });
-        assert!(!upsert().ok, "a preview daemon started a managed program");
-        assert!(eng.ownership.programs.get().is_none());
-        eng.ownership.fixture.set(()).unwrap();
+        // The host has committed the mode, but Watch has not notified this daemon.
+        assert!(eng.account_hold(cli).is_none());
+        std::fs::write(root.join("ownership-changed"), b"").unwrap();
         let reply = upsert();
         assert!(reply.ok, "{:?}", reply.error);
         let session = eng.ptys.get("t", "kim").unwrap();
@@ -19061,7 +19063,6 @@ read -r later
     fn exercise_pause(eng: Arc<ArmadaEngine>, dir: PathBuf, managed: PathBuf, saved: mpsc::Receiver<serde_json::Value>) {
         use crate::db::quota::{Account, Clock, Display, Period, Sample, Source};
         let cli = CliKind::Claude;
-        eng.ownership.fixture.set(()).unwrap();
         eng.agy_auth.override_cli(cli, write_fake_script(&dir, "claude", r#"#!/bin/sh
 while read -r line; do
     case "$line" in
@@ -19071,7 +19072,15 @@ while read -r line; do
 done
 "#));
         let caller = CallerContext::operator();
-        let manifest = AgentManifest::minimal("t", "kim", cli, dir.to_string_lossy());
+        let mode = std::env::var("OLO_TEST_POOL_HOST").unwrap();
+        let mut manifest = AgentManifest::minimal("t", "kim", cli, dir.to_string_lossy());
+        if mode == "switch" {
+            eng.agy_auth.override_cli(CliKind::Pi, write_fake_script(&dir, "pi", "#!/bin/sh\nexec /bin/cat\n"));
+            let lead = AgentManifest::minimal("t", "lead", CliKind::Pi, dir.to_string_lossy());
+            let reply = ask(&eng, &caller, Request::AgentUpsert { manifest: lead, start_now: true });
+            assert!(reply.ok, "{:?}", reply.error);
+            manifest.parent_handle = Some("lead".into());
+        }
         let reply = ask(&eng, &caller, Request::AgentUpsert { manifest, start_now: true });
         assert!(reply.ok, "{:?}", reply.error);
         let pty = eng.ptys.get("t", "kim").unwrap();
@@ -19094,12 +19103,20 @@ done
             eng.turn_clock(1);
             let now = eng.clock_ms();
             let sample = Sample { period: Period::Week, source: Source::Native, bucket: "account".into(), remaining,
-                observed: now, reset: None, spawn: 0 };
+                observed: now, reset: (mode == "switch").then_some(now + 1_800_000), spawn: 0 };
             eng.account_samples(&binding, vec![sample]).unwrap();
             until("the worker saved the reading", 30, &|| matches!(account.display(&eng.db,
                 Clock { now, since: now - 60_000 }, Some(&["account"])).unwrap(),
                 Display::Current(s) if s.remaining == remaining));
         };
+        if mode == "switch" {
+            for (handle, parent) in [("api", "kim"), ("qa", "api")] {
+                let mut manifest = AgentManifest::minimal("t", handle, CliKind::Pi, dir.to_string_lossy());
+                manifest.parent_handle = Some(parent.into());
+                let reply = ask(&eng, &caller, Request::AgentUpsert { manifest, start_now: true });
+                assert!(reply.ok, "{:?}", reply.error);
+            }
+        }
         reading(5.01);
         eng.before_restart(&agent).unwrap();
         // Kim's queued job must be withdrawn without freeing the other holder.
@@ -19156,7 +19173,6 @@ done
         assert!(eng.db.list_undelivered_inbox("t", "kim").unwrap().iter().all(|item| item.body != "Please keep this."));
         eng.turn_clock(120_000);
         assert_eq!(eng.account_stop_offer(cli).unwrap().missing, 1);
-        let mode = std::env::var("OLO_TEST_POOL_HOST").unwrap();
         let replacement = matches!(mode.as_str(), "switch" | "lost" | "auth" | "early" | "auth-exit" | "exit" | "manual");
         if replacement {
             eng.start_hold.hold(("t".into(), "kim".into()));
@@ -19192,7 +19208,17 @@ done
                 assert!(!again(&offer.operation).ok);
                 assert!(again(id).ok, "retry must finish the same save before switching");
             } else {
-                reading(1.);
+                if mode == "switch" {
+                    let now = eng.clock_ms();
+                    let standby = Account { id: "000000000000000b", ..account };
+                    standby.observe(&eng.db, Clock { now, since: now - 60_000 }, &["account"], vec![Sample {
+                        period: Period::Week, source: Source::Native, bucket: "account".into(), remaining: 0.,
+                        observed: now, reset: Some(now + 900_000), spawn: 0,
+                    }], false).unwrap();
+                    reading(0.);
+                } else {
+                    reading(1.);
+                }
             }
         }
         saved.recv_timeout(Duration::from_secs(75)).unwrap();
@@ -19233,6 +19259,23 @@ done
         if replacement {
             use crate::db::handoff::Change;
             let journal = || Change::resume_saved(&eng.db, cli).ok().flatten();
+            let mut waiting = String::new();
+            if mode == "switch" {
+                until("the subtree deadline", 30, &|| journal().is_some_and(|c| c.stop_due().is_some()));
+                let change = journal().unwrap();
+                let wake = change.expected_reset().unwrap();
+                let minutes = wake.div_euclid(60_000).rem_euclid(1440);
+                waiting = format!("kim is still waiting for quota. Quota is expected back at {:02}:{:02} UTC.", minutes / 60, minutes % 60);
+                let deadline = change.stop_due().unwrap();
+                assert!(deadline < wake);
+                eng.turn_clock(deadline - eng.clock_ms());
+                eng.account_roster_changed();
+                until("both descendants stopped", 30, &|| journal().is_some_and(|c| c.stop_due().is_none()));
+                assert!(eng.ptys.get("t", "api").is_none() && eng.ptys.get("t", "qa").is_none());
+                // A roster event after the reset must recover a missed wake.
+                eng.turn_clock(wake + 1 - eng.clock_ms());
+                eng.account_roster_changed();
+            }
             if mode == "lost" {
                 until("the host published the replacement",30,&|| eng.pool.roster(cli).is_ok_and(|r|r.generation==5));
                 until("the worker recorded a retry or a fault",30,&|| journal().is_some_and(|c|c.progress().is_some_and(|p|p.wake.is_some()))
@@ -19262,16 +19305,56 @@ done
             until("the return reservation",30,&||journal().is_some_and(|c|c.returning(&agent.agent_id).is_some_and(|r|r.spawn==Some(first.run))));
             let source = journal().unwrap().owner().into();
             if mode=="switch" {
-                eng.db.update_agent_if("t","kim",|a| {
-                    a.lineage.conversation_id.get_or_insert_with(|| "new".into());
-                    a.lineage.fresh_unconfirmed=true;
-                    true
-                }).unwrap();
-                let staged = eng.db.get_agent("t", "kim").unwrap();
-                assert!(staged.lineage.fresh_unconfirmed);
+                let fresh_id = current.lineage.conversation_id.as_deref().unwrap();
+                assert!(current.lineage.fresh_unconfirmed);
                 assert!(first.is_alive());
                 eng.return_one(&source).expect("a new conversation can precede its first record");
                 assert!(!journal().unwrap().returning(&agent.agent_id).unwrap().done);
+
+                // Confirm delivery separately from the first record. Neither
+                // an unconfirmed ID nor a prompt alone can finish the switch.
+                let taken = eng.db.take_kept("t", "kim", olo_armada_proto::DeliveryRoad::Typed, |_| true).unwrap();
+                assert_eq!(taken.first().unwrap().id, inbox[0].id);
+                eng.db.confirm_given(std::slice::from_ref(&inbox[0].id)).unwrap();
+                eng.return_one(&source).unwrap();
+                assert!(!journal().unwrap().returning(&agent.agent_id).unwrap().done);
+                let fresh = managed.with_file_name("5-000000000000000b")
+                    .join(path.strip_prefix(&managed).unwrap()).with_file_name(format!("{fresh_id}.jsonl"));
+                std::fs::create_dir_all(fresh.parent().unwrap()).unwrap();
+                let mut record = line.clone();
+                record["sessionId"] = serde_json::json!(fresh_id);
+                record["message"]["content"] = serde_json::json!(inbox[0].body);
+                std::fs::write(&fresh, format!("{record}\n")).unwrap();
+                let (resumed, changed) = eng.db.update_agent_if("t", "kim", |a| {
+                    a.lineage.transcript_path = Some(fresh.to_string_lossy().into_owned());
+                    a.lineage.fresh_unconfirmed = false;
+                    true
+                }).unwrap();
+                assert!(changed);
+                eng.account_conversation(&resumed);
+                eng.account_returned(cli);
+                until("one confirmed fresh session", 30, &|| Change::resume_saved(&eng.db, cli).unwrap().is_none());
+                assert_eq!(eng.ptys.get("t", "kim").unwrap().run, first.run);
+                assert!(eng.before_restart(&resumed).is_ok());
+                let api = eng.ptys.get("t", "api").unwrap();
+                let qa = eng.ptys.get("t", "qa").unwrap();
+                assert!(first.run < api.run && api.run < qa.run);
+                assert!(api.is_alive() && qa.is_alive());
+                let news = || eng.db.list_inbox("t", "lead", false).unwrap().into_iter().map(|m| m.body).collect::<Vec<_>>();
+                until("the lead heard about the return", 30, &|| news().len() >= 4);
+                let mut messages = news();
+                messages.sort();
+                assert_eq!(messages, [
+                    "Armada asked kim to write a handoff and pause work.",
+                    "kim is out of quota. Armada will automatically restart it when quota returns.",
+                    waiting.as_str(),
+                    "kim is working again.",
+                ]);
+                for handle in ["qa", "api", "lead"] {
+                    assert!(ask(&eng, &caller, Request::AgentStop {
+                        tree_id: "t".into(), handle: handle.into(), tree_subtree: false,
+                    }).ok);
+                }
             }
             if matches!(mode.as_str(), "auth" | "auth-exit" | "exit") {
                 // Force the monitor to finish its observations before the
@@ -19333,7 +19416,6 @@ done
         let Some(dir) = isolated_pool("managed_readings_follow_the_run_from_the_helper_to_the_record", &["private", "linked"]) else { return };
         let cli = CliKind::Claude;
         let (eng, managed, saved) = managed_engine(&dir, cli);
-        eng.ownership.fixture.set(()).unwrap();
         let consent = status::Trusted::new(&managed, "studio");
         consent.remember(&eng.db, cli, &managed, 2).unwrap();
         std::fs::write(managed.join("settings.json"), r#"{"statusLine":{"type":"command","command":"studio"}}"#).unwrap();

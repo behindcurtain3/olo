@@ -676,8 +676,8 @@ fn serve(mut starts: Launches<'_>, source: &Source, engine: &Weak<ArmadaEngine>,
     }
 }
 
-// The selector stays closed until all three programs pass the rollout checks.
-const ENABLED: bool = false;
+// Advertise writer transfer only when the daemon can also accept managed starts.
+const ENABLED: bool = true;
 
 #[derive(Default)]
 pub(in crate::engine) struct Programs {
@@ -713,11 +713,7 @@ impl Source {
 
 impl ArmadaEngine {
     pub(in crate::engine) fn takes_account_runs(&self) -> bool {
-        #[cfg(test)]
-        let enabled = ENABLED || (self.ownership.fixture.get().is_some() && matches!(self.pool, crate::pool::PoolAt::Named(_)));
-        #[cfg(not(test))]
-        let enabled = ENABLED;
-        enabled
+        ENABLED
     }
 
     pub(in crate::engine) fn managed_launch(&self, cli: CliKind) -> bool {

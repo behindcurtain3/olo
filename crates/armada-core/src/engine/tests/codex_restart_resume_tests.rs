@@ -240,7 +240,6 @@ fn working_codex_restart_now_resumes_past_interrupted_notice_with_neutral_contin
 fn a_managed_restart_saves_the_old_writer_and_continues_the_turn() {
     let Some(root) = isolated_pool("codex_restart_resume_tests::a_managed_restart_saves_the_old_writer_and_continues_the_turn", &["private"]) else { return };
     let (eng, managed, saves) = managed_engine(&root, CliKind::Codex);
-    eng.ownership.fixture.set(()).unwrap();
     let rig = RestartRig::in_folder(eng.clone(), None, root.join("work"), managed);
     restart_working(rig);
     let current = eng.ptys.get("site", "coder").unwrap();

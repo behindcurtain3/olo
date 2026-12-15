@@ -128,7 +128,8 @@ fn a_rounded_footer_cannot_overrule_the_rollout_or_repeat_a_recheck() {
     let db = Db::open(dir.path().join("state")).unwrap();
     let run = run(CliKind::Codex);
     let screen = footer(1, 80);
-    for bad in ["5h 0% · Weekly 0%", &screen.replace("Weekly 80%", "Week"), &format!("{screen}\n› draft"), &screen.replace("5h", "context")] {
+    for bad in ["5h 0% · Weekly 0%", &screen.replace("Weekly 80%", "Week"), &format!("{screen}\n› draft"), &screen.replace("5h", "context"),
+        &screen.replace("Weekly", "Wöchentlich"), &screen.replace("Weekly 80%", "Weekly 80,5%")] {
         assert!(run.screen(bad, NOW).is_empty());
     }
     let decide = |samples, paused| CODEX.observe(&db, clock(NOW + 4), &["standard"], samples, paused).unwrap();

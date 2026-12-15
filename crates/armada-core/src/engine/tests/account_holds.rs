@@ -86,7 +86,6 @@ fn ownership_holds_reach_status_activity_and_each_agent() {
         (row(json!({"another":"managed"})), "does not recognize", "Install", true),
         (row(json!({"claude":"other"})), "does not recognize", "Install", false),
         (row(json!({"claude":"unfinished"})), "unfinished", "Resume", false),
-        (row(json!({"claude":"managed"})), "cannot launch", "Update", false),
     ] {
         *answer.lock().unwrap() = reply;
         let holds = status();
@@ -111,9 +110,29 @@ fn ownership_holds_reach_status_activity_and_each_agent() {
         assert_eq!(notices(), count, "duplicate holds");
         assert!(activity().iter().any(|i| i.line == line && i.wording.is_some()), "missing Activity row for {line}");
     }
+    let before = notices();
+    *answer.lock().unwrap() = row(json!({"claude":"managed"}));
+    assert!(status().is_empty(), "managed ownership is not a launch fault");
+    assert!(view(CliKind::Claude).account_hold.is_none());
+    assert_eq!(notices(), before);
+    assert!(eng.managed_launch(CliKind::Claude));
+    for action in [
+        Request::ProviderLoginStart { cli: CliKind::Claude },
+        Request::ProviderSetPoolEnabled { cli: CliKind::Claude, enabled: true },
+    ] {
+        assert!(!ask(&eng, &ana, action).ok);
+    }
     // The pool groups managed programs. Only the one whose keys changed
     // needs repair, even across repeated reads of the pool's answer.
     *answer.lock().unwrap() = row(json!({"claude":"managed","codex":"managed","agy":"managed"}));
+    for edit in [
+        Request::PoolAccountSetEnabled { account_id: "old".into(), enabled: true },
+        Request::PoolAccountRemove { account_id: "old".into() },
+    ] {
+        let reply = ask(&eng, &ana, edit);
+        assert!(!reply.ok);
+        assert!(!reply.error.unwrap().contains("cannot launch"));
+    }
     let daemon = root.join("oa");
     for (cli, file, changed, advice) in [
         (CliKind::Codex, "config.toml", "[tui]\nstatus_line = ['model']\n", "Restore the previous tui.status_line list with five-hour-limit and weekly-limit first."),
@@ -136,13 +155,13 @@ fn ownership_holds_reach_status_activity_and_each_agent() {
             let hold = holds.iter().find(|h| h.programs.contains(&cli)).unwrap();
             assert_eq!(hold.line(), expected);
             assert_eq!(view(cli).account_hold.as_ref(), Some(hold));
-            assert!(holds.iter().any(|h| h.programs.len() == 2 && h.reason == olo_armada_proto::AccountReason::Managed));
+            assert_eq!(holds.len(), 1);
             assert_eq!(activity().iter().filter(|i| i.line == expected && i.wording.is_some()).count(), 1);
         }
         std::fs::write(&path, installed).unwrap();
         install().unwrap();
-        assert_eq!(status()[0].programs.len(), 3);
-        assert_eq!(view(cli).account_hold.unwrap().reason, olo_armada_proto::AccountReason::Managed);
+        assert!(status().is_empty());
+        assert!(view(cli).account_hold.is_none());
     }
     // The active run must report the standby whose interrupted check
     // blocks it. Asking for status again must not repeat the notice.
@@ -162,7 +181,7 @@ fn ownership_holds_reach_status_activity_and_each_agent() {
     }
     restored.store(true, std::sync::atomic::Ordering::Release);
     drop(open().unwrap());
-    assert_eq!(status()[0].programs.len(), 3);
+    assert!(status().is_empty());
     // An old sign-in can be waiting at its prompt, or its program
     // can finish by itself while the notification is still on the way.
     let agy = CliKind::Antigravity;
@@ -242,7 +261,7 @@ fn mode_changes_verify_each_project_and_reopen_the_committed_generation() {
     let socket = root.join("pool.sock");
     let temp = crate::temp::AccountTemp::find(&home, &state, None);
     let eng = ArmadaEngine::open_with(state, root.join("daemon.sock"), home.clone(), "sam".into(), run.clone(), run.join("olo-armada"), temp, crate::pool::PoolAt::Named(socket.clone())).unwrap();
-    eng.ownership.fixture.set(()).unwrap();
+    eng.ownership.no_other_clients.set(()).unwrap();
     let case = std::env::var("OLO_TEST_POOL_HOST").unwrap();
     let cli = if case == "codex" { CliKind::Codex } else { CliKind::Claude };
     eng.agy_auth.override_cli(cli, write_fake_script(&root, "claude", "#!/bin/sh\nexit 1\n"));

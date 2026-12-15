@@ -100,6 +100,23 @@ fn a_waiting_parent_holds_new_descendants_without_blocking_their_current_work() 
     assert!(db.account_blocked(&child));
     assert!(db.account_blocked(&late));
     assert!(!db.account_blocked(&other));
+
+    // The parent comes back while its child is under an independent limit.
+    let own = Account { program: CliKind::Claude, ..OWNER };
+    let api = Run { tree: "first".into(), agent: child.agent_id.clone(), spawn: 10, session: "api".into(), cwd: "/studio".into() };
+    Change::begin(&db, own, vec![api], vec![], NOW + 599_000, Action::Stop).unwrap();
+    let lead = change.members[0].run.clone();
+    let offer = change.offer(&db, NOW + 599_000).unwrap().unwrap();
+    assert!(change.confirm(&db, NOW + 599_000, &offer).unwrap());
+    change.claim_stop(&db, &lead, NOW + 599_000).unwrap();
+    change.exited(&db, &lead).unwrap();
+    change.synced(&db, &lead, Some("lead.txt".into())).unwrap();
+    change.recovered(&db).unwrap();
+    change.update_return(&db, &lead.agent, |r| r.done = true).unwrap();
+    assert!(!db.start_blocked(&db.get_agent("first", "lead").unwrap()));
+    assert!(db.start_blocked(&child));
+    assert!(db.start_blocked(&late));
+    assert!(!db.start_blocked(&other));
 }
 
 #[test]

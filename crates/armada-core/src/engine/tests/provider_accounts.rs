@@ -16,8 +16,7 @@ fn the_account_list_distinguishes_a_previous_session_and_refuses_agent_access() 
     };
     let request = || list_request(1);
     let operator = person("ana");
-    assert!(!ask(&eng, &operator, request()).ok);
-    eng.ownership.fixture.set(()).unwrap();
+    assert!(ask(&eng, &operator, request()).ok);
     assert!(!ask(&eng, &operator, list_request(2)).ok);
     let mut guest = operator.clone();
     guest.user.as_mut().unwrap().auth_level = AuthLevel::ClaimedHandle { handle: "ana".into(), email: "".into() };
@@ -101,7 +100,6 @@ fn a_published_directory_waits_for_the_exact_switch_receipt() {
     let Some(root) = isolated_pool("provider_accounts::a_published_directory_waits_for_the_exact_switch_receipt", &["published"]) else { return };
     let cli = CliKind::Codex;
     let (eng, _, _) = managed_engine(&root, cli);
-    eng.ownership.fixture.set(()).unwrap();
     let owner = Account { program: cli, id: "000000000000000a", generation: 4, sign_in: 2 };
     let mut change = Change::begin(&eng.db, owner, vec![], vec![], eng.clock_ms(), Action::Stop).unwrap();
     let from = Version { id: owner.id.into(), sign_in: 2, revision: 2 };
@@ -137,7 +135,6 @@ fn approval_cannot_change_a_different_account_or_publish_twice() {
     let Some(root) = isolated_pool("provider_accounts::approval_cannot_change_a_different_account_or_publish_twice", &["switch"]) else { return };
     let cli = CliKind::Claude;
     let (eng, _, _) = managed_engine(&root, cli);
-    eng.ownership.fixture.set(()).unwrap();
     eng.db.upsert_tree(&serde_json::from_value(json!({"tree_id":"other","name":"Other","root_cwd":root,"owner_role_handle":"lead"})).unwrap()).unwrap();
     for (tree, handle, program) in [("t", "kim", cli), ("t", "sue", cli), ("other", "sam", CliKind::Pi)] {
         eng.db.upsert_agent(&AgentManifest::minimal(tree, handle, program, root.to_string_lossy())).unwrap();

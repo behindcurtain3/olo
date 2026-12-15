@@ -35424,8 +35424,8 @@ on `127.0.0.1:17892` (`OLO_POOL_PROXY_PORT`) as the clients' proxy.
     same revision. A late writer cannot replace a newer sign-in. A
     refresh token already in another record or the proxy vault,
     including a parked row, cannot enter a native record. The first
-    sign-in becomes active. Further sign-ins go on standby. No
-    command or window can add one yet.
+    sign-in becomes active. Further sign-ins go on standby. Add them
+    in Providers or run `oa provider account add PROGRAM`.
   - The host socket’s private `manage` request belongs to
     `account_pool` revision 1. A line of JSON with `do` set to `manage`
     carries a `run` object with `provider`, `generation`, `id` and
@@ -35439,8 +35439,8 @@ on `127.0.0.1:17892` (`OLO_POOL_PROXY_PORT`) as the clients' proxy.
     `ok`, `busy`, `retry`, `incomplete` or `conflict`. After `ok` it
     sends a single byte on the same connection for each save (`S`)
     or the final save and release (`F`), with one such reply each.
-    An older host cannot give the required answer. Only fixtures
-    select a managed run until the app offers Account Pool.
+    An older host cannot give the required answer. Armada refuses
+    the managed start if it cannot verify the writer lease.
   - The host pins and locks the program folder under
     `$XDG_CONFIG_HOME/olo/managed`. It stages each generation in
     `<program>/<generation>-<id>` with 0700 folders and 0600
@@ -35524,7 +35524,7 @@ on `127.0.0.1:17892` (`OLO_POOL_PROXY_PORT`) as the clients' proxy.
     a clean terminal after an incomplete sign-in or retries the same
     save after a storage error. Adding or replacing an account never
     moves a running conversation to another account or resumes one.
-    Only fixtures open the dialog at this stage.
+    Choose “Add Account…” in Providers to open the sign-in terminal.
   - On pool socket v3, `account_pool` revision 1 also accepts a
     private `login` request from the verified daemon. It names the
     provider and a fresh 16-digit hexadecimal operation ID. The host
@@ -35549,7 +35549,7 @@ on `127.0.0.1:17892` (`OLO_POOL_PROXY_PORT`) as the clients' proxy.
     the saved operation and syncs the directory without writing a
     second revision. A pending receipt blocks an ownership change.
     The daemon never receives a credential through this socket.
-  - Only fixtures select managed launches so far. No personal settings
+  - Choose Account Pool per program. No personal settings
     change. The quota readers in `armada-core/src/quota.rs` decide
     whether to pause, stop or check a reading. They start no program
     and send no messages.
@@ -35642,7 +35642,7 @@ on `127.0.0.1:17892` (`OLO_POOL_PROXY_PORT`) as the clients' proxy.
     reply. A failed save leaves the request pending. A private sign-in
     defers the wake until the sign-in ends. Before recording the result,
     compare the current account, generation, sign-in and model buckets
-    again. Only fixtures request a check at this stage.
+    again. Armada requests a check only on demand.
   - The installed Antigravity CLI 1.5.30 describes `agy usage --json`
     in its bundled 1.5.22 notes. Its JSON tags give `groups[].buckets[]`.
     Require exactly one enabled entry per requested `id`, a valid

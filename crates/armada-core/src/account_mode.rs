@@ -524,7 +524,7 @@ impl Intent {
 impl ArmadaEngine {
     #[cfg(test)]
     pub(super) fn mode_clients(&self, _: &Plan) -> Result<Vec<i32>> {
-        self.ownership.fixture.get().map(|_| Vec::new()).ok_or(State::Uncertain)
+        self.ownership.no_other_clients.get().map(|_| Vec::new()).ok_or(State::Uncertain)
     }
 
     #[cfg(not(test))]

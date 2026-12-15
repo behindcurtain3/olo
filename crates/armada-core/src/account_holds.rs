@@ -19,7 +19,7 @@ pub(super) struct Refresh {
 pub(super) struct Ownership {
     pub(super) controls: super::provider_accounts::Controls,
     #[cfg(test)]
-    pub(super) fixture: OnceLock<()>,
+    pub(super) no_other_clients: OnceLock<()>,
     pub(super) programs: OnceLock<super::account_admission::account_pool::Programs>,
     current: Mutex<Vec<AccountHold>>,
     refresh: Mutex<Refresh>,
@@ -35,9 +35,20 @@ impl Drop for Ownership {
     }
 }
 
+pub(super) enum StartRoute {
+    Ordinary(Option<File>),
+    Managed,
+}
+
 impl ArmadaEngine {
     pub(super) fn account_hold(&self, cli: CliKind) -> Option<AccountHold> {
         self.ownership.current.lock().unwrap().iter().find(|h| h.programs.contains(&cli)).cloned()
+    }
+
+    // Managed excludes the proxy and direct sign-in. A daemon that can
+    // launch the program only reports holds that need attention.
+    pub(super) fn report_hold(&self, hold: &AccountHold) -> bool {
+        hold.reason != AccountReason::Managed || !self.takes_account_runs()
     }
 
     pub(super) fn account_folder(&self) -> Option<std::path::PathBuf> {
@@ -56,26 +67,38 @@ impl ArmadaEngine {
         Ok((lock, self.pool.required(&self.home_dir) != Ok(false)))
     }
 
+    pub(crate) fn admit_program(&self, cli: CliKind) -> Result<Option<File>, String> {
+        match self.start_route(cli)? {
+            StartRoute::Ordinary(lock) => Ok(lock),
+            StartRoute::Managed => Err(format!("Account Pool manages {}. Use Providers to manage sign-ins.", cli.display_name())),
+        }
+    }
+
     /// Readers use the last complete answer. Launch and sign-in ask again
     /// under the same lock the pool takes exclusively to begin a change.
-    pub(crate) fn admit_program(&self, cli: CliKind) -> Result<Option<File>, String> {
+    pub(super) fn start_route(&self, cli: CliKind) -> Result<StartRoute, String> {
         if matches!(cli, CliKind::Command | CliKind::Pi) {
-            return Ok(None);
+            return Ok(StartRoute::Ordinary(None));
         }
         let lock = match self.account_lock() {
             Ok(lock) => lock,
             Err(_) => {
                 let holds = self.account_holds();
                 let fallback = AccountHold { programs: vec![cli], reason: AccountReason::Unreadable, repair: None };
-                return Err(holds.iter().find(|h| h.programs.contains(&cli)).unwrap_or(&fallback).line());
+                return Err(holds.iter().find(|h| h.programs.contains(&cli) && self.report_hold(h)).unwrap_or(&fallback).line());
             }
         };
         if self.changing_mode(cli) { return Err("Finish changing how this program signs in before starting it.".into()) }
         let holds = self.account_holds();
         if let Some(hold) = holds.iter().find(|h| h.programs.contains(&cli)) {
+            if !self.report_hold(hold) {
+                // The worker takes its own lock and verifies the generation
+                // before reserving a run. Never carry this lock into a wait.
+                return Ok(StartRoute::Managed);
+            }
             return Err(hold.line());
         }
-        Ok(lock)
+        Ok(StartRoute::Ordinary(lock))
     }
 
     pub(super) fn account_holds(&self) -> Vec<AccountHold> {
@@ -201,6 +224,7 @@ impl ArmadaEngine {
     }
 
     fn announce_hold(&self, tree: &str, hold: &AccountHold) {
+        if !self.report_hold(hold) { return }
         let _ = self.emit(tree, None, None, EventKind::DaemonNotice, hold.line(), serde_json::json!({"account_hold":hold}), None);
     }
 
@@ -292,6 +316,9 @@ impl ArmadaEngine {
         }
         let holds = self.account_holds();
         if let Some(h) = holds.iter().find(|h| h.programs.len() == crate::pool::PROGRAMS.len()) {
+            if !self.report_hold(h) {
+                return Err(failed("Account Pool manages these programs. Use Providers to manage sign-ins.".into()));
+            }
             return Err(failed(h.line()));
         }
         let host = self.pool.host().map(PoolAt::Named).unwrap_or(PoolAt::Nowhere);
