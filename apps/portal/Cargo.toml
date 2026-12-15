@@ -29,6 +29,8 @@ olo-xdg.workspace = true
 olo-capture.workspace = true
 zbus = { version = "5.19", default-features = false, features = ["blocking-api", "async-io"] }
 async-channel = "2"
+async-io = "2.6"
+async-lock = "3.4"
 blocking = "1"
 serde.workspace = true
 serde_json.workspace = true

@@ -17864,6 +17864,21 @@ its request, for the app's Cancel and for holding an upgrade off.
   PipeWire node, size, connector or `window:ID` (`id`) and, for a
   screen, its position. Screens and windows (`AvailableSourceTypes` 3);
   the picker offers what the app asked for (`types`).
+- **Closing a session** (`session.rs`). ScreenCast, RemoteDesktop and
+  GlobalShortcuts share one set of D-Bus paths. The connection that
+  created a session can close it. If that connection goes away, Olo
+  cancels any open question and releases the session's streams, control
+  and shortcuts. A stream that ends late cannot stop a new session at
+  the same path. Each libei grant has its own key in app_server.
+  If the session closes while app_server is answering, Olo withdraws
+  the grant before requesting another one.
+  Deskbar's Stop and a stream loss send `Closed` after releasing the
+  share. The frontend's `Close` can already be on its way.
+  xdg-desktop-portal 1.22.1 also calls `Close` after Olo refuses
+  Inhibit's `CreateMonitor` (response 2). In both cases Olo keeps
+  only the reply object until the caller closes it, reuses the path
+  or disconnects. Olo keeps at most 64 replies for up to 25 seconds.
+  The private bus test in `session_tests.rs` exercises both sequences.
 - **The picker** (`picker.rs`): a fixed dialog over the asking
   window: who asks (from the app id; "An app" when the
   portal can't tell, as for unsandboxed apps), the screens and the

@@ -8839,6 +8839,8 @@ name = "olo-portal"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "async-io",
+ "async-lock",
  "blocking",
  "fast_image_resize",
  "gbm 0.18.0",

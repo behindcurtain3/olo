@@ -19,12 +19,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use zbus::{
-    object_server::SignalEmitter,
-    zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
-};
+use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
-use crate::{picker, stream};
+use crate::{
+    picker,
+    session::{Lifetime, Registry},
+    stream,
+};
 
 pub const NAME: &str = "org.freedesktop.impl.portal.desktop.olo";
 pub const PATH: &str = "/org/freedesktop/portal/desktop";
@@ -68,12 +69,13 @@ pub enum ToUi {
     Ended,
     /// A session's stream ended by itself (app_server never came back):
     /// the session ends too (`end`).
-    Lost(String),
+    Lost(String, Lifetime),
 }
 
 /// An app's share (and, for RemoteDesktop, its control).
 #[derive(Default)]
 pub(crate) struct Session {
+    pub(crate) lifetime: Lifetime,
     pub(crate) app: String,
     /// What it may share (`MONITOR`, `WINDOW`, both).
     types: u32,
@@ -97,7 +99,7 @@ pub(crate) struct Session {
     pub(crate) remote: bool,
     pub(crate) devices: u32,
     pub(crate) controls: u32,
-    pub(crate) eis: bool,
+    pub(crate) eis: crate::remote::Eis,
     /// Its streams' PipeWire nodes and what each shows: where absolute
     /// input on a stream goes.
     pub(crate) nodes: Vec<(u32, Shown)>,
@@ -166,6 +168,7 @@ fn tell_shared_windows(windows: Vec<u64>) {
 /// desktop session may share screens too), the UI, the last choice.
 #[derive(Clone)]
 pub(crate) struct Shared {
+    registry: Registry,
     pub(crate) sessions: Sessions,
     pub(crate) to_ui: Arc<dyn Fn(ToUi) + Send + Sync>,
     /// The last choice, by app, and when.
@@ -185,12 +188,26 @@ pub(crate) fn value(v: impl Into<Value<'static>>) -> OwnedValue {
 impl Shared {
     /// CreateSession (either portal's): the session's object, and it
     /// kept.
-    pub(crate) async fn create(&self, session_handle: OwnedObjectPath, app_id: String, remote: bool, server: &zbus::ObjectServer) -> (u32, Results) {
-        let object = SessionObject { path: session_handle.clone(), sessions: self.sessions.clone(), to_ui: self.to_ui.clone() };
-        if server.at(session_handle.as_ref(), object).await.is_err() {
+    pub(crate) async fn create(&self, session_handle: OwnedObjectPath, app_id: String, remote: bool, conn: &zbus::Connection, header: zbus::message::Header<'_>) -> (u32, Results) {
+        let (path, sessions, to_ui) = (session_handle.clone(), self.sessions.clone(), self.to_ui.clone());
+        let created = self
+            .registry
+            .create(conn, header, &session_handle, move |lifetime| {
+                sessions.lock().unwrap().insert(path.clone(), Session { lifetime, app: app_id, remote, ..Default::default() });
+                Some(Box::new(move || {
+                    let mut sessions = sessions.lock().unwrap();
+                    if let Some(gone) = sessions.remove(&path) {
+                        crate::remote::ended(path.as_str(), &gone);
+                    }
+                    publish(&sessions);
+                    drop(sessions);
+                    to_ui(ToUi::Ended);
+                }))
+            })
+            .await;
+        if !created {
             return (FAILED, Results::new());
         }
-        self.sessions.lock().unwrap().insert(session_handle.clone(), Session { app: app_id, remote, ..Default::default() });
         (OK, HashMap::from([("session_id".to_owned(), value(session_handle.as_str().to_owned()))]))
     }
 
@@ -199,13 +216,13 @@ impl Shared {
     /// dialog) and starts a stream of each screen chosen. The results
     /// (`streams`, …) or the response.
     pub(crate) async fn start(&self, handle: OwnedObjectPath, session_handle: OwnedObjectPath, parent_window: String, control: u32, server: &zbus::ObjectServer) -> Result<Results, u32> {
-        let (app, restore, cursor, persist, types) = {
+        let (app, restore, cursor, persist, types, lifetime) = {
             let sessions = self.sessions.lock().unwrap();
             let Some(s) = sessions.get(&session_handle) else { return Err(FAILED) };
-            (s.app.clone(), s.restore.clone(), s.cursor, s.persist, s.types)
+            (s.app.clone(), s.restore.clone(), s.cursor, s.persist, s.types, s.lifetime.clone())
         };
         if types == 0 && control != 0 {
-            return self.start_control(handle, session_handle, parent_window, &app, control, server).await;
+            return self.start_control(handle, session_handle, parent_window, (&app, &lifetime), control, server).await;
         }
         let types = if types == 0 { MONITOR } else { types };
         let all = crate::shareables();
@@ -221,15 +238,10 @@ impl Shared {
         let unasked = if control != 0 { None } else { restore.filter(known).map(|o| vec![o]).or(repeat.filter(|c| c.iter().all(known))) };
         let chosen = match unasked {
             Some(c) => Some(c),
-            None => {
-                let (tx, rx) = async_channel::bounded(1);
-                let request = RequestObject { handle: handle.to_string(), to_ui: self.to_ui.clone() };
-                let _ = server.at(handle.as_ref(), request).await;
-                (self.to_ui)(ToUi::Pick(picker::Ask { request: handle.to_string(), app: crate::app_name(&app), parent: parent_window, types, control, reply: tx }));
-                let answer = rx.recv().await.ok().flatten();
-                let _ = server.remove::<RequestObject, _>(handle.as_ref()).await;
-                answer
-            }
+            None => lifetime
+                .ask(server, &handle, &self.to_ui, |reply| ToUi::Pick(picker::Ask { request: handle.to_string(), app: crate::app_name(&app), parent: parent_window, types, control, reply }))
+                .await
+                .flatten(),
         };
         let Some(chosen) = chosen.filter(|c| !c.is_empty()) else { return Err(CANCELLED) };
         // What each is (gone since it was chosen: the share fails).
@@ -247,13 +259,13 @@ impl Shared {
             stream::Cursor::Hidden
         };
         let sources: Vec<olo_capture::Source> = picked.iter().map(|s| s.source.clone()).collect();
-        let (to_ui, path) = (self.to_ui.clone(), session_handle.to_string());
+        let (to_ui, path, running) = (self.to_ui.clone(), session_handle.to_string(), lifetime.clone());
         let started = blocking::unblock(move || {
             sources
                 .into_iter()
                 .map(|source| {
-                    let (to_ui, path) = (to_ui.clone(), path.clone());
-                    stream::run(source, cursor, move || to_ui(ToUi::Lost(path)))
+                    let (to_ui, path, running) = (to_ui.clone(), path.clone(), running.clone());
+                    stream::run(source, cursor, move || to_ui(ToUi::Lost(path, running)))
                 })
                 .collect::<Result<Vec<_>, String>>()
         })
@@ -292,7 +304,7 @@ impl Shared {
             results.insert("restore_data".into(), restore_data(output));
         }
         let mut sessions = self.sessions.lock().unwrap();
-        match sessions.get_mut(&session_handle) {
+        match sessions.get_mut(&session_handle).filter(|s| s.lifetime.same(&lifetime)) {
             Some(s) => {
                 s.nodes = shares.iter().zip(&picked).map(|(share, p)| (share.node, shown(p))).collect();
                 s.shares = shares;
@@ -311,31 +323,39 @@ impl Shared {
 
     /// Start for control alone (no screen asked for): the permission
     /// dialog says what it would control.
-    async fn start_control(&self, handle: OwnedObjectPath, session_handle: OwnedObjectPath, parent_window: String, app: &str, control: u32, server: &zbus::ObjectServer) -> Result<Results, u32> {
+    async fn start_control(
+        &self,
+        handle: OwnedObjectPath,
+        session_handle: OwnedObjectPath,
+        parent_window: String,
+        (app, lifetime): (&str, &Lifetime),
+        control: u32,
+        server: &zbus::ObjectServer,
+    ) -> Result<Results, u32> {
         let name = crate::app_name(app);
         let who = if name.is_empty() { "an app".to_owned() } else { name.clone() };
-        let (tx, rx) = async_channel::bounded(1);
-        let request = RequestObject { handle: handle.to_string(), to_ui: self.to_ui.clone() };
-        let _ = server.at(handle.as_ref(), request).await;
-        (self.to_ui)(ToUi::Access(crate::access::Ask {
-            request: handle.to_string(),
-            parent: parent_window,
-            title: format!("Allow {who} to control this computer?"),
-            subtitle: format!("It can use your {} as you do: type, click and move the pointer, until you stop it.", crate::remote::devices_said(control)),
-            body: "Deskbar shows it while it does, with Stop.".into(),
-            deny: "Don’t Allow".into(),
-            grant: "Allow".into(),
-            icon: String::new(),
-            choices: Vec::new(),
-            reply: tx,
-        }));
-        let answer = rx.recv().await.ok().flatten();
-        let _ = server.remove::<RequestObject, _>(handle.as_ref()).await;
+        let answer = lifetime
+            .ask(server, &handle, &self.to_ui, |reply| {
+                ToUi::Access(crate::access::Ask {
+                    request: handle.to_string(),
+                    parent: parent_window,
+                    title: format!("Allow {who} to control this computer?"),
+                    subtitle: format!("It can use your {} as you do: type, click and move the pointer, until you stop it.", crate::remote::devices_said(control)),
+                    body: "Deskbar shows it while it does, with Stop.".into(),
+                    deny: "Don’t Allow".into(),
+                    grant: "Allow".into(),
+                    icon: String::new(),
+                    choices: Vec::new(),
+                    reply,
+                })
+            })
+            .await
+            .flatten();
         if answer.is_none() {
             return Err(CANCELLED);
         }
         let mut sessions = self.sessions.lock().unwrap();
-        let Some(s) = sessions.get_mut(&session_handle) else { return Err(CANCELLED) };
+        let Some(s) = sessions.get_mut(&session_handle).filter(|s| s.lifetime.same(lifetime)) else { return Err(CANCELLED) };
         s.app_name = name;
         s.since = now();
         s.controls = control;
@@ -364,9 +384,10 @@ impl ScreenCast {
         session_handle: OwnedObjectPath,
         app_id: String,
         _options: HashMap<String, OwnedValue>,
-        #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(connection)] conn: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> (u32, Results) {
-        self.shared.create(session_handle, app_id, false, server).await
+        self.shared.create(session_handle, app_id, false, conn, header).await
     }
 
     async fn select_sources(&self, _handle: OwnedObjectPath, session_handle: OwnedObjectPath, _app_id: String, options: HashMap<String, OwnedValue>) -> (u32, Results) {
@@ -439,37 +460,6 @@ fn restored(v: &OwnedValue) -> Option<String> {
     }
 }
 
-/// `org.freedesktop.impl.portal.Session`: one app's share, until it (or
-/// the portal for it) closes it.
-struct SessionObject {
-    path: OwnedObjectPath,
-    sessions: Sessions,
-    to_ui: Arc<dyn Fn(ToUi) + Send + Sync>,
-}
-
-#[zbus::interface(name = "org.freedesktop.impl.portal.Session")]
-impl SessionObject {
-    async fn close(&self, #[zbus(object_server)] server: &zbus::ObjectServer) {
-        {
-            let mut sessions = self.sessions.lock().unwrap();
-            if let Some(gone) = sessions.remove(&self.path) {
-                crate::remote::ended(self.path.as_str(), &gone);
-            }
-            publish(&sessions);
-        }
-        (self.to_ui)(ToUi::Ended);
-        let _ = server.remove::<SessionObject, _>(self.path.as_ref()).await;
-    }
-
-    #[zbus(signal)]
-    async fn closed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
-
-    #[zbus(property, name = "version")]
-    fn version(&self) -> u32 {
-        1
-    }
-}
-
 /// `org.freedesktop.impl.portal.Request`: a picker or dialog, while it is
 /// up; the app giving up closes it.
 pub struct RequestObject {
@@ -491,7 +481,8 @@ pub fn serve(address: Option<&str>, to_ui: impl Fn(ToUi) + Send + Sync + 'static
         Some(a) => zbus::blocking::connection::Builder::address(a)?,
         None => zbus::blocking::connection::Builder::session()?,
     };
-    let shared = Shared { sessions: Arc::default(), to_ui: Arc::new(to_ui), last: Arc::default() };
+    let registry = Registry::default();
+    let shared = Shared { registry: registry.clone(), sessions: Arc::default(), to_ui: Arc::new(to_ui), last: Arc::default() };
     // Nothing is shared yet (a file a crashed portal left goes).
     publish(&HashMap::new());
     let to_ui = shared.to_ui.clone();
@@ -500,7 +491,7 @@ pub fn serve(address: Option<&str>, to_ui: impl Fn(ToUi) + Send + Sync + 'static
     let files = crate::files::FileChooser { to_ui: to_ui.clone() };
     let chooser = crate::chooser::AppChooser { to_ui: to_ui.clone() };
     let wallpaper = crate::wallpaper::Wallpaper { to_ui: to_ui.clone() };
-    let shortcuts = crate::shortcuts::GlobalShortcuts::new(to_ui.clone());
+    let shortcuts = crate::shortcuts::GlobalShortcuts::new(to_ui.clone(), registry.clone());
     let print = crate::print::Print { to_ui: to_ui.clone(), tokens: Arc::default(), next: Default::default() };
     let remote = crate::remote::RemoteDesktop::new(shared.clone());
     let settings = crate::settings::Settings::default();
@@ -508,7 +499,7 @@ pub fn serve(address: Option<&str>, to_ui: impl Fn(ToUi) + Send + Sync + 'static
     let conn = builder
         .serve_at(PATH, ScreenCast { shared })?
         .serve_at(PATH, remote)?
-        .serve_at(PATH, crate::inhibit::Inhibit)?
+        .serve_at(PATH, crate::inhibit::Inhibit(registry.clone()))?
         .serve_at(PATH, crate::shot::Screenshot)?
         .serve_at(PATH, access)?
         .serve_at(PATH, account)?
@@ -522,6 +513,8 @@ pub fn serve(address: Option<&str>, to_ui: impl Fn(ToUi) + Send + Sync + 'static
         .serve_at(PATH, settings.clone())?
         .serve_at(PATH, notification.clone())?
         .build()?;
+    let saver = crate::inhibit::ScreenSaver::default();
+    crate::inhibit::watch_owners(&conn, saver.clone(), registry)?;
     crate::settings::follow(conn.clone(), settings);
     crate::notification::follow(conn.clone(), notification);
     let flags = zbus::fdo::RequestNameFlags::DoNotQueue.into();
@@ -530,7 +523,7 @@ pub fn serve(address: Option<&str>, to_ui: impl Fn(ToUi) + Send + Sync + 'static
         _ => return Err(zbus::Error::NameTaken),
     }
     // Wake locks the older way, unless something else has it.
-    if let Err(e) = crate::inhibit::serve_screensaver(&conn) {
+    if let Err(e) = crate::inhibit::serve_screensaver(&conn, saver) {
         tracing::info!("portal: not serving org.freedesktop.ScreenSaver: {e}");
     }
     Ok(conn)
@@ -538,21 +531,13 @@ pub fn serve(address: Option<&str>, to_ui: impl Fn(ToUi) + Send + Sync + 'static
 
 /// End `session` from our side (Stop in Deskbar, or its stream died):
 /// its streams stop, and the portal (so the app) is told it closed.
-pub fn end(conn: &zbus::blocking::Connection, session: &str) {
-    let Ok(path) = ObjectPath::try_from(session) else { return };
+pub fn end(conn: &zbus::blocking::Connection, session: &str, expected: Option<Lifetime>) {
+    let Ok(path) = ObjectPath::try_from(session).map(OwnedObjectPath::from) else { return };
     let server = conn.object_server();
-    if let Ok(cast) = server.interface::<_, ScreenCast>(PATH) {
-        let sessions = cast.get().shared.sessions.clone();
-        let mut sessions = sessions.lock().unwrap();
-        if let Some(gone) = sessions.remove(&OwnedObjectPath::from(path.clone())) {
-            crate::remote::ended(session, &gone);
-        }
-        publish(&sessions);
-    }
-    if let Ok(iface) = server.interface::<_, SessionObject>(&path) {
-        let _ = zbus::block_on(SessionObject::closed(iface.signal_emitter()));
-        let _ = server.remove::<SessionObject, _>(&path);
-    }
+    let Ok(cast) = server.interface::<_, ScreenCast>(PATH) else { return };
+    let shared = cast.get().shared.clone();
+    let Some(lifetime) = expected.or_else(|| shared.sessions.lock().unwrap().get(&path).map(|s| s.lifetime.clone())) else { return };
+    zbus::block_on(shared.registry.stop(conn.inner(), &path, &lifetime));
 }
 
 #[cfg(test)]

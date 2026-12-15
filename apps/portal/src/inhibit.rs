@@ -37,7 +37,7 @@ impl Awake {
 }
 
 /// `org.freedesktop.impl.portal.Inhibit`.
-pub struct Inhibit;
+pub struct Inhibit(pub crate::session::Registry);
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Inhibit")]
 impl Inhibit {
@@ -54,7 +54,18 @@ impl Inhibit {
     }
 
     /// Session state isn't reported (logging out isn't held up).
-    async fn create_monitor(&self, _handle: OwnedObjectPath, _session_handle: OwnedObjectPath, _app_id: String, _window: String) -> u32 {
+    async fn create_monitor(
+        &self,
+        _handle: OwnedObjectPath,
+        session_handle: OwnedObjectPath,
+        _app_id: String,
+        _window: String,
+        #[zbus(connection)] conn: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> u32 {
+        // The frontend calls Session.Close even on failure. A monitor
+        // grants nothing and never holds a wake lock.
+        self.0.create(conn, header, &session_handle, |_| None).await;
         2
     }
 
@@ -129,8 +140,7 @@ impl ScreenSaver {
 /// Serve `org.freedesktop.ScreenSaver` on `conn` (both paths apps use),
 /// if no one else has the name, releasing a caller's inhibitions when it
 /// leaves the bus.
-pub fn serve_screensaver(conn: &zbus::blocking::Connection) -> zbus::Result<()> {
-    let saver = ScreenSaver::default();
+pub fn serve_screensaver(conn: &zbus::blocking::Connection, saver: ScreenSaver) -> zbus::Result<()> {
     for path in ["/org/freedesktop/ScreenSaver", "/ScreenSaver"] {
         conn.object_server().at(path, saver.clone())?;
     }
@@ -139,16 +149,26 @@ pub fn serve_screensaver(conn: &zbus::blocking::Connection) -> zbus::Result<()> 
         zbus::fdo::RequestNameReply::PrimaryOwner | zbus::fdo::RequestNameReply::AlreadyOwner => {}
         _ => return Err(zbus::Error::NameTaken),
     }
+    Ok(())
+}
+
+/// Watch before accepting session requests, even if another service
+/// already owns ScreenSaver.
+pub fn watch_owners(conn: &zbus::blocking::Connection, saver: ScreenSaver, registry: crate::session::Registry) -> zbus::Result<()> {
+    let bus = conn.inner().clone();
     let dbus = zbus::blocking::fdo::DBusProxy::new(conn)?;
     let changes = dbus.receive_name_owner_changed()?;
     std::thread::Builder::new()
-        .name("portal-screensaver".into())
+        .name("portal-owners".into())
         .spawn(move || {
             for change in changes {
                 if let Ok(args) = change.args()
                     && args.new_owner().is_none()
                 {
                     saver.left(args.name());
+                    if args.name().starts_with(':') {
+                        registry.left(&bus, args.name());
+                    }
                 }
             }
         })

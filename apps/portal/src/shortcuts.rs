@@ -122,6 +122,7 @@ impl Grab {
 
 /// A session: its app, its shortcuts as bound, and the keys it holds.
 struct Session {
+    lifetime: crate::session::Lifetime,
     app: String,
     bound: Vec<Wanted>,
     grab: Option<Arc<Grab>>,
@@ -148,13 +149,14 @@ pub struct Ask {
 }
 
 pub struct GlobalShortcuts {
+    registry: crate::session::Registry,
     pub to_ui: Arc<dyn Fn(ToUi) + Send + Sync>,
     sessions: Sessions,
 }
 
 impl GlobalShortcuts {
-    pub fn new(to_ui: Arc<dyn Fn(ToUi) + Send + Sync>) -> Self {
-        GlobalShortcuts { to_ui, sessions: Arc::default() }
+    pub fn new(to_ui: Arc<dyn Fn(ToUi) + Send + Sync>, registry: crate::session::Registry) -> Self {
+        GlobalShortcuts { to_ui, registry, sessions: Arc::default() }
     }
 }
 
@@ -196,7 +198,7 @@ fn grab(conn: zbus::Connection, session: String, bound: &mut [Wanted]) -> Option
         w.keys = None;
     }
     let keys: Vec<(String, String)> = keys.into_iter().filter(|(id, _)| !refused.contains(id)).collect();
-    let held = Arc::new(Grab { closed: Default::default(), stream: Mutex::new(client.closer().ok()) });
+    let held = Arc::new(Grab { closed: Default::default(), stream: Mutex::new(Some(client.closer().ok()?)) });
     let grab = held.clone();
     let _ = std::thread::Builder::new().name("portal-shortcuts".into()).spawn(move || {
         let Ok(path) = zbus::zvariant::ObjectPath::try_from(session.as_str()) else { return };
@@ -212,7 +214,13 @@ fn grab(conn: zbus::Connection, session: String, bound: &mut [Wanted]) -> Option
                             return;
                         }
                         if let Some((c, _)) = take(&keys) {
-                            *grab.stream.lock().unwrap() = c.closer().ok();
+                            // Close may have run during GrabKeys.
+                            let mut stream = grab.stream.lock().unwrap();
+                            if grab.closed() {
+                                return;
+                            }
+                            let Ok(closer) = c.closer() else { return };
+                            *stream = Some(closer);
                             client = c;
                             tracing::info!("portal: shortcuts taken again for {session}");
                             break;
@@ -221,6 +229,9 @@ fn grab(conn: zbus::Connection, session: String, bound: &mut [Wanted]) -> Option
                     continue;
                 }
             };
+            if grab.closed() {
+                return;
+            }
             let Reply::Event { event: Event::KeyGrab { id, pressed } } = reply else { continue };
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
             let Ok(emitter) = SignalEmitter::new(&conn, PATH) else { continue };
@@ -246,11 +257,23 @@ impl GlobalShortcuts {
         session_handle: OwnedObjectPath,
         app_id: String,
         _options: HashMap<String, OwnedValue>,
-        #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(connection)] conn: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> (u32, HashMap<String, OwnedValue>) {
         let key = session_handle.to_string();
-        self.sessions.lock().unwrap().insert(key.clone(), Session { app: app_id, bound: Vec::new(), grab: None });
-        let _ = server.at(session_handle.as_ref(), SessionObject { path: key.clone(), sessions: self.sessions.clone() }).await;
+        let (sessions, path) = (self.sessions.clone(), key.clone());
+        let created = self
+            .registry
+            .create(conn, header, &session_handle, move |lifetime| {
+                sessions.lock().unwrap().insert(path.clone(), Session { lifetime, app: app_id, bound: Vec::new(), grab: None });
+                Some(Box::new(move || {
+                    sessions.lock().unwrap().remove(&path);
+                }))
+            })
+            .await;
+        if !created {
+            return (2, HashMap::new());
+        }
         (0, HashMap::from([("session_handle".to_owned(), OwnedValue::try_from(Value::from(key)).expect("a string"))]))
     }
 
@@ -267,8 +290,8 @@ impl GlobalShortcuts {
     ) -> (u32, HashMap<String, OwnedValue>) {
         let key = session_handle.to_string();
         // Bound again: the old keys go first (or they'd be "in use").
-        let (app, old) = match self.sessions.lock().unwrap().get_mut(&key) {
-            Some(s) => (s.app.clone(), s.grab.take()),
+        let (app, old, lifetime) = match self.sessions.lock().unwrap().get_mut(&key) {
+            Some(s) => (s.app.clone(), s.grab.take(), s.lifetime.clone()),
             None => return (2, HashMap::new()),
         };
         if let Some(old) = old {
@@ -293,13 +316,12 @@ impl GlobalShortcuts {
                 probe.iter().map(|w| w.keys.is_some() && !refused.contains(&w.id)).collect()
             })
             .await;
-            let (tx, rx) = async_channel::bounded(1);
-            let request = crate::portal::RequestObject { handle: handle.to_string(), to_ui: self.to_ui.clone() };
-            let _ = server.at(handle.as_ref(), request).await;
-            let name = crate::app_name(&app);
-            (self.to_ui)(ToUi::Shortcuts(Ask { request: handle.to_string(), parent: parent_window, app: name, rows: wanted.iter().cloned().zip(free).collect(), reply: tx }));
-            let yes = rx.recv().await.unwrap_or(false);
-            let _ = server.remove::<crate::portal::RequestObject, _>(handle.as_ref()).await;
+            let yes = lifetime
+                .ask(server, &handle, &self.to_ui, |reply| {
+                    ToUi::Shortcuts(Ask { request: handle.to_string(), parent: parent_window, app: crate::app_name(&app), rows: wanted.iter().cloned().zip(free).collect(), reply })
+                })
+                .await
+                .unwrap_or(false);
             if !yes {
                 return (1, HashMap::new());
             }
@@ -307,6 +329,9 @@ impl GlobalShortcuts {
                 allowed.insert(app.clone(), wanted.clone());
                 blocking::unblock(move || save_allowed(&allowed)).await;
             }
+        }
+        if lifetime.closed() {
+            return (2, HashMap::new());
         }
         let (conn, session) = (conn.clone(), key.clone());
         let mut bound = wanted;
@@ -316,8 +341,15 @@ impl GlobalShortcuts {
         })
         .await;
         let mut sessions = self.sessions.lock().unwrap();
-        let Some(s) = sessions.get_mut(&key) else { return (2, HashMap::new()) };
-        s.grab = stream;
+        let Some(s) = sessions.get_mut(&key).filter(|s| s.lifetime.same(&lifetime)) else {
+            if let Some(grab) = stream {
+                grab.close();
+            }
+            return (2, HashMap::new());
+        };
+        if let Some(old) = std::mem::replace(&mut s.grab, stream) {
+            old.close();
+        }
         s.bound = bound;
         (0, results(&s.bound))
     }
@@ -334,30 +366,6 @@ impl GlobalShortcuts {
 
     #[zbus(signal)]
     async fn deactivated(emitter: &SignalEmitter<'_>, session_handle: OwnedObjectPath, shortcut_id: &str, timestamp: u64, options: HashMap<String, OwnedValue>) -> zbus::Result<()>;
-
-    #[zbus(property, name = "version")]
-    fn version(&self) -> u32 {
-        1
-    }
-}
-
-/// `org.freedesktop.impl.portal.Session`: an app's shortcuts, until it
-/// closes them.
-struct SessionObject {
-    path: String,
-    sessions: Sessions,
-}
-
-#[zbus::interface(name = "org.freedesktop.impl.portal.Session")]
-impl SessionObject {
-    async fn close(&self, #[zbus(object_server)] server: &zbus::ObjectServer) {
-        // (Dropping it lets its keys go.)
-        self.sessions.lock().unwrap().remove(&self.path);
-        let _ = server.remove::<SessionObject, _>(self.path.as_str()).await;
-    }
-
-    #[zbus(signal)]
-    async fn closed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     #[zbus(property, name = "version")]
     fn version(&self) -> u32 {

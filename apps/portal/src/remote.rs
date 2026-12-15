@@ -18,7 +18,11 @@
 //! while it lasts, with Stop; its end closes the libei connection
 //! (`Request::RemoteControlEnd`).
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
 
 use olo_protocol::{Request, SyntheticEvent as S, TouchPhase, remote};
 use olo_sync::Mutex;
@@ -41,21 +45,36 @@ pub fn devices_named(devices: u32) -> Vec<String> {
     [(remote::KEYBOARD, "keyboard"), (remote::POINTER, "pointer"), (remote::TOUCHSCREEN, "touch screen")].into_iter().filter(|(bit, _)| devices & bit != 0).map(|(_, name)| name.to_owned()).collect()
 }
 
-/// A session went (closed by its program, by the person, or its stream
-/// was lost): if it controlled the computer, app_server closes its libei
-/// connection and lets go of keys it left down.
-pub fn ended(session: &str, s: &crate::portal::Session) {
-    if s.controls == 0 {
-        return;
+// app_server accepts the next libei connection for this process. A
+// grant comes with a ten second limit there. A stuck display must not
+// hold up other sessions indefinitely.
+const DISPLAY_REPLY: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+pub(crate) enum Eis {
+    #[default]
+    Notify,
+    Connecting,
+    Connected(String),
+}
+
+fn revoke(session: String) {
+    let result = olo_protocol::Client::connect().and_then(|c| c.answers_within(DISPLAY_REPLY).request(&Request::RemoteControlEnd { session }));
+    if let Err(e) = result {
+        tracing::warn!("portal: app_server wasn't told remote control ended: {e}");
     }
-    let session = session.to_owned();
-    std::thread::spawn(move || {
-        if let Ok(mut c) = olo_protocol::Client::connect()
-            && let Err(e) = c.request(&Request::RemoteControlEnd { session })
-        {
-            tracing::warn!("portal: app_server wasn't told remote control ended: {e}");
-        }
-    });
+}
+
+/// The worker revokes an outstanding grant before another connection
+/// can take it. Once it hands the socket over, the session owns cleanup.
+pub fn ended(path: &str, s: &crate::portal::Session) {
+    let key = match &s.eis {
+        Eis::Connecting => return,
+        Eis::Connected(key) => key.clone(),
+        Eis::Notify if s.controls != 0 => path.to_owned(),
+        Eis::Notify => return,
+    };
+    std::thread::spawn(move || revoke(key));
 }
 
 pub struct RemoteDesktop {
@@ -74,7 +93,7 @@ impl RemoteDesktop {
     fn may(&self, session: &OwnedObjectPath, needs: u32) -> Option<u32> {
         let sessions = self.shared.sessions.lock().unwrap();
         let s = sessions.get(session)?;
-        (s.remote && !s.eis && s.controls & needs != 0).then_some(s.controls)
+        (s.remote && matches!(s.eis, Eis::Notify) && s.controls & needs != 0).then_some(s.controls)
     }
 
     /// What stream `node` of the session shows.
@@ -116,9 +135,10 @@ impl RemoteDesktop {
         session_handle: OwnedObjectPath,
         app_id: String,
         _options: HashMap<String, OwnedValue>,
-        #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(connection)] conn: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> (u32, Results) {
-        self.shared.create(session_handle, app_id, true, server).await
+        self.shared.create(session_handle, app_id, true, conn, header).await
     }
 
     async fn select_devices(&self, _handle: OwnedObjectPath, session_handle: OwnedObjectPath, _app_id: String, options: HashMap<String, OwnedValue>) -> (u32, Results) {
@@ -241,48 +261,70 @@ impl RemoteDesktop {
     /// session's, and the program gets the socket.
     #[zbus(name = "ConnectToEIS")]
     async fn connect_to_eis(&self, session_handle: OwnedObjectPath, _app_id: String, _options: HashMap<String, OwnedValue>) -> zbus::fdo::Result<OwnedFd> {
-        let devices = {
+        let (devices, lifetime) = {
             let mut sessions = self.shared.sessions.lock().unwrap();
             let Some(s) = sessions.get_mut(&session_handle).filter(|s| s.remote && s.controls != 0) else {
                 return Err(zbus::fdo::Error::AccessDenied("The session isn't started, or controls nothing.".into()));
             };
-            if s.eis {
+            if !matches!(s.eis, Eis::Notify) {
                 return Err(zbus::fdo::Error::Failed("The session has its connection already.".into()));
             }
-            s.eis = true;
-            s.controls
+            s.eis = Eis::Connecting;
+            (s.controls, s.lifetime.clone())
         };
-        let session = session_handle.to_string();
-        let connected = blocking::unblock(move || -> Result<std::os::unix::net::UnixStream, String> {
-            // (One grant and connection at a time: app_server matches the
-            // connection to the grant by who makes it, olo-portal.)
+        let sessions = self.shared.sessions.clone();
+        blocking::unblock(move || {
+            // A delayed RemoteControlEnd must not close a later grant
+            // at the same D-Bus path. Only app_server sees this key.
+            static NEXT: AtomicU64 = AtomicU64::new(1);
             static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
             let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-            let mut c = olo_protocol::Client::connect().map_err(|e| e.to_string())?;
-            match c.request(&Request::RemoteControl { session, devices }) {
-                Ok(olo_protocol::Reply::Ok) => {}
-                Ok(olo_protocol::Reply::Error { message }) => return Err(message),
-                Ok(other) => return Err(format!("{other:?}")),
-                Err(e) => return Err(e.to_string()),
+            let key = format!("{session_handle}/{}", NEXT.fetch_add(1, Ordering::Relaxed));
+            let closed = || zbus::fdo::Error::AccessDenied("The session closed.".into());
+            if lifetime.closed() {
+                return Err(closed());
             }
-            let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("no runtime directory")?;
-            let path = olo_protocol::eis_socket(std::path::Path::new(&runtime), &olo_xdg::display_name());
-            std::os::unix::net::UnixStream::connect(&path).map_err(|e| format!("{}: {e}", path.display()))
-        })
-        .await;
-        match connected {
-            Ok(stream) => {
-                tracing::info!(session = session_handle.as_str(), devices, "portal: libei connection handed over");
-                Ok(OwnedFd::from(std::os::fd::OwnedFd::from(stream)))
-            }
-            Err(e) => {
-                tracing::warn!("portal: no libei connection: {e}");
-                if let Some(s) = self.shared.sessions.lock().unwrap().get_mut(&session_handle) {
-                    s.eis = false;
+            let mut sent = false;
+            let mut connect = || -> Result<std::os::unix::net::UnixStream, String> {
+                let c = olo_protocol::Client::connect().map_err(|e| e.to_string())?;
+                sent = true;
+                match c.answers_within(DISPLAY_REPLY).request(&Request::RemoteControl { session: key.clone(), devices }) {
+                    Ok(olo_protocol::Reply::Ok) => {}
+                    Ok(other) => return Err(format!("{other:?}")),
+                    Err(e) => return Err(e.to_string()),
                 }
-                Err(zbus::fdo::Error::Failed(format!("Couldn't connect: {e}")))
+                if lifetime.closed() {
+                    return Err("The session closed.".into());
+                }
+                let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("no runtime directory")?;
+                let path = olo_protocol::eis_socket(std::path::Path::new(&runtime), &olo_xdg::display_name());
+                std::os::unix::net::UnixStream::connect(&path).map_err(|e| format!("{}: {e}", path.display()))
+            };
+            let connected = connect();
+            let error = {
+                let mut sessions = sessions.lock().unwrap();
+                match sessions.get_mut(&session_handle).filter(|s| s.lifetime.same(&lifetime) && !lifetime.closed()) {
+                    Some(s) => match connected {
+                        Ok(stream) => {
+                            s.eis = Eis::Connected(key);
+                            tracing::info!(session = session_handle.as_str(), devices, "portal: libei connection handed over");
+                            return Ok(OwnedFd::from(std::os::fd::OwnedFd::from(stream)));
+                        }
+                        Err(e) => {
+                            s.eis = Eis::Notify;
+                            tracing::warn!("portal: no libei connection: {e}");
+                            zbus::fdo::Error::Failed(format!("Couldn't connect: {e}"))
+                        }
+                    },
+                    None => closed(),
+                }
+            };
+            if sent {
+                revoke(key);
             }
-        }
+            Err(error)
+        })
+        .await
     }
 
     #[zbus(property, name = "AvailableDeviceTypes")]
