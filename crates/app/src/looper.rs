@@ -6,7 +6,7 @@ use std::{
     collections::{BinaryHeap, HashMap, VecDeque},
     future::Future,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
     },
@@ -57,7 +57,7 @@ struct Shared {
     waiting: AtomicU64,
     /// What to run once the looper has ended (a window's Deskbar Quit
     /// fallback when its looper goes without taking the message).
-    ended: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    ended: olo_sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>,
 }
 
 /// A looper as other threads know it: somewhere to post to.
@@ -229,7 +229,7 @@ impl Looper {
     /// [`Self::run`] runs it.
     pub fn new(name: impl Into<String>) -> Looper {
         let (tx, rx) = mpsc::channel();
-        let shared = Shared { name: name.into(), tx, thread: thread::current().id(), gone: AtomicBool::new(false), waiting: AtomicU64::new(0), ended: Mutex::new(Vec::new()) };
+        let shared = Shared { name: name.into(), tx, thread: thread::current().id(), gone: AtomicBool::new(false), waiting: AtomicU64::new(0), ended: olo_sync::Mutex::new(Vec::new()) };
         Looper {
             handle: LooperHandle { shared: Arc::new(shared) },
             rx,
