@@ -32936,7 +32936,11 @@ every layout, light and dark.
   reason in the same window, so a later release does not close it.
   Windowless Quit starts the same single pending action and shows the
   same notice as an alert; a second Quit while one is pending starts no
-  second worker. Quit intent is published atomically (`QUIT_PENDING`) as
+  second worker, and a Quit command arriving while a Quit worker is
+  already leaving is ignored without republishing the pending intent;
+  the failure result clears any stale pending flag that slipped in
+  without a worker (`finish_quit_failure`) and reopens the gates. Quit
+  intent is published atomically (`QUIT_PENDING`) as
   soon as Quit is asked, before composers or a send finish and the worker
   starts (`request_quit`); `quit_pending()` reads it without a lock so
   the looper never waits for disk. While a Quit is pending, Close,

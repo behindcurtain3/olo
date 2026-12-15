@@ -2297,6 +2297,12 @@ impl Mail {
     /// save its changes: quitting lost them); Mail quits once they're all
     /// closed, unless one's "save changes?" is cancelled.
     fn quit(&mut self, cx: &mut Cx<Self>) {
+        if self.leaving {
+            // (A Quit worker is already running: another Quit must not
+            // publish a pending intent whose worker won't start. Its result
+            // ends Mail or clears the flags.)
+            return;
+        }
         self.composers.retain(|c| c.is_open());
         if self.composers.is_empty() {
             self.open_composers.clear();
@@ -3326,6 +3332,9 @@ impl View for Mail {
                 self.quitting = false;
                 self.leaving = false;
                 self.closing = false;
+                if !demo() {
+                    resident::finish_quit_failure();
+                }
                 self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
             }
             Msg::Asked(choice) => {

@@ -124,6 +124,26 @@ pub(crate) fn cancel_quit(store: &Path) -> bool {
     true
 }
 
+/// Clears a pending Quit that has no worker after a failed Quit worker
+/// delivered its error, if a late Quit command slipped in after the
+/// worker cleared its own state but before its result reached the
+/// looper. A genuinely newer Quit worker is left alone. Returns whether a
+/// stale pending flag was cleared.
+pub(crate) fn finish_quit_failure() -> bool {
+    let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+    if d.quit_worker {
+        return false;
+    }
+    if !QUIT_PENDING.swap(false, Ordering::AcqRel) {
+        return false;
+    }
+    if d.want == Some(Want::Quit) {
+        d.generation += 1;
+        d.want = Some(Want::Open);
+    }
+    true
+}
+
 #[cfg(test)]
 static OPEN_WORKER_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 #[cfg(test)]
@@ -134,6 +154,8 @@ static OPEN_WORKER_DONE: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(No
 static OPEN_WORKER_DONE_EACH: Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = Mutex::new(None);
 #[cfg(test)]
 static QUIT_WORKER_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
+#[cfg(test)]
+static QUIT_BEFORE_RESULT_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 #[cfg(test)]
 static MARKER_WRITE_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 
@@ -168,6 +190,11 @@ pub(crate) fn set_open_worker_done_hook(hook: impl FnOnce() + Send + 'static) {
 #[cfg(test)]
 pub(crate) fn set_quit_worker_hook(hook: impl FnOnce() + Send + 'static) {
     *QUIT_WORKER_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
+}
+
+#[cfg(test)]
+pub(crate) fn set_quit_before_result_hook(hook: impl FnOnce() + Send + 'static) {
+    *QUIT_BEFORE_RESULT_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
 }
 
 #[cfg(test)]
@@ -419,6 +446,8 @@ pub(crate) fn start_quit(store: &Path, after: impl FnOnce(Result<(), String>) + 
         if let Some(generation) = owed {
             spawn_open_worker(store.clone(), generation);
         }
+        #[cfg(test)]
+        run_hook(&QUIT_BEFORE_RESULT_HOOK);
         after(result)
     });
     match started {

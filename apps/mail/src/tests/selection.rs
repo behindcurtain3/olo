@@ -46,7 +46,7 @@ fn conversation_selection() {
     let Ok(case) = std::env::var(CASE) else {
         let dir = crate::test_dir::new("mail-rows-");
         let mut failed = Vec::new();
-        for name in ["clicks", "move", "escape", "focus", "save", "restore", "joined", "close", "close-failed", "quit-failed", "quit-close"] {
+        for name in ["clicks", "move", "escape", "focus", "save", "restore", "joined", "close", "close-failed", "quit-failed", "quit-close", "quit-race"] {
             let mut cmd = Command::new(std::env::current_exe().unwrap());
             cmd.args(["--exact", "tests::selection::conversation_selection", "--nocapture"])
                 .env_clear()
@@ -55,7 +55,7 @@ fn conversation_selection() {
                 .env("XDG_RUNTIME_DIR", dir.path())
                 .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
                 .env(CASE, name);
-            if matches!(name, "quit-failed" | "quit-close") {
+            if matches!(name, "quit-failed" | "quit-close" | "quit-race") {
                 let store = dir.path().join(format!("{name}-store"));
                 std::fs::create_dir_all(&store).unwrap();
                 if name == "quit-failed" {
@@ -280,6 +280,77 @@ fn conversation_selection() {
         let deadline = Instant::now() + HANG_GUARD;
         while !crate::quit_requested_for_tests() {
             assert!(Instant::now() < deadline, "Mail never asked to quit after the service was told");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        return;
+    }
+    if case == "quit-race" {
+        let root = olo_mail::store::root();
+        let quit = crate::resident::quit_path(&root);
+        std::fs::create_dir_all(&quit).unwrap();
+        let (entered_tx, entered) = mpsc::channel();
+        let (release_tx, release) = mpsc::channel::<()>();
+        crate::resident::set_quit_before_result_hook(move || {
+            let _ = entered_tx.send(());
+            let _ = release.recv_timeout(HANG_GUARD);
+        });
+        assert!(ask(w, |v, cx| v.command("quit", cx)), "Mail took no Quit");
+        entered.recv_timeout(HANG_GUARD).expect("the Quit worker never reached its before-result point");
+        // The worker has cleared its pending flag but its error has not
+        // reached the window: a second Quit command arrives in that gap.
+        ask(w, |v, cx| {
+            assert!(v.leaving && v.quitting, "the failed Quit worker's window didn't show leaving");
+            assert!(v.command("quit", cx), "Mail took the second Quit command");
+        });
+        release_tx.send(()).unwrap();
+        let deadline = Instant::now() + HANG_GUARD;
+        loop {
+            let (leaving, quitting) = ask(w, |v, _| (v.leaving, v.quitting));
+            if !leaving && !quitting {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the failed Quit result never reached Mail");
+        }
+        ask(w, |v, cx| {
+            assert!(!v.leaving && !v.quitting && !v.closing, "the window stayed leaving/quitting/closing after the failed Quit");
+            assert!(!crate::resident::quit_pending(), "QUIT_PENDING stayed stuck after a Quit in the failed worker's result window");
+            assert!(!crate::upgrade_busy(), "upgrade waits stayed blocked after the failed Quit");
+            assert!(v.command("compose", cx), "Compose stayed blocked after the failed Quit");
+            v.replying.insert(9);
+            assert!(v.command("close", cx), "Mail took no Close after the failed Quit");
+            assert!(v.closing, "Close stayed ignored after the failed Quit");
+            v.replying.remove(&9);
+            v.message(Msg::Stay, cx);
+            assert!(!v.closing);
+            let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+            assert!(crate::handle_launch(&launched, &[]), "a forwarded launch stayed blocked after the failed Quit");
+            assert!(launched.borrow().is_some(), "a forwarded launch after the failed Quit opened no window");
+            v.turns.push(assistant::Turn {
+                question: String::new(),
+                answer: String::new(),
+                threads: Vec::new(),
+                proposals: vec![assistant::Proposal {
+                    id: 4,
+                    thread: "missing".into(),
+                    kind: assistant::Kind::Archive,
+                    said: String::new(),
+                    about: String::new(),
+                    state: assistant::State::Waiting,
+                    undo: None,
+                    retry: false,
+                    origin: ("none".into(), None),
+                }],
+                failed: false,
+            });
+            v.approve(4, cx);
+            assert!(matches!(v.proposal(4).map(|p| p.state.clone()), Some(assistant::State::Failed(_))), "approve stayed blocked after the failed Quit");
+        });
+        // A subsequent Quit still works (now the marker can be written).
+        std::fs::remove_dir(&quit).unwrap();
+        assert!(ask(w, |v, cx| v.command("quit", cx)), "Mail took no subsequent Quit");
+        let deadline = Instant::now() + HANG_GUARD;
+        while !crate::quit_requested_for_tests() {
+            assert!(Instant::now() < deadline, "a subsequent Quit after the failed one never ended Mail");
             std::thread::sleep(Duration::from_millis(5));
         }
         return;
