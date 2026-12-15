@@ -30738,3 +30738,299 @@ Sneltoets vervangen
 
 another action replaced the quit
 Een andere actie heeft het afsluiten vervangen.
+
+Account Pool
+Accountgroep
+
+Stopping
+Stoppen
+
+Saving sign-in
+Aanmelding opslaan
+
+Changing sign-in mode
+Aanmeldmethode wijzigen
+
+Changing account
+Van account wisselen
+
+Starting fresh sessions
+Nieuwe sessies starten
+
+No accounts yet
+Nog geen accounts
+
+No account ready
+Geen account klaar
+
+Couldn’t save sign-in
+Aanmelding opslaan mislukt
+
+Transcript needs repair
+Transcript herstellen
+
+Couldn’t verify accounts
+Accounts niet geverifieerd
+
+Couldn’t verify the account change. Refresh Providers and try again.
+Kan de accountwissel niet verifiëren. Vernieuw Aanbieders en probeer het opnieuw.
+
+Another change is in progress. Check Providers before trying again.
+Er loopt al een andere wijziging. Controleer Aanbieders voordat je het opnieuw probeert.
+
+Check the required sign-ins and resolve any conflicts before continuing.
+Controleer de vereiste aanmeldingen en los conflicten op voordat je doorgaat.
+
+Only a verified operator can manage accounts.
+Alleen een geverifieerde beheerder kan accounts beheren.
+
+Active
+Actief
+
+Disabled
+Uitgeschakeld
+
+Sign in again
+Opnieuw aanmelden
+
+Limited
+Beperkt
+
+Needs check
+Te controleren
+
+Standby
+Reserve
+
+Conflicting readings
+Tegenstrijdige metingen
+
+Last session
+Laatste sessie
+
+Current
+Huidig
+
+Next check for {} at {}
+Volgende controle voor {} om {}
+
+Next check at {}
+Volgende controle om {}
+
+Add an account to sign in on this host.
+Voeg een account toe om je op deze host aan te melden.
+
+Close other clients to let the change finish.
+Sluit andere clients om de wijziging af te ronden.
+
+Armada will resume work when quota returns.
+Armada hervat het werk zodra er weer quotum is.
+
+The original files are still on this host. Retry the save.
+De oorspronkelijke bestanden staan nog op deze host. Probeer ze opnieuw op te slaan.
+
+Refresh Providers to check the active account.
+Vernieuw Aanbieders om het actieve account te controleren.
+
+Check Activity for the transcript to restore.
+Kijk bij Activiteit welk transcript je moet herstellen.
+
+Couldn’t load accounts.
+Kan de accounts niet laden.
+
+Checking accounts…
+Accounts controleren…
+
+Checking change…
+Wijziging controleren…
+
+Remaining
+Resterend
+
+Quota
+Quotum
+
+Stop Now…
+Nu stoppen…
+
+Retry
+Opnieuw proberen
+
+Change Account…
+Van account wisselen…
+
+Rollout
+Sessielogboek
+
+Footer
+Voettekst
+
+Status line
+Statusregel
+
+Transcript
+Transcript
+
+Stop failure
+Stoppen mislukt
+
+Program screen
+Programmascherm
+
+Usage check
+Verbruikscontrole
+
+Reset unknown
+Hersteltijd onbekend
+
+Resets {}
+Herstel op {}
+
+Waiting for handoff
+Wacht op overdracht
+
+Expected reset at {}
+Verwacht herstel om {}
+
+Change how {} signs in?
+Aanmeldmethode van {} wijzigen?
+
+{} will use {} in every project on this host. Running agents will pause and start fresh sessions.
+{} gebruikt {} voor alle projecten op deze host. Actieve agenten pauzeren en starten nieuwe sessies.
+
+Change the account for {}?
+Account van {} wijzigen?
+
+Running agents will pause and start fresh sessions with {}.
+Actieve agenten pauzeren en starten nieuwe sessies met {}.
+
+Stop {} now?
+{} nu stoppen?
+
+{}. Armada will stop the agents and their jobs without waiting for the remaining handoffs.
+{}. Armada stopt de agenten en hun taken zonder op de resterende overdrachten te wachten.
+
+Missing handoff
+Overdracht ontbreekt
+
+Pinned account
+Vastgezet account
+
+Pool disabled for this agent
+Groep uitgeschakeld voor deze agent
+
+Check program settings and API keys
+Controleer de programma-instellingen en API-sleutels
+
+Verify the current session
+Controleer de huidige sessie
+
+Job for {}
+Taak van {}
+
+Clear the pin for {}/{}? Other pins will stay in place.
+Account voor {}/{} losmaken? De andere accounts blijven vastgezet.
+
+Clear Pin
+Losmaken
+
+Resolve the listed conflicts before changing the sign-in mode.
+Los de vermelde conflicten op voordat je de aanmeldmethode wijzigt.
+
+Share these agents’ transcripts across accounts
+Deel de transcripten van deze agenten tussen accounts
+
+Stop Now
+Nu stoppen
+
+Change Account
+Van account wisselen
+
+Armada started the account change.
+Armada is begonnen met de accountwissel.
+
+Waiting for agents to finish their handoffs.
+Wacht tot de agenten hun overdracht hebben afgerond.
+
+Armada changed the sign-in mode to {}.
+Armada heeft de aanmeldmethode gewijzigd in {}.
+
+Armada couldn’t finish the mode change. Check Providers.
+Armada kon de aanmeldmethode niet wijzigen. Controleer Aanbieders.
+
+Account added.
+Account toegevoegd.
+
+No account added.
+Geen account toegevoegd.
+
+Armada couldn’t verify the account after sign-in. Check Providers.
+Armada kon het account na aanmelding niet verifiëren. Controleer Aanbieders.
+
+Armada asked {} to write a handoff and pause.
+Armada vroeg {} om een overdracht te schrijven en te pauzeren.
+
+Armada is stopping {} and its jobs.
+Armada stopt {} en de bijbehorende taken.
+
+Armada is stopping {} and its jobs. {}.
+Armada stopt {} en de bijbehorende taken. {}.
+
+Armada saved the sign-in and transcript for {}.
+Armada heeft de aanmelding en het transcript van {} opgeslagen.
+
+{} stopped without a handoff. The next session will use the saved transcript.
+{} is gestopt zonder overdracht. De volgende sessie gebruikt het opgeslagen transcript.
+
+Restore the transcript for {} in its original workspace, then retry the account change.
+Herstel het transcript van {} in de oorspronkelijke werkruimte en probeer opnieuw van account te wisselen.
+
+Armada couldn’t confirm the save for {}. The original files are still on this host.
+Armada kon niet bevestigen dat de gegevens van {} zijn opgeslagen. De oorspronkelijke bestanden staan nog op deze host.
+
+Armada couldn’t save the pause for {}. Check the database and retry.
+Armada kon de pauze van {} niet opslaan. Controleer de database en probeer het opnieuw.
+
+Check the jobs, pins and locks for {}. Armada couldn’t verify that all work stopped.
+Controleer de taken, vastgezette items en vergrendelingen van {}. Armada kon niet verifiëren of al het werk is gestopt.
+
+Armada couldn’t change accounts for {}. Check Providers.
+Armada kon het account van {} niet wijzigen. Controleer Aanbieders.
+
+{} is waiting for quota. Expected reset at {}. Next check at {}.
+{} wacht op quotum. Verwacht herstel om {}. Volgende controle om {}.
+
+{} is waiting for quota. Expected reset at {}.
+{} wacht op quotum. Verwacht herstel om {}.
+
+{} is waiting for quota. Next check at {}.
+{} wacht op quotum. Volgende controle om {}.
+
+Armada changed the active account.
+Armada heeft het actieve account gewijzigd.
+
+{} couldn’t resume. Check Providers.
+{} kon het werk niet hervatten. Controleer Aanbieders.
+
+Armada finished the account handoff.
+Armada heeft de overdracht tussen accounts afgerond.
+
+{n} Account Pool faults
+one: {n} fout in de accountgroep
+other: {n} fouten in de accountgroep
+
+{} of {} paused
+{} van {} gepauzeerd
+
+{n} handoffs are missing
+one: {n} overdracht ontbreekt
+other: {n} overdrachten ontbreken
+
+5 hours
+5 uur
+
+{} is waiting for quota.
+{} wacht op quotum.
+
+{} resumed in a fresh session with the saved transcript.
+{} heeft het werk in een nieuwe sessie hervat met het opgeslagen transcript.

@@ -1559,7 +1559,11 @@ impl ArmadaApp {
     }
 
     fn preview_agent_event(&mut self, cx: &mut Cx<Self>, item: &ActivityItem, pane_h: f32) -> Element {
-        let detail = self.ensure_activity_detail(item, cx);
+        // The account row already carries the whole translated message.
+        let detail = match item.wording.as_deref() {
+            Some(olo_armada_proto::activity::ActivityWording::Account { .. }) => None,
+            _ => self.ensure_activity_detail(item, cx),
+        };
         let mut parts = Vec::new();
         if let Some(who) = self.activity_who_label(item) {
             parts.push(who);

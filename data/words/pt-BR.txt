@@ -30743,3 +30743,299 @@ Substituir atalho
 
 another action replaced the quit
 Outra ação substituiu o encerramento.
+
+Account Pool
+Grupo de contas
+
+Stopping
+Parando
+
+Saving sign-in
+Salvando login
+
+Changing sign-in mode
+Alterando o modo de login
+
+Changing account
+Trocando de conta
+
+Starting fresh sessions
+Iniciando novas sessões
+
+No accounts yet
+Ainda não há contas
+
+No account ready
+Nenhuma conta pronta
+
+Couldn’t save sign-in
+Não foi possível salvar o login
+
+Transcript needs repair
+É preciso reparar a transcrição
+
+Couldn’t verify accounts
+Não foi possível verificar as contas
+
+Couldn’t verify the account change. Refresh Providers and try again.
+Não foi possível verificar a troca de conta. Atualize Provedores e tente de novo.
+
+Another change is in progress. Check Providers before trying again.
+Outra alteração está em andamento. Verifique Provedores antes de tentar de novo.
+
+Check the required sign-ins and resolve any conflicts before continuing.
+Verifique os logins necessários e resolva os conflitos antes de continuar.
+
+Only a verified operator can manage accounts.
+Somente operadores verificados podem gerenciar contas.
+
+Active
+Ativa
+
+Disabled
+Desativada
+
+Sign in again
+Entrar de novo
+
+Limited
+Limitada
+
+Needs check
+A verificar
+
+Standby
+Em espera
+
+Conflicting readings
+Leituras conflitantes
+
+Last session
+Última sessão
+
+Current
+Atual
+
+Next check for {} at {}
+Próxima verificação de {} às {}
+
+Next check at {}
+Próxima verificação às {}
+
+Add an account to sign in on this host.
+Adicione uma conta para entrar neste host.
+
+Close other clients to let the change finish.
+Feche os outros clientes para concluir a alteração.
+
+Armada will resume work when quota returns.
+O Armada retomará o trabalho quando houver cota disponível.
+
+The original files are still on this host. Retry the save.
+Os arquivos originais ainda estão neste host. Tente salvá-los de novo.
+
+Refresh Providers to check the active account.
+Atualize Provedores para verificar a conta ativa.
+
+Check Activity for the transcript to restore.
+Consulte Atividade para saber qual transcrição restaurar.
+
+Couldn’t load accounts.
+Não foi possível carregar as contas.
+
+Checking accounts…
+Verificando contas…
+
+Checking change…
+Verificando alteração…
+
+Remaining
+Restante
+
+Quota
+Cota
+
+Stop Now…
+Parar agora…
+
+Retry
+Tentar de novo
+
+Change Account…
+Trocar de conta…
+
+Rollout
+Registro da sessão
+
+Footer
+Rodapé
+
+Status line
+Linha de status
+
+Transcript
+Transcrição
+
+Stop failure
+Falha ao parar
+
+Program screen
+Tela do programa
+
+Usage check
+Verificação de uso
+
+Reset unknown
+Horário de renovação desconhecido
+
+Resets {}
+Renovação: {}
+
+Waiting for handoff
+Aguardando a transferência
+
+Expected reset at {}
+Renovação prevista: {}
+
+Change how {} signs in?
+Alterar como {} faz login?
+
+{} will use {} in every project on this host. Running agents will pause and start fresh sessions.
+{} usará {} em todos os projetos deste host. Os agentes em execução vão pausar e iniciar novas sessões.
+
+Change the account for {}?
+Trocar a conta de {}?
+
+Running agents will pause and start fresh sessions with {}.
+Os agentes em execução vão pausar e iniciar novas sessões com {}.
+
+Stop {} now?
+Parar {} agora?
+
+{}. Armada will stop the agents and their jobs without waiting for the remaining handoffs.
+{}. O Armada vai parar os agentes e as tarefas deles sem aguardar as transferências restantes.
+
+Missing handoff
+Falta a transferência
+
+Pinned account
+Conta fixada
+
+Pool disabled for this agent
+Grupo desativado para este agente
+
+Check program settings and API keys
+Verificar as configurações do programa e as chaves de API
+
+Verify the current session
+Verificar a sessão atual
+
+Job for {}
+Tarefa de {}
+
+Clear the pin for {}/{}? Other pins will stay in place.
+Desafixar a conta de {}/{}? As outras contas continuarão fixadas.
+
+Clear Pin
+Desafixar
+
+Resolve the listed conflicts before changing the sign-in mode.
+Resolva os conflitos indicados antes de alterar o modo de login.
+
+Share these agents’ transcripts across accounts
+Compartilhar as transcrições destes agentes entre contas
+
+Stop Now
+Parar agora
+
+Change Account
+Trocar de conta
+
+Armada started the account change.
+O Armada iniciou a troca de conta.
+
+Waiting for agents to finish their handoffs.
+Aguardando os agentes concluírem as transferências.
+
+Armada changed the sign-in mode to {}.
+O Armada alterou o modo de login para {}.
+
+Armada couldn’t finish the mode change. Check Providers.
+O Armada não conseguiu concluir a alteração de modo. Verifique Provedores.
+
+Account added.
+Conta adicionada.
+
+No account added.
+Nenhuma conta adicionada.
+
+Armada couldn’t verify the account after sign-in. Check Providers.
+O Armada não conseguiu verificar a conta após o login. Verifique Provedores.
+
+Armada asked {} to write a handoff and pause.
+O Armada pediu a {} que registrasse a transferência e pausasse o trabalho.
+
+Armada is stopping {} and its jobs.
+O Armada está parando {} e suas tarefas.
+
+Armada is stopping {} and its jobs. {}.
+O Armada está parando {} e suas tarefas. {}.
+
+Armada saved the sign-in and transcript for {}.
+O Armada salvou o login e a transcrição de {}.
+
+{} stopped without a handoff. The next session will use the saved transcript.
+{} parou sem registrar a transferência. A próxima sessão usará a transcrição salva.
+
+Restore the transcript for {} in its original workspace, then retry the account change.
+Restaure a transcrição de {} no espaço de trabalho original e tente trocar de conta de novo.
+
+Armada couldn’t confirm the save for {}. The original files are still on this host.
+O Armada não conseguiu confirmar se os dados de {} foram salvos. Os arquivos originais ainda estão neste host.
+
+Armada couldn’t save the pause for {}. Check the database and retry.
+O Armada não conseguiu salvar a pausa de {}. Verifique o banco de dados e tente de novo.
+
+Check the jobs, pins and locks for {}. Armada couldn’t verify that all work stopped.
+Verifique as tarefas, os itens fixados e os bloqueios de {}. O Armada não conseguiu confirmar se todo o trabalho parou.
+
+Armada couldn’t change accounts for {}. Check Providers.
+O Armada não conseguiu trocar a conta de {}. Verifique Provedores.
+
+{} is waiting for quota. Expected reset at {}. Next check at {}.
+{} aguarda cota. Renovação prevista: {}. Próxima verificação: {}.
+
+{} is waiting for quota. Expected reset at {}.
+{} aguarda cota. Renovação prevista: {}.
+
+{} is waiting for quota. Next check at {}.
+{} aguarda cota. Próxima verificação: {}.
+
+Armada changed the active account.
+O Armada trocou a conta ativa.
+
+{} couldn’t resume. Check Providers.
+{} não conseguiu retomar o trabalho. Verifique Provedores.
+
+Armada finished the account handoff.
+O Armada concluiu a transferência de conta.
+
+{n} Account Pool faults
+one: {n} falha no grupo de contas
+other: {n} falhas no grupo de contas
+
+{} of {} paused
+{} de {} em pausa
+
+{n} handoffs are missing
+one: Falta {n} transferência
+other: Faltam {n} transferências
+
+5 hours
+5 horas
+
+{} is waiting for quota.
+{} aguarda cota.
+
+{} resumed in a fresh session with the saved transcript.
+{} retomou o trabalho em uma nova sessão com a transcrição salva.

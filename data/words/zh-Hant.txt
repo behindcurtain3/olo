@@ -30459,3 +30459,297 @@ Replace Shortcut
 
 another action replaced the quit
 另一項操作取代了結束。
+
+Account Pool
+帳戶集區
+
+Stopping
+正在停止
+
+Saving sign-in
+正在儲存登入資訊
+
+Changing sign-in mode
+正在變更登入方式
+
+Changing account
+正在切換帳戶
+
+Starting fresh sessions
+正在啟動新工作階段
+
+No accounts yet
+尚無帳戶
+
+No account ready
+沒有就緒的帳戶
+
+Couldn’t save sign-in
+無法儲存登入資訊
+
+Transcript needs repair
+需要修復對話紀錄
+
+Couldn’t verify accounts
+無法驗證帳戶
+
+Couldn’t verify the account change. Refresh Providers and try again.
+無法驗證帳戶切換結果。請重新整理「供應商」後再試一次。
+
+Another change is in progress. Check Providers before trying again.
+正在進行其他變更。請先查看「供應商」再試一次。
+
+Check the required sign-ins and resolve any conflicts before continuing.
+請先檢查必要的登入資訊並解決衝突，再繼續。
+
+Only a verified operator can manage accounts.
+只有通過驗證的操作員才能管理帳戶。
+
+Active
+使用中
+
+Disabled
+已停用
+
+Sign in again
+重新登入
+
+Limited
+受限
+
+Needs check
+待檢查
+
+Standby
+備用
+
+Conflicting readings
+讀數不一致
+
+Last session
+上次工作階段
+
+Current
+目前
+
+Next check for {} at {}
+下次檢查 {} 的時間為 {}
+
+Next check at {}
+下次檢查時間為 {}
+
+Add an account to sign in on this host.
+新增帳戶以登入此主機。
+
+Close other clients to let the change finish.
+請關閉其他用戶端以完成變更。
+
+Armada will resume work when quota returns.
+配額恢復後，Armada 會繼續工作。
+
+The original files are still on this host. Retry the save.
+原始檔案仍在此主機上。請再試一次儲存。
+
+Refresh Providers to check the active account.
+請重新整理「供應商」以檢查目前的帳戶。
+
+Check Activity for the transcript to restore.
+請在「活動」中查看需要還原的對話紀錄。
+
+Couldn’t load accounts.
+無法載入帳戶。
+
+Checking accounts…
+正在檢查帳戶…
+
+Checking change…
+正在檢查變更…
+
+Remaining
+剩餘
+
+Quota
+配額
+
+Stop Now…
+立即停止…
+
+Retry
+重試
+
+Change Account…
+切換帳戶…
+
+Rollout
+工作階段記錄
+
+Footer
+頁尾
+
+Status line
+狀態列
+
+Transcript
+對話紀錄
+
+Stop failure
+停止失敗
+
+Program screen
+程式畫面
+
+Usage check
+用量檢查
+
+Reset unknown
+重設時間未知
+
+Resets {}
+重設時間為 {}
+
+Waiting for handoff
+正在等候交接
+
+Expected reset at {}
+預計重設時間為 {}
+
+Change how {} signs in?
+變更 {} 的登入方式？
+
+{} will use {} in every project on this host. Running agents will pause and start fresh sessions.
+{} 將在這部主機的所有專案中使用 {}。執行中的代理程式將暫停並啟動新的工作階段。
+
+Change the account for {}?
+切換 {} 的帳戶？
+
+Running agents will pause and start fresh sessions with {}.
+執行中的代理程式將暫停，並使用 {} 啟動新的工作階段。
+
+Stop {} now?
+立即停止 {}？
+
+{}. Armada will stop the agents and their jobs without waiting for the remaining handoffs.
+{}。Armada 將停止代理程式及其作業，不再等候其他交接。
+
+Missing handoff
+缺少交接說明
+
+Pinned account
+已釘選的帳戶
+
+Pool disabled for this agent
+此代理程式已停用帳戶集區
+
+Check program settings and API keys
+檢查程式設定與 API 金鑰
+
+Verify the current session
+驗證目前的工作階段
+
+Job for {}
+{} 的作業
+
+Clear the pin for {}/{}? Other pins will stay in place.
+取消釘選 {}/{} 的帳戶？其他釘選設定將保持不變。
+
+Clear Pin
+取消釘選
+
+Resolve the listed conflicts before changing the sign-in mode.
+請先解決列出的衝突，再變更登入方式。
+
+Share these agents’ transcripts across accounts
+在帳戶間共用這些代理程式的對話紀錄
+
+Stop Now
+立即停止
+
+Change Account
+切換帳戶
+
+Armada started the account change.
+Armada 已開始切換帳戶。
+
+Waiting for agents to finish their handoffs.
+正在等候代理程式完成交接。
+
+Armada changed the sign-in mode to {}.
+Armada 已將登入方式改為 {}。
+
+Armada couldn’t finish the mode change. Check Providers.
+Armada 無法完成登入方式的變更。請查看「供應商」。
+
+Account added.
+已新增帳戶。
+
+No account added.
+未新增帳戶。
+
+Armada couldn’t verify the account after sign-in. Check Providers.
+登入後 Armada 無法驗證帳戶。請查看「供應商」。
+
+Armada asked {} to write a handoff and pause.
+Armada 已要求 {} 寫下交接說明並暫停。
+
+Armada is stopping {} and its jobs.
+Armada 正在停止 {} 及其作業。
+
+Armada is stopping {} and its jobs. {}.
+Armada 正在停止 {} 及其作業。{}。
+
+Armada saved the sign-in and transcript for {}.
+Armada 已儲存 {} 的登入資訊和對話紀錄。
+
+{} stopped without a handoff. The next session will use the saved transcript.
+{} 已停止，未留下交接說明。下次工作階段將使用已儲存的對話紀錄。
+
+Restore the transcript for {} in its original workspace, then retry the account change.
+請在原工作區還原 {} 的對話紀錄，然後再試一次切換帳戶。
+
+Armada couldn’t confirm the save for {}. The original files are still on this host.
+Armada 無法確認是否已儲存 {} 的資料。原始檔案仍在此主機上。
+
+Armada couldn’t save the pause for {}. Check the database and retry.
+Armada 無法儲存 {} 的暫停狀態。請檢查資料庫後再試一次。
+
+Check the jobs, pins and locks for {}. Armada couldn’t verify that all work stopped.
+請檢查 {} 的作業、釘選項目和鎖定。Armada 無法確認所有工作都已停止。
+
+Armada couldn’t change accounts for {}. Check Providers.
+Armada 無法為 {} 切換帳戶。請查看「供應商」。
+
+{} is waiting for quota. Expected reset at {}. Next check at {}.
+{} 正在等候配額恢復。預計重設時間為 {}。下次檢查時間為 {}。
+
+{} is waiting for quota. Expected reset at {}.
+{} 正在等候配額恢復。預計重設時間為 {}。
+
+{} is waiting for quota. Next check at {}.
+{} 正在等候配額恢復。下次檢查時間為 {}。
+
+Armada changed the active account.
+Armada 已切換目前的帳戶。
+
+{} couldn’t resume. Check Providers.
+{} 無法繼續工作。請查看「供應商」。
+
+Armada finished the account handoff.
+Armada 已完成帳戶交接。
+
+{n} Account Pool faults
+other: 帳戶集區有 {n} 個故障
+
+{} of {} paused
+已暫停 {}/{}
+
+{n} handoffs are missing
+other: 缺少 {n} 份交接說明
+
+5 hours
+5 小時
+
+{} is waiting for quota.
+{} 正在等候配額恢復。
+
+{} resumed in a fresh session with the saved transcript.
+{} 已在新的工作階段中使用儲存的對話紀錄繼續工作。

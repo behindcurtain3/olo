@@ -30459,3 +30459,297 @@ Replace Shortcut
 
 another action replaced the quit
 另一项操作取代了退出。
+
+Account Pool
+账户池
+
+Stopping
+正在停止
+
+Saving sign-in
+正在保存登录信息
+
+Changing sign-in mode
+正在更改登录方式
+
+Changing account
+正在切换账户
+
+Starting fresh sessions
+正在启动新会话
+
+No accounts yet
+尚无账户
+
+No account ready
+没有就绪的账户
+
+Couldn’t save sign-in
+无法保存登录信息
+
+Transcript needs repair
+需要修复会话记录
+
+Couldn’t verify accounts
+无法验证账户
+
+Couldn’t verify the account change. Refresh Providers and try again.
+无法验证账户切换结果。请刷新“提供商”后重试。
+
+Another change is in progress. Check Providers before trying again.
+正在进行另一项更改。请先查看“提供商”再重试。
+
+Check the required sign-ins and resolve any conflicts before continuing.
+请先检查所需的登录信息并解决冲突，再继续。
+
+Only a verified operator can manage accounts.
+只有通过验证的操作员才能管理账户。
+
+Active
+使用中
+
+Disabled
+已停用
+
+Sign in again
+重新登录
+
+Limited
+受限
+
+Needs check
+待检查
+
+Standby
+备用
+
+Conflicting readings
+读数不一致
+
+Last session
+上次会话
+
+Current
+当前
+
+Next check for {} at {}
+下次检查 {} 的时间为 {}
+
+Next check at {}
+下次检查时间为 {}
+
+Add an account to sign in on this host.
+添加账户以登录此主机。
+
+Close other clients to let the change finish.
+请关闭其他客户端以完成更改。
+
+Armada will resume work when quota returns.
+额度恢复后，Armada 将继续工作。
+
+The original files are still on this host. Retry the save.
+原始文件仍在此主机上。请重试保存。
+
+Refresh Providers to check the active account.
+请刷新“提供商”以检查当前账户。
+
+Check Activity for the transcript to restore.
+请在“活动”中查看需要恢复的会话记录。
+
+Couldn’t load accounts.
+无法加载账户。
+
+Checking accounts…
+正在检查账户…
+
+Checking change…
+正在检查更改…
+
+Remaining
+剩余
+
+Quota
+额度
+
+Stop Now…
+立即停止…
+
+Retry
+重试
+
+Change Account…
+切换账户…
+
+Rollout
+会话日志
+
+Footer
+页脚
+
+Status line
+状态行
+
+Transcript
+会话记录
+
+Stop failure
+停止失败
+
+Program screen
+程序屏幕
+
+Usage check
+用量检查
+
+Reset unknown
+重置时间未知
+
+Resets {}
+重置时间为 {}
+
+Waiting for handoff
+正在等待交接
+
+Expected reset at {}
+预计重置时间为 {}
+
+Change how {} signs in?
+更改 {} 的登录方式？
+
+{} will use {} in every project on this host. Running agents will pause and start fresh sessions.
+{} 将在此主机的所有项目中使用 {}。运行中的智能体将暂停并启动新会话。
+
+Change the account for {}?
+切换 {} 的账户？
+
+Running agents will pause and start fresh sessions with {}.
+运行中的智能体将暂停，并使用 {} 启动新会话。
+
+Stop {} now?
+立即停止 {}？
+
+{}. Armada will stop the agents and their jobs without waiting for the remaining handoffs.
+{}。Armada 将停止智能体及其任务，不再等待剩余的交接。
+
+Missing handoff
+缺少交接说明
+
+Pinned account
+已固定的账户
+
+Pool disabled for this agent
+此智能体已停用账户池
+
+Check program settings and API keys
+检查程序设置和 API 密钥
+
+Verify the current session
+验证当前会话
+
+Job for {}
+{} 的任务
+
+Clear the pin for {}/{}? Other pins will stay in place.
+取消固定 {}/{} 的账户？其他固定设置将保持不变。
+
+Clear Pin
+取消固定
+
+Resolve the listed conflicts before changing the sign-in mode.
+请先解决列出的冲突，再更改登录方式。
+
+Share these agents’ transcripts across accounts
+在账户间共享这些智能体的会话记录
+
+Stop Now
+立即停止
+
+Change Account
+切换账户
+
+Armada started the account change.
+Armada 已开始切换账户。
+
+Waiting for agents to finish their handoffs.
+正在等待智能体完成交接。
+
+Armada changed the sign-in mode to {}.
+Armada 已将登录方式更改为 {}。
+
+Armada couldn’t finish the mode change. Check Providers.
+Armada 无法完成登录方式的更改。请查看“提供商”。
+
+Account added.
+已添加账户。
+
+No account added.
+未添加账户。
+
+Armada couldn’t verify the account after sign-in. Check Providers.
+登录后 Armada 无法验证账户。请查看“提供商”。
+
+Armada asked {} to write a handoff and pause.
+Armada 已要求 {} 写下交接说明并暂停。
+
+Armada is stopping {} and its jobs.
+Armada 正在停止 {} 及其任务。
+
+Armada is stopping {} and its jobs. {}.
+Armada 正在停止 {} 及其任务。{}。
+
+Armada saved the sign-in and transcript for {}.
+Armada 已保存 {} 的登录信息和会话记录。
+
+{} stopped without a handoff. The next session will use the saved transcript.
+{} 已停止，未留下交接说明。下次会话将使用已保存的会话记录。
+
+Restore the transcript for {} in its original workspace, then retry the account change.
+请在原工作区恢复 {} 的会话记录，然后重试切换账户。
+
+Armada couldn’t confirm the save for {}. The original files are still on this host.
+Armada 无法确认是否已保存 {} 的数据。原始文件仍在此主机上。
+
+Armada couldn’t save the pause for {}. Check the database and retry.
+Armada 无法保存 {} 的暂停状态。请检查数据库后重试。
+
+Check the jobs, pins and locks for {}. Armada couldn’t verify that all work stopped.
+请检查 {} 的任务、固定项和锁。Armada 无法确认所有工作均已停止。
+
+Armada couldn’t change accounts for {}. Check Providers.
+Armada 无法为 {} 切换账户。请查看“提供商”。
+
+{} is waiting for quota. Expected reset at {}. Next check at {}.
+{} 正在等待额度恢复。预计重置时间为 {}。下次检查时间为 {}。
+
+{} is waiting for quota. Expected reset at {}.
+{} 正在等待额度恢复。预计重置时间为 {}。
+
+{} is waiting for quota. Next check at {}.
+{} 正在等待额度恢复。下次检查时间为 {}。
+
+Armada changed the active account.
+Armada 已切换当前账户。
+
+{} couldn’t resume. Check Providers.
+{} 无法继续工作。请查看“提供商”。
+
+Armada finished the account handoff.
+Armada 已完成账户交接。
+
+{n} Account Pool faults
+other: 账户池有 {n} 个故障
+
+{} of {} paused
+已暂停 {}/{}
+
+{n} handoffs are missing
+other: 缺少 {n} 份交接说明
+
+5 hours
+5 小时
+
+{} is waiting for quota.
+{} 正在等待额度恢复。
+
+{} resumed in a fresh session with the saved transcript.
+{} 已在新会话中使用保存的会话记录继续工作。

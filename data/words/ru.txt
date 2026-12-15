@@ -31299,3 +31299,303 @@ Replace Shortcut
 
 another action replaced the quit
 Другое действие заменило завершение работы.
+
+Account Pool
+Пул аккаунтов
+
+Stopping
+Остановка
+
+Saving sign-in
+Сохранение данных входа
+
+Changing sign-in mode
+Смена способа входа
+
+Changing account
+Смена аккаунта
+
+Starting fresh sessions
+Запуск новых сеансов
+
+No accounts yet
+Аккаунтов пока нет
+
+No account ready
+Нет готовых аккаунтов
+
+Couldn’t save sign-in
+Не удалось сохранить данные входа
+
+Transcript needs repair
+Нужно восстановить историю диалога
+
+Couldn’t verify accounts
+Не удалось проверить аккаунты
+
+Couldn’t verify the account change. Refresh Providers and try again.
+Не удалось подтвердить смену аккаунта. Обновите вкладку «Провайдеры» и повторите попытку.
+
+Another change is in progress. Check Providers before trying again.
+Уже идёт другое изменение. Перед повторной попыткой проверьте вкладку «Провайдеры».
+
+Check the required sign-ins and resolve any conflicts before continuing.
+Проверьте, выполнен ли вход в нужные аккаунты, и устраните конфликты.
+
+Only a verified operator can manage accounts.
+Только оператор, прошедший проверку, может управлять аккаунтами.
+
+Active
+Активен
+
+Disabled
+Отключён
+
+Sign in again
+Войти снова
+
+Limited
+Ограничен
+
+Needs check
+Нужна проверка
+
+Standby
+Резервный
+
+Conflicting readings
+Показания расходятся
+
+Last session
+Последний сеанс
+
+Current
+Текущий
+
+Next check for {} at {}
+Следующая проверка {} в {}
+
+Next check at {}
+Следующая проверка в {}
+
+Add an account to sign in on this host.
+Добавьте аккаунт для входа на этом хосте.
+
+Close other clients to let the change finish.
+Закройте другие клиенты, чтобы завершить изменение.
+
+Armada will resume work when quota returns.
+Armada возобновит работу, когда квота восстановится.
+
+The original files are still on this host. Retry the save.
+Исходные файлы остались на этом хосте. Повторите сохранение.
+
+Refresh Providers to check the active account.
+Обновите вкладку «Провайдеры», чтобы проверить активный аккаунт.
+
+Check Activity for the transcript to restore.
+На вкладке «Активность» указано, какую историю диалога нужно восстановить.
+
+Couldn’t load accounts.
+Не удалось загрузить аккаунты.
+
+Checking accounts…
+Проверка аккаунтов…
+
+Checking change…
+Проверка изменения…
+
+Remaining
+Остаток
+
+Quota
+Квота
+
+Stop Now…
+Остановить сейчас…
+
+Retry
+Повторить
+
+Change Account…
+Сменить аккаунт…
+
+Rollout
+Журнал сеанса
+
+Footer
+Нижняя строка
+
+Status line
+Строка состояния
+
+Transcript
+История диалога
+
+Stop failure
+Ошибка остановки
+
+Program screen
+Экран программы
+
+Usage check
+Проверка расхода
+
+Reset unknown
+Время сброса неизвестно
+
+Resets {}
+Сброс квоты {}
+
+Waiting for handoff
+Ожидание передачи дел
+
+Expected reset at {}
+Сброс ожидается в {}
+
+Change how {} signs in?
+Сменить способ входа для {}?
+
+{} will use {} in every project on this host. Running agents will pause and start fresh sessions.
+{} будет использовать {} во всех проектах на этом хосте. Работающие агенты сделают паузу и начнут новые сеансы.
+
+Change the account for {}?
+Сменить аккаунт для {}?
+
+Running agents will pause and start fresh sessions with {}.
+Работающие агенты сделают паузу и начнут новые сеансы с аккаунтом {}.
+
+Stop {} now?
+Остановить {} сейчас?
+
+{}. Armada will stop the agents and their jobs without waiting for the remaining handoffs.
+{}. Armada остановит агентов и их задания, не дожидаясь остальных записок о передаче дел.
+
+Missing handoff
+Нет записки о передаче дел
+
+Pinned account
+Закреплённый аккаунт
+
+Pool disabled for this agent
+Для этого агента пул отключён
+
+Check program settings and API keys
+Проверьте настройки программы и ключи API
+
+Verify the current session
+Проверьте текущий сеанс
+
+Job for {}
+Задание для {}
+
+Clear the pin for {}/{}? Other pins will stay in place.
+Открепить аккаунт для {}/{}? Остальные привязки сохранятся.
+
+Clear Pin
+Открепить
+
+Resolve the listed conflicts before changing the sign-in mode.
+Перед сменой способа входа устраните перечисленные конфликты.
+
+Share these agents’ transcripts across accounts
+Разрешить доступ к истории диалогов этих агентов из других аккаунтов
+
+Stop Now
+Остановить сейчас
+
+Change Account
+Сменить аккаунт
+
+Armada started the account change.
+Armada начала смену аккаунта.
+
+Waiting for agents to finish their handoffs.
+Ожидание передачи дел от агентов.
+
+Armada changed the sign-in mode to {}.
+Armada изменила способ входа на {}.
+
+Armada couldn’t finish the mode change. Check Providers.
+Armada не смогла завершить смену способа входа. Проверьте вкладку «Провайдеры».
+
+Account added.
+Аккаунт добавлен.
+
+No account added.
+Аккаунт не добавлен.
+
+Armada couldn’t verify the account after sign-in. Check Providers.
+Armada не смогла проверить аккаунт после входа. Проверьте вкладку «Провайдеры».
+
+Armada asked {} to write a handoff and pause.
+Armada попросила {} написать записку о передаче дел и сделать паузу.
+
+Armada is stopping {} and its jobs.
+Armada останавливает {} и его задания.
+
+Armada is stopping {} and its jobs. {}.
+Armada останавливает {} и его задания. {}.
+
+Armada saved the sign-in and transcript for {}.
+Armada сохранила данные входа и историю диалога для {}.
+
+{} stopped without a handoff. The next session will use the saved transcript.
+{} остановился без записки о передаче дел. Следующий сеанс начнётся с сохранённой историей диалога.
+
+Restore the transcript for {} in its original workspace, then retry the account change.
+Восстановите историю диалога {} в исходной рабочей области и повторите смену аккаунта.
+
+Armada couldn’t confirm the save for {}. The original files are still on this host.
+Armada не смогла подтвердить сохранение данных для {}. Исходные файлы остались на этом хосте.
+
+Armada couldn’t save the pause for {}. Check the database and retry.
+Armada не смогла сохранить паузу для {}. Проверьте базу данных и повторите попытку.
+
+Check the jobs, pins and locks for {}. Armada couldn’t verify that all work stopped.
+Проверьте задания, закрепления и блокировки для {}. Armada не смогла подтвердить остановку всей работы.
+
+Armada couldn’t change accounts for {}. Check Providers.
+Armada не смогла сменить аккаунт для {}. Проверьте вкладку «Провайдеры».
+
+{} is waiting for quota. Expected reset at {}. Next check at {}.
+{} ждёт восстановления квоты. Сброс ожидается в {}. Следующая проверка в {}.
+
+{} is waiting for quota. Expected reset at {}.
+{} ждёт восстановления квоты. Сброс ожидается в {}.
+
+{} is waiting for quota. Next check at {}.
+{} ждёт восстановления квоты. Следующая проверка в {}.
+
+Armada changed the active account.
+Armada сменила активный аккаунт.
+
+{} couldn’t resume. Check Providers.
+{} не смог продолжить работу. Проверьте вкладку «Провайдеры».
+
+Armada finished the account handoff.
+Armada завершила передачу дел между аккаунтами.
+
+{n} Account Pool faults
+one: {n} ошибка пула аккаунтов
+few: {n} ошибки пула аккаунтов
+many: {n} ошибок пула аккаунтов
+other: {n} ошибки пула аккаунтов
+
+{} of {} paused
+На паузе {} из {}
+
+{n} handoffs are missing
+one: Не хватает {n} записки
+few: Не хватает {n} записок
+many: Не хватает {n} записок
+other: Не хватает {n} записки
+
+5 hours
+5 часов
+
+{} is waiting for quota.
+{} ждёт восстановления квоты.
+
+{} resumed in a fresh session with the saved transcript.
+{} продолжил работу в новом сеансе с сохранённой историей диалога.

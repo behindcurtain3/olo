@@ -320,6 +320,44 @@ fn release_name(target: &str) -> &str {
     if target == "this release" { olo_kit::tr!("this release") } else { target }
 }
 
+/// The project sees the program and its own agents. The account name belongs in Providers.
+fn account_line(program: olo_armada_proto::CliKind, step: olo_armada_proto::activity::AccountStep, who: &str) -> String {
+    use crate::provider_accounts::{mode_name, time};
+    use olo_armada_proto::activity::AccountStep as S;
+    use olo_kit::{tr, words};
+
+    let text = match step {
+        S::ChangeRequested => tr!("Armada started the account change.").to_owned(),
+        S::WaitingForHandoffs => tr!("Waiting for agents to finish their handoffs.").to_owned(),
+        S::ModeChanged { mode } => tr!("Armada changed the sign-in mode to {}.", words::tr(mode_name(mode))),
+        S::ModeBlocked => tr!("Armada couldn’t finish the mode change. Check Providers.").to_owned(),
+        S::Added => tr!("Account added.").to_owned(),
+        S::NotAdded => tr!("No account added.").to_owned(),
+        S::LoginBlocked => tr!("Armada couldn’t verify the account after sign-in. Check Providers.").to_owned(),
+        S::PauseRequested => tr!("Armada asked {} to write a handoff and pause.", who),
+        S::Stopping { missing: 0 } => tr!("Armada is stopping {} and its jobs.", who),
+        S::Stopping { missing } => tr!("Armada is stopping {} and its jobs. {}.", who, words::count(missing as u64, "1 handoff is missing", "{n} handoffs are missing")),
+        S::Saved => tr!("Armada saved the sign-in and transcript for {}.", who),
+        S::MissingHandoff => tr!("{} stopped without a handoff. The next session will use the saved transcript.", who),
+        S::RepairTranscript => tr!("Restore the transcript for {} in its original workspace, then retry the account change.", who),
+        S::SaveBlocked => tr!("Armada couldn’t confirm the save for {}. The original files are still on this host.", who),
+        S::PauseBlocked => tr!("Armada couldn’t save the pause for {}. Check the database and retry.", who),
+        S::StopBlocked => tr!("Check the jobs, pins and locks for {}. Armada couldn’t verify that all work stopped.", who),
+        S::SwitchBlocked => tr!("Armada couldn’t change accounts for {}. Check Providers.", who),
+        S::WaitingForQuota { wake, expected } => match (wake, expected) {
+            (Some(next), Some(reset)) if next != reset => tr!("{} is waiting for quota. Expected reset at {}. Next check at {}.", who, time(reset), time(next)),
+            (_, Some(reset)) => tr!("{} is waiting for quota. Expected reset at {}.", who, time(reset)),
+            (Some(next), None) => tr!("{} is waiting for quota. Next check at {}.", who, time(next)),
+            (None, None) => tr!("{} is waiting for quota.", who),
+        },
+        S::Changed => tr!("Armada changed the active account.").to_owned(),
+        S::Resumed => tr!("{} resumed in a fresh session with the saved transcript.", who),
+        S::RestartBlocked => tr!("{} couldn’t resume. Check Providers.", who),
+        S::Finished => tr!("Armada finished the account handoff.").to_owned(),
+    };
+    format!("{} · {text}", program.display_name())
+}
+
 /// Translate only Armada's words. Keep what the person typed, even if it
 /// contains the name of an action or punctuation used in the English line.
 fn activity_line(item: &ActivityItem, wording: &olo_armada_proto::activity::ActivityWording) -> Option<String> {
@@ -469,6 +507,7 @@ fn activity_line(item: &ActivityItem, wording: &olo_armada_proto::activity::Acti
         W::Message { handle, text } if text.is_empty() => tr!("{} sent {} a message", who, handle),
         W::Message { handle, text } => tr!("{} told {}: {}", who, handle, text),
         W::AccountHold { hold } => crate::account_hold_line(hold),
+        W::Account { program, step } => account_line(*program, *step, who),
         W::Started { handle } => tr!("{} started {}", who, handle),
         W::Paused { handle } => tr!("{} paused {}", who, handle),
         W::WindDown { handle } => tr!("{} asked {} to wind down and save its work", who, handle),
@@ -888,7 +927,9 @@ impl ArmadaApp {
         }
         let translate = olo_kit::words::current().code != "en";
         for item in page.items.iter_mut().chain(&mut page.news) {
-            if translate && let Some(line) = translated_activity(item) {
+            // Account rows also need the local reset time in English.
+            let account = matches!(item.wording.as_deref(), Some(olo_armada_proto::activity::ActivityWording::Account { .. }));
+            if (translate || account) && let Some(line) = translated_activity(item) {
                 item.line = line;
                 continue;
             }
@@ -1945,6 +1986,39 @@ mod tests {
         for (line, action) in cases {
             assert_eq!(activity_line(&ActivityItem { by: None, person: Some("dana".into()), ..item(1) }, &action).as_deref(), Some(line), "{action:?}");
         }
+    }
+
+    #[test]
+    fn account_activity_names_the_agent_and_the_repair_in_the_list_and_preview() {
+        use crate::projects::test_host::{ask, drawn_sized, status};
+        let _lint = olo_kit::lint::Lint::new();
+        let window = olo_kit::open_window(olo_kit::WindowOptions::new("Olo Agent Armada", 900., 680.), |cx| {
+            let config = crate::config::ClientConfig { hosts: Vec::new(), active_host_id: None, ..Default::default() };
+            ArmadaApp::with_config(None, config, cx)
+        });
+        ask(&window, |app, cx| {
+            app.connecting = true;
+            app.active_tree = Some("tools".into());
+            app.status = Some(status(true));
+            app.status.as_mut().unwrap().activity = true;
+            app.tab = MainTab::Activity;
+            let row = |seq, step: &str| ActivityItem {
+                by: Some("kim".into()), line: "Fallback from host".into(), seen: true,
+                wording: Some(serde_json::from_value(serde_json::json!({"kind":"account","program":"codex","step":{"step":step}})).unwrap()),
+                ..item(seq)
+            };
+            let items = vec![row(2, "repair_transcript"), row(1, "missing_handoff")];
+            app.activity_took(ActivityPage { items, ..Default::default() }, false, cx);
+            app.activity_select(2, cx);
+        });
+        let (nodes, _) = drawn_sized(&window, 900., 680., |ns| ns.iter().any(|n| n.role == "Document"));
+        for role in ["Row", "Document"] {
+            assert!(nodes.iter().any(|n| n.role == role && n.name.iter().chain(n.value.iter()).any(|s| {
+                s.contains("Codex") && s.contains("kim") && s.contains("transcript") && s.contains("retry")
+            })), "{role} must explain the repair");
+        }
+        assert!(nodes.iter().any(|n| n.role == "Row" && n.name.as_deref().is_some_and(|s| s.contains("without a handoff"))));
+        window.close();
     }
 
     fn item(seq: u64) -> ActivityItem {

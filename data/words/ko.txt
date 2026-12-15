@@ -30459,3 +30459,297 @@ Replace Shortcut
 
 another action replaced the quit
 다른 작업이 종료를 대체했습니다.
+
+Account Pool
+계정 풀
+
+Stopping
+중지 중
+
+Saving sign-in
+로그인 정보 저장 중
+
+Changing sign-in mode
+로그인 방식 변경 중
+
+Changing account
+계정 전환 중
+
+Starting fresh sessions
+새 세션 시작 중
+
+No accounts yet
+아직 계정이 없습니다
+
+No account ready
+준비된 계정이 없습니다
+
+Couldn’t save sign-in
+로그인 정보를 저장할 수 없습니다
+
+Transcript needs repair
+대화 기록 복구 필요
+
+Couldn’t verify accounts
+계정을 확인할 수 없습니다
+
+Couldn’t verify the account change. Refresh Providers and try again.
+계정 전환을 확인할 수 없습니다. 제공자 탭을 새로 고친 후 다시 시도하세요.
+
+Another change is in progress. Check Providers before trying again.
+다른 변경이 진행 중입니다. 다시 시도하기 전에 제공자 탭을 확인하세요.
+
+Check the required sign-ins and resolve any conflicts before continuing.
+필요한 로그인을 확인하고 충돌을 해결한 후 계속하세요.
+
+Only a verified operator can manage accounts.
+인증된 운영자만 계정을 관리할 수 있습니다.
+
+Active
+사용 중
+
+Disabled
+사용 안 함
+
+Sign in again
+다시 로그인
+
+Limited
+제한됨
+
+Needs check
+확인 필요
+
+Standby
+대기
+
+Conflicting readings
+측정값 불일치
+
+Last session
+지난 세션
+
+Current
+현재
+
+Next check for {} at {}
+{} 다음 확인 시간 {}
+
+Next check at {}
+다음 확인 시간 {}
+
+Add an account to sign in on this host.
+계정을 추가하여 이 호스트에 로그인하세요.
+
+Close other clients to let the change finish.
+다른 클라이언트를 닫아 변경을 마치세요.
+
+Armada will resume work when quota returns.
+할당량이 회복되면 Armada가 작업을 재개합니다.
+
+The original files are still on this host. Retry the save.
+원본 파일은 이 호스트에 남아 있습니다. 다시 저장해 보세요.
+
+Refresh Providers to check the active account.
+제공자 탭을 새로 고쳐 사용 중인 계정을 확인하세요.
+
+Check Activity for the transcript to restore.
+활동 탭에서 복구할 대화 기록을 확인하세요.
+
+Couldn’t load accounts.
+계정을 불러올 수 없습니다.
+
+Checking accounts…
+계정 확인 중…
+
+Checking change…
+변경 사항 확인 중…
+
+Remaining
+잔여량
+
+Quota
+할당량
+
+Stop Now…
+지금 중지…
+
+Retry
+다시 시도
+
+Change Account…
+계정 전환…
+
+Rollout
+세션 로그
+
+Footer
+바닥글
+
+Status line
+상태 줄
+
+Transcript
+대화 기록
+
+Stop failure
+중지 실패
+
+Program screen
+프로그램 화면
+
+Usage check
+사용량 확인
+
+Reset unknown
+초기화 시간 알 수 없음
+
+Resets {}
+초기화 일시 {}
+
+Waiting for handoff
+인계 대기 중
+
+Expected reset at {}
+초기화 예정 시간 {}
+
+Change how {} signs in?
+{} 로그인 방식을 변경할까요?
+
+{} will use {} in every project on this host. Running agents will pause and start fresh sessions.
+{} 프로그램은 이 호스트의 모든 프로젝트에서 {} 방식을 사용합니다. 실행 중인 에이전트는 일시 중지한 후 새 세션을 시작합니다.
+
+Change the account for {}?
+{} 계정을 전환할까요?
+
+Running agents will pause and start fresh sessions with {}.
+실행 중인 에이전트는 일시 중지한 후 {} 계정으로 새 세션을 시작합니다.
+
+Stop {} now?
+지금 {} 프로그램을 중지할까요?
+
+{}. Armada will stop the agents and their jobs without waiting for the remaining handoffs.
+{}. Armada가 나머지 인계를 기다리지 않고 에이전트와 해당 작업을 중지합니다.
+
+Missing handoff
+인계 누락
+
+Pinned account
+고정된 계정
+
+Pool disabled for this agent
+이 에이전트는 풀을 사용하지 않음
+
+Check program settings and API keys
+프로그램 설정과 API 키 확인
+
+Verify the current session
+현재 세션 확인
+
+Job for {}
+{} 작업
+
+Clear the pin for {}/{}? Other pins will stay in place.
+{}/{} 계정 고정을 해제할까요? 다른 고정 설정은 유지됩니다.
+
+Clear Pin
+고정 해제
+
+Resolve the listed conflicts before changing the sign-in mode.
+로그인 방식을 변경하기 전에 표시된 충돌을 해결하세요.
+
+Share these agents’ transcripts across accounts
+이 에이전트의 대화 기록을 계정 간에 공유
+
+Stop Now
+지금 중지
+
+Change Account
+계정 전환
+
+Armada started the account change.
+Armada가 계정 전환을 시작했습니다.
+
+Waiting for agents to finish their handoffs.
+에이전트의 인계가 끝나기를 기다리는 중입니다.
+
+Armada changed the sign-in mode to {}.
+Armada가 로그인 방식을 {} 방식으로 변경했습니다.
+
+Armada couldn’t finish the mode change. Check Providers.
+Armada가 로그인 방식 변경을 마치지 못했습니다. 제공자 탭을 확인하세요.
+
+Account added.
+계정을 추가했습니다.
+
+No account added.
+추가된 계정이 없습니다.
+
+Armada couldn’t verify the account after sign-in. Check Providers.
+로그인 후 Armada가 계정을 확인하지 못했습니다. 제공자 탭을 확인하세요.
+
+Armada asked {} to write a handoff and pause.
+Armada가 {} 에이전트에 인계 내용을 작성하고 일시 중지하도록 요청했습니다.
+
+Armada is stopping {} and its jobs.
+Armada가 {} 에이전트와 해당 작업을 중지하고 있습니다.
+
+Armada is stopping {} and its jobs. {}.
+Armada가 {} 에이전트와 해당 작업을 중지하고 있습니다. {}.
+
+Armada saved the sign-in and transcript for {}.
+Armada가 {} 로그인 정보와 대화 기록을 저장했습니다.
+
+{} stopped without a handoff. The next session will use the saved transcript.
+{} 에이전트가 인계 없이 중지했습니다. 다음 세션은 저장된 대화 기록을 사용합니다.
+
+Restore the transcript for {} in its original workspace, then retry the account change.
+원래 작업 공간에 {} 대화 기록을 복구한 후 계정 전환을 다시 시도하세요.
+
+Armada couldn’t confirm the save for {}. The original files are still on this host.
+Armada가 {} 저장 결과를 확인하지 못했습니다. 원본 파일은 이 호스트에 남아 있습니다.
+
+Armada couldn’t save the pause for {}. Check the database and retry.
+Armada가 {} 일시 중지 상태를 저장하지 못했습니다. 데이터베이스를 확인하고 다시 시도하세요.
+
+Check the jobs, pins and locks for {}. Armada couldn’t verify that all work stopped.
+{} 작업, 고정 항목, 잠금을 확인하세요. Armada가 모든 작업의 중지를 확인하지 못했습니다.
+
+Armada couldn’t change accounts for {}. Check Providers.
+Armada가 {} 계정을 전환하지 못했습니다. 제공자 탭을 확인하세요.
+
+{} is waiting for quota. Expected reset at {}. Next check at {}.
+{} 에이전트가 할당량을 기다립니다. 초기화 예정 시간은 {}입니다. 다음 확인 시간은 {}입니다.
+
+{} is waiting for quota. Expected reset at {}.
+{} 에이전트가 할당량을 기다립니다. 초기화 예정 시간은 {}입니다.
+
+{} is waiting for quota. Next check at {}.
+{} 에이전트가 할당량을 기다립니다. 다음 확인 시간은 {}입니다.
+
+Armada changed the active account.
+Armada가 사용 중인 계정을 전환했습니다.
+
+{} couldn’t resume. Check Providers.
+{} 에이전트가 작업을 재개하지 못했습니다. 제공자 탭을 확인하세요.
+
+Armada finished the account handoff.
+Armada가 계정 인계를 마쳤습니다.
+
+{n} Account Pool faults
+other: 계정 풀 오류 {n}건
+
+{} of {} paused
+{1}개 중 {0}개 일시 중지
+
+{n} handoffs are missing
+other: 인계 {n}건 누락
+
+5 hours
+5시간
+
+{} is waiting for quota.
+{} 에이전트가 할당량을 기다립니다.
+
+{} resumed in a fresh session with the saved transcript.
+{} 에이전트가 저장된 대화 기록을 사용해 새 세션에서 작업을 재개했습니다.

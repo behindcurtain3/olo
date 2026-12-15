@@ -37,6 +37,8 @@ pub enum FaultKind {
     CantSignIn,
     /// A Token Pool account can't serve, and none of its kind can in its place.
     CantServe,
+    /// A managed program needs the operator to repair a fault.
+    AccountPool,
 }
 
 /// A fault the Providers tab counts: where, what kind, and what is wrong with what mends
@@ -63,7 +65,7 @@ pub(crate) fn pool_provider(cli: CliKind) -> Option<(&'static str, &'static str)
 /// What the Providers tab counts, in its order: the programs, then the pool's accounts.
 /// `pool_button` is the pool's button as the tab names it ("Open Token Pool" for the
 /// desktop's own, "Manage Token Pool…" for a host's): the sentences name what is there.
-pub fn provider_faults(providers: &[ProviderConfigInfo], agents: &[AgentView], pool: &PoolStatus, pool_button: &'static str) -> Vec<Fault> {
+fn provider_faults(providers: &[ProviderConfigInfo], agents: &[AgentView], pool: &PoolStatus, pool_button: &'static str, managed: impl Fn(CliKind) -> bool) -> Vec<Fault> {
     // (Named as the button says it, in the person's language.)
     let pool_button = olo_kit::words::tr(pool_button);
     let mut faults = Vec::new();
@@ -86,7 +88,7 @@ pub fn provider_faults(providers: &[ProviderConfigInfo], agents: &[AgentView], p
             faults.push(program_fault(program.cli, FaultKind::NotInstalled, said));
         }
     }
-    for program in providers.iter().filter(|p| p.cli_available && p.cli != CliKind::Pi) {
+    for program in providers.iter().filter(|p| p.cli_available && p.cli != CliKind::Pi && !managed(p.cli)) {
         let name = program.display_name.as_str();
         let serving = |provider: &str| pool.accounts.iter().any(|a| a.enabled && a.provider == provider);
         if program.use_token_pool
@@ -141,6 +143,10 @@ pub fn faults_counted(faults: &[Fault], programs: bool) -> Option<String> {
             olo_kit::words::count(unsigned, "1 program can’t sign in", "{n} programs can’t sign in")
         });
     }
+    let managed = of(FaultKind::AccountPool);
+    if managed > 0 {
+        parts.push(olo_kit::words::count(managed, "1 Account Pool fault", "{n} Account Pool faults"));
+    }
     if unserved > 0 && !programs {
         parts.push(olo_kit::words::count(unserved, "1 Token Pool account can’t serve", "{n} Token Pool accounts can’t serve"));
     }
@@ -164,13 +170,28 @@ pub(crate) fn slate() -> olo_theme::Rgba {
 impl ArmadaApp {
     /// The Providers tab's faults now.
     pub(crate) fn provider_faults(&self) -> Vec<Fault> {
-        provider_faults(&self.providers, &self.agents, &self.pool, self.pool_button())
+        let mut faults = provider_faults(&self.providers, &self.agents, &self.pool, self.pool_button(), |cli| self.uses_account_page(cli));
+        if self.account_capable() {
+            // A scheduled quota check needs no action. The host marks faults that still need repair.
+            for cli in crate::providers::PROGRAMS {
+                let Some(row) = self.account_program(cli).filter(|p| p.fault) else { continue };
+                if faults.iter().any(|f| f.of == FaultOf::Program(cli)) { continue }
+                let why = crate::provider_accounts::why(row).unwrap_or_else(|| crate::provider_accounts::phase(row));
+                let said = format!("{} · {why}", cli.display_name());
+                let at = faults.partition_point(|f| matches!(f.of, FaultOf::Program(_)));
+                faults.insert(at, Fault { of: FaultOf::Program(cli), kind: FaultKind::AccountPool, said });
+            }
+        }
+        faults
     }
 
     /// The Providers tab was shown: the row of its first fault is selected (and scrolled
     /// to), so what the badge counted is the first thing there.
     pub(crate) fn show_first_fault(&mut self, cx: &mut Cx<Self>) {
         let Some(first) = self.provider_faults().into_iter().next() else { return };
+        if let FaultOf::Program(cli) = first.of {
+            self.select_account_program(Some(cli));
+        }
         let (list, row) = match &first.of {
             FaultOf::Program(cli) => (&self.program_list, crate::providers::PROGRAMS.iter().position(|c| c == cli)),
             FaultOf::Account(id) => (&self.pool_account_list, self.pool.accounts.iter().position(|a| &a.id == id)),
@@ -253,6 +274,48 @@ mod tests {
         serde_json::from_value(serde_json::json!({ "agent_id": handle, "handle": handle, "tree_id": "t", "cli": cli, "cwd": "/var/tmp", "state": AgentState::Idle, "updated_at": 0 })).unwrap()
     }
 
+    #[test]
+    fn account_pool_counts_one_failed_save_until_it_recovers() {
+        use crate::projects::test_host::{ask, status};
+        use olo_armada_proto::provider_accounts::REVISION;
+        let _lint = olo_kit::lint::Lint::new();
+        let window = open_window(WindowOptions::new("Olo Agent Armada", 900., 680.), |cx| {
+            let config = ClientConfig { hosts: Vec::new(), active_host_id: None, ..Default::default() };
+            ArmadaApp::with_config(None, config, cx)
+        });
+        ask(&window, |app, cx| {
+            app.status = Some(status(true));
+            app.status.as_mut().unwrap().account_pool_revision = Some(REVISION);
+            app.providers = vec![program(CliKind::Codex, false, false)];
+            app.agents = vec![agent("kim", CliKind::Codex)];
+            let index = MainTab::TokenPool.index();
+            for (phase, reason, fault, wake, waiting) in [
+                ("blocked", "waiting_for_quota", false, true, false),
+                ("blocked", "save_failed", true, true, false),
+                ("blocked", "save_failed", true, false, true),
+                ("ready", "", false, false, false),
+            ] {
+                let waiting = waiting.then_some(serde_json::json!({"tree":"tools","handle":"kim"}));
+                let snapshot = serde_json::from_value(serde_json::json!({"revision":REVISION,"programs":[{
+                    "cli":"codex","mode":"account_pool","phase":phase,"reason":(!reason.is_empty()).then_some(reason),
+                    "wake":wake.then_some(2200000000000i64),
+                    "waiting":waiting.as_slice(),
+                    "counts":olo_armada_proto::provider_accounts::Counts::default(),"actions":[],"fault":fault,"accounts":[]
+                }]})).unwrap();
+                app.account_event(crate::provider_accounts::Event::Listed(app.connect_generation, std::time::Instant::now(), Some(snapshot)), cx);
+                let (badges, tips) = app.tab_badges();
+                if fault {
+                    assert_eq!(badges[index], Some(("1".into(), WARNING_AMBER)));
+                    let tip = tips[index].as_deref().unwrap();
+                    assert!(tip.contains("Codex") && tip.contains("Retry"), "{tip:?}");
+                } else {
+                    assert!(badges[index].is_none(), "{phase} {reason} needs no intervention");
+                }
+            }
+        });
+        window.close();
+    }
+
     /// Ben's stuck "(1)": a program just installed that no agent runs and nobody signed
     /// in is no fault; one an agent runs is, said with who runs it and what mends it;
     /// signed in (mended), it goes, whatever tab is shown. A pool account with a fifth of
@@ -267,10 +330,10 @@ mod tests {
         );
         let codex = program(CliKind::Codex, false, false);
         let open = "Open Token Pool";
-        let quiet = provider_faults(&[claude.clone(), codex.clone()], &[agent("lead", CliKind::Claude)], &pool, open);
+        let quiet = provider_faults(&[claude.clone(), codex.clone()], &[agent("lead", CliKind::Claude)], &pool, open, |_| false);
         assert!(quiet.is_empty(), "installed, unused, not signed in; a low quota: {quiet:?}");
 
-        let runs_it = provider_faults(&[claude.clone(), codex.clone()], &[agent("lead", CliKind::Claude), agent("b-1", CliKind::Codex)], &pool, open);
+        let runs_it = provider_faults(&[claude.clone(), codex.clone()], &[agent("lead", CliKind::Claude), agent("b-1", CliKind::Codex)], &pool, open, |_| false);
         assert_eq!(
             runs_it,
             vec![Fault { of: FaultOf::Program(CliKind::Codex), kind: FaultKind::CantSignIn, said: "Codex isn’t signed in, and it’s used by b-1: choose Sign In… under the list.".into() }]
@@ -278,12 +341,12 @@ mod tests {
         assert_eq!(providers_tip(&runs_it).map(|tip| tip.to_string()), Some(runs_it[0].said.clone()), "the badge's tip says the fault");
 
         let signed_in = program(CliKind::Codex, true, false);
-        assert!(provider_faults(&[claude.clone(), signed_in], &[agent("b-1", CliKind::Codex)], &pool, open).is_empty());
+        assert!(provider_faults(&[claude.clone(), signed_in], &[agent("b-1", CliKind::Codex)], &pool, open, |_| false).is_empty());
 
         // Not installed: no fault while no agent runs it; one that does can't start.
         let pi = ProviderConfigInfo { cli_available: false, ..program(CliKind::Pi, false, false) };
-        assert!(provider_faults(&[claude.clone(), pi.clone()], &[agent("lead", CliKind::Claude)], &pool, open).is_empty(), "not installed, unused");
-        let missing = provider_faults(&[claude.clone(), pi.clone()], &[agent("b-copy", CliKind::Pi)], &pool, open);
+        assert!(provider_faults(&[claude.clone(), pi.clone()], &[agent("lead", CliKind::Claude)], &pool, open, |_| false).is_empty(), "not installed, unused");
+        let missing = provider_faults(&[claude.clone(), pi.clone()], &[agent("b-copy", CliKind::Pi)], &pool, open, |_| false);
         assert_eq!(
             missing,
             vec![Fault {
@@ -294,13 +357,13 @@ mod tests {
         );
 
         // Counted by kind, its words true of each: Pi needs no sign-in, it is missing.
-        let both = provider_faults(&[claude, codex, pi], &[agent("b-copy", CliKind::Pi), agent("b-1", CliKind::Codex), agent("b-2", CliKind::Codex)], &pool, "Manage Token Pool…");
+        let both = provider_faults(&[claude, codex, pi], &[agent("b-copy", CliKind::Pi), agent("b-1", CliKind::Codex), agent("b-2", CliKind::Codex)], &pool, "Manage Token Pool…", |_| false);
         assert_eq!(faults_counted(&both, true).as_deref(), Some("1 not installed · 1 can’t sign in"));
         assert_eq!(providers_tip(&both).map(|tip| tip.to_string()).as_deref(), Some("1 program isn’t installed · 1 program can’t sign in"));
         assert!(both[1].said.contains("it’s used by b-1 and 1 more:"), "{}", both[1].said);
         // And a pool account's names the pool's button as the tab shows it.
         pool.accounts.push(serde_json::from_value(serde_json::json!({ "id": "a2", "provider": "codex", "label": "Home", "enabled": true, "priority": 0, "status": "signed out" })).unwrap());
-        let out = provider_faults(&[], &[], &pool, "Manage Token Pool…");
+        let out = provider_faults(&[], &[], &pool, "Manage Token Pool…", |_| false);
         assert_eq!(out.iter().map(|f| f.said.as_str()).collect::<Vec<_>>(), vec!["Home is signed out of the Token Pool: sign in to it again (Manage Token Pool…)."]);
     }
 }

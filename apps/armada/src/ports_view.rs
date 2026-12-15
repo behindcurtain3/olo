@@ -33,6 +33,7 @@ pub(super) enum Action {
 impl ArmadaApp {
     pub(super) fn ports_changed(&mut self, ticket: String, forwards: Vec<Forward>, cx: &mut Cx<Self>) {
         let Some(conn) = self.conn.clone() else { return };
+        self.account_ticket(&conn, &ticket);
         if self.ports.ticket != ticket {
             self.ports = Pane { ticket: ticket.clone(), ..Default::default() };
         }

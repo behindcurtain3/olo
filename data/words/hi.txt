@@ -30741,3 +30741,299 @@ Replace Shortcut
 
 another action replaced the quit
 किसी अन्य कार्रवाई ने बाहर निकलने को बदल दिया।
+
+Account Pool
+खाता पूल
+
+Stopping
+रोका जा रहा है
+
+Saving sign-in
+साइन इन की जानकारी सहेजी जा रही है
+
+Changing sign-in mode
+साइन इन का तरीका बदला जा रहा है
+
+Changing account
+खाता बदला जा रहा है
+
+Starting fresh sessions
+नए सत्र शुरू हो रहे हैं
+
+No accounts yet
+अभी कोई खाता नहीं है
+
+No account ready
+कोई खाता तैयार नहीं है
+
+Couldn’t save sign-in
+साइन इन की जानकारी नहीं सहेज सके
+
+Transcript needs repair
+बातचीत का रिकॉर्ड ठीक करना होगा
+
+Couldn’t verify accounts
+खातों की पुष्टि नहीं हो सकी
+
+Couldn’t verify the account change. Refresh Providers and try again.
+खाता बदलने की पुष्टि नहीं हो सकी। प्रदाता टैब रीफ़्रेश करके फिर कोशिश करें।
+
+Another change is in progress. Check Providers before trying again.
+एक और बदलाव हो रहा है। फिर कोशिश करने से पहले प्रदाता टैब देखें।
+
+Check the required sign-ins and resolve any conflicts before continuing.
+आगे बढ़ने से पहले ज़रूरी साइन इन जाँचें और टकराव दूर करें।
+
+Only a verified operator can manage accounts.
+केवल सत्यापित ऑपरेटर ही खाते संभाल सकता है।
+
+Active
+सक्रिय
+
+Disabled
+बंद
+
+Sign in again
+फिर से साइन इन करें
+
+Limited
+सीमित
+
+Needs check
+जाँच ज़रूरी
+
+Standby
+आरक्षित
+
+Conflicting readings
+रीडिंग में अंतर
+
+Last session
+पिछला सत्र
+
+Current
+मौजूदा
+
+Next check for {} at {}
+{} की अगली जाँच {} पर
+
+Next check at {}
+अगली जाँच {} पर
+
+Add an account to sign in on this host.
+इस होस्ट पर साइन इन करने के लिए खाता जोड़ें।
+
+Close other clients to let the change finish.
+बदलाव पूरा करने के लिए दूसरे क्लाइंट बंद करें।
+
+Armada will resume work when quota returns.
+कोटा मिलते ही Armada काम फिर शुरू करेगा।
+
+The original files are still on this host. Retry the save.
+मूल फ़ाइलें अब भी इसी होस्ट पर हैं। फिर से सहेजें।
+
+Refresh Providers to check the active account.
+सक्रिय खाते की जाँच के लिए प्रदाता टैब रीफ़्रेश करें।
+
+Check Activity for the transcript to restore.
+गतिविधि टैब में देखें कि बातचीत का कौन सा रिकॉर्ड बहाल करना है।
+
+Couldn’t load accounts.
+खाते लोड नहीं हो सके।
+
+Checking accounts…
+खातों की जाँच हो रही है…
+
+Checking change…
+बदलाव की जाँच हो रही है…
+
+Remaining
+शेष
+
+Quota
+कोटा
+
+Stop Now…
+अभी रोकें…
+
+Retry
+फिर कोशिश करें
+
+Change Account…
+खाता बदलें…
+
+Rollout
+सत्र लॉग
+
+Footer
+फ़ुटर
+
+Status line
+स्थिति पंक्ति
+
+Transcript
+बातचीत का रिकॉर्ड
+
+Stop failure
+रोकने में विफल
+
+Program screen
+प्रोग्राम की स्क्रीन
+
+Usage check
+इस्तेमाल की जाँच
+
+Reset unknown
+रीसेट का समय अज्ञात
+
+Resets {}
+रीसेट का समय {}
+
+Waiting for handoff
+हैंडऑफ़ का इंतज़ार
+
+Expected reset at {}
+रीसेट का अनुमानित समय {}
+
+Change how {} signs in?
+क्या {} के साइन इन का तरीका बदलें?
+
+{} will use {} in every project on this host. Running agents will pause and start fresh sessions.
+{} इस होस्ट के सभी प्रोजेक्ट में {} का इस्तेमाल करेगा। चल रहे एजेंट कुछ देर रुककर नए सत्र शुरू करेंगे।
+
+Change the account for {}?
+क्या {} का खाता बदलें?
+
+Running agents will pause and start fresh sessions with {}.
+चल रहे एजेंट कुछ देर रुककर {} के साथ नए सत्र शुरू करेंगे।
+
+Stop {} now?
+क्या {} को अभी रोकें?
+
+{}. Armada will stop the agents and their jobs without waiting for the remaining handoffs.
+{}। Armada बाकी हैंडऑफ़ का इंतज़ार किए बिना एजेंट और उनके जॉब रोक देगा।
+
+Missing handoff
+हैंडऑफ़ नहीं मिला
+
+Pinned account
+पिन किया गया खाता
+
+Pool disabled for this agent
+इस एजेंट के लिए पूल बंद है
+
+Check program settings and API keys
+प्रोग्राम की सेटिंग और API कुंजियाँ जाँचें
+
+Verify the current session
+मौजूदा सत्र की पुष्टि करें
+
+Job for {}
+{} का जॉब
+
+Clear the pin for {}/{}? Other pins will stay in place.
+क्या {}/{} का पिन हटाएँ? दूसरे पिन बने रहेंगे।
+
+Clear Pin
+पिन हटाएँ
+
+Resolve the listed conflicts before changing the sign-in mode.
+साइन इन का तरीका बदलने से पहले सूची में दिए गए टकराव दूर करें।
+
+Share these agents’ transcripts across accounts
+इन एजेंट की बातचीत के रिकॉर्ड खातों के बीच साझा करें
+
+Stop Now
+अभी रोकें
+
+Change Account
+खाता बदलें
+
+Armada started the account change.
+Armada ने खाता बदलना शुरू किया।
+
+Waiting for agents to finish their handoffs.
+एजेंट के हैंडऑफ़ पूरे होने का इंतज़ार है।
+
+Armada changed the sign-in mode to {}.
+Armada ने साइन इन का तरीका बदलकर {} कर दिया।
+
+Armada couldn’t finish the mode change. Check Providers.
+Armada साइन इन का तरीका नहीं बदल सका। प्रदाता टैब देखें।
+
+Account added.
+खाता जोड़ा गया।
+
+No account added.
+कोई खाता नहीं जोड़ा गया।
+
+Armada couldn’t verify the account after sign-in. Check Providers.
+साइन इन के बाद Armada खाते की पुष्टि नहीं कर सका। प्रदाता टैब देखें।
+
+Armada asked {} to write a handoff and pause.
+Armada ने {} से हैंडऑफ़ लिखकर कुछ देर रुकने को कहा।
+
+Armada is stopping {} and its jobs.
+Armada {} और उसके जॉब रोक रहा है।
+
+Armada is stopping {} and its jobs. {}.
+Armada {} और उसके जॉब रोक रहा है। {}।
+
+Armada saved the sign-in and transcript for {}.
+Armada ने {} के साइन इन की जानकारी और बातचीत का रिकॉर्ड सहेज लिया।
+
+{} stopped without a handoff. The next session will use the saved transcript.
+{} बिना हैंडऑफ़ के रुक गया। अगले सत्र में बातचीत के सहेजे गए रिकॉर्ड का इस्तेमाल होगा।
+
+Restore the transcript for {} in its original workspace, then retry the account change.
+{} की बातचीत का रिकॉर्ड मूल कार्यक्षेत्र में बहाल करें और फिर खाता बदलने की कोशिश करें।
+
+Armada couldn’t confirm the save for {}. The original files are still on this host.
+Armada पुष्टि नहीं कर सका कि {} का डेटा सहेजा गया है। मूल फ़ाइलें अब भी इसी होस्ट पर हैं।
+
+Armada couldn’t save the pause for {}. Check the database and retry.
+Armada {} के रुकने की स्थिति नहीं सहेज सका। डेटाबेस जाँचकर फिर कोशिश करें।
+
+Check the jobs, pins and locks for {}. Armada couldn’t verify that all work stopped.
+{} के जॉब, पिन और लॉक जाँचें। Armada पुष्टि नहीं कर सका कि सारा काम रुक गया है।
+
+Armada couldn’t change accounts for {}. Check Providers.
+Armada {} का खाता नहीं बदल सका। प्रदाता टैब देखें।
+
+{} is waiting for quota. Expected reset at {}. Next check at {}.
+{} को कोटे का इंतज़ार है। रीसेट का अनुमानित समय {} है। अगली जाँच {} पर होगी।
+
+{} is waiting for quota. Expected reset at {}.
+{} को कोटे का इंतज़ार है। रीसेट का अनुमानित समय {} है।
+
+{} is waiting for quota. Next check at {}.
+{} को कोटे का इंतज़ार है। अगली जाँच {} पर होगी।
+
+Armada changed the active account.
+Armada ने सक्रिय खाता बदल दिया।
+
+{} couldn’t resume. Check Providers.
+{} काम फिर शुरू नहीं कर सका। प्रदाता टैब देखें।
+
+Armada finished the account handoff.
+Armada ने खाते का हैंडऑफ़ पूरा किया।
+
+{n} Account Pool faults
+one: खाता पूल में {n} गड़बड़ी
+other: खाता पूल में {n} गड़बड़ियाँ
+
+{} of {} paused
+{1} में से {0} रुके हैं
+
+{n} handoffs are missing
+one: {n} हैंडऑफ़ नहीं मिला
+other: {n} हैंडऑफ़ नहीं मिले
+
+5 hours
+5 घंटे
+
+{} is waiting for quota.
+{} को कोटे का इंतज़ार है।
+
+{} resumed in a fresh session with the saved transcript.
+{} ने बातचीत के सहेजे गए रिकॉर्ड के साथ नए सत्र में काम फिर शुरू किया।

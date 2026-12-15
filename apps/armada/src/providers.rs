@@ -161,7 +161,10 @@ impl ArmadaApp {
 
     pub(crate) fn providers_message(&mut self, msg: ProvidersMsg, cx: &mut Cx<Self>) {
         match msg {
-            ProvidersMsg::SelectProgram => cx.invalidate(),
+            ProvidersMsg::SelectProgram => {
+                self.select_account_program(self.selected_program());
+                cx.invalidate();
+            }
             ProvidersMsg::Retry => {
                 self.pool_pane.stands = None;
                 self.probe_pool(Asked::Alone, cx);
@@ -334,6 +337,21 @@ impl ArmadaApp {
             let mark = if at_fault { StatusMark::Warning } else { StatusMark::Off };
             return ("—".into(), String::new(), mark, olo_kit::words::tr("Not installed").into());
         }
+        if self.uses_account_page(cli) {
+            use olo_armada_proto::provider_accounts::Phase;
+            let Some(row) = self.account_program(cli) else {
+                return (String::new(), String::new(), StatusMark::Off, self.accounts_pending().into());
+            };
+            let name = row.accounts.iter().find(|a| a.active).map(provider_accounts::label).unwrap_or_default();
+            let mark = match row.phase {
+                _ if row.fault => StatusMark::Warning,
+                Phase::Ready => StatusMark::Healthy,
+                Phase::Blocked => StatusMark::Off,
+                _ => StatusMark::Busy,
+            };
+            let mode = row.mode.map(|m| olo_kit::words::tr(provider_accounts::mode_name(m))).unwrap_or_default();
+            return (mode.into(), name.into(), mark, provider_accounts::phase(row));
+        }
         if p.use_token_pool {
             let n = self.pool_accounts_for(cli);
             let accounts = match n {
@@ -408,6 +426,7 @@ impl ArmadaApp {
         let faults = self.provider_faults();
         let fault_said = |of: crate::badges::FaultOf| faults.iter().find(|f| f.of == of).map(|f| f.said.clone());
         let selected = self.selected_program();
+        let managed = selected.filter(|&cli| self.uses_account_page(cli));
         let quota = selected.and_then(|cli| self.program(cli)).and_then(quota_explanation);
         let program_fault = selected.and_then(|cli| fault_said(crate::badges::FaultOf::Program(cli)));
         let account = self.pool_account_list.selected_row().and_then(|row| self.pool.accounts.get(row)).map(|a| a.id.clone());
@@ -464,7 +483,7 @@ impl ArmadaApp {
         // way and the programs have the page's width, as in a short tile where the boxes are
         // one under the other. The faults' sentences are what a person must read: they stay.)
         let column_w = inner_w - GUTTER - ((inner_w - GUTTER) * 0.4).floor();
-        let beside = squat && inner_w >= 760.0 && page_h - faults_under(column_w) >= least_programs;
+        let beside = managed.is_none() && squat && inner_w >= 760.0 && page_h - faults_under(column_w) >= least_programs;
         let programs_only = !beside && (avail_h < 200.0 || (squat && inner_w >= 760.0));
         let pool_w = if beside { ((inner_w - GUTTER) * 0.4).floor() } else { inner_w };
         let programs_w = if beside { inner_w - GUTTER - pool_w } else { inner_w };
@@ -476,7 +495,7 @@ impl ArmadaApp {
         // At the minimum window size a second warning can leave only the
         // selected row. If even that would run under the foot, scroll the page.
         let least_rows = if list_room >= olo_kit::widgets::list_height(2, m::LIST_ROW, false) { 2 } else { 1 };
-        let scrolls = squat && !beside && list_room < olo_kit::widgets::list_height(1, m::LIST_ROW, false);
+        let scrolls = managed.is_none() && squat && !beside && list_room < olo_kit::widgets::list_height(1, m::LIST_ROW, false);
         let programs_w = if scrolls { programs_w - olo_kit::widgets::SCROLL_BAR - m::STACK } else { programs_w };
         // (What a table has across for its columns: the well's own edges, and its scroll
         // bar's place.)
@@ -491,7 +510,7 @@ impl ArmadaApp {
         // (Signs In With as wide as the longest it says in the person's language, from the
         // Account column's room: at 150 points German's "Seine Endpunkt-Einstellungen" was
         // cut beside an Account column half empty.)
-        let said_w = ["Its own sign-in", "Its endpoint settings", "Token Pool"]
+        let said_w = ["Its own sign-in", "Its endpoint settings", "Token Pool", "Account Pool"]
             .iter()
             .map(|w| f32::from(style::text_width(SharedString::from(olo_kit::words::tr(w)), style::PLAIN_SIZE, style::ui_font(FontWeight::NORMAL))) + 2.0 * m::CELL_INSET + 1.0)
             .fold(0.0, f32::max)
@@ -602,12 +621,14 @@ impl ArmadaApp {
         if let Some(cli) = selected {
             with_field = with_field.on_change(cx.msg_with(move |i: &usize| Msg::SetProviderPool(cli, *i == 0)));
         }
+        let modes = selected.filter(|cli| *cli != CliKind::Pi && self.account_capable());
+        if let Some(cli) = modes { with_field = self.account_mode_field(cli, programs_w, cx); }
         let why_not: Option<&str> = match &chosen {
             None => Some("Select a program."),
             Some(c) if !c.cli_available => Some("Install the program on the host first."),
             Some(c) if !c.supports_pool && c.cli == CliKind::Pi => Some("Pi uses the endpoints its own settings name."),
-            Some(c) if !c.supports_pool => Some("The Token Pool serves Claude Code and Codex."),
-            Some(c) if !c.use_token_pool && !pool_serves => Some("The Token Pool has no account to serve it with yet."),
+            Some(c) if !c.supports_pool && modes.is_none() => Some("The Token Pool serves Claude Code and Codex."),
+            Some(c) if !c.use_token_pool && !pool_serves && c.supports_pool => Some("The Token Pool has no account to serve it with yet."),
             _ => None,
         };
         // (Said once: the fault's sentence says what mends it.)
@@ -654,6 +675,40 @@ impl ArmadaApp {
             let row = if wide { row.child(Button::new("Skills…").on_click(cx.msg(Msg::Integrations(crate::integrations_tab::Action::View(true))))) } else { row };
             Some(row.child(install))
         };
+        if let Some(cli) = managed {
+            let mut section = div().w_full().flex_shrink_0().flex().flex_col().gap(px(m::TIGHT));
+            let mut title = div().flex().flex_row().items_center().gap(px(m::TIGHT)).w_full();
+            if back {
+                title = title.child(ArrowButton::back("Show Agents").on_click(cx.msg(Msg::ShowSidebar)));
+            }
+            if page_h < 330. {
+                // A one-row table can show Claude while the controls still belong to Codex.
+                let names = PROGRAMS.iter().map(|c| SharedString::from(c.display_name())).collect::<Vec<_>>();
+                let selected = PROGRAMS.iter().position(|&c| c == cli).unwrap_or_default();
+                let menu = MenuField::new("account-program", names, selected)
+                    .on_change(cx.msg_with(|i: &usize| provider_accounts::event(provider_accounts::Event::Program(*i))));
+                let menu = if inner_w >= 460. {
+                    let mode = olo_kit::tr!("{} signs in with:", cli.display_name());
+                    menu.label("Program:").divider(olo_kit::widgets::divider_for(&[&mode]))
+                } else {
+                    menu.name("Program:")
+                };
+                section = section.child(title.child(menu));
+            } else {
+                let count = olo_kit::words::count(PROGRAMS.len() as u64, "1 program", "{n} programs");
+                section = section.child(title.child(div().flex_1().min_w_0().child(Self::table_heading("Agent Programs", count))));
+                let height = olo_kit::widgets::list_height(PROGRAMS.len(), m::LIST_ROW, true);
+                section = section.child(div().h(px(height)).w_full().child(programs));
+            }
+            if page_h >= 420. {
+                if let Some(skills) = skills_row { section = section.child(skills); }
+                for line in [skills_fault, quota].into_iter().flatten() {
+                    section = section.child(StringView::new(line).small(true).color(warning_ink_on(p.panel_background, &p)).cut_words(true));
+                }
+            }
+            return self.account_page(cli, section.into_element(), inner_w, page_h, cx);
+        }
+
         let sign_in = Button::new("Sign In…").enabled(can_sign_in);
         controls = controls.child(match selected {
             Some(cli) => sign_in.on_click(cx.msg(Msg::OpenProviderLoginDialog(cli))),

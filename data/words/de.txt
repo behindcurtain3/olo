@@ -30738,3 +30738,299 @@ Tastenkürzel ersetzen
 
 another action replaced the quit
 Eine andere Aktion hat das Beenden ersetzt.
+
+Account Pool
+Kontopool
+
+Stopping
+Wird angehalten
+
+Saving sign-in
+Anmeldung wird gespeichert
+
+Changing sign-in mode
+Anmeldemodus wird geändert
+
+Changing account
+Konto wird gewechselt
+
+Starting fresh sessions
+Neue Sitzungen starten
+
+No accounts yet
+Noch keine Konten
+
+No account ready
+Kein Konto bereit
+
+Couldn’t save sign-in
+Nicht gespeichert
+
+Transcript needs repair
+Protokoll reparieren
+
+Couldn’t verify accounts
+Konten nicht bestätigt
+
+Couldn’t verify the account change. Refresh Providers and try again.
+Der Kontowechsel ließ sich nicht bestätigen. Aktualisieren Sie „Anbieter“ und versuchen Sie es erneut.
+
+Another change is in progress. Check Providers before trying again.
+Eine Änderung läuft bereits. Prüfen Sie „Anbieter“, bevor Sie es erneut versuchen.
+
+Check the required sign-ins and resolve any conflicts before continuing.
+Prüfen Sie die erforderlichen Anmeldungen und lösen Sie alle Konflikte, bevor Sie fortfahren.
+
+Only a verified operator can manage accounts.
+Nur bestätigte Betreiber können Konten verwalten.
+
+Active
+Aktiv
+
+Disabled
+Deaktiviert
+
+Sign in again
+Erneut anmelden
+
+Limited
+Begrenzt
+
+Needs check
+Prüfung nötig
+
+Standby
+In Reserve
+
+Conflicting readings
+Widersprüchliche Werte
+
+Last session
+Letzte Sitzung
+
+Current
+Aktuell
+
+Next check for {} at {}
+Nächste Prüfung für {} um {}
+
+Next check at {}
+Nächste Prüfung um {}
+
+Add an account to sign in on this host.
+Fügen Sie ein Konto für die Anmeldung auf diesem Rechner hinzu.
+
+Close other clients to let the change finish.
+Schließen Sie die anderen Clients, damit die Änderung abgeschlossen werden kann.
+
+Armada will resume work when quota returns.
+Armada setzt die Arbeit fort, sobald wieder Kontingent verfügbar ist.
+
+The original files are still on this host. Retry the save.
+Die Originaldateien sind noch auf diesem Rechner. Speichern Sie erneut.
+
+Refresh Providers to check the active account.
+Aktualisieren Sie „Anbieter“, um das aktive Konto zu prüfen.
+
+Check Activity for the transcript to restore.
+Unter „Aktivität“ steht, welches Protokoll Sie wiederherstellen müssen.
+
+Couldn’t load accounts.
+Konten konnten nicht geladen werden.
+
+Checking accounts…
+Konten werden geprüft…
+
+Checking change…
+Änderung wird geprüft…
+
+Remaining
+Verbleibend
+
+Quota
+Kontingent
+
+Stop Now…
+Jetzt anhalten…
+
+Retry
+Erneut versuchen
+
+Change Account…
+Konto wechseln…
+
+Rollout
+Rollout
+
+Footer
+Fußzeile
+
+Status line
+Statuszeile
+
+Transcript
+Protokoll
+
+Stop failure
+Fehler beim Anhalten
+
+Program screen
+Programmansicht
+
+Usage check
+Nutzungsprüfung
+
+Reset unknown
+Zeitpunkt der Zurücksetzung unbekannt
+
+Resets {}
+Zurücksetzung: {}
+
+Waiting for handoff
+Warten auf Übergabe
+
+Expected reset at {}
+Voraussichtliche Zurücksetzung: {}
+
+Change how {} signs in?
+Anmeldung für {} ändern?
+
+{} will use {} in every project on this host. Running agents will pause and start fresh sessions.
+{} nutzt künftig in allen Projekten auf diesem Rechner die Einstellung „{}“. Laufende Agenten pausieren und starten neue Sitzungen.
+
+Change the account for {}?
+Konto für {} wechseln?
+
+Running agents will pause and start fresh sessions with {}.
+Laufende Agenten pausieren und starten neue Sitzungen mit {}.
+
+Stop {} now?
+{} jetzt anhalten?
+
+{}. Armada will stop the agents and their jobs without waiting for the remaining handoffs.
+{}. Armada hält die Agenten und ihre Aufträge an, ohne auf die restlichen Übergaben zu warten.
+
+Missing handoff
+Übergabe fehlt
+
+Pinned account
+Festes Konto
+
+Pool disabled for this agent
+Pool für diesen Agenten deaktiviert
+
+Check program settings and API keys
+Programmeinstellungen und API-Schlüssel prüfen
+
+Verify the current session
+Aktuelle Sitzung prüfen
+
+Job for {}
+Auftrag für {}
+
+Clear the pin for {}/{}? Other pins will stay in place.
+Kontobindung für {}/{} lösen? Alle anderen Bindungen bleiben bestehen.
+
+Clear Pin
+Bindung lösen
+
+Resolve the listed conflicts before changing the sign-in mode.
+Lösen Sie die aufgeführten Konflikte, bevor Sie den Anmeldemodus ändern.
+
+Share these agents’ transcripts across accounts
+Gesprächsverläufe dieser Agenten mit anderen Konten teilen
+
+Stop Now
+Jetzt anhalten
+
+Change Account
+Konto wechseln
+
+Armada started the account change.
+Armada hat den Kontowechsel gestartet.
+
+Waiting for agents to finish their handoffs.
+Armada wartet auf die Übergaben der Agenten.
+
+Armada changed the sign-in mode to {}.
+Armada hat den Anmeldemodus auf „{}“ geändert.
+
+Armada couldn’t finish the mode change. Check Providers.
+Armada konnte den Moduswechsel nicht abschließen. Prüfen Sie „Anbieter“.
+
+Account added.
+Konto hinzugefügt.
+
+No account added.
+Kein Konto hinzugefügt.
+
+Armada couldn’t verify the account after sign-in. Check Providers.
+Armada konnte das Konto nach der Anmeldung nicht bestätigen. Prüfen Sie „Anbieter“.
+
+Armada asked {} to write a handoff and pause.
+Armada hat {} gebeten, eine Übergabe zu schreiben und zu pausieren.
+
+Armada is stopping {} and its jobs.
+Armada hält {} und die zugehörigen Aufträge an.
+
+Armada is stopping {} and its jobs. {}.
+Armada hält {} und die zugehörigen Aufträge an. {}.
+
+Armada saved the sign-in and transcript for {}.
+Armada hat die Anmeldung und das Protokoll für {} gespeichert.
+
+{} stopped without a handoff. The next session will use the saved transcript.
+{} wurde ohne Übergabe angehalten. Die nächste Sitzung verwendet das gespeicherte Protokoll.
+
+Restore the transcript for {} in its original workspace, then retry the account change.
+Stellen Sie das Protokoll für {} im ursprünglichen Arbeitsbereich wieder her und versuchen Sie den Kontowechsel erneut.
+
+Armada couldn’t confirm the save for {}. The original files are still on this host.
+Armada konnte das Speichern für {} nicht bestätigen. Die Originaldateien sind noch auf diesem Rechner.
+
+Armada couldn’t save the pause for {}. Check the database and retry.
+Armada konnte die Pause für {} nicht speichern. Prüfen Sie die Datenbank und versuchen Sie es erneut.
+
+Check the jobs, pins and locks for {}. Armada couldn’t verify that all work stopped.
+Prüfen Sie die Aufträge, Pins und Sperren von {}. Armada konnte nicht bestätigen, dass alle Arbeiten beendet sind.
+
+Armada couldn’t change accounts for {}. Check Providers.
+Armada konnte das Konto für {} nicht wechseln. Prüfen Sie „Anbieter“.
+
+{} is waiting for quota. Expected reset at {}. Next check at {}.
+{} wartet auf Kontingent. Voraussichtliche Zurücksetzung: {}. Nächste Prüfung: {}.
+
+{} is waiting for quota. Expected reset at {}.
+{} wartet auf Kontingent. Voraussichtliche Zurücksetzung: {}.
+
+{} is waiting for quota. Next check at {}.
+{} wartet auf Kontingent. Nächste Prüfung: {}.
+
+Armada changed the active account.
+Armada hat das aktive Konto gewechselt.
+
+{} couldn’t resume. Check Providers.
+{} konnte die Arbeit nicht fortsetzen. Prüfen Sie „Anbieter“.
+
+Armada finished the account handoff.
+Armada hat die Kontoübergabe abgeschlossen.
+
+{n} Account Pool faults
+one: {n} Fehler im Kontopool
+other: {n} Fehler im Kontopool
+
+{} of {} paused
+{} von {} pausiert
+
+{n} handoffs are missing
+one: {n} Übergabe fehlt
+other: {n} Übergaben fehlen
+
+5 hours
+5 Stunden
+
+{} is waiting for quota.
+{} wartet auf Kontingent.
+
+{} resumed in a fresh session with the saved transcript.
+{} arbeitet in einer neuen Sitzung mit dem gespeicherten Protokoll weiter.

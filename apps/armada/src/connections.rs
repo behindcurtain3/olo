@@ -365,6 +365,7 @@ impl ArmadaApp {
         self.place_said = None;
         self.people = Default::default();
         self.pushed = Default::default();
+        self.forget_accounts(cx);
         self.ports = Default::default();
         self.typing_through_conn();
         self.close_fill_sheet();
@@ -463,6 +464,7 @@ impl ArmadaApp {
         self.presence_out = None;
         self.conn = None;
         self.typing_through_conn();
+        self.forget_accounts(cx);
         self.ports = Default::default();
         for (id, mut host) in self.connections.hosts.drain() {
             host.stop(cx);
@@ -518,6 +520,7 @@ impl ArmadaApp {
     pub(super) fn connection_gone(&mut self, tries: u32, why: Option<String>, cx: &mut Cx<Self>) {
         if self.conn.take().is_some() {
             self.connect_generation += 1;
+            self.forget_accounts(cx);
             self.ports = Default::default();
             self.presence_out = None;
             self.place_said = None;

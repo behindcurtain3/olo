@@ -30459,3 +30459,297 @@ Replace Shortcut
 
 another action replaced the quit
 別の操作が終了を置き換えました。
+
+Account Pool
+アカウントプール
+
+Stopping
+停止中
+
+Saving sign-in
+サインイン情報を保存中
+
+Changing sign-in mode
+サインイン方法を変更中
+
+Changing account
+アカウントを切り替え中
+
+Starting fresh sessions
+新しいセッションを開始中
+
+No accounts yet
+アカウントがありません
+
+No account ready
+使えるアカウントがありません
+
+Couldn’t save sign-in
+サインイン情報を保存できません
+
+Transcript needs repair
+会話記録の修復が必要です
+
+Couldn’t verify accounts
+アカウントを確認できません
+
+Couldn’t verify the account change. Refresh Providers and try again.
+アカウントの切り替えを確認できません。「プロバイダー」を更新してやり直してください。
+
+Another change is in progress. Check Providers before trying again.
+別の変更が進行中です。「プロバイダー」を確認してからやり直してください。
+
+Check the required sign-ins and resolve any conflicts before continuing.
+必要なサインインを確認し、競合を解消してから続けてください。
+
+Only a verified operator can manage accounts.
+アカウントを管理できるのは認証済みのオペレーターだけです。
+
+Active
+使用中
+
+Disabled
+無効
+
+Sign in again
+再度サインイン
+
+Limited
+制限中
+
+Needs check
+要確認
+
+Standby
+待機中
+
+Conflicting readings
+測定値が一致しません
+
+Last session
+前回のセッション
+
+Current
+現在
+
+Next check for {} at {}
+{} の次回確認は {}
+
+Next check at {}
+次回確認は {}
+
+Add an account to sign in on this host.
+アカウントを追加して、このホストでサインインしてください。
+
+Close other clients to let the change finish.
+変更を完了するには他のクライアントを閉じてください。
+
+Armada will resume work when quota returns.
+利用枠が回復すると Armada が作業を再開します。
+
+The original files are still on this host. Retry the save.
+元のファイルはこのホストに残っています。もう一度保存してください。
+
+Refresh Providers to check the active account.
+「プロバイダー」を更新して使用中のアカウントを確認してください。
+
+Check Activity for the transcript to restore.
+復元する会話記録は「アクティビティ」で確認してください。
+
+Couldn’t load accounts.
+アカウントを読み込めません。
+
+Checking accounts…
+アカウントを確認中…
+
+Checking change…
+変更を確認中…
+
+Remaining
+残り
+
+Quota
+利用枠
+
+Stop Now…
+今すぐ停止…
+
+Retry
+再試行
+
+Change Account…
+アカウントを切り替え…
+
+Rollout
+セッションログ
+
+Footer
+フッター
+
+Status line
+ステータス行
+
+Transcript
+会話記録
+
+Stop failure
+停止失敗
+
+Program screen
+プログラム画面
+
+Usage check
+使用量の確認
+
+Reset unknown
+リセット時刻不明
+
+Resets {}
+リセット日時 {}
+
+Waiting for handoff
+引き継ぎ待ち
+
+Expected reset at {}
+リセット予定 {}
+
+Change how {} signs in?
+{} のサインイン方法を変更しますか？
+
+{} will use {} in every project on this host. Running agents will pause and start fresh sessions.
+{} はこのホストの全プロジェクトで {} を使います。実行中のエージェントは一時停止し、新しいセッションを開始します。
+
+Change the account for {}?
+{} のアカウントを切り替えますか？
+
+Running agents will pause and start fresh sessions with {}.
+実行中のエージェントは一時停止し、{} で新しいセッションを開始します。
+
+Stop {} now?
+{} を今すぐ停止しますか？
+
+{}. Armada will stop the agents and their jobs without waiting for the remaining handoffs.
+{}。Armada は残りの引き継ぎを待たず、エージェントとそのジョブを停止します。
+
+Missing handoff
+引き継ぎがありません
+
+Pinned account
+固定アカウント
+
+Pool disabled for this agent
+このエージェントではプールが無効です
+
+Check program settings and API keys
+プログラムの設定と API キーを確認してください
+
+Verify the current session
+現在のセッションを確認してください
+
+Job for {}
+{} のジョブ
+
+Clear the pin for {}/{}? Other pins will stay in place.
+{}/{} の固定を解除しますか？他の固定設定は変わりません。
+
+Clear Pin
+固定を解除
+
+Resolve the listed conflicts before changing the sign-in mode.
+表示された競合を解消してからサインイン方法を変更してください。
+
+Share these agents’ transcripts across accounts
+これらのエージェントの会話記録をアカウント間で共有する
+
+Stop Now
+今すぐ停止
+
+Change Account
+アカウントを切り替え
+
+Armada started the account change.
+Armada がアカウントの切り替えを開始しました。
+
+Waiting for agents to finish their handoffs.
+エージェントの引き継ぎ完了を待っています。
+
+Armada changed the sign-in mode to {}.
+Armada がサインイン方法を {} に変更しました。
+
+Armada couldn’t finish the mode change. Check Providers.
+Armada はサインイン方法を変更できませんでした。「プロバイダー」を確認してください。
+
+Account added.
+アカウントを追加しました。
+
+No account added.
+アカウントは追加されませんでした。
+
+Armada couldn’t verify the account after sign-in. Check Providers.
+サインイン後に Armada がアカウントを確認できませんでした。「プロバイダー」を確認してください。
+
+Armada asked {} to write a handoff and pause.
+Armada が {} に引き継ぎを書いて一時停止するよう依頼しました。
+
+Armada is stopping {} and its jobs.
+Armada が {} とそのジョブを停止しています。
+
+Armada is stopping {} and its jobs. {}.
+Armada が {} とそのジョブを停止しています。{}。
+
+Armada saved the sign-in and transcript for {}.
+Armada が {} のサインイン情報と会話記録を保存しました。
+
+{} stopped without a handoff. The next session will use the saved transcript.
+{} は引き継ぎなしで停止しました。次のセッションでは保存済みの会話記録を使います。
+
+Restore the transcript for {} in its original workspace, then retry the account change.
+{} の会話記録を元のワークスペースに復元し、アカウントの切り替えをやり直してください。
+
+Armada couldn’t confirm the save for {}. The original files are still on this host.
+Armada は {} の保存を確認できませんでした。元のファイルはこのホストに残っています。
+
+Armada couldn’t save the pause for {}. Check the database and retry.
+Armada は {} の一時停止を保存できませんでした。データベースを確認してやり直してください。
+
+Check the jobs, pins and locks for {}. Armada couldn’t verify that all work stopped.
+{} のジョブ、固定項目、ロックを確認してください。Armada は全作業の停止を確認できませんでした。
+
+Armada couldn’t change accounts for {}. Check Providers.
+Armada は {} のアカウントを切り替えられませんでした。「プロバイダー」を確認してください。
+
+{} is waiting for quota. Expected reset at {}. Next check at {}.
+{} は利用枠の回復待ちです。リセット予定は {}、次回確認は {} です。
+
+{} is waiting for quota. Expected reset at {}.
+{} は利用枠の回復待ちです。リセット予定は {} です。
+
+{} is waiting for quota. Next check at {}.
+{} は利用枠の回復待ちです。次回確認は {} です。
+
+Armada changed the active account.
+Armada が使用中のアカウントを切り替えました。
+
+{} couldn’t resume. Check Providers.
+{} は作業を再開できませんでした。「プロバイダー」を確認してください。
+
+Armada finished the account handoff.
+Armada がアカウントの引き継ぎを完了しました。
+
+{n} Account Pool faults
+other: アカウントプールのエラー {n} 件
+
+{} of {} paused
+{1} 件中 {0} 件が一時停止中
+
+{n} handoffs are missing
+other: 引き継ぎが {n} 件ありません
+
+5 hours
+5 時間
+
+{} is waiting for quota.
+{} は利用枠の回復待ちです。
+
+{} resumed in a fresh session with the saved transcript.
+{} は保存済みの会話記録を使って新しいセッションで作業を再開しました。

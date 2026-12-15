@@ -1837,6 +1837,13 @@ fn settings_words(ev: &ArmadaEvent, handle: &str) -> Option<ActivityWording> {
     Some(ActivityWording::Settings { whose, clauses, unread })
 }
 
+fn account_words(ev: &ArmadaEvent) -> Option<Box<ActivityWording>> {
+    use serde::Deserialize;
+    let program = olo_armada_proto::CliKind::deserialize(ev.payload.get("program")?).ok()?;
+    let step = olo_armada_proto::activity::AccountStep::deserialize(ev.payload.get("account_step")?).ok()?;
+    Some(Box::new(ActivityWording::Account { program, step }))
+}
+
 /// The item event `ev` makes, as what it is about stands now.
 fn event_item(ev: &ArmadaEvent, now: &Now, words: bool) -> Option<ActivityItem> {
     use ActivityWording as W;
@@ -1935,7 +1942,8 @@ fn event_item(ev: &ArmadaEvent, now: &Now, words: bool) -> Option<ActivityItem> 
         }
         EventKind::StateChanged | EventKind::DrainRequested if ev.payload["account_step"].is_object() => {
             let target = ev.handle.clone().map_or(ActivityTarget::Unknown, |handle| ActivityTarget::Agent { handle });
-            Some(ActivityItem { target, state: ActivityState::AsItStood, ..base(ev, ActivityKind::Agent) })
+            let wording = if words { account_words(ev) } else { None };
+            Some(ActivityItem { wording, target, state: ActivityState::AsItStood, ..base(ev, ActivityKind::Agent) })
         }
         EventKind::AgentExited | EventKind::StateChanged | EventKind::CutOff => {
             let handle = ev.handle.clone()?;
@@ -2011,7 +2019,8 @@ fn event_item(ev: &ArmadaEvent, now: &Now, words: bool) -> Option<ActivityItem> 
             Some(ActivityItem { wording, state: ActivityState::AsItStood, ..base(ev, ActivityKind::Agent) })
         }
         EventKind::DaemonNotice if ev.payload["account_operation"].is_string() => {
-            Some(ActivityItem { state: ActivityState::AsItStood, ..base(ev, ActivityKind::Agent) })
+            let wording = if words { account_words(ev) } else { None };
+            Some(ActivityItem { wording, state: ActivityState::AsItStood, ..base(ev, ActivityKind::Agent) })
         }
         EventKind::DaemonNotice if ev.payload.get("account_hold").is_some() => {
             let hold = serde_json::from_value(ev.payload["account_hold"].clone()).ok()?;
@@ -3140,6 +3149,30 @@ mod tests {
             super::super::tests::ended(eng);
         }
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn account_activity_gives_the_project_the_step_without_the_operator_details() {
+        let (eng, _dir) = test_engine();
+        site(&eng);
+        let waiting = event(&eng, "b-1", EventKind::StateChanged, "Waiting for quota.", serde_json::json!({
+            "program":"codex", "account_change":"private-id", "transcript":"private-path",
+            "account_step":{"step":"waiting_for_quota", "wake":24000, "expected":20000}
+        }));
+        let changed = eng.emit("site", None, None, EventKind::DaemonNotice, "Account changed.".into(), serde_json::json!({
+            "account_operation":"private-operation", "label":"private-label", "program":"claude",
+            "account_step":{"step":"changed"}
+        }), None).unwrap().seq;
+        let page = list(&eng, &person_now("sam"), &[ActivityKind::Agent], false);
+        let row = |seq| page.items.iter().find(|i| i.seq == seq).unwrap();
+        assert_eq!(row(waiting).target, ActivityTarget::Agent { handle: "b-1".into() });
+        assert!(!serde_json::to_string(&page).unwrap().contains("private-"));
+        assert_eq!(serde_json::to_value(&row(waiting).wording).unwrap(), serde_json::json!({
+            "kind":"account","program":"codex","step":{"step":"waiting_for_quota","wake":24000,"expected":20000}
+        }));
+        assert_eq!(serde_json::to_value(&row(changed).wording).unwrap(), serde_json::json!({
+            "kind":"account","program":"claude","step":{"step":"changed"}
+        }));
     }
 
     /// A person on an app that knows Activity's People (wire level 3), as a bridge from

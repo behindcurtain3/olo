@@ -173,6 +173,7 @@ pub enum ActivityWording {
     JobAsking { name: String },
     Generic,
     AccountHold { hold: crate::AccountHold },
+    Account { program: crate::CliKind, step: AccountStep },
     PortForwarded { port: u16, person: String },
     PortChanged { port: u16, person: String },
     PortStopped { port: u16, person: String },

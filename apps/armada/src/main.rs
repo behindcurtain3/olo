@@ -7,6 +7,8 @@
 //! any Linux Wayland x86_64 desktop or macOS ARM64 (with bundled Noto Sans/Mono
 //! fonts, SVG icons, `libghostty-vt`, and `op` CLI SSH key lookup).
 
+#[cfg(test)]
+mod account_tests;
 mod activity_preview;
 mod activity_tab;
 mod advanced;
@@ -44,7 +46,8 @@ mod pins;
 mod ports;
 mod ports_view;
 mod provider_login_dialog;
-#[expect(dead_code, reason = "Providers has no selector yet.")]
+mod account_dialog;
+mod provider_accounts;
 mod private_login;
 mod providers;
 mod project_dialog;
@@ -576,6 +579,7 @@ enum Msg {
     /// Status ▸ Jobs' own.
     Jobs(crate::jobs_view::JobsMsg),
     Providers(ProvidersMsg),
+    Accounts(Box<provider_accounts::Event>),
     PoolStood(String, Result<olo_pool_ui::remote::PoolStands, String>, crate::providers::Asked),
     PoolInstalled(String, Result<(), String>),
     /// Install Skills answered for host and program: the programs as they now stand, or why not.
@@ -904,6 +908,7 @@ struct ArmadaApp {
     screen_name_field: Child<TextField>,
     board_pane: crate::board::BoardPane,
     ports: ports_view::Pane,
+    accounts: provider_accounts::Pane,
     /// Status ▸ Jobs' own ([`crate::jobs_view`]).
     jobs_pane: crate::jobs_view::JobsPane,
     /// How the person sorted each table of the window's (by its list's id): its column's
@@ -1247,6 +1252,7 @@ impl ArmadaApp {
             screen_name_field,
             board_pane: Default::default(),
             ports: Default::default(),
+            accounts: Default::default(),
             jobs_pane: crate::jobs_view::JobsPane::new(saved.as_ref().and_then(|s| s.jobs.as_ref()), jobs_look, cx),
             table_sorts: saved.as_ref().map(|s| s.table_sorts.iter().filter(|(id, _)| !id.starts_with("pin/")).map(|(id, sort)| (id.clone(), sort.clone())).collect()).unwrap_or_default(),
             vault_pane: Default::default(),
@@ -2277,6 +2283,7 @@ impl ArmadaApp {
             self.locks = snap.locks;
             self.pool = snap.pool;
             self.providers = snap.providers;
+            self.list_accounts(cx);
             self.pool_told();
             self.agy_auth = snap.agy_auth;
         }
@@ -5171,6 +5178,7 @@ impl ArmadaApp {
         // sheet, and what it asked still out.)
         self.pending_confirm = None;
         self.close_fill_sheet();
+        self.forget_accounts(cx);
         self.ports = Default::default();
         self.conn = Some(payload.conn);
         self.pins_pane.link += 1;
@@ -5445,6 +5453,7 @@ impl ArmadaApp {
                 self.pending_confirm = None;
                 self.give_tab_keyboard(cx);
                 if self.tab == MainTab::TokenPool {
+                    if !self.accounts_loaded() { self.list_accounts(cx); }
                     self.show_first_fault(cx);
                 }
                 if self.tab != MainTab::Agent {
@@ -5654,6 +5663,7 @@ impl ArmadaApp {
                 cx.invalidate();
             }
             Msg::OpenProviderLoginDialog(cli) => {
+                if self.uses_account_page(cli) { return }
                 let Some(conn) = self.conn.clone() else {
                     self.say(olo_kit::words::tr("Connect to a host before signing in to a provider.").into(), true, cx);
                     cx.invalidate();
@@ -5707,6 +5717,7 @@ impl ArmadaApp {
                 }
             }
             Msg::SetProviderPool(cli, enabled) => {
+                if self.uses_account_page(cli) { return }
                 // (The pool's own switch for that program: from its next request, nothing restarted.)
                 let said = if enabled {
                     olo_kit::tr!("{} uses the Token Pool from its next request.", cli.display_name())
@@ -6217,7 +6228,9 @@ impl ArmadaApp {
                 self.status_asking = false;
                 if let Some((status, trees)) = loaded.map(|b| *b) {
                     self.call_trouble = None;
+                    let capable = self.account_capable();
                     self.status = Some(status);
+                    if self.account_capable() != capable { self.list_accounts(cx); }
                     self.project_list_reply(trees, cx);
                 }
                 if std::mem::take(&mut self.status_ask_again) {
@@ -6467,6 +6480,7 @@ impl ArmadaApp {
                 }
                 ServerPush::ProvidersUpdated(providers) => {
                     self.providers = providers;
+                    self.list_accounts(cx);
                     self.pool_told();
                     cx.invalidate();
                 }
@@ -6866,6 +6880,7 @@ impl ArmadaApp {
             Msg::Ports(action) => self.port_action(action, cx),
             Msg::Jobs(msg) => self.jobs_message(msg, cx),
             Msg::Providers(msg) => self.providers_message(msg, cx),
+            Msg::Accounts(e) => self.account_event(*e, cx),
             Msg::PoolStood(host_id, stood, asked) => self.pool_stood(host_id, stood, asked, cx),
             Msg::PoolInstalled(host_id, done) => self.pool_installed(host_id, done, cx),
             Msg::SkillsInstalled(host_id, cli, done) => self.skills_installed(host_id, cli, done, cx),

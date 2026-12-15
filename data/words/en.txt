@@ -10151,3 +10151,101 @@ Olo keeps these keys for typing or desktop shortcuts. Choose other keys.
 These keys will run this command instead of “{}”.
 Command shortcuts work in every keyboard profile.
 Replace Shortcut
+Account Pool
+Stopping
+Saving sign-in
+Changing sign-in mode
+Changing account
+Starting fresh sessions
+No accounts yet
+No account ready
+Couldn’t save sign-in
+Transcript needs repair
+Couldn’t verify accounts
+Couldn’t verify the account change. Refresh Providers and try again.
+Another change is in progress. Check Providers before trying again.
+Check the required sign-ins and resolve any conflicts before continuing.
+Only a verified operator can manage accounts.
+Active
+Disabled
+Sign in again
+Limited
+Needs check
+Standby
+Conflicting readings
+Last session
+Current
+Next check for {} at {}
+Next check at {}
+Add an account to sign in on this host.
+Close other clients to let the change finish.
+Armada will resume work when quota returns.
+The original files are still on this host. Retry the save.
+Refresh Providers to check the active account.
+Check Activity for the transcript to restore.
+Couldn’t load accounts.
+Checking accounts…
+Checking change…
+Remaining
+Quota
+Stop Now…
+Retry
+Change Account…
+Rollout
+Footer
+Status line
+Transcript
+Stop failure
+Program screen
+Usage check
+Reset unknown
+Resets {}
+Waiting for handoff
+Expected reset at {}
+Change how {} signs in?
+{} will use {} in every project on this host. Running agents will pause and start fresh sessions.
+Change the account for {}?
+Running agents will pause and start fresh sessions with {}.
+Stop {} now?
+{}. Armada will stop the agents and their jobs without waiting for the remaining handoffs.
+Missing handoff
+Pinned account
+Pool disabled for this agent
+Check program settings and API keys
+Verify the current session
+Job for {}
+Clear the pin for {}/{}? Other pins will stay in place.
+Clear Pin
+Resolve the listed conflicts before changing the sign-in mode.
+Share these agents’ transcripts across accounts
+Stop Now
+Change Account
+Armada started the account change.
+Waiting for agents to finish their handoffs.
+Armada changed the sign-in mode to {}.
+Armada couldn’t finish the mode change. Check Providers.
+Account added.
+No account added.
+Armada couldn’t verify the account after sign-in. Check Providers.
+Armada asked {} to write a handoff and pause.
+Armada is stopping {} and its jobs.
+Armada is stopping {} and its jobs. {}.
+Armada saved the sign-in and transcript for {}.
+{} stopped without a handoff. The next session will use the saved transcript.
+Restore the transcript for {} in its original workspace, then retry the account change.
+Armada couldn’t confirm the save for {}. The original files are still on this host.
+Armada couldn’t save the pause for {}. Check the database and retry.
+Check the jobs, pins and locks for {}. Armada couldn’t verify that all work stopped.
+Armada couldn’t change accounts for {}. Check Providers.
+{} is waiting for quota. Expected reset at {}. Next check at {}.
+{} is waiting for quota. Expected reset at {}.
+{} is waiting for quota. Next check at {}.
+Armada changed the active account.
+{} couldn’t resume. Check Providers.
+Armada finished the account handoff.
+{n} Account Pool faults
+{} of {} paused
+{n} handoffs are missing
+5 hours
+{} is waiting for quota.
+{} resumed in a fresh session with the saved transcript.

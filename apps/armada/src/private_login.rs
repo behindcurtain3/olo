@@ -47,8 +47,8 @@ fn options(program: CliKind) -> WindowOptions {
     WindowOptions { fixed: true, ..WindowOptions::new(title(program), 660., 120.).dialog().child().fits_content() }
 }
 
-// Providers supplies the current connection and presence ticket when
-// account management becomes available. A reconnect gets a fresh ticket.
+// The reconnect key stays here. Providers supplies the current presence
+// ticket for the same host and operator on every dial.
 pub(super) fn open(program: CliKind, connection: impl Fn() -> Option<(Arc<ArmadaConn>, String)> + Send + Sync + 'static) {
     let dial = Arc::new(move || {
         let (conn, ticket) = connection().ok_or(io::ErrorKind::NotConnected)?;
