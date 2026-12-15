@@ -171,6 +171,7 @@ pub const PREFERENCE_SETTINGS: &[Setting] = &[
     Setting { panel: "keyboard", tab: "Shortcuts", group: "Keyboard Profile", name: "Command key", role: "ComboBox" },
     Setting { panel: "keyboard", tab: "Shortcuts", group: "Keyboard Profile", name: "Caps Lock is another Control key", role: "CheckBox" },
     Setting { panel: "keyboard", tab: "Shortcuts", group: "Keyboard Profile", name: "Tap ⌘ (the Super key) on its own for the command palette", role: "CheckBox" },
+    Setting { panel: "keyboard", tab: "Shortcuts", group: "Keyboard Profile", name: "Hold a letter for its accents", role: "CheckBox" },
     Setting { panel: "keyboard", tab: "Shortcuts", group: "", name: "Search", role: "TextInput" },
     Setting { panel: "keyboard", tab: "Shortcuts", group: "", name: "Add Command…", role: "Button" },
     Setting { panel: "keyboard", tab: "Shortcuts", group: "", name: "Add a Second Key", role: "Button" },

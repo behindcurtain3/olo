@@ -101,3 +101,11 @@ What Olo changed, so far (see "Every frame on time" in
   pointer resting on its item asks with its menu's serial): the
   keyboard went back to the window under the menus, and keys to it
   (HACKING, "Menus"; `tools/dev/menu-keys-check`).
+- The text-input that is turned on keeps what its client last
+  committed: its content type, its cursor rectangle and the text round
+  its caret (`TextInputHandle::active_state`, `ActiveTextInput`).
+  Upstream passes these to an input method and keeps none of them, so
+  a compositor acting as the input method itself
+  (`set_compositor_input_method`) couldn't tell a password field from
+  another, nor say where the caret is. app_server's `accents.rs` reads
+  them (HACKING, "Accents for a held letter").

@@ -7612,6 +7612,9 @@ Hits
 Hold Fn (🌐) for F1 to F12.
 Для F1–F12 удерживайте Fn (🌐).
 
+Hold a letter for its accents
+Удерживать букву для выбора диакритики
+
 Hold duration:
 Время удержания:
 

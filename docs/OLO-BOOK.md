@@ -663,7 +663,10 @@ doing, and its content isn't drawn again to move.
   whole in a tip, and agents read it whole.
 - Typing goes to the view with the keyboard through `TextInput`; you
   will almost never implement it: use `text_field` (a line or a few)
-  and `olo_kit::editor` (a document).
+  and `olo_kit::editor` (a document). A view that does implement it
+  says what it takes typing for with `.text_purpose(TextPurpose::…)`
+  beside its `.on_text_input(…)`: a terminal says `Terminal`, so a held
+  key repeats there and no accents come up.
 
 ### Time
 

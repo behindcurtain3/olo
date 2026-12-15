@@ -268,6 +268,9 @@ pub(crate) struct WindowCore {
     /// An element to be given it once it's shown, if nothing has it
     /// then.
     pub(crate) fallback_focus: Option<u64>,
+    /// What the platform was last told takes typing where the keyboard
+    /// is (`tell_text_input`): None until told at all.
+    pub(crate) text_input_told: Option<Option<crate::TextPurpose>>,
     /// Nodes that hear the pointer anywhere in the window.
     pub(crate) window_listeners: Vec<NodeId>,
     /// The window has the keyboard.
@@ -357,6 +360,9 @@ struct Listing {
 /// it (what holds it is hidden, or cut away whole): it shows nothing,
 /// whatever it draws next.
 const UNLISTED: u32 = u32::MAX - 1;
+/// The most bytes each side of the caret the input method is told
+/// (`WindowCx::set_ime_surrounding`): text-input-v3 takes 4,000 in all.
+const SURROUNDING: usize = 256;
 
 const EVERYWHERE: Bounds<ScaledPixels> = Bounds { origin: Point { x: ScaledPixels(-1.0e7), y: ScaledPixels(-1.0e7) }, size: Size { width: ScaledPixels(2.0e7), height: ScaledPixels(2.0e7) } };
 
@@ -759,6 +765,7 @@ impl WindowCore {
             pending_focus_handle: None,
             lost_focus: None,
             fallback_focus: None,
+            text_input_told: None,
             window_listeners: Vec::new(),
             active: false,
             closed: false,
@@ -1917,6 +1924,9 @@ impl<'a> WindowCx<'a> {
                 self.focus_node(Some(node));
                 self.core.pending_focus = waiting;
             }
+            // (What takes typing, made again or turned off or on: the
+            // input method told.)
+            self.tell_text_input();
             bodies_done += bodies.elapsed();
             let core = &mut *self.core;
             // Where everything goes.
@@ -2291,6 +2301,25 @@ impl<'a> WindowCx<'a> {
     /// in the window): its window opens beside it.
     pub fn set_ime_position(&mut self, bounds: Bounds<Pixels>) {
         self.on_display(move |window| window.update_ime_position(bounds));
+    }
+
+    /// Tells the input method the text around the caret of the element
+    /// with the keyboard, and the caret's byte offset in it. At most 256
+    /// bytes on each side are sent. A field for words calls this as its
+    /// caret moves, so app_server's accents can check that a held letter
+    /// went in. A password field never calls it.
+    pub fn set_ime_surrounding(&mut self, text: &str, caret: usize) {
+        let caret = caret.min(text.len());
+        let mut start = caret.saturating_sub(SURROUNDING);
+        while !text.is_char_boundary(start) {
+            start += 1;
+        }
+        let mut end = (caret + SURROUNDING).min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        let (around, at) = (text[start..end].to_owned(), caret - start);
+        self.on_display(move |window| window.update_ime_surrounding(around, at));
     }
 
     // ---- Windows on this looper ----

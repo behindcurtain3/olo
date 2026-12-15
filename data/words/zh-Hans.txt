@@ -7486,6 +7486,9 @@ Hits
 Hold Fn (🌐) for F1 to F12.
 按住 Fn（🌐）即可使用 F1 至 F12。
 
+Hold a letter for its accents
+按住字母以显示带重音的字母
+
 Hold duration:
 按住时长：
 

@@ -83,6 +83,12 @@ impl Inserting {
     pub(crate) fn pending(&self) -> bool {
         self.text.is_some()
     }
+
+    /// Whether app_server offers to be the focused window's input method
+    /// for text waiting to go in.
+    pub(crate) fn offering(&self) -> bool {
+        self.offered
+    }
 }
 
 impl<B: Backend> AnvilState<B> {
@@ -290,7 +296,8 @@ impl<B: Backend> AnvilState<B> {
 
     fn insert_stop_offering(&mut self) {
         if std::mem::take(&mut self.inserting.offered) {
-            self.seat.text_input().set_compositor_input_method(false);
+            // (Still the input method while accents may show: `accents`.)
+            self.input_method_settle();
         }
     }
 }

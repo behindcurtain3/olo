@@ -2489,6 +2489,7 @@ Highest clock
 History
 Hits
 Hold Fn (🌐) for F1 to F12.
+Hold a letter for its accents
 Hold duration:
 Hold it there…
 Hold the key and drag inside a window with an Olo frame. The left button moves it and the right button resizes it. Apps don't get left or right clicks made with the key held.

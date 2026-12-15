@@ -597,6 +597,13 @@ pub fn profile(ui: &mut Ui, saving: Option<&Child<TextField>>) {
                 s.keyboard.profile_changed();
             }
         });
+        // The switch for app_server's accents. It is on by default for the
+        // Mac profile and off for the others, but it belongs to the
+        // keyboard settings, not to the profile, so changing it leaves the
+        // profile unchanged. It sits here because the Typing tab's sections
+        // already fill the smallest screen; the shortcuts list below this
+        // box shrinks to make room.
+        ui.check("Hold a letter for its accents", k.accents(), |s, v| s.keyboard.accents = Some(v));
     });
 }
 

@@ -1,0 +1,15 @@
+# Accents for Portuguese: what a letter held in a text field shows, in order (app_server's `accents.rs`).
+# The layouts are xkb's names. A capital shows its small letter's in capitals.
+layouts pt br
+
+a ã á à â ä æ å ā
+c ç ć č
+e é ê è ë ē ė ę
+i í î ì ï ī į
+l ł
+n ñ ń
+o õ ó ô ò ö œ ø ō
+s ß ś š
+u ú ü ù û ū
+y ÿ
+z ž ź ż

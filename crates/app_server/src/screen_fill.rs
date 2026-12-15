@@ -36,6 +36,14 @@ pub(crate) struct State {
     offered: bool,
 }
 
+impl State {
+    /// Whether app_server offers to be the focused window's input method
+    /// for a fill.
+    pub(crate) fn offering(&self) -> bool {
+        self.offered
+    }
+}
+
 impl std::fmt::Debug for State {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ScreenFill").field("pinned", &self.pin.is_some()).field("offered", &self.offered).finish()
@@ -177,7 +185,8 @@ impl<B: Backend> AnvilState<B> {
             self.handle.remove(timer);
         }
         if std::mem::take(&mut self.screen_fill.offered) {
-            self.seat.text_input().set_compositor_input_method(false);
+            // (Still the input method while accents may show: `accents`.)
+            self.input_method_settle();
         }
     }
 }

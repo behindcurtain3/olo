@@ -318,6 +318,13 @@ const BAR_GAP: f32 = 9.0;
 const GUTTER_GAP: f32 = 10.0;
 const GUTTER_LEAD: f32 = 6.0;
 
+/// The most bytes on each side of the caret that the input method is told.
+const IME_AROUND: usize = 256;
+
+/// What the input method is told: where the caret was drawn (in the
+/// window), the text around it, and the caret's byte offset in that text.
+type Caret = (Bounds<Pixels>, String, usize);
+
 /// Text set on pages ([`Options::pages`]): sheets of paper down a desk,
 /// the text within each one's margins, a page's text going on to the
 /// next's. In points.
@@ -638,6 +645,9 @@ pub struct Editor {
     /// for the frames' marks).
     scrolled: [f32; 4],
     caret_on: bool,
+    /// The caret as last drawn (in the window) and the text round it, for
+    /// the input method (`show_caret` tells it, once the frame is drawn).
+    ime: std::rc::Rc<RefCell<Option<Caret>>>,
     /// The blink's timer, and how long it has blinked.
     blink: Option<olo_interface::TimerId>,
     blinked: Duration,
@@ -773,6 +783,7 @@ impl Editor {
             springing: false,
             scrolled: [0.0; 4],
             caret_on: true,
+            ime: Default::default(),
             blink: None,
             blinked: Duration::ZERO,
             again: None,
@@ -1794,6 +1805,16 @@ impl Editor {
             cx.cancel(timer);
         }
         self.blink = Some(blink_in(key, cx));
+        // (The input method told where the caret is and what's round it,
+        // as the frame now coming draws it: its window keeps beside it,
+        // and app_server's accents show over it.)
+        let ime = self.ime.clone();
+        cx.after_flush(move |cx| {
+            if let Some((at, text, caret)) = ime.borrow().clone() {
+                cx.set_ime_position(at);
+                cx.set_ime_surrounding(&text, caret);
+            }
+        });
     }
 
     /// A command from the keyboard (or a menu). Whether the text changed.
@@ -2212,6 +2233,28 @@ impl Editor {
                 let dy = first.rows.first().map_or(0.0, |r| r.ascent) - laid.rows.first().map_or(0.0, |r| r.ascent);
                 let color = if *i == caret_para { text_color } else { dim };
                 laid.paint(window, point(px(snap(right - laid.width(), s)), px(snap(top + dy, s))), color, clip);
+            }
+        }
+        // Where the caret is, for the input method (`show_caret`): the
+        // text round it too, never more than it is told.
+        if focused
+            && o.editable
+            && self.marked.is_none()
+            && let Some((x, top, h)) = self.shown.caret
+        {
+            let at = self.to_window((x, top));
+            let caret = self.caret.min(text.len());
+            let (mut start, mut end) = (caret.saturating_sub(IME_AROUND), (caret + IME_AROUND).min(text.len()));
+            while !text.is_char_boundary(start) {
+                start += 1;
+            }
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            let here = (Bounds::new(at, size(px(1.0), px(h))), &text[start..end], caret - start);
+            let mut ime = self.ime.borrow_mut();
+            if ime.as_ref().is_none_or(|(b, t, c)| (*b, t.as_str(), *c) != here) {
+                *ime = Some((here.0, here.1.to_owned(), here.2));
             }
         }
         // The caret, a line wide, on device pixels.
@@ -2937,6 +2980,27 @@ fn typed<V: EditorHost>(host: &mut V, key: usize, e: &TextInputEvent, cx: &mut C
                 if let Some(r) = ed.marked.take() {
                     ed.edit_raw(doc, r, "", 0);
                 }
+            }
+            // (An input method's replacement round the caret: a held
+            // letter's accent in its place. Over a selection, as typed.)
+            TextInputEvent::ReplaceSurrounding { before, after, text } => {
+                let sel = ed.selection();
+                let r = if ed.marked.is_some() || !sel.is_empty() {
+                    ed.marked.take().unwrap_or(sel)
+                } else {
+                    let all = doc.text();
+                    let (mut start, mut end) = (sel.start.saturating_sub(*before), (sel.start + after).min(all.len()));
+                    while !all.is_char_boundary(start) {
+                        start -= 1;
+                    }
+                    while !all.is_char_boundary(end) {
+                        end += 1;
+                    }
+                    start..end
+                };
+                ed.edit(doc, r, text);
+                ed.show_caret(key, cx);
+                changed = true;
             }
         }
         cx.invalidate();

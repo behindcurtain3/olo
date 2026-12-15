@@ -295,7 +295,7 @@ impl<BackendData: Backend> AnvilState<BackendData> {
         if self.media_key(key, pressed) {
             return KeyAction::None;
         }
-        if self.rescue.is_none() && !self.lock.locked() && (self.hints_key(key, pressed) || self.overview_key(key, pressed)) {
+        if self.rescue.is_none() && !self.lock.locked() && (self.accents_key(key, pressed) || self.hints_key(key, pressed) || self.overview_key(key, pressed)) {
             return KeyAction::None;
         }
         let mut opts = crate::keymap::Options::from(&self.settings.keyboard);
@@ -322,6 +322,11 @@ impl<BackendData: Backend> AnvilState<BackendData> {
         for out in outs {
             match out {
                 crate::keymap::Out::Key(k, p) => {
+                    // A held letter's release: its program heard it let
+                    // up as its accents came (`accents`).
+                    if !p && self.accents_letter_released(k) {
+                        continue;
+                    }
                     let state = if p { KeyState::Pressed } else { KeyState::Released };
                     match self.client_key((k + 8).into(), state, time) {
                         KeyAction::None => {}
@@ -874,6 +879,13 @@ impl<BackendData: Backend> AnvilState<BackendData> {
         }
     }
 
+    /// A held key let up for the program with the keyboard, before the
+    /// person lets it go (`accents`: its repeat stops as a letter's
+    /// accents come up).
+    pub(crate) fn client_key_release(&mut self, keycode: smithay::input::keyboard::Keycode) {
+        let _ = self.client_key(keycode, KeyState::Released, InputTime::now());
+    }
+
     fn client_key(&mut self, keycode: smithay::input::keyboard::Keycode, state: KeyState, time: InputTime) -> KeyAction {
         debug!(?keycode, ?state, "key");
         let serial = SCOUNTER.next_serial();
@@ -942,6 +954,8 @@ impl<BackendData: Backend> AnvilState<BackendData> {
         // (A key that changes nothing by itself isn't followed to the
         // display: `felt`.)
         let mut alone = false;
+        // What a press typed, where it went on to the program (`accents`).
+        let mut typed = None;
         let action = keyboard
             .input(self, keycode, state, serial, time, |_, modifiers, handle| {
                 let keysym = handle.modified_sym();
@@ -965,6 +979,8 @@ impl<BackendData: Backend> AnvilState<BackendData> {
 
                         if action.is_some() {
                             suppressed_keys.push(keysym);
+                        } else {
+                            typed = Some((keysym, *modifiers));
                         }
 
                         action.map(FilterResult::Intercept).unwrap_or(FilterResult::Forward)
@@ -984,6 +1000,8 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             .unwrap_or(KeyAction::None);
 
         self.suppressed_keys = suppressed_keys;
+        // A letter held in a text field shows its accents (`accents`).
+        self.accents_typed(keycode, state, typed);
         // Handed to the program with the keyboard: followed to the display.
         if state == KeyState::Pressed
             && matches!(action, KeyAction::None)
@@ -1036,7 +1054,10 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             self.swipe_gives_way();
         }
 
-        if self.overview_button(button, state == wl_pointer::ButtonState::Pressed) || self.twitch_button(button, state == wl_pointer::ButtonState::Pressed) {
+        if self.accents_button(button, state == wl_pointer::ButtonState::Pressed)
+            || self.overview_button(button, state == wl_pointer::ButtonState::Pressed)
+            || self.twitch_button(button, state == wl_pointer::ButtonState::Pressed)
+        {
             return;
         }
 

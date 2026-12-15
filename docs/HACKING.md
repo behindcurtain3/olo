@@ -27350,7 +27350,8 @@ field, as an input method would. A field that speaks text-input-v3
 app_server offers to be the input method (smithay's
 `set_compositor_input_method`, which sends `enter`), the field turns on
 (`TextInputActivation::activated`, then `text_input_on`), the text goes
-in, and the offer is withdrawn. A window whose field doesn't turn on
+in, and the offer is withdrawn (unless accents keep app_server the
+input method: `input_method_settle`). A window whose field doesn't turn on
 within 150 ms (`TURN_ON`: a terminal, a toolkit without it) gets the
 text as keys on a keymap made for it (`inject_text_keysyms`: each
 character its own keycode, the seat's keymap back after). It waits up
@@ -27361,9 +27362,11 @@ whatever the asker does next comes after it. Tested: é😀👍🏽 into
 StyledEdit, Chrome 156 and GTK's text editor (as keys, with
 `GTK_IM_MODULE=gtk-im-context-simple`).
 
-**A kit window that takes typing takes committed text too.** Every kit
-window's field is on for text-input-v3 while it has the keyboard, so
-what an input method commits comes to it as `TextInputEvent::Insert`
+**A kit window that takes typing takes committed text too.** A kit
+window's text-input-v3 is on while an element that takes typing
+(`.on_text_input(…)`) has the keyboard, and off otherwise, so keys in a
+list or a canvas reach it as they are. What an input method commits
+comes to that element as `TextInputEvent::Insert`
 (more than one byte of it; a single ASCII character comes as its key),
 which goes to the nearest element with `.on_text_input(…)` from what has
 the keyboard up (`WindowCx::to_text_input`), and nowhere when there is
@@ -27389,6 +27392,98 @@ person's ⌘→, which app_server's keymap makes End for a program that
 isn't Olo's), once the keyboard has left the asking process, a second at
 most, never on the lock screen; the reply once they're pressed. The
 command palette's text keys use it.
+
+## Accents for a held letter (app_server accents.rs)
+
+Holding a letter in a text field shows the letters that can replace
+it, in a strip over the caret, as on macOS. The keys 1 to 9 pick one at
+once. ← and → move the choice and Return picks it, and a click picks
+the letter under the pointer. Esc closes the strip and keeps the
+letter. Any other key closes it and is typed as usual. The switch is
+in Preferences ▸ Keyboard ▸ Shortcuts, in the Keyboard Profile box
+(`KeyboardSettings::accents`). It is there because the Typing tab's
+sections already fill the smallest screen, while the shortcuts list
+below the box can shrink. It is
+on by default for the Mac profile and off for Windows and BeOS, and
+picking a profile of another platform sets it to that platform's
+default (`pick_profile`). A client built before the field leaves it
+out, and app_server then keeps the current value (desktop.rs's merge).
+
+Only text fields that speak text-input-v3 take part: Olo's kit, GTK, Qt
+and Chrome. The field must be turned on, and its content purpose must
+be normal, alpha or name, with neither the sensitive-data nor the
+hidden-text hint (`takes_accents`). A window whose app is in
+`terminal_apps` is left out as well. Everything else keeps its key
+repeat: terminals, Vim, games, and programs without text-input-v3.
+While accents are on and no input method of the person's own (IBus,
+fcitx) is bound, app_server acts as the input method of the program
+with the keyboard (`input_method_settle`, which `insert` and
+`screen_fill` share). It starts doing so only once a worker has read
+the lists for the layout, so a field that hears `enter` gets accents
+from its first key.
+
+The held letter is typed at its press like any other key. Just before
+its first repeat would come (`LEAD`, 40 ms before the repeat delay),
+app_server sends the program the letter's release. That stops both the
+program's own repeat and app_server's (`key_repeat`), and the real
+release later goes to no one (`letter_up`). When the field has said
+what is before its caret, the strip comes up only if that text ends
+with the letter, so a field that refused the key loses nothing. A pick
+reaches the field as `delete_surrounding_text` for the letter and
+`commit_string` for the choice, in one `done`.
+
+The lists are data, as the word catalogs are: `data/accents/LANG.txt`.
+Each file has a `layouts` line of xkb layout names (English's has `*`,
+for any layout no other file names) and a line for each letter: the
+small letter, then what can replace it, in order. A capital takes its
+small letter's list in capitals, leaving out any whose capital isn't
+one letter (ß). English follows macOS's ABC layout; the other languages
+put their own letters first and keep the rest of English's. A worker
+reads the lists when the layout changes and hands them to the loop
+(`accents_read`). `install-session.sh`, `release.sh` and the session's
+upgrade (`sync_texts`) copy them. The unit test `every_list_reads`
+checks that each file parses, names no letter twice, and that no two
+files claim a layout.
+
+The strip is drawn as the kit draws a menu (`menu_ground`,
+`paint_frame`): an outline in `frame_focused[0]`, shine on the top and
+left, the far edge on the bottom and right, the menu's ground, and the
+chosen cell in the menu's selected colours. Each cell is 28 × 38
+points, with the letter at 18 points and the digit that picks it at 10
+points under it, in quieter ink. It is drawn at the display's scale,
+one texture pixel to a device pixel, over every window, a full-screen
+one too (render.rs). It sits 8 points above the caret, clear of the
+field's border, with its first cell over the caret. When there is no
+room above, it sits below the caret instead. It stays 4 points inside
+the display's edges.
+
+Agents read the strip with `{"type":"accents"}` (the letter, the
+choices in order, the one chosen and the strip's frame), hear it open,
+change and close with `Event::Accents` (by name only, through
+`SubscribeTo`), and pick with keys as a person does.
+`crates/app_server/tests/accents.rs` drives it with a real
+text-input-v3 client: a held letter in a password field repeats, one
+in a field for words shows the strip over the caret, → and 2 put é in
+place of the e, and the program hears the e released once and never
+hears the → or the 2.
+
+**Kit fields.** An element that takes typing says what for with
+`InteractiveElement::text_purpose(TextPurpose)`: `Normal` when it
+doesn't say, `Password` for a password `TextField`, and `Terminal` for
+the terminal views of Terminal, Rex and Armada. The window tells the
+platform as the keyboard moves or the element is built again
+(`WindowCx::tell_text_input`, `PlatformWindow::set_text_input`), and
+the Wayland client turns text-input on with that purpose, or off.
+`WindowCx::set_ime_surrounding` sends the text around the caret, at most
+256 bytes each side: `TextField` sends it as its caret moves (never a
+password's), and the `Editor` sends it, with where its caret is, once
+the frame that draws it is done. The client applies what an input
+method sends at its `done`, in the protocol's order: what was being
+composed goes, then `delete_surrounding_text` and `commit_string` come
+to the element as one `TextInputEvent::ReplaceSurrounding { before,
+after, text }` (`TextInput::replace_surrounding_text`, which puts the
+text in at the caret unless a view does better). `TextField` and the
+`Editor` replace the bytes around the caret.
 
 ## Other toolkits' programs (app_server toolkits.rs, state.rs; olo_theme::toolkit)
 

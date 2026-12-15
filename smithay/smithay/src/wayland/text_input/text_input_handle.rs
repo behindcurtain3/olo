@@ -75,6 +75,7 @@ impl TextInputHandle {
             instance: instance.clone(),
             serial: 0,
             pending_state: Default::default(),
+            committed: Default::default(),
         });
     }
 
@@ -177,6 +178,31 @@ impl TextInputHandle {
         inner.with_focused_client_all_text_inputs(|ti, surface, _| {
             f(ti, surface);
         });
+    }
+
+    /// (Olo) What the active text-input for the currently focused surface
+    /// last committed since it was enabled: its content type, its cursor
+    /// rectangle (surface-local) and the text around its cursor, as its
+    /// client said them. None while no text-input is active there.
+    pub fn active_state(&self) -> Option<ActiveTextInput> {
+        let inner = self.inner.lock().unwrap();
+        let active = inner.active_text_input_id.clone()?;
+        let surface = inner.focus.clone().filter(|surface| surface.is_alive())?;
+        let mut found = None;
+        if let Some(instance) = inner
+            .instances
+            .iter()
+            .filter(|instance| instance.instance.id().same_client_as(&surface.id()))
+            .find(|instance| instance.instance.id() == active)
+        {
+            found = Some(ActiveTextInput {
+                surface,
+                content_type: instance.committed.content_type,
+                cursor_rectangle: instance.committed.cursor_rectangle,
+                surrounding_text: instance.committed.surrounding_text.clone(),
+            });
+        }
+        found
     }
 
     /// Access the active text-input instance for the currently focused surface.
@@ -294,12 +320,35 @@ where
             zwp_text_input_v3::Request::Commit => {
                 let mut new_state = mem::take(pending_state);
                 let _ = pending_state;
-                let active_text_input_id = &mut guard.active_text_input_id;
-
-                if active_text_input_id.is_some() && *active_text_input_id != Some(resource.id()) {
+                if guard.active_text_input_id.is_some() && guard.active_text_input_id != Some(resource.id()) {
                     debug!("discarding text_input request since we already have an active one");
                     return;
                 }
+
+                // (Olo) What it says from now on, kept for the compositor to
+                // read (`active_state`): enabling (or disabling) starts it
+                // afresh, as the protocol resets the state then.
+                if new_state.enable.is_some() || guard.active_text_input_id == Some(resource.id()) {
+                    if let Some(instance) = guard
+                        .instances
+                        .iter_mut()
+                        .find(|instance| instance.instance == *resource)
+                    {
+                        if new_state.enable.is_some() {
+                            instance.committed = Committed::default();
+                        }
+                        if let Some(content_type) = new_state.content_type {
+                            instance.committed.content_type = Some(content_type);
+                        }
+                        if let Some(rect) = new_state.cursor_rectangle {
+                            instance.committed.cursor_rectangle = Some(rect);
+                        }
+                        if let Some(text) = &new_state.surrounding_text {
+                            instance.committed.surrounding_text = Some(text.clone());
+                        }
+                    }
+                }
+                let active_text_input_id = &mut guard.active_text_input_id;
 
                 match new_state.enable {
                     Some(true) => {
@@ -394,6 +443,32 @@ struct Instance {
     instance: ZwpTextInputV3,
     serial: u32,
     pending_state: TextInputState,
+    /// (Olo) What it committed since it was last enabled.
+    committed: Committed,
+}
+
+/// (Olo) A text-input's state as committed: what [`TextInputHandle::active_state`]
+/// tells of the active one.
+#[derive(Debug, Default)]
+struct Committed {
+    content_type: Option<(ContentHint, ContentPurpose)>,
+    cursor_rectangle: Option<Rectangle<i32, Logical>>,
+    surrounding_text: Option<(String, u32, u32)>,
+}
+
+/// (Olo) The active text-input of the focused surface, as its client last
+/// committed it: see [`TextInputHandle::active_state`].
+#[derive(Debug, Clone)]
+pub struct ActiveTextInput {
+    /// The surface it types into.
+    pub surface: WlSurface,
+    /// Its content hint and purpose, if it said them.
+    pub content_type: Option<(ContentHint, ContentPurpose)>,
+    /// Its cursor rectangle, surface-local, if it said one.
+    pub cursor_rectangle: Option<Rectangle<i32, Logical>>,
+    /// The text around its cursor (UTF-8), and the cursor's and the
+    /// selection anchor's byte offsets in it, if it said them.
+    pub surrounding_text: Option<(String, u32, u32)>,
 }
 
 #[derive(Debug, Default)]

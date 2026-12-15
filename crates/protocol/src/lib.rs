@@ -404,6 +404,12 @@ pub enum Request {
     /// The keyboard hints showing now (Preferences ▸ Keyboard): each
     /// letter, where it is and what it picks.
     Hints,
+    /// The accents showing now for a letter held in a text field
+    /// (app_server's `accents`): the letter, its accents in order, the
+    /// one chosen and where the panel is. Keys pick from it as a
+    /// person's do (`Request::Synthetic`): 1 to 9 pick at once, ← and →
+    /// choose and Return picks, Esc keeps the letter.
+    Accents,
     /// The overview (⌃↑): with `show`, open it (true) or leave it
     /// (false, everything as it was); answers what it shows. With `app`
     /// (an `app_id`, as [`Request::ListWindows`] gives it) and `show:
@@ -1207,6 +1213,11 @@ pub enum Reply {
     Hints {
         hints: Vec<HintInfo>,
     },
+    /// [`Request::Accents`]'s answer: none while no letter's accents
+    /// show.
+    Accents {
+        accents: Option<AccentsInfo>,
+    },
     /// [`Request::Overview`]'s answer.
     Overview {
         overview: OverviewInfo,
@@ -1515,6 +1526,9 @@ pub enum EventKind {
     /// [`Event::AppsChanged`]: only by name (Deskbar's), so a program
     /// from before it, subscribed to all, never meets it.
     Apps,
+    /// [`Event::Accents`]: only by name, so a program from before it,
+    /// subscribed to all, never meets it.
+    Accents,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1564,6 +1578,12 @@ pub enum Event {
     /// the group waits no more (None: picked from, or let go of).
     Chord {
         first: Option<String>,
+    },
+    /// A held letter's accents came up, the one chosen among them
+    /// changed, or they went (None: one was picked, or the panel was
+    /// closed).
+    Accents {
+        accents: Option<AccentsInfo>,
     },
     /// Where windows go on the displays changed (Deskbar folded away or
     /// came back, a display came, went or was set another way): each
@@ -1642,6 +1662,7 @@ impl Event {
             Event::InputDevicesChanged { .. } => EventKind::InputDevices,
             Event::PowerButton { .. } => EventKind::PowerButton,
             Event::Chord { .. } => EventKind::Chord,
+            Event::Accents { .. } => EventKind::Accents,
             Event::UsableAreasChanged { .. } => EventKind::UsableAreas,
             Event::AppsChanged { .. } => EventKind::Apps,
             Event::KeyGrab { .. } | Event::QuitRequested => return None,
@@ -4230,6 +4251,14 @@ pub struct KeyboardSettings {
     /// Num Lock is on when Olo starts (and is set so when this
     /// changes); the Num Lock key still toggles it.
     pub num_lock: bool,
+    /// A letter held in a text field shows its accents to pick from
+    /// (app_server's `accents`), as macOS does. `None` follows the
+    /// profile: on for the Mac profile, off for Windows and BeOS.
+    /// Picking a profile of another platform sets it to that platform's
+    /// (`pick_profile`). An older client omits this field, so app_server
+    /// keeps the current value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accents: Option<bool>,
     /// Before keyboard profiles (read once, into `profile`): ⌘ was the
     /// command key, Caps Lock a Ctrl, a tap of ⌘ the palette.
     #[serde(skip_serializing)]
@@ -4395,6 +4424,19 @@ pub struct OverviewWindow {
     pub chosen: bool,
 }
 
+/// A held letter's accents, as app_server shows them over its text
+/// field: the letter typed, what can take its place (in the panel's
+/// order: the key 1 picks the first), the one chosen with ← and → (None
+/// before either is pressed), and the panel (global logical pixels).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccentsInfo {
+    pub letter: String,
+    pub choices: Vec<String>,
+    #[serde(default)]
+    pub chosen: Option<usize>,
+    pub frame: Frame,
+}
+
 /// One keyboard hint: the letters that pick it, where it is (global
 /// logical pixels), and what it is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -4532,6 +4574,18 @@ impl KeyboardSettings {
     pub fn asus_display_key(&self) -> bool {
         self.asus_display_key.unwrap_or(false)
     }
+
+    /// Whether holding a letter shows its accents: the person's choice,
+    /// else the profile's platform's (on for the Mac's).
+    pub fn accents(&self) -> bool {
+        self.accents.unwrap_or_else(|| Self::accents_for(self.profile.platform))
+    }
+
+    /// Whether holding a letter shows its accents to begin with, under a
+    /// profile of `platform`'s.
+    pub fn accents_for(platform: Platform) -> bool {
+        platform == Platform::Mac
+    }
 }
 
 impl Default for KeyboardSettings {
@@ -4549,6 +4603,7 @@ impl Default for KeyboardSettings {
             asus_display_key: None,
             globe_emoji: true,
             num_lock: true,
+            accents: None,
             command_key: None,
             caps_lock_control: None,
             find_on_command_tap: None,
@@ -4632,6 +4687,10 @@ impl KeyboardSettings {
     pub fn pick_profile(&mut self, name: &str) -> bool {
         match self.choices().into_iter().find(|p| p.name == name) {
             Some(p) => {
+                // (Another platform's keys: its own default for accents.)
+                if p.platform != self.profile.platform {
+                    self.accents = Some(Self::accents_for(p.platform));
+                }
                 self.profile = p;
                 true
             }

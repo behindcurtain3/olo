@@ -1,0 +1,15 @@
+# Accents for German: what a letter held in a text field shows, in order (app_server's `accents.rs`).
+# The layouts are xkb's names. A capital shows its small letter's in capitals.
+layouts de ch
+
+a ä à á â æ ã å ā
+c ç ć č
+e é è ê ë ē ė ę
+i î ï í ī į ì
+l ł
+n ñ ń
+o ö ô ò ó œ ø ō õ
+s ß ś š
+u ü û ù ú ū
+y ÿ
+z ž ź ż

@@ -466,7 +466,7 @@ impl Subscriber {
         match &self.kinds {
             Some(k) => k.contains(&kind),
             // (Frames only by name: they come as often as frames do.)
-            None => !matches!(kind, EventKind::Painted | EventKind::TouchContacts | EventKind::PowerButton | EventKind::Chord | EventKind::UsableAreas | EventKind::Apps),
+            None => !matches!(kind, EventKind::Painted | EventKind::TouchContacts | EventKind::PowerButton | EventKind::Chord | EventKind::UsableAreas | EventKind::Apps | EventKind::Accents),
         }
     }
 }
@@ -1494,6 +1494,7 @@ impl<B: Backend + 'static> AnvilState<B> {
                 Reply::Palette { palette: a.palette_of(theme.as_deref().unwrap_or(&a.look), mode.unwrap_or(a.effective_theme)) }
             }
             Request::Hints => Reply::Hints { hints: self.hints.infos() },
+            Request::Accents => Reply::Accents { accents: self.accents_info() },
             Request::Overview { show, app } => {
                 match show {
                     Some(true) => match app {

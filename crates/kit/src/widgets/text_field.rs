@@ -983,6 +983,12 @@ impl TextField {
             let at = cx.to_window(at);
             cx.set_ime_position(at);
         }
+        // The input method also gets the text around the caret, except in
+        // a password field, so app_server's accents can check that a held
+        // letter went in.
+        if !self.password {
+            cx.set_ime_surrounding(&self.text, self.selected.end);
+        }
     }
 
     /// Stops blinking (the field lost the keyboard or the window).
@@ -1090,6 +1096,27 @@ impl TextInput for TextField {
             self.replace(marked, "", cx);
         }
     }
+
+    fn replace_surrounding_text(&mut self, before: usize, after: usize, text: &str, cx: &mut Cx<Self>) {
+        // (Round a caret only: over a selection or what's being composed,
+        // it goes in as typed.)
+        if self.marked.is_some() || !self.selected.is_empty() {
+            return self.insert_text(text, cx);
+        }
+        let caret = self.selected.end;
+        let mut start = caret.saturating_sub(before);
+        while !self.text.is_char_boundary(start) {
+            start -= 1;
+        }
+        let mut end = (caret + after).min(self.text.len());
+        while !self.text.is_char_boundary(end) {
+            end += 1;
+        }
+        self.replace(start..end, text, cx);
+        if !text.is_empty() {
+            cx.emit(TextFieldEvent::Typed(text.to_string().into()));
+        }
+    }
 }
 
 impl View for TextField {
@@ -1152,7 +1179,8 @@ impl View for TextField {
             root = self.scrolled(root, &handle, cx);
         }
         if self.enabled {
-            root = root.cursor(CursorStyle::IBeam).tab_stop().on_text_input(cx.text_input());
+            let purpose = if self.password { olo_interface::TextPurpose::Password } else { olo_interface::TextPurpose::Normal };
+            root = root.cursor(CursorStyle::IBeam).tab_stop().on_text_input(cx.text_input()).text_purpose(purpose);
         }
         root
     }

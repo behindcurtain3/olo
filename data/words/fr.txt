@@ -7528,6 +7528,9 @@ En cache
 Hold Fn (🌐) for F1 to F12.
 Maintenez Fn (🌐) pour F1 à F12.
 
+Hold a letter for its accents
+Maintenir une lettre enfoncée pour ses accents
+
 Hold duration:
 Durée d’appui :
 

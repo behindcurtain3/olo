@@ -7538,6 +7538,12 @@ above is of the days before). What met:
   claim measured that way counted the new `crates/xdg/src/file.rs` as −42
   lines instead of +81 (Codex caught it in review). `git add -N PATH` first,
   or count the file itself.
+- Once a new file is marked with `git add -N`, the index holds it empty, so
+  `git checkout -- PATH` empties the file too. A script that restores every
+  path `git diff --name-only` lists (to undo rustfmt's changes to files you
+  didn't touch) also restores the new files: list only modified ones
+  (`--diff-filter=M`). On 2026-12-15 it emptied `accents.rs` and its test,
+  which were rebuilt from the session's transcript.
 - `words merge LANG` refuses unless the catalog then has every word of
   `en.txt`. From 2026-11-25 to 2026-12-08 every catalog lacked 161 (the
   account move's), so builders appended their blocks by hand; since then

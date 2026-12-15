@@ -1,0 +1,15 @@
+# Accents for Polish: what a letter held in a text field shows, in order (app_server's `accents.rs`).
+# The layouts are xkb's names. A capital shows its small letter's in capitals.
+layouts pl
+
+a ą à á â ä æ ã å ā
+c ć ç č
+e ę è é ê ë ē ė
+i î ï í ī į ì
+l ł
+n ń ñ
+o ó ô ö ò œ ø ō õ
+s ś ß š
+u û ü ù ú ū
+y ÿ
+z ż ź ž

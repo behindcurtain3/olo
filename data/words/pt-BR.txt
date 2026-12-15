@@ -7528,6 +7528,9 @@ Acertos
 Hold Fn (🌐) for F1 to F12.
 Segure Fn (🌐) para usar F1 a F12.
 
+Hold a letter for its accents
+Manter uma letra pressionada para seus acentos
+
 Hold duration:
 Tempo de pressão:
 

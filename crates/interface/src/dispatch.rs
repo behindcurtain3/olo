@@ -531,6 +531,7 @@ impl WindowCx<'_> {
             ImeInput::SetMarkedText(text) => crate::TextInputEvent::Mark(text),
             ImeInput::UnmarkText => crate::TextInputEvent::Unmark,
             ImeInput::DeleteText => crate::TextInputEvent::DeleteMarked,
+            ImeInput::ReplaceSurrounding { before, after, text } => crate::TextInputEvent::ReplaceSurrounding { before, after, text },
         };
         self.to_text_input(&event);
     }
@@ -1000,6 +1001,28 @@ impl WindowCx<'_> {
             }
             self.core.current = outer;
         }
+        self.tell_text_input();
+    }
+
+    /// What takes typing where the keyboard is, if anything does, and
+    /// what for: the nearest thing up from what has the keyboard that
+    /// takes it and is on, as typing goes (`to_text_input`).
+    fn text_purpose(&self) -> Option<crate::TextPurpose> {
+        let focus = self.core.focus?;
+        self.core.path_to(focus).iter().rev().find_map(|id| self.core.nodes.get(*id).and_then(|n| n.inter.as_ref()).filter(|i| !i.disabled && i.text_input.is_some()).map(|i| i.text_purpose))
+    }
+
+    /// The platform told, when it changed, whether what has the keyboard
+    /// takes typing and what for: its input method is turned on for a
+    /// text field only, and knows a password's or a terminal's
+    /// (app_server's accents stay out of them).
+    pub(crate) fn tell_text_input(&mut self) {
+        let purpose = self.text_purpose();
+        if self.core.text_input_told == Some(purpose) {
+            return;
+        }
+        self.core.text_input_told = Some(purpose);
+        self.on_display(move |window| window.set_text_input(purpose));
     }
 
     /// Takes the keyboard from whatever has it.

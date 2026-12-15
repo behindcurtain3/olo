@@ -443,6 +443,14 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn gpu_specs(&self) -> Option<GpuSpecs>;
 
     fn update_ime_position(&self, _bounds: Bounds<Pixels>);
+    /// Olo: whether what has the keyboard takes typing, and what for
+    /// (None: nothing does). The input method is told, and turned on for
+    /// it or off.
+    fn set_text_input(&self, _purpose: Option<crate::TextPurpose>) {}
+    /// Olo: the text round the caret of what has the keyboard (at most a
+    /// few hundred bytes each side), and where in it the caret is, in
+    /// bytes. Never a password's.
+    fn update_ime_surrounding(&self, _text: String, _cursor: usize) {}
 
     /// Olo: a window with no display takes this scale, and says so as a
     /// compositor would (the layout lint's tests; nothing to any other).

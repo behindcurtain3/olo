@@ -1,0 +1,15 @@
+# Accents for Dutch: what a letter held in a text field shows, in order (app_server's `accents.rs`).
+# The layouts are xkb's names. A capital shows its small letter's in capitals.
+layouts nl
+
+a á ä à â æ ã å ā
+c ç ć č
+e é ë è ê ē ė ę
+i ï í ì î ī į
+l ł
+n ñ ń
+o ó ö ò ô œ ø ō õ
+s ß ś š
+u ú ü ù û ū
+y ÿ
+z ž ź ż

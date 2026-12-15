@@ -1,0 +1,18 @@
+# Accents for Czech: what a letter held in a text field shows, in order (app_server's `accents.rs`).
+# The layouts are xkb's names. A capital shows its small letter's in capitals.
+layouts cz
+
+a á à â ä æ ã å ā
+c č ç ć
+d ď
+e é ě è ê ë ē ė ę
+i í î ï ī į ì
+l ł
+n ň ñ ń
+o ó ô ö ò œ ø ō õ
+r ř
+s š ß ś
+t ť
+u ú ů û ü ù ū
+y ý ÿ
+z ž ź ż

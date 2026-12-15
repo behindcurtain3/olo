@@ -5572,6 +5572,8 @@ impl RexWindow {
             // selecting one doesn't insert it into a rex terminal".
             // `tools/dev/insert-check`.)
             .on_text_input(cx.text_input())
+            // (Keys repeat in a terminal, and no accents show: `TextPurpose`.)
+            .text_purpose(olo_kit::TextPurpose::Terminal)
             .child(menu_bar)
             .child(body_row);
 

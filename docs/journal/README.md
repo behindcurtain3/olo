@@ -62,6 +62,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ![Account Pool in Olo Agent Armada](2026-12-15/213624-account-pool-in-olo-agent-armada.png)
 
+### Accents for a held letter
+
+*20:50* — Holding a letter in a text field shows the letters that can replace it, in a strip over the caret, as on macOS. Here e is held in Preferences' typing test at 2× in light. The keys 1 to 7 pick one, and → has chosen è for Return to pick. The switch is in Keyboard ▸ Shortcuts.
+
+![Accents for a held letter](2026-12-15/205015-accents-for-a-held-letter.png)
+
 ### Olo, a screen saver of Olo's own
 
 *16:14* — Preferences ▸ Screen Saver has a new module, Olo. The brand's donut, its face blue and its side yellow, turns slowly in a studio's light over a deep blue ground, two small donuts drift far behind it, and the date and the time stand above it. Its one setting, Show the time, takes the clock away and moves the donut to the middle. Like the other modules, it draws over the lock screen until the first key press or pointer move.

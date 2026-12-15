@@ -7528,6 +7528,9 @@ Treffer
 Hold Fn (🌐) for F1 to F12.
 Halten Sie Fn (🌐) für F1 bis F12.
 
+Hold a letter for its accents
+Buchstaben gedrückt halten für Akzente
+
 Hold duration:
 Haltedauer:
 
