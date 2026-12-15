@@ -36,6 +36,7 @@ mod keys_channel;
 mod launch_lead_dialog;
 mod change_harness_dialog;
 mod message_row;
+mod navigation;
 mod people;
 mod pin_draw;
 mod pin_pictures;
@@ -174,6 +175,8 @@ const FILES_LINGER: std::time::Duration = std::time::Duration::from_secs(20);
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct SavedWindowState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    navigation: Option<navigation::Saved>,
     host_id: Option<String>,
     tree_id: Option<String>,
     agent_handle: Option<String>,
@@ -328,6 +331,9 @@ struct ProjectStart {
 
 #[derive(Clone)]
 enum Msg {
+    Go(isize),
+    ResumeVisit(u64, bool),
+    VisitReady(u64, std::sync::Weak<ArmadaConn>, Result<Option<Box<navigation::Loaded>>, ()>),
     /// The status line's people pressed, where they are: the list of who is here.
     WhosHere(Bounds<Pixels>),
     /// A person chosen from that list (their handle): what they have in front of them now,
@@ -719,6 +725,7 @@ struct ArmadaApp {
     /// The host's entry as the connection there now was made to it (its address, its keys
     /// permission): the keys channel is opened only while the entry is still that.
     connected_host: Option<crate::config::HostEntry>,
+    navigation: navigation::Navigation,
     connections: connections::Connections,
     /// Identifies the current visit, including a return to the same host.
     connect_generation: u64,
@@ -1147,6 +1154,7 @@ impl ArmadaApp {
             messenger: cx.messenger(),
             connected_host_id: None,
             connected_host: None,
+            navigation: navigation::Navigation::new(saved.as_ref().filter(|_| settings_unread.is_none()).and_then(|s| s.navigation.clone())),
             connections: Default::default(),
             connect_generation: 0,
             connect_gives_keyboard: true,
@@ -2299,8 +2307,9 @@ impl ArmadaApp {
         // (The agent shown stays, while it is there; its row is lit where the tree is next
         // drawn, in the order drawn then: `keep_agent_row`. On initial load with Show Stopped
         // off, prefer a running agent rather than silently pinning a hidden stopped one.)
+        let restoring = self.restoring_agent();
         let ordered = self.ordered_agents();
-        if self.selected_agent.as_ref().is_none_or(|sel| !ordered.iter().any(|(a, _)| &a.handle == sel)) {
+        if !restoring && self.selected_agent.as_ref().is_none_or(|sel| !ordered.iter().any(|(a, _)| &a.handle == sel)) {
             let pick = if self.sidebar_show_stopped {
                 ordered.first()
             } else {
@@ -3219,7 +3228,7 @@ impl ArmadaApp {
         all.extend(files_menu);
         // (And, while Agent Screens lists the host's, its commands on the screens selected.)
         all.extend(screens_shown.then(|| self.screens_menu(Menu::new("Screen"))));
-        all.extend([tree_menu, agent_menu, view_menu]);
+        all.extend([tree_menu, agent_menu, view_menu, olo_kit::history::go_items(Menu::new("Go"), self.can_go(-1), self.can_go(1))]);
         all
     }
 
@@ -3258,6 +3267,7 @@ impl ArmadaApp {
         self.side_foldable_open = view.foldable_open;
         self.side_foldable_closed = view.foldable_closed;
         self.keep_agent_row();
+        self.restore_anchor(cx);
 
         self.sidebar_search.update(cx, |s, cx| s.set_facets(facets.clone(), cx));
         let host_labels: Vec<SharedString> = self.config.hosts.iter().map(|h| SharedString::from(h.shown_label())).collect();
@@ -3295,7 +3305,9 @@ impl ArmadaApp {
         // less than two rows. As the tree picker, shown wherever a host had trees, did on any
         // host with agents.)
         let (edge, gap) = Self::sidebar_spacing(tight_v);
-        let mut col = div().flex().flex_col().gap(px(gap)).px(px(m::SPACING)).pt(px(edge)).pb(px(edge + foot)).size_full().child(host_bar);
+        let mut col = div().flex().flex_col().gap(px(gap)).px(px(m::SPACING)).pt(px(edge)).pb(px(edge + foot)).size_full()
+            .children(self.navigation.in_sidebar.then(|| self.arrows(cx)))
+            .child(host_bar);
         // (Who the app acts as on the host is said in the window's status line: a lone
         // name under the host's pop-up was a row of the agents' list, unexplained.)
         let _ = user_summary;
@@ -3798,6 +3810,9 @@ impl ArmadaApp {
     fn sidebar_fixed_h(&self, tight_v: bool, foot: f32, width: f32, with_filter: bool) -> f32 {
         let (edge, gap) = Self::sidebar_spacing(tight_v);
         let mut h = 2.0 * edge + foot + m::CONTROL_HEIGHT + gap;
+        if self.navigation.in_sidebar {
+            h += m::CONTROL_HEIGHT + gap;
+        }
         // (The sudo line's two buttons, under the host's warnings.)
         if self.conn.is_some() && self.status.is_some() && self.agents_sudo_said().is_some() {
             h += olo_kit::widgets::SMALL_BUTTON_HEIGHT + gap;
@@ -4569,7 +4584,9 @@ impl View for ArmadaApp {
     }
 
     fn save_state(&mut self, cx: &mut Cx<Self>) -> Option<String> {
+        self.note_place(cx, true);
         let saved = SavedWindowState {
+            navigation: if self.settings_unread.is_none() { self.navigation.saved() } else { None },
             host_id: self.config.active_host_id.clone(),
             // (The project shown, of the host it was shown on: none while another is being
             // connected to, whose projects aren't that one's.)
@@ -4614,6 +4631,8 @@ impl View for ArmadaApp {
             return true;
         }
         match command {
+            "back" => self.message(Msg::Go(-1), cx),
+            "forward" => self.message(Msg::Go(1), cx),
             "host.manage" | "host.edit" => self.message(Msg::OpenManageHosts, cx),
             "host.setup" | "host.add" => self.message(Msg::OpenSetupWizard(false), cx),
             "host.update" => self.message(Msg::UpdateHost, cx),
@@ -4846,34 +4865,13 @@ impl View for ArmadaApp {
     }
 
     fn body(&mut self, cx: &mut Cx<Self>) -> Element {
+        self.note_place(cx, false);
         self.refresh_details();
         let win_w = f32::from(cx.viewport_size().width).max(MIN_WIDTH);
         let win_h = f32::from(cx.viewport_size().height).max(MIN_HEIGHT);
         // (Its keys as a terminal's window gets them: Olo Agent Armada is one of Olo's
         // terminals to the keyboard, `app_keys::OLO_TERMINALS`.)
         let menus = self.menus(cx);
-        // (The notice that the settings didn't read or save: across the window under its menu
-        // bar, what is laid out under it having the window less its height; or, in a short
-        // window, in the menu bar's line right of its titles, and its whole, where shown,
-        // over the page.)
-        let titles_end = crate::settings_notice::titles_end(&menus);
-        let raw_h = f32::from(cx.viewport_size().height);
-        let notice = self.settings_notice(win_w, raw_h, titles_end, cx);
-        let (notice_under, notice_line, notice_whole) = match notice {
-            Some(crate::settings_notice::Notice::Under(under, h)) => (Some((under, h)), None, None),
-            Some(crate::settings_notice::Notice::Line { line, x, width, whole }) => (None, Some((line, x, width)), whole.map(|whole| *whole)),
-            None => (None, None, None),
-        };
-        let update_slot = self.build_update_bar(win_w, raw_h, titles_end, notice_line.is_none(), cx);
-        let (update_under, update_line) = match update_slot {
-            Some(crate::update_bar::UpdateBarSlot::Under(under, h)) => (Some((under, h)), None),
-            Some(crate::update_bar::UpdateBarSlot::Line { line, x, width }) => (None, Some((line, x, width))),
-            None => (None, None),
-        };
-        let win_h = win_h - notice_under.as_ref().map_or(0.0, |(_, h)| *h) - update_under.as_ref().map_or(0.0, |(_, h)| *h);
-        let tool_menus = menus.clone();
-        let menu_bar = MenuBar::said(cx, menus, Self::menus, olo_kit::menu::on_command, true);
-
         // (Each tab's count, and what it counts in words: `badges`, one rule for all.)
         let (tab_badges, badge_tips) = self.tab_badges();
 
@@ -4883,8 +4881,6 @@ impl View for ArmadaApp {
             _ => (win_w - 2.0 * m::WINDOW_INSET - 8.0).max(260.0),
         };
 
-        let show_status_bar = win_h >= 270.0;
-        let tight_v = win_h < TIGHT_WINDOW_H;
         // (The tabs' form, from what fits their view's own width, the workspace's less its
         // sides: the long names where each shows whole beside its count, else the short
         // ones, else a pop-up over the page, which names where the window is and has the
@@ -4921,6 +4917,43 @@ impl View for ArmadaApp {
         let tabs = tabs.map(|(_, t)| t);
         let folded = tabs.is_none();
         self.tabs_folded = folded;
+        // (The notice that the settings didn't read or save: across the window under its menu
+        // bar, what is laid out under it having the window less its height; or, in a short
+        // window, in the menu bar's line right of its titles, and its whole, where shown,
+        // over the page.)
+        let titles_end = crate::settings_notice::titles_end(&menus);
+        let raw_h = f32::from(cx.viewport_size().height);
+        // Keep the tab strip at its measured width. A short sidebar needs
+        // the arrows' row for the list, especially under host warnings.
+        let sidebar = !matches!(panes, Panes::Rest);
+        let arrows_x = titles_end + m::SPACING;
+        let arrows_end = arrows_x + 2.0 * m::CONTROL_HEIGHT;
+        // Budget for the arrows, host, project and filter rows, both
+        // one-line warnings and three agent rows between the two bars.
+        let sidebar_min = 2.0 * m::SPACING + 4.0 * (m::CONTROL_HEIGHT + m::STACK) + 2.0 * (m::LABEL_ROW + m::STACK) + SIDEBAR_LIST_LEAST;
+        let short_sidebar = win_h - olo_kit::menu::BAR_HEIGHT - 22.0 < sidebar_min + if folded { m::SECTION - m::SPACING } else { 0.0 };
+        let in_bar = self.settings_unread.is_none() && arrows_end <= win_w - m::WINDOW_INSET && if sidebar { short_sidebar } else { !folded };
+        self.navigation.in_sidebar = sidebar && !in_bar && self.settings_unread.is_none();
+        let titles_end = if in_bar { arrows_end } else { titles_end };
+        let notice = self.settings_notice(win_w, raw_h, titles_end, cx);
+        let (notice_under, notice_line, notice_whole) = match notice {
+            Some(crate::settings_notice::Notice::Under(under, h)) => (Some((under, h)), None, None),
+            Some(crate::settings_notice::Notice::Line { line, x, width, whole }) => (None, Some((line, x, width)), whole.map(|whole| *whole)),
+            None => (None, None, None),
+        };
+        let update_slot = self.build_update_bar(win_w, raw_h, titles_end, notice_line.is_none(), cx);
+        let (update_under, update_line) = match update_slot {
+            Some(crate::update_bar::UpdateBarSlot::Under(under, h)) => (Some((under, h)), None),
+            Some(crate::update_bar::UpdateBarSlot::Line { line, x, width }) => (None, Some((line, x, width))),
+            None => (None, None),
+        };
+        let win_h = win_h - notice_under.as_ref().map_or(0.0, |(_, h)| *h) - update_under.as_ref().map_or(0.0, |(_, h)| *h);
+        let tool_menus = menus.clone();
+        let menu_bar = MenuBar::said(cx, menus, Self::menus, olo_kit::menu::on_command, true);
+
+        let show_status_bar = win_h >= 270.0;
+        let tight_v = win_h < TIGHT_WINDOW_H;
+
         // (Folded, no panel is round the page; in one, the panel's foot puts the page's
         // last row (a footer's buttons, the Activity tab's Save) a section and more above
         // the status line. So folded, the page keeps a section's room under it, and the
@@ -4979,14 +5012,32 @@ impl View for ArmadaApp {
                 })
                 .collect();
             let mut head = div().flex().flex_row().items_center().gap(px(m::TIGHT)).w_full().flex_shrink_0();
-            if self.side_pane.alone() {
-                head = if self.tab == MainTab::Screens && self.screens_pane.compact_back_in_section {
-                    head.child(ArrowButton::back("Show Screens").on_click(cx.msg(Msg::Screens(crate::screens_tab::ScreensMsg::ShowList))))
-                } else {
-                    head.child(ArrowButton::back("Show Agents").on_click(cx.msg(Msg::ShowSidebar)))
-                };
+            if !sidebar && self.settings_unread.is_none() {
+                head = head.child(self.arrows(cx));
             }
-            head = head.child(MenuField::new("armada-section", names, self.tab.index()).name("Section").on_change(cx.msg_with(|i: &usize| Msg::SelectTab(*i))));
+            let section = MenuField::new("armada-section", names, self.tab.index()).name("Section").on_change(cx.msg_with(|i: &usize| Msg::SelectTab(*i)));
+            // The folded Agent header keeps Actions at the window inset.
+            let inset = if self.tab == MainTab::Agent { m::WINDOW_INSET - m::SPACING } else { 0.0 };
+            let space = room - inset - section.natural_width() - 2.0 * (m::CONTROL_HEIGHT + m::TIGHT);
+            head = head.pr(px(inset)).child(section);
+            if self.side_pane.alone() {
+                let (label, action) = if self.tab == MainTab::Screens && self.screens_pane.compact_back_in_section {
+                    ("Show Screens", Msg::Screens(crate::screens_tab::ScreensMsg::ShowList))
+                } else {
+                    ("Show Agents", Msg::ShowSidebar)
+                };
+                let mut button = Button::new(label);
+                if self.tab == MainTab::Agent {
+                    // Leave a gap past the terminal lock to the left of Actions.
+                    use olo_kit::widgets::{LOCK_BUTTON_WIDTH, MENU_MARK_ROOM, button_width};
+                    button = button.min_width(button_width("Actions", true) + MENU_MARK_ROOM + LOCK_BUTTON_WIDTH + 2.0 * m::TIGHT);
+                }
+                head = head.child(div().flex_1()).child(if button.natural_width() + m::TIGHT <= space {
+                    button.on_click(cx.msg(action)).into_element()
+                } else {
+                    ArrowButton::back(label).on_click(cx.msg(action)).into_element()
+                });
+            }
             right_workspace.flex().flex_col().gap(px(m::STACK)).child(head).child(div().flex_1().min_h_0().w_full().child(active_page))
         };
 
@@ -5018,6 +5069,10 @@ impl View for ArmadaApp {
             .w_full()
             .flex_shrink_0()
             .child(menu_bar)
+            .children(in_bar.then(|| {
+                let top = (olo_kit::menu::BAR_HEIGHT - m::CONTROL_HEIGHT) / 2.0;
+                div().absolute().left(px(arrows_x)).top(px(top)).child(self.arrows(cx))
+            }))
             .children(notice_line.map(|(line, x, width)| div().absolute().top(px(0.0)).left(px(x)).w(px(width)).h(px(olo_kit::menu::BAR_HEIGHT)).child(line)))
             .children(update_line.map(|(line, x, width)| div().absolute().top(px(0.0)).left(px(x)).w(px(width)).h(px(olo_kit::menu::BAR_HEIGHT)).child(line)));
         root = root
@@ -5046,7 +5101,10 @@ impl View for ArmadaApp {
             let shadow = canvas(|g, b| style::soft_shadow(g, b, &theme::palette())).paint_key(style::key("settings-notice-shadow")).absolute().inset_0();
             div().absolute().top(px(below_bar)).left(px(m::SPACING)).right(px(m::SPACING)).child(shadow).child(whole)
         }));
-        root.into_element()
+        root.track_focus(&self.navigation.fallback).capture_key_down(cx.listener(Self::capture_navigation))
+            .on_mouse_down(MouseButton::Navigate(olo_kit::NavigationDirection::Back), cx.listener(Self::navigate_mouse))
+            .on_mouse_down(MouseButton::Navigate(olo_kit::NavigationDirection::Forward), cx.listener(Self::navigate_mouse))
+            .into_element()
     }
 
     fn window_closing(&mut self, cx: &mut Cx<Self>) {
@@ -5057,6 +5115,10 @@ impl View for ArmadaApp {
         if let Msg::HostPush(id, generation, push) = msg {
             self.host_push(&id, generation, push, cx);
             return;
+        }
+        if matches!(msg, Msg::SelectHost(_) | Msg::SelectTree(_) | Msg::SelectAgentRow | Msg::ShowAgent(_) | Msg::SelectTab(_) | Msg::Board(board::BoardMsg::View(_)) | Msg::Activity(activity_tab::ActivityMsg::Picked | activity_tab::ActivityMsg::Opened(_)) | Msg::Jobs(jobs_view::JobsMsg::Selected)) {
+            self.navigation.cancel_visit();
+            self.note_place(cx, true);
         }
         let asked = self.asking_in_page();
         self.handle(msg, cx);
@@ -5131,6 +5193,7 @@ impl ArmadaApp {
         self.term_sync.connected_again();
         (self.resizing, self.resize_wanted) = (None, None);
         self.apply_snapshot(payload.snapshot, true, cx);
+        self.restore_saved_visit(cx);
         if std::mem::replace(&mut self.connect_gives_keyboard, false) || !self.ever_connected {
             self.keyboard_on_connect(cx);
         }
@@ -5199,6 +5262,9 @@ impl ArmadaApp {
             self.pushed.heard(push, self.active_tree.as_deref());
         }
         match msg {
+            Msg::Go(by) => self.go(by, cx),
+            Msg::ResumeVisit(serial, ok) => self.resume_visit(serial, ok, cx),
+            Msg::VisitReady(serial, from, r) => self.visit_ready(serial, from, r, cx),
             Msg::SelectHost(i) => {
                 if let Some(h) = self.config.hosts.get(i).cloned() {
                     self.connect_host(&h.id, cx);
@@ -5366,6 +5432,7 @@ impl ArmadaApp {
                     self.activity_left();
                 }
                 if was == MainTab::Pins && self.tab != MainTab::Pins {
+                    self.navigation.mark_pin(None);
                     self.pins_left();
                 }
                 if was == MainTab::Screens && self.tab != MainTab::Screens {
@@ -14716,6 +14783,131 @@ mod heard_while_listed {
     }
 
     #[test]
+    fn window_history_keeps_chords_and_mouse_buttons_out_of_both_terminals() {
+        use olo_kit::NavigationDirection::{Back, Forward};
+        use olo_protocol::shortcuts::{KeyboardProfile, Platform};
+        if !crate::projects::test_host::alone_in("en", "heard_while_listed::window_history_keeps_chords_and_mouse_buttons_out_of_both_terminals") {
+            return;
+        }
+        let _lint = olo_kit::lint::Lint::new();
+        olo_kit_base::keys::set_app_id("olo.armada");
+        let dir = crate::test_dir::TestDir::new("navigation");
+        let a = dir.join("office.sock");
+        let _host = host(&a, true, vec![], vec![], vec![]);
+        let window = window_of(vec![local("Office", &a)]);
+        assert!(comes_saying(&window, "a", "as listed", || ()));
+        let (tx, typed) = std::sync::mpsc::channel();
+        ask(&window, move |app, cx| {
+            app.pty_tx = tx;
+            app.message(Msg::SelectTab(MainTab::Board.index()), cx);
+        });
+        ask(&window, |app, cx| {
+            app.jobs_pane.show_job("j1".into());
+            app.message(Msg::Board(crate::board::BoardMsg::View(crate::board::BoardView::Jobs.index())), cx);
+        });
+        assert!(comes_to_list_job(&window, "migrate", "Running"));
+        let key = |name: &str, held: bool| {
+            if !held && olo_kit_base::keys::command_key() {
+                let name = String::from(name);
+                ask(&window, move |_, cx| cx.headless_command_key(&name)).recv_timeout(WAIT).unwrap();
+                ask(&window, |_, _| ());
+                return;
+            }
+            let keystroke = olo_kit::Keystroke::parse(name).unwrap();
+            ask(&window, move |_, cx| cx.headless_key_event(olo_kit::KeyDownEvent { keystroke, is_held: held })).recv_timeout(WAIT).unwrap();
+            ask(&window, |_, _| ());
+        };
+        let side = |dir, x| {
+            for down in [true, false] {
+                ask(&window, move |_, cx| cx.headless_button(point(px(x), px(280.0)), MouseButton::Navigate(dir), down)).recv_timeout(WAIT).unwrap();
+                ask(&window, |_, _| ());
+            }
+        };
+        let place = || ask(&window, |app, _| (app.tab, app.board_pane.view));
+        let status = (MainTab::Board, crate::board::BoardView::List);
+        let jobs = (MainTab::Board, crate::board::BoardView::Jobs);
+        assert_eq!(place(), jobs);
+        for platform in [Platform::Windows, Platform::Mac, Platform::Beos] {
+            olo_kit_base::keys::set(&KeyboardProfile::builtin(platform));
+            let (back, forward) = if platform == Platform::Windows { ("alt-left", "alt-right") } else { ("ctrl-shift-[", "ctrl-shift-]") };
+            ask(&window, |app, cx| app.jobs_pane.output.focus(cx));
+            key(forward, false);
+            key(back, false);
+            key(back, true);
+            assert_eq!(place(), status);
+            key(back, false);
+            assert_eq!(place().0, MainTab::Agent, "{platform:?} back from an empty Status list");
+            ask(&window, |app, cx| app.terminal.focus(cx));
+            key(back, false);
+            key(forward, false);
+            key(forward, true);
+            assert_eq!(place(), status);
+            key(forward, false);
+            assert_eq!(place(), jobs);
+            assert_eq!(ask(&window, |app, _| app.jobs_pane.chosen.clone()).as_deref(), Some("j1"));
+        }
+        let mut remap = KeyboardProfile::builtin(Platform::Windows);
+        remap.shortcuts.insert("app.back".into(), vec!["Alt+Up".into()]);
+        olo_kit_base::keys::set(&remap);
+        key("alt-up", false);
+        assert_eq!(place(), status);
+        side(Back, 120.);
+        assert_eq!(place().0, MainTab::Agent);
+        side(Forward, 800.);
+        assert_eq!(place(), status);
+        let button = olo_kit::lint::nodes(&window).into_iter().find(|n| n.role == "Button" && n.name.as_deref().is_some_and(|n| n.starts_with("Forward"))).unwrap();
+        let at = point(px(button.x + 10.), px(button.y + 10.));
+        ask(&window, move |_, cx| cx.headless_move(at, None, Default::default())).recv_timeout(WAIT).unwrap();
+        for down in [true, false] {
+            ask(&window, move |_, cx| cx.headless_button(at, MouseButton::Left, down)).recv_timeout(WAIT).unwrap();
+        }
+        ask(&window, |_, _| ());
+        assert_eq!(place(), jobs);
+        assert!(typed.try_recv().is_err(), "history input reached a terminal");
+        window.close();
+    }
+
+    #[test]
+    fn window_history_skips_deleted_pins_and_reused_handles() {
+        let _lint = olo_kit::lint::Lint::new();
+        let dir = crate::test_dir::TestDir::new("old-places");
+        let a = dir.join("a.sock");
+        let mut child = working("c", "child", 4);
+        child.parent_handle = Some("a".into());
+        let _host = host(&a, true, vec![ServerPush::AgentUpdated(child)], vec![], vec![]);
+        let window = window_of(vec![local("A", &a)]);
+        assert!(comes_saying(&window, "c", "child", || ()));
+        ask(&window, |app, cx| app.message(Msg::SelectTab(MainTab::Board.index()), cx));
+        ask(&window, |app, cx| app.message(Msg::ShowAgent("c".into()), cx));
+        ask(&window, |app, cx| {
+            let pin = serde_json::from_value(serde_json::json!({"tree_id":"t","name":"map","owner":"a","title":"Map","view":{},"data":{},"created_at":1,"updated_at":1,"data_updated_at":1})).unwrap();
+            app.pins_came(vec![pin], cx);
+            app.message(Msg::SelectTab(MainTab::Pins.index()), cx);
+            app.pin_reveal("map".into(), cx);
+        });
+        ask(&window, |app, cx| app.message(Msg::ShowAgent("a".into()), cx));
+        let go = |command: &'static str| ask(&window, move |app, cx| {
+            assert!(app.command(command, cx));
+            (app.tab, app.selected_agent.clone())
+        });
+        assert_eq!(go("back"), (MainTab::Pins, Some("c".into())));
+        assert_eq!(go("back"), (MainTab::Agent, Some("c".into())));
+        assert_eq!(go("forward").0, MainTab::Pins);
+        assert_eq!(go("forward").0, MainTab::Agent);
+        ask(&window, |app, cx| {
+            app.pins_came(vec![], cx);
+            app.agents.iter_mut().find(|a| a.handle == "c").unwrap().agent_id = "different".into();
+            app.settings_notice = crate::settings_notice::SettingsNotice::Asking;
+        });
+        assert_eq!(go("back").0, MainTab::Agent);
+        ask(&window, |app, _| app.settings_notice = Default::default());
+        assert_eq!(go("back").0, MainTab::Board);
+        ask(&window, |app, cx| app.message(Msg::SelectTab(MainTab::Activity.index()), cx));
+        assert_eq!(go("forward").0, MainTab::Activity);
+        window.close();
+    }
+
+    #[test]
     fn both_hosts_stay_subscribed_across_a_round_trip() {
         let _lint = olo_kit::lint::Lint::new();
         let dir = crate::test_dir::TestDir::new("both-hosts");
@@ -14747,7 +14939,7 @@ mod heard_while_listed {
         assert_eq!(rb.recv_timeout(WAIT), Ok(Seen::Viewing(true)), "B must have no place before selection");
         first(ServerPush::AgentUpdated(working("a", "background", 9)));
         assert!(comes_saying(&window, "a", "second", || second(ServerPush::AgentUpdated(working("a", "second", 5)))));
-        ask(&window, |app, cx| app.message(Msg::SelectHost(0), cx));
+        assert!(ask(&window, |app, cx| app.command("back", cx)), "Go back to A without another dial");
         expect(&rb, Seen::Viewing(false));
         expect(&ra, Seen::Viewing(true));
         assert!(comes_saying(&window, "a", "background", || ()));

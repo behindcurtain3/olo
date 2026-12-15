@@ -229,6 +229,8 @@ impl ApplicationHandler for MacAppRunner {
                     Some(WinitButton::Left) => MouseButton::Left,
                     Some(WinitButton::Right) => MouseButton::Right,
                     Some(WinitButton::Middle) => MouseButton::Middle,
+                    Some(WinitButton::Back) => MouseButton::Navigate(crate::NavigationDirection::Back),
+                    Some(WinitButton::Forward) => MouseButton::Navigate(crate::NavigationDirection::Forward),
                     _ => return,
                 };
                 if let Some(ref mut cb) = w.on_input {

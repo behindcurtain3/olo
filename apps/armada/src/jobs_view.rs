@@ -431,6 +431,23 @@ impl JobsPane {
         }
     }
 
+    // History holds an exact job ID. A new job named like that ID
+    // cannot take the place of a job that was removed.
+    pub(super) fn visit(&mut self, id: Option<String>, query: String, held: Option<JobRecord>, cx: &mut Cx<ArmadaApp>) {
+        self.query = query.clone();
+        self.search.update(cx, |s, cx| s.set_text(query, cx));
+        self.hold = None;
+        self.asked = None;
+        self.look_up = None;
+        self.held = held;
+        self.chosen = id.clone();
+        self.picked = id.into_iter().collect();
+        self.reveal = self.chosen.is_some();
+        if self.reveal && let Some(side) = &self.side {
+            side.show_rest();
+        }
+    }
+
     /// The view's main control: its list.
     pub(crate) fn main_list(&self) -> &ListModel {
         &self.list
@@ -1115,7 +1132,7 @@ impl ArmadaApp {
         }
     }
 
-    fn chosen_job(&self) -> Option<&JobRecord> {
+    pub(super) fn chosen_job(&self) -> Option<&JobRecord> {
         let id = self.jobs_pane.chosen.as_deref()?;
         self.jobs.iter().find(|j| j.job_id == id).or_else(|| self.jobs_pane.held.as_ref().filter(|j| j.job_id == id))
     }
