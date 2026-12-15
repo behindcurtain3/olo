@@ -8,11 +8,11 @@
 //! doesn't, unless Mail was quit.)
 
 use std::{
-    io::{self, BufRead, BufReader, Write as _},
+    io::{self, Read as _, Write as _},
     os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use olo_protocol::services::{Ask, Said, State};
@@ -342,16 +342,17 @@ fn clear_restart(store: &Path) -> io::Result<()> {
     }
 }
 
-/// Mail opened: mail comes again. Only after a Quit, which it undoes:
-/// Mail opened after a Quit restarts the service, even one the person
-/// had stopped in Preferences ▸ Services before quitting, as the Quit is
-/// the later choice. (Restart, not Start: the old service may still be
-/// on its way out after seeing `quit`.) If the restart worker cannot be
-/// started or cannot reach the session, the marker is kept (or put back)
-/// so the next time Mail opens tries again. The decision is taken here,
-/// before the worker starts, so a Quit decided while the worker waits
-/// makes it obsolete: it never deletes the newer marker or asks Session
-/// to restart.
+/// Mail opened: mail comes again. After a Quit it asks Session for a
+/// conditional restart: a service that ended NotWanted (Mail quit) or is
+/// still on its way out is restarted, while one Stopped as the person
+/// asked in Preferences ▸ Services is left alone. An older Session gets
+/// a conservative List check (only NotWanted is restarted explicitly).
+/// If the restart worker cannot be started or cannot reach the session,
+/// the marker is kept (or put back) so the next time Mail opens tries
+/// again. The decision is taken here, before the worker starts, and a
+/// delayed reply is rechecked against the Open generation: a worker from
+/// an older decision never deletes a newer marker, clears a newer
+/// generation's intent, or asks Session after a newer Quit.
 pub fn mail_on(store: &Path) {
     let generation = begin(Want::Open);
     spawn_open_worker(store.to_path_buf(), generation);
@@ -457,35 +458,51 @@ fn reopen_ticket(store: &Path, generation: u64) {
         return;
     }
     let outcome: io::Result<bool> = (|| {
-        match ask_session(Ask::List)? {
-            Said::Services { services } => {
-                // (Stopped as the person asked in Preferences ▸ Services:
-                // Mail opened does not start a service turned off there.)
-                if services.iter().any(|s| s.program == "olo-mail" && s.state == State::Stopped) {
-                    return Ok(false);
+        match ask_session(Ask::RestartIfWanted { program: "olo-mail".into() }) {
+            Ok(Said::Services { .. }) => Ok(true),
+            Ok(_) => Err(io::Error::other("the session didn't answer the conditional restart")),
+            Err(e) if older_session(&e) => {
+                // (An older session doesn't know the conditional restart:
+                // conservative fallback. List's Stopped state it can't
+                // always tell while a stop is still reaping, so only a
+                // service that ended NotWanted (Mail quit) is restarted;
+                // Running/Stopped/GaveUp are left alone.)
+                match ask_session(Ask::List)? {
+                    Said::Services { services } => {
+                        if services.iter().any(|s| s.program == "olo-mail" && s.state == State::NotWanted) {
+                            match ask_session(Ask::Restart { program: "olo-mail".into() })? {
+                                Said::Services { .. } => Ok(true),
+                                _ => Err(io::Error::other("the older session didn't restart the service")),
+                            }
+                        } else {
+                            Ok(false)
+                        }
+                    }
+                    _ => Err(io::Error::other("the older session didn't answer the service list")),
                 }
             }
-            _ => {}
-        }
-        match ask_session(Ask::Restart { program: "olo-mail".into() })? {
-            Said::Services { .. } => Ok(true),
-            _ => Err(io::Error::other("the session didn't restart the service")),
+            Err(e) => Err(e),
         }
     })();
+    // (A delayed reply only changes state while this Open is still the
+    // current decision; a newer Quit or Open keeps its own intent/debt.)
+    let still_open = {
+        let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+        current(&d, generation, Want::Open)
+    };
+    if !still_open {
+        return;
+    }
     match outcome {
-        Ok(true) => {
+        Ok(_) => {
             let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
             if let Err(e) = clear_restart(store) {
                 tracing::warn!("mail: the restart intent couldn't be cleared ({e})");
             }
             let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-            d.restart_owed = false;
-        }
-        Ok(false) => {
-            let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = clear_restart(store);
-            let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-            d.restart_owed = false;
+            if current(&d, generation, Want::Open) {
+                d.restart_owed = false;
+            }
         }
         Err(e) => {
             tracing::info!("mail: the session couldn't start the service ({e}); the window keeps the mail in step itself");
@@ -513,6 +530,15 @@ fn reopen_ticket(store: &Path, generation: u64) {
             }
         }
     }
+}
+
+/// Mail stays after a successful Quit because a launch arrived while it
+/// was pending: begins a new Open decision (clears the pending state and
+/// starts the Open worker that removes the quit marker and asks Session
+/// for Restart).
+pub(crate) fn reopen_after_quit(store: &Path) {
+    let generation = begin(Want::Open);
+    spawn_open_worker(store.to_path_buf(), generation);
 }
 
 /// Starts Mail's one pending Quit, if none is pending. Blocks the marker
@@ -611,35 +637,77 @@ pub(crate) fn start_quit(store: &Path, after: impl FnOnce(Result<(), String>) + 
 }
 
 /// One request to the session's services socket, with connect, write and
-/// read all bounded by SESSION_TIMEOUT so a stalled socket can't hold
-/// ASK_IO across reconciliation or upgrade waits.
+/// read sharing one monotonic SESSION_TIMEOUT deadline and a bounded reply
+/// length, so a stalled or chatty socket can't hold ASK_IO across
+/// reconciliation or upgrade waits.
 fn ask_session(ask: Ask) -> io::Result<Said> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let mut stream = connect_session(&olo_protocol::services::socket_path(&runtime, &olo_xdg::display_name()), SESSION_TIMEOUT)?;
-    stream.set_read_timeout(Some(SESSION_TIMEOUT))?;
-    stream.set_write_timeout(Some(SESSION_TIMEOUT))?;
+    let deadline = Instant::now() + SESSION_TIMEOUT;
+    let mut stream = connect_session(&olo_protocol::services::socket_path(&runtime, &olo_xdg::display_name()), deadline)?;
     let mut line = serde_json::to_vec(&ask).map_err(io::Error::other)?;
     line.push(b'\n');
-    stream.write_all(&line)?;
-    let mut reply = String::new();
-    BufReader::new(stream).read_line(&mut reply)?;
+    let mut at = 0;
+    while at < line.len() {
+        let left = remaining(deadline)?;
+        stream.set_write_timeout(Some(left))?;
+        match stream.write(&line[at..]) {
+            Ok(0) => return Err(io::Error::new(io::ErrorKind::WriteZero, "the session's socket took no request")),
+            Ok(n) => at += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    const MOST_REPLY: usize = 256 * 1024;
+    let mut reply = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        if reply.len() > MOST_REPLY {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "the session's reply is too long"));
+        }
+        let left = remaining(deadline)?;
+        stream.set_read_timeout(Some(left))?;
+        match stream.read(&mut chunk) {
+            Ok(0) => {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the session closed before answering"));
+            }
+            Ok(n) => {
+                reply.extend_from_slice(&chunk[..n]);
+                if let Some(pos) = reply.iter().position(|&b| b == b'\n') {
+                    reply.truncate(pos);
+                    break;
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let reply = String::from_utf8(reply).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     match serde_json::from_str(&reply).map_err(io::Error::other)? {
         Said::Error { message } => Err(io::Error::other(message)),
         said => Ok(said),
     }
 }
 
-/// How long one transaction with the session's services socket may take.
+/// How long one whole transaction with the session's services socket may
+/// take (connect, request write and reply read together).
 const SESSION_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Connects to a unix socket with a timeout (connect itself can stall).
-fn connect_session(path: &Path, timeout: Duration) -> io::Result<std::os::unix::net::UnixStream> {
-    use std::{
-        os::{
-            fd::{AsRawFd as _, FromRawFd as _},
-            unix::{ffi::OsStrExt as _, net::UnixStream},
-        },
-        time::Instant,
+fn remaining(deadline: Instant) -> io::Result<Duration> {
+    deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "the session's socket transaction timed out"))
+}
+
+/// Whether an error from the session says it doesn't know the conditional
+/// restart request (a session from before it).
+fn older_session(e: &io::Error) -> bool {
+    let message = e.to_string();
+    message.contains("not a request") || message.contains("unknown variant")
+}
+
+/// Connects to a unix socket within `deadline` (connect itself can stall).
+fn connect_session(path: &Path, deadline: Instant) -> io::Result<std::os::unix::net::UnixStream> {
+    use std::os::{
+        fd::{AsRawFd as _, FromRawFd as _},
+        unix::{ffi::OsStrExt as _, net::UnixStream},
     };
     let bytes = path.as_os_str().as_bytes();
     if bytes.len() >= 108 {
@@ -668,13 +736,8 @@ fn connect_session(path: &Path, timeout: Duration) -> io::Result<std::os::unix::
     if e.raw_os_error() != Some(libc::EINPROGRESS) && e.raw_os_error() != Some(libc::EAGAIN) {
         return Err(e);
     }
-    let deadline = Instant::now() + timeout;
     loop {
-        let now = Instant::now();
-        if now >= deadline {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "the session's socket didn't connect in time"));
-        }
-        let wait = (deadline - now).as_millis().min(i32::MAX as u128) as i32;
+        let wait = remaining(deadline)?.as_millis().min(i32::MAX as u128) as i32;
         let mut p = libc::pollfd { fd: stream.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
         // SAFETY: polling our own descriptor with a nonzero timeout.
         let ready = unsafe { libc::poll(&raw mut p, 1, wait) };

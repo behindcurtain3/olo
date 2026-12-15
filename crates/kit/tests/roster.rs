@@ -25,6 +25,7 @@ use olo_kit::{Cx, Element, View, WindowOptions, div};
 use olo_protocol::{Event, Reply, Request};
 use olo_sync::Mutex;
 
+#[allow(dead_code)]
 #[path = "../../../tools/dev/test_dir.rs"]
 mod test_dir;
 
@@ -36,7 +37,7 @@ fn isolated(case: &str, test: &str) -> Option<Paths> {
     if std::env::var(CASE).as_deref() == Ok(case) {
         return Some(Paths::from_env());
     }
-    let dir = test_dir::new("kit-roster-");
+    let dir = test_dir::with_limit("kit-roster-", 70);
     let paths = Paths::make(dir.path());
     let mut cmd = child_command(case, test, &paths);
     let out = run_bounded(&mut cmd);
@@ -242,6 +243,7 @@ impl Peer {
 struct Server {
     stop: Arc<Mutex<bool>>,
     connections: Arc<Mutex<Vec<UnixStream>>>,
+    peers: Arc<Mutex<Vec<JoinHandle<()>>>>,
     accept: Option<JoinHandle<()>>,
     announced: mpsc::Receiver<(Peer, String)>,
 }
@@ -251,9 +253,11 @@ impl Server {
         let listener = UnixListener::bind(path).unwrap();
         let stop = Arc::new(Mutex::new(false));
         let connections: Arc<Mutex<Vec<UnixStream>>> = Arc::new(Mutex::new(Vec::new()));
+        let peers: Arc<Mutex<Vec<JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
         let (tx, announced) = mpsc::channel();
         let accept_stop = stop.clone();
         let accept_connections = connections.clone();
+        let accept_peers = peers.clone();
         let accept = std::thread::spawn(move || {
             use std::os::fd::AsRawFd;
             listener.set_nonblocking(true).unwrap();
@@ -270,7 +274,7 @@ impl Server {
                 stream.set_nonblocking(false).unwrap();
                 accept_connections.lock().unwrap_or_else(|e| e.into_inner()).push(stream.try_clone().unwrap());
                 let tx = tx.clone();
-                std::thread::spawn(move || {
+                let handle = std::thread::spawn(move || {
                     let mut peer = Peer::new(stream);
                     loop {
                         let Ok(line) = peer.line() else { return };
@@ -288,10 +292,11 @@ impl Server {
                         }
                     }
                 });
+                accept_peers.lock().unwrap_or_else(|e| e.into_inner()).push(handle);
             }
             drop(listener);
         });
-        Server { stop, connections, accept: Some(accept), announced }
+        Server { stop, connections, peers, accept: Some(accept), announced }
     }
 
     /// The next connection that announced itself, with its app id.
@@ -309,6 +314,9 @@ impl Server {
         }
         for stream in self.connections.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
             let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+        for peer in self.peers.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+            let _ = peer.join();
         }
     }
 }

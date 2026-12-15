@@ -105,8 +105,9 @@ fn conversation_selection() {
             assert!(!v.command("compose", cx), "Compose was accepted while Quit waited for a send");
             assert!(v.open_composers.is_empty() && v.composers.is_empty(), "Compose made a composer while Quit was pending");
             let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
-            assert!(!crate::handle_launch(&launched, &[]), "a forwarded launch was taken while Quit waited for a send");
-            assert!(launched.borrow().is_none(), "a forwarded launch opened a window while Quit was pending");
+            assert!(crate::handle_launch(&launched, &[]), "a forwarded launch was refused while Quit waited for a send");
+            assert!(launched.borrow().is_none(), "a deferred launch opened a window before Quit settled");
+            assert!(crate::has_deferred_launches(), "a launch during pending Quit wasn't deferred");
             v.turns.push(assistant::Turn {
                 question: String::new(),
                 answer: String::new(),
@@ -131,6 +132,9 @@ fn conversation_selection() {
             v.replying.remove(&7);
             v.message(Msg::QuitCancelled, cx);
             assert!(!v.quitting && !v.closing, "QuitCancelled didn't clear quitting");
+            let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+            crate::flush_deferred_launches(&launched);
+            assert!(launched.borrow().is_some(), "the deferred launch wasn't delivered when Quit was cancelled");
         });
         assert!(!crate::resident::quit_pending(), "QuitCancelled left the app pending");
         assert!(!crate::upgrade_busy(), "an upgrade still waited after QuitCancelled");
@@ -216,8 +220,9 @@ fn conversation_selection() {
             assert!(v.leaving && v.closing, "the Quit worker didn't start while the earlier Close was still marked");
             assert!(!v.command("compose", cx), "Compose was accepted while the Quit worker was pending");
             let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
-            assert!(!crate::handle_launch(&launched, &[]), "a forwarded launch was taken while the Quit worker was pending");
-            assert!(launched.borrow().is_none(), "a forwarded launch opened a window while the Quit worker was pending");
+            assert!(crate::handle_launch(&launched, &[]), "a forwarded launch was refused while the Quit worker was pending");
+            assert!(launched.borrow().is_none(), "a deferred launch opened a window while the Quit worker was pending");
+            assert!(crate::has_deferred_launches(), "a launch during the pending Quit worker wasn't deferred");
         });
         release.send(()).unwrap();
         let deadline = Instant::now() + HANG_GUARD;
@@ -231,6 +236,11 @@ fn conversation_selection() {
             }
             assert!(Instant::now() < deadline, "Mail's Quit worker never finished");
         }
+        ask(w, |_, _| {
+            let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+            crate::flush_deferred_launches(&launched);
+            assert!(launched.borrow().is_some(), "the deferred launch wasn't delivered when the Quit worker failed");
+        });
         w.messenger().send(Msg::Released);
         ask(w, |v, _| {
             assert!(!v.closing, "a later release left Mail closing after the failed Quit");
@@ -248,8 +258,9 @@ fn conversation_selection() {
             assert!(!v.command("compose", cx), "Compose was accepted while Mail was quitting to tell the service");
             assert!(v.open_composers.is_empty() && v.composers.is_empty(), "Compose made a composer while Quit was pending");
             let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
-            assert!(!crate::handle_launch(&launched, &[]), "a forwarded launch was taken while Mail was quitting to tell the service");
-            assert!(launched.borrow().is_none(), "a forwarded launch opened a window while Quit was pending");
+            assert!(crate::handle_launch(&launched, &[]), "a forwarded launch was refused while Mail was quitting to tell the service");
+            assert!(launched.borrow().is_none(), "a deferred launch opened a window while Quit was pending");
+            assert!(crate::has_deferred_launches(), "a launch during the pending Quit wasn't deferred");
         });
         assert!(w.is_open(), "Close closed the window while the Quit worker ran");
         release.send(()).unwrap();
@@ -263,6 +274,11 @@ fn conversation_selection() {
             }
             assert!(Instant::now() < deadline, "Mail's Quit worker never finished");
         }
+        ask(w, |_, _| {
+            let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+            crate::flush_deferred_launches(&launched);
+            assert!(launched.borrow().is_some(), "a deferred launch wasn't delivered when the final Quit worker failed");
+        });
         assert!(w.is_open(), "the window closed after the Quit worker failed");
         // Then a Quit that succeeds: Close is ignored until the result ends
         // Mail, and the service being told ends Mail (quits the app).

@@ -8,32 +8,76 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Stops the private session and its Tracker even when the outer driver
-/// killed the Python test before its own finally ran.
-fn cleanup_private(dir: &Path, target: &Path) {
+/// Stops the private session even when the outer driver killed the Python
+/// test before its own finally ran, with a bounded wait and a check that
+/// the session and everything carrying its desktop id are gone. It never
+/// looks a process up by a saved numeric PID.
+fn cleanup_private(dir: &Path, target: &Path) -> Result<(), String> {
+    const DESKTOP_KEY: &str = "OLO_TEST_DESKTOP_ID";
+    let env_path = dir.join("desks/q/env.json");
+    let desktop_id =
+        std::fs::read_to_string(&env_path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v.get(DESKTOP_KEY).and_then(|s| s.as_str()).map(str::to_owned));
     let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/dev/tsession");
-    let _ = Command::new("/usr/bin/python3")
+    let mut stop = Command::new("/usr/bin/python3")
         .args(["-I", tool.to_str().unwrap_or_default(), "stop", "q"])
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", dir.join("home"))
         .env("TMPDIR", dir)
         .env("TSESSION_DIR", dir)
-        .env("CARGO_TARGET_DIR", &target)
-        .status();
-    if let Ok(text) = std::fs::read_to_string(dir.join("tracker.pid"))
-        && let Ok(pid) = text.trim().parse::<i32>()
-    {
-        // (A pidfd pins the process: no signal can reach a recycled pid.)
-        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as i32;
-        if fd >= 0 {
-            let sig = libc::SIGKILL;
-            // SAFETY: pidfd_send_signal takes our own descriptor and a signal number.
-            let _ = unsafe { libc::syscall(libc::SYS_pidfd_send_signal, fd, sig, 0, 0) };
-            // SAFETY: closing our own pidfd.
-            unsafe { libc::close(fd) };
+        .env("CARGO_TARGET_DIR", target)
+        .spawn()
+        .map_err(|e| format!("couldn't run tsession stop: {e}"))?;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        if let Some(status) = stop.try_wait().map_err(|e| format!("waiting for tsession stop: {e}"))? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = stop.kill();
+            let _ = stop.wait();
+            return Err("tsession stop didn't finish within 20 s".into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    if !status.success() {
+        return Err(format!("tsession stop exited with {status}"));
+    }
+    if env_path.exists() {
+        return Err("tsession stop left the session record".into());
+    }
+    if let Some(id) = desktop_id {
+        let needle = format!("{DESKTOP_KEY}={id}");
+        for entry in std::fs::read_dir("/proc").map_err(|e| format!("reading /proc: {e}"))? {
+            let Ok(entry) = entry else { continue };
+            if !entry.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            let Ok(environ) = std::fs::read(entry.path().join("environ")) else { continue };
+            if environ.split(|&b| b == 0).any(|kv| kv == needle.as_bytes()) {
+                return Err(format!("a process {} still carries the stopped session's desktop id", entry.file_name().to_string_lossy()));
+            }
         }
     }
+    Ok(())
+}
+
+/// Cleanup ignores any stale numeric pid a driver may have left: with a
+/// stand-in process's pid recorded where a old tracker.pid file used to
+/// be (the driver might have reaped its child and the pid been reused),
+/// stopping an empty private session leaves that unrelated stand-in
+/// alive.
+#[test]
+fn cleanup_never_signals_a_saved_numeric_pid() {
+    let scratch = test_dir::new("tr-cleanup-standin");
+    let dir = scratch.path();
+    let mut stand_in = Command::new("sleep").arg("30").spawn().unwrap();
+    std::fs::write(dir.join("tracker.pid"), stand_in.id().to_string()).unwrap();
+    let cleaned = cleanup_private(dir, dir);
+    assert_eq!(stand_in.try_wait().unwrap(), None, "cleanup signalled a process by a stale numeric pid");
+    let _ = stand_in.kill();
+    let _ = stand_in.wait();
+    assert_eq!(cleaned, Ok(()), "cleanup of an empty private directory failed");
 }
 
 #[path = "../../../tools/dev/test_dir.rs"]
@@ -71,13 +115,14 @@ fn desktop_quit_paths_before_and_after_upgrade() {
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            cleanup_private(dir, &target);
-            panic!("Tracker's desktop Quit test did not finish within the hang guard");
+            let cleaned = cleanup_private(dir, &target);
+            panic!("Tracker's desktop Quit test did not finish within the hang guard (cleanup: {cleaned:?})");
         }
         std::thread::sleep(Duration::from_millis(20));
     };
     if !status.success() {
-        cleanup_private(dir, &target);
+        let cleaned = cleanup_private(dir, &target);
+        assert!(status.success(), "Tracker's desktop Quit test on a private desktop exited with {status} (cleanup: {cleaned:?})");
     }
     assert!(status.success(), "Tracker's desktop Quit test on a private desktop exited with {status}");
 }

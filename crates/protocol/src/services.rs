@@ -63,6 +63,12 @@ pub enum Ask {
     Watch,
     /// End it and start it again (a stopped one: start it).
     Restart { program: String },
+    /// Start it again if it isn't stopped as the person asked (Mail
+    /// opening after Quit: one that ended NotWanted or is still on its
+    /// way out is restarted; one Stopped in Preferences is left alone).
+    /// Checked atomically with Stop and Start in the session; an older
+    /// session doesn't know it and answers an error.
+    RestartIfWanted { program: String },
     /// End it, and don't start it again until asked.
     Stop { program: String },
     /// Start it (one stopped, not wanted or given up on).

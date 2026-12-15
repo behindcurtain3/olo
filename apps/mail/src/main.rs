@@ -2374,9 +2374,20 @@ impl Mail {
                 self.leaving = false;
                 self.quitting = false;
                 self.closing = false;
+                olo_kit::proxy().send(FlushLaunches);
+                self.after_quit_flushed(cx);
                 self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
             }
         }
+    }
+
+    /// A deferred launch was handed back to Mail's main handler; clear any
+    /// closing notice it replaces and redraw.
+    fn after_quit_flushed(&mut self, cx: &mut Cx<Self>) {
+        if self.notice.as_ref().is_some_and(|(said, _)| *said == olo_kit::words::tr("Mail closes its window once the message being sent has gone.")) {
+            self.notice = None;
+        }
+        cx.invalidate();
     }
 
     /// The window closes and Mail runs on without it: what the next one
@@ -3219,6 +3230,8 @@ impl View for Mail {
                 if !demo() {
                     resident::cancel_quit(&olo_mail::store::root());
                 }
+                olo_kit::proxy().send(FlushLaunches);
+                self.after_quit_flushed(cx);
             }
             Msg::Stay => {
                 self.closing = false;
@@ -3318,6 +3331,7 @@ impl View for Mail {
                     if !demo() {
                         resident::cancel_quit(&olo_mail::store::root());
                     }
+                    olo_kit::proxy().send(FlushLaunches);
                     self.say(olo_kit::words::tr("Mail didn’t quit: a reply wasn’t sent (its card says why)."), cx);
                 } else if failed && self.closing {
                     self.closing = false;
@@ -3327,7 +3341,23 @@ impl View for Mail {
                 self.load(cx);
             }
             Msg::Released => self.released(cx),
-            Msg::QuitResult(Ok(())) => end_mail(),
+            Msg::QuitResult(Ok(())) => {
+                if has_deferred_launches() {
+                    // (A launch was accepted while Quit was pending: Mail
+                    // stays as the surviving copy, reconciles the service
+                    // it just stopped, and opens that launch.)
+                    self.quitting = false;
+                    self.leaving = false;
+                    self.closing = false;
+                    if !demo() {
+                        resident::reopen_after_quit(&olo_mail::store::root());
+                    }
+                    olo_kit::proxy().send(FlushLaunches);
+                    self.after_quit_flushed(cx);
+                } else {
+                    end_mail();
+                }
+            }
             Msg::QuitResult(Err(e)) => {
                 self.quitting = false;
                 self.leaving = false;
@@ -3335,6 +3365,8 @@ impl View for Mail {
                 if !demo() {
                     resident::finish_quit_failure(&olo_mail::store::root());
                 }
+                olo_kit::proxy().send(FlushLaunches);
+                self.after_quit_flushed(cx);
                 self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
             }
             Msg::Asked(choice) => {
@@ -3733,13 +3765,8 @@ fn main() -> std::process::ExitCode {
         // (On the app's looper alone, as both of these are.)
         let window = Rc::new(std::cell::RefCell::new(open_startup_window(windowless)));
         let open = window.clone();
-        olo_kit::take_launches_while(accept_launches);
         instance::listen(APP_ID, olo_kit::proxy());
-        olo_kit::message_handler(app, move |message, _| {
-            if let Ok(launch) = message.downcast::<Launch>() {
-                let _ = handle_launch(&open, &launch.args);
-            }
-        });
+        olo_kit::message_handler(app, move |message, _| handle_app_message(message, &open));
         // Deskbar's Quit: the window's own Quit (composers asked first),
         // or with no window, Mail ends and the mail stops coming.
         olo_kit::on_quit_requested(app, move |_| match window.borrow().as_ref().filter(|w| w.is_open()) {
@@ -3792,22 +3819,39 @@ pub(crate) fn upgrade_busy() -> bool {
     composer::SENDING.load(std::sync::atomic::Ordering::SeqCst) > 0 || composer::SAVING.load(std::sync::atomic::Ordering::SeqCst) > 0 || resident::quit_pending()
 }
 
-/// Whether a forwarded launch is taken right now: not while a Quit is
-/// pending (`quit_pending`, lock-free). The kit is given this predicate
-/// too, so while Mail is quitting a launch is not acknowledged at all:
-/// the launcher opens a copy of its own instead of Mail dropping it.
-pub(crate) fn accept_launches() -> bool {
-    !resident::quit_pending()
+/// Launches accepted while a Quit was pending: delivered when the Quit is
+/// cancelled or fails, or when a successful Quit is cancelled by the launch
+/// itself so the surviving copy stays and reconciles the service. Only ever
+/// held for the app's looper (short memory lock).
+static DEFERRED_LAUNCHES: olo_sync::Mutex<Vec<Vec<String>>> = olo_sync::Mutex::new(Vec::new());
+
+/// Asks Mail's main handler (on the app's looper) to deliver deferred
+/// launches now that the pending Quit has settled.
+pub(crate) struct FlushLaunches;
+
+/// The windowless Quit worker's result, handled on the app's looper.
+pub(crate) struct WindowlessQuitResult(pub(crate) Result<(), String>);
+
+/// Whether a forwarded launch is waiting for a pending Quit to settle.
+pub(crate) fn has_deferred_launches() -> bool {
+    !DEFERRED_LAUNCHES.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
 }
 
 /// A launch forwarded to Mail (Deskbar's row, Mail chosen again, an
-/// agent): ignored while a Quit is pending; else a window with none open
-/// opens one where the last was left, or an open one is raised and told
-/// it stays. Returns whether it was taken.
+/// agent): while a Quit is pending it is accepted and deferred (never
+/// dropped, and never refused so the launcher starts a second copy); else
+/// a window with none open opens one where the last was left, or an open
+/// one is raised and told it stays. Returns whether it was taken.
 pub(crate) fn handle_launch(window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>, args: &[String]) -> bool {
-    if !accept_launches() {
-        return false;
+    if resident::quit_pending() {
+        DEFERRED_LAUNCHES.lock().unwrap_or_else(|e| e.into_inner()).push(args.to_vec());
+        return true;
     }
+    deliver_launch(window, args);
+    true
+}
+
+fn deliver_launch(window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>, args: &[String]) {
     let mut window = window.borrow_mut();
     let main = match window.as_ref().filter(|w| w.is_open()) {
         Some(w) => {
@@ -3821,7 +3865,61 @@ pub(crate) fn handle_launch(window: &Rc<std::cell::RefCell<Option<WindowHandle<M
     if let Some(key) = to_show(args) {
         main.messenger().send(Msg::Reveal(key));
     }
-    true
+}
+
+/// Delivers the launches deferred by a pending Quit (after cancellation,
+/// failure, or a Quit superseded by the launch itself).
+pub(crate) fn flush_deferred_launches(window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
+    let queued = std::mem::take(&mut *DEFERRED_LAUNCHES.lock().unwrap_or_else(|e| e.into_inner()));
+    for args in queued {
+        deliver_launch(window, &args);
+    }
+}
+
+/// The app's messages on its looper: forwarded launches, deferred-launch
+/// flushes from windows, and the result of a windowless Quit worker.
+pub(crate) fn handle_app_message(message: Box<dyn std::any::Any + Send>, window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
+    if message.is::<FlushLaunches>() {
+        flush_deferred_launches(window);
+        return;
+    }
+    let message = match message.downcast::<WindowlessQuitResult>() {
+        Ok(result) => {
+            on_windowless_quit_result(result.0, window);
+            return;
+        }
+        Err(message) => message,
+    };
+    if let Ok(launch) = message.downcast::<Launch>() {
+        // (Accepted here, deferred if a Quit is pending: the launcher is
+        // told ok either way, and a successful Quit is cancelled by the
+        // deferred launch so the surviving copy stays and serves it.)
+        let _ = launch.take();
+        let _ = handle_launch(window, &launch.args);
+    }
+}
+
+/// A windowless Quit settled on the app's looper: if a launch arrived
+/// while it was pending, Mail stays, reconciles the service and delivers
+/// it; otherwise Ok ends Mail and an error says so in an alert.
+pub(crate) fn on_windowless_quit_result(result: Result<(), String>, window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
+    match result {
+        Ok(()) => {
+            if has_deferred_launches() {
+                if !demo() {
+                    resident::reopen_after_quit(&olo_mail::store::root());
+                }
+                flush_deferred_launches(window);
+            } else {
+                end_mail();
+            }
+        }
+        Err(e) => {
+            flush_deferred_launches(window);
+            let message = olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e);
+            let _ = olo_kit::widgets::open_app_alert("Mail", "warning", &message, &["OK"], |_| {});
+        }
+    }
 }
 
 /// Mail quits with no window open (Deskbar's Quit): the mail stops
@@ -3835,24 +3933,16 @@ fn leave_without_window() {
         end_mail();
         return;
     }
-    let alert = |e: &str| {
-        let message = olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e);
-        let _ = olo_kit::widgets::open_app_alert("Mail", "warning", &message, &["OK"], |_| {});
-    };
     resident::request_quit();
     let root = olo_mail::store::root();
-    match resident::start_quit(&root, |result| match result {
-        Ok(()) => end_mail(),
-        Err(e) => {
-            let message = olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e);
-            let _ = olo_kit::widgets::open_app_alert("Mail", "warning", &message, &["OK"], |_| {});
-        }
-    }) {
+    let started = resident::start_quit(&root, |result| {
+        olo_kit::proxy().send(WindowlessQuitResult(result));
+    });
+    match started {
         Ok(true) | Ok(false) => {}
-        Err(e) => alert(&e.to_string()),
+        Err(e) => olo_kit::proxy().send(WindowlessQuitResult(Err(e.to_string()))),
     }
 }
-
 #[cfg(test)]
 #[path = "../../../tools/dev/test_dir.rs"]
 mod test_dir;

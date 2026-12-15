@@ -75,6 +75,11 @@ enum Ev {
     Invalidated,
 }
 
+#[cfg(test)]
+static STARTED_TX: olo_sync::Mutex<Option<mpsc::Sender<()>>> = olo_sync::Mutex::new(None);
+#[cfg(test)]
+static INVALIDATED_FOR_TESTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// The accounts' files (`accounts`) and the store's snoozes watched, each
 /// change told on `tx`: an account come or gone, or `snoozed.json`
 /// written (a snooze the window made, or one let go of: the next wake
@@ -197,6 +202,10 @@ fn run_at_with(store: Store, between_check_and_watch: impl FnOnce(), mut arm_wat
             return std::process::ExitCode::FAILURE;
         }
     }
+    #[cfg(test)]
+    if let Some(tx) = STARTED_TX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        let _ = tx.send(());
+    }
     let mut lives: HashMap<String, Live> = HashMap::new();
     let mut workers: HashMap<String, Worker> = HashMap::new();
     // (What each was started for: an account changed to another server
@@ -285,6 +294,8 @@ fn run_at_with(store: Store, between_check_and_watch: impl FnOnce(), mut arm_wat
                 }
             },
             Some(Ev::Invalidated) => {
+                #[cfg(test)]
+                INVALIDATED_FOR_TESTS.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
                 let quit = crate::resident::quit_path(store.root());
                 if !watch.covers(&quit) {
                     drop(watch);
@@ -613,9 +624,9 @@ mod tests {
     }
 
     /// The service starts cleanly with no quit marker yet; then the store
-    /// directory is replaced by an unreadable-but-writable one. The parent
-    /// invalidation makes the service recheck watch coverage, and it stops
-    /// instead of running on unable to hear a later Quit.
+    /// directory is replaced by an already unreadable-but-writable one.
+    /// The parent invalidation makes the service recheck watch coverage,
+    /// and it stops instead of running on unable to hear a later Quit.
     #[test]
     fn a_replaced_store_that_loses_watch_coverage_stops_the_service() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -624,30 +635,28 @@ mod tests {
         std::fs::create_dir_all(store.root()).unwrap();
         let root = store.root().to_path_buf();
         let old = dir.path().join("store-old");
-        let (armed_tx, armed_rx) = mpsc::channel();
+        let replacement = dir.path().join("store-new");
+        let (started_tx, started_rx) = mpsc::channel();
+        *STARTED_TX.lock().unwrap_or_else(|e| e.into_inner()) = Some(started_tx);
+        INVALIDATED_FOR_TESTS.store(0, std::sync::atomic::Ordering::Release);
         let (result_tx, result_rx) = mpsc::channel();
         let ended = std::thread::spawn(move || {
-            let code = run_at_with(
-                store,
-                || {},
-                move |store, tx| {
-                    let watch = watch_changes(store, Vec::new(), tx);
-                    if watch.as_ref().is_some_and(|w| w.covers(&crate::resident::quit_path(store.root()))) {
-                        let _ = armed_tx.send(());
-                    }
-                    watch
-                },
-            );
+            let code = run_at_with(store, || {}, |store, tx| watch_changes(store, Vec::new(), tx));
             let _ = result_tx.send(code);
         });
-        armed_rx.recv_timeout(HANG_GUARD).expect("the service didn't arm its watch on a clean store");
+        started_rx.recv_timeout(HANG_GUARD).expect("the service didn't pass its initial watch coverage check");
+        // (Made with its final permissions before it is moved into place,
+        // so a watch descriptor on the old inode can't keep it alive.)
+        std::fs::create_dir(&replacement).unwrap();
+        std::fs::set_permissions(&replacement, std::fs::Permissions::from_mode(0o311)).unwrap();
         std::fs::rename(&root, &old).unwrap();
-        std::fs::create_dir(&root).unwrap();
-        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o311)).unwrap();
+        std::fs::rename(&replacement, &root).unwrap();
         let code = result_rx.recv_timeout(HANG_GUARD).expect("the service kept running after its store's watch coverage was lost");
         ended.join().unwrap();
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o700)).unwrap();
+        *STARTED_TX.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        assert!(INVALIDATED_FOR_TESTS.load(std::sync::atomic::Ordering::Acquire) > 0, "the invalidation branch never ran");
         assert_eq!(code, std::process::ExitCode::FAILURE, "the service ran on after its quit marker's folder couldn't be watched");
     }
 

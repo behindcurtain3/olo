@@ -33067,11 +33067,16 @@ every layout, light and dark.
   starts (`request_quit`); `quit_pending()` reads it without a lock so
   the looper never waits for disk. While a Quit is pending, Close,
   Compose and reply/forward/draft opening, proposal approval and
-  upgrades wait (`upgrade_waits_while` includes it); a forwarded launch
-  is not taken or acknowledged (`olo_kit::take_launches_while`), so the
-  launcher opens a copy of its own rather than Mail dropping accepted
-  work. Cancelling a composer's save prompt or a failed send clears the
-  pending state (`cancel_quit`), and the window stays. Every open, Quit and
+  upgrades wait (`upgrade_waits_while` includes it). A forwarded launch
+  arriving while a Quit is pending is accepted and deferred: its args
+  wait in one app-scoped queue, never dropped and never refused (which
+  would start a second Mail while the first still owns the instance
+  listener). Cancelling a composer's save prompt, a failed send, or a
+  failed Quit delivers the deferred launches; if the Quit succeeds while
+  launches are deferred, the launch cancels the exit: the surviving copy
+  keeps its instance listener, starts an Open reconciliation (removing
+  the marker and asking Session Restart), and delivers the launch. A
+  second launch after that is still taken by the same copying process. Every open, Quit and
   service-restart decision has a serial number in `resident`
   (`DECISIONS`, a short lock holding only memory, never filesystem or
   session I/O): a held or late open/restart worker from an older decision
@@ -33090,10 +33095,17 @@ every layout, light and dark.
   Open is still current. Both Quit failure exits (the worker's result and
   its spawn failure) also start an Open reconciliation, so an old marker
   cannot stay behind on an open Mail. A failed Quit worker result does the
-  same. Restart asks check the session's service list first: a service
-  Stopped in Preferences ▸ Services is not started again, and the intent
-  is cleared. Session socket connect, write and read all carry a 10 s
-  timeout, so a stalled socket cannot hold `ASK_IO`.
+  same. Ask::RestartIfWanted is checked atomically in the session where
+  Held::Stopped is visible (including while a stopped service is still
+  being reaped): a Stopped service is left alone and the intent cleared,
+  while NotWanted and Running are restarted; explicit manual Restart
+  stays unconditional. An older session refuses the new ask; Mail falls
+  back conservatively to List and only sends explicit Restart for a
+  service that ended NotWanted. A delayed reply is rechecked against
+  Mail's current Open generation before it changes the intent or marker.
+  The whole Session socket exchange (connect, write and read) shares one
+  monotonic 10 s deadline and a 256 KiB reply cap, so a stalled or chatty
+  socket cannot hold `ASK_IO`.
   `resident::was_quit` reports a missing marker as not
   quit, and a marker that is there but isn't a regular file, or can't
   be looked at, as an error rather than absent. `mail_off` makes the
