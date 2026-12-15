@@ -102,7 +102,7 @@ fn run_bounded(cmd: &mut Command) -> Output {
     const MOST_BYTES: usize = 1024 * 1024;
     fn drain(file: &mut impl std::io::Read, bytes: &mut Vec<u8>, deadline: std::time::Instant) -> bool {
         let mut buf = [0u8; 4096];
-        for _ in 0..64 {
+        for _ in 0..256 {
             if std::time::Instant::now() >= deadline {
                 return true;
             }
@@ -181,7 +181,9 @@ fn run_bounded(cmd: &mut Command) -> Output {
         let _ = child.kill();
     }
     let status = child.wait().expect("reaping the test child");
-    let end = std::time::Instant::now();
+    // (A fresh bounded deadline for what the child wrote just before it
+    // exited: the wait's deadline may already have passed.)
+    let end = std::time::Instant::now() + Duration::from_millis(500);
     if out_open {
         let _ = drain(&mut out, &mut out_bytes, end);
     }
@@ -540,4 +542,29 @@ fn a_launch_is_not_taken_while_the_launch_gate_refuses() {
     olo_kit::quit();
     wait_channel(&ended, "the gated app never ended");
     app.join().unwrap();
+}
+
+/// A child that writes its final stdout and stderr lines and exits at once
+/// has its output captured by run_bounded (a drain after the wait uses a
+/// fresh deadline, not the expired one of the wait).
+#[test]
+fn run_bounded_captures_output_written_right_before_exit() {
+    const CASE: &str = "OLO_ROSTER_OUTPUT_CASE";
+    if std::env::var_os(CASE).is_none() {
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "run_bounded_captures_output_written_right_before_exit", "--nocapture"]).env(CASE, "1");
+        let out = run_bounded(&mut cmd);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(String::from_utf8_lossy(&out.stdout).contains("final stdout line"), "stdout lost: {:?}", String::from_utf8_lossy(&out.stdout));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("final stderr line"), "stderr lost: {:?}", String::from_utf8_lossy(&out.stderr));
+        return;
+    }
+    use std::io::Write as _;
+    let mut out = std::io::stdout();
+    let _ = writeln!(out, "final stdout line");
+    let _ = out.flush();
+    let mut err = std::io::stderr();
+    let _ = writeln!(err, "final stderr line");
+    let _ = err.flush();
+    std::process::exit(0);
 }

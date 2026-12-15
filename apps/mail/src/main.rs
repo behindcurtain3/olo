@@ -3716,7 +3716,7 @@ fn main() -> std::process::ExitCode {
     // (What an upgrade carried, for the first main window; with none
     // open then, none opens now.)
     let restored = olo_kit::restored_state();
-    let windowless = restored.as_deref().and_then(|s| serde_json::from_str::<Carried>(s).ok()).is_some_and(|c| c.windowless);
+    let windowless = startup_windowless(restored.as_deref());
     if let Some(state) = restored {
         resident::keep(state);
     }
@@ -3731,7 +3731,7 @@ fn main() -> std::process::ExitCode {
         // Closing the window leaves Mail running, listed in Deskbar.
         olo_kit::stay_resident();
         // (On the app's looper alone, as both of these are.)
-        let window = Rc::new(std::cell::RefCell::new((!windowless).then(open_main)));
+        let window = Rc::new(std::cell::RefCell::new(open_startup_window(windowless)));
         let open = window.clone();
         olo_kit::take_launches_while(accept_launches);
         instance::listen(APP_ID, olo_kit::proxy());
@@ -3748,6 +3748,17 @@ fn main() -> std::process::ExitCode {
         });
     });
     std::process::ExitCode::SUCCESS
+}
+
+/// Whether an upgrade's carried state says no main window was open:
+/// startup opens none in the new process either.
+pub(crate) fn startup_windowless(restored: Option<&str>) -> bool {
+    restored.and_then(|s| serde_json::from_str::<Carried>(s).ok()).is_some_and(|c| c.windowless)
+}
+
+/// The main window startup opens, if any (`None` for a windowless start).
+pub(crate) fn open_startup_window(windowless: bool) -> Option<WindowHandle<Mail>> {
+    (!windowless).then(open_main)
 }
 
 /// The main window.

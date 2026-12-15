@@ -27,7 +27,7 @@ pub(crate) fn run_bounded(cmd: &mut Command) -> Output {
     const MOST_BYTES: usize = 1024 * 1024;
     fn drain(file: &mut impl std::io::Read, bytes: &mut Vec<u8>, deadline: std::time::Instant) -> bool {
         let mut buf = [0u8; 4096];
-        for _ in 0..64 {
+        for _ in 0..256 {
             if std::time::Instant::now() >= deadline {
                 return true;
             }
@@ -106,7 +106,9 @@ pub(crate) fn run_bounded(cmd: &mut Command) -> Output {
         let _ = child.kill();
     }
     let status = child.wait().expect("reaping the test child");
-    let end = std::time::Instant::now();
+    // (A fresh bounded deadline for what the child wrote just before it
+    // exited: the wait's deadline may already have passed.)
+    let end = std::time::Instant::now() + Duration::from_millis(500);
     if out_open {
         let _ = drain(&mut out, &mut out_bytes, end);
     }
@@ -869,6 +871,21 @@ fn a_restart_owed_across_process_replacement_is_recovered_by_the_new_process() {
                 }
             }
             "resume" => {
+                let mode = std::env::var("OLO_REPLACE_MODE").expect("the replacement mode was given");
+                // (The real startup decision from carried state: the
+                // windowless case is restored Carried{windowless:true},
+                // and opens no window; the normal case opens one.)
+                let restored = if mode == "windowless" { r#"{"windowless":true}"# } else { r#"{"windowless":false}"# };
+                let windowless = crate::startup_windowless(Some(restored));
+                let _lint = olo_kit::lint::Lint::new();
+                let window = crate::open_startup_window(windowless);
+                if mode == "windowless" {
+                    assert!(windowless, "restored Carried windowless wasn't read as windowless");
+                    assert!(window.is_none(), "a windowless replacement opened a main window");
+                } else {
+                    assert!(!windowless, "the normal replacement was taken as windowless");
+                    assert!(window.is_some(), "the normal replacement opened no main window");
+                }
                 let (done_tx, done_rx) = std::sync::mpsc::channel();
                 crate::resident::set_open_worker_done_hook(move || {
                     let _ = done_tx.send(());
@@ -877,6 +894,9 @@ fn a_restart_owed_across_process_replacement_is_recovered_by_the_new_process() {
                 done_rx.recv_timeout(HANG_GUARD).expect("the replacement process's open worker never finished");
                 assert!(!crate::resident::was_quit(&store).unwrap(), "a marker remained after the replacement reconciled");
                 assert!(!crate::resident::restart_marked(&store).unwrap(), "the restart intent remained after the replacement asked Session");
+                if let Some(window) = window {
+                    window.close();
+                }
             }
             other => panic!("unknown replacement case {other}"),
         }
@@ -930,4 +950,28 @@ fn a_restart_owed_across_process_replacement_is_recovered_by_the_new_process() {
         stop.store(true, std::sync::atomic::Ordering::Release);
         server.join().unwrap();
     }
+}
+
+/// Both run_bounded copies capture the last lines a child writes before it
+/// exits at once (the post-wait drain gets its own fresh deadline).
+#[test]
+fn run_bounded_captures_output_written_right_before_exit() {
+    const CASE: &str = "OLO_MAIL_OUTPUT_CASE";
+    if std::env::var_os(CASE).is_none() {
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::run_bounded_captures_output_written_right_before_exit", "--nocapture"]).env(CASE, "1");
+        let out = run_bounded(&mut cmd);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(String::from_utf8_lossy(&out.stdout).contains("final stdout line"), "stdout lost: {:?}", String::from_utf8_lossy(&out.stdout));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("final stderr line"), "stderr lost: {:?}", String::from_utf8_lossy(&out.stderr));
+        return;
+    }
+    use std::io::Write as _;
+    let mut out = std::io::stdout();
+    let _ = writeln!(out, "final stdout line");
+    let _ = out.flush();
+    let mut err = std::io::stderr();
+    let _ = writeln!(err, "final stderr line");
+    let _ = err.flush();
+    std::process::exit(0);
 }
