@@ -10249,3 +10249,62 @@ Armada finished the account handoff.
 5 hours
 {} is waiting for quota.
 {} resumed in a fresh session with the saved transcript.
+Active Only
+Add a host to see its projects in Helm.
+Age
+Agent stopped
+All Hosts
+All projects
+Approval
+Build slots: {} of {} in use
+Checking hosts…
+Choose a conversation
+Choose a response
+Content filter
+Cut off
+Decision
+Draining
+Exited with code {}
+File sent
+Filter projects or agents…
+Helm
+Host unreachable
+Job failed
+Job input
+Last connected {}
+Latest activity / Status Board
+Lead status and focus
+Most urgent first
+Needs You
+Needs You ({})
+Needs You Only
+Needs you
+No lead
+No matching projects
+No matching requests
+Nothing needs you
+Open Activity
+Open Agent
+Open Job
+Open Pin
+Open Status
+Open a row to go to its lead
+Pin review
+Project / Host
+Project / Lead
+Projects ({})
+Quota reached
+Reason
+Renamed
+Request
+Resets at {}
+Review…
+Sign in again to continue.
+Sign-in expired
+Starting
+Update on hold
+Update required
+Update this host to see its projects in Helm.
+Update: {}
+{} may be waiting for input
+{} working · {} idle · {} blocked · {} stopped · {} jobs running

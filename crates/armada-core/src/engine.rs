@@ -45,6 +45,11 @@ pub(crate) mod access;
 mod auto_answer;
 #[path = "activity.rs"]
 pub mod activity;
+#[path = "helm.rs"]
+mod helm;
+#[cfg(test)]
+#[path = "helm_tests.rs"]
+mod helm_tests;
 #[path = "codex_choice.rs"]
 mod codex_choice;
 #[path = "codex_effort.rs"]
@@ -118,10 +123,27 @@ use crate::vault_store::{FieldUse, VaultAccess};
 
 pub(crate) const PUSH_QUEUE_CAP: usize = 512;
 
+pub(crate) enum PushSink {
+    Stream(mpsc::SyncSender<ServerPush>),
+    Helm(helm::Watch),
+}
+
+impl PushSink {
+    fn deliver(&self, push: &ServerPush) -> bool {
+        match self {
+            Self::Stream(tx) => tx.try_send(push.clone()).is_ok(),
+            Self::Helm(watch) => {
+                watch.pushed(push);
+                true
+            }
+        }
+    }
+}
+
 /// One push subscriber in [`PushSubs`].
 pub(crate) struct PushSub {
     pub(crate) id: u64,
-    pub(crate) tx: mpsc::SyncSender<ServerPush>,
+    pub(crate) tx: PushSink,
     /// Presence channel id when this subscriber belongs to a presence channel (None for raw
     /// `SUBSCRIBE_PUSH`).
     pub(crate) present: Option<u64>,
@@ -151,7 +173,7 @@ pub(crate) fn send_push_subs(subs: &PushSubs, push: &ServerPush, include: impl F
             if !include(sub) {
                 return true;
             }
-            if sub.tx.try_send(push.clone()).is_ok() {
+            if sub.tx.deliver(push) {
                 true
             } else {
                 if let Some(conn) = sub.present {
@@ -365,6 +387,7 @@ pub struct ArmadaEngine {
     monitor_at_rest: std::sync::atomic::AtomicBool,
     monitor_thread: std::sync::OnceLock<std::thread::Thread>,
     push_subs: PushSubs,
+    helm_epoch: String,
     ports: ports::Ports,
     /// Who is here: each person's apps' presence channels (`presence`).
     people: presence::People,
@@ -1329,6 +1352,7 @@ impl ArmadaEngine {
             monitor_at_rest: std::sync::atomic::AtomicBool::new(false),
             monitor_thread: std::sync::OnceLock::new(),
             push_subs,
+            helm_epoch: new_id(),
             ports: ports::Ports::default(),
             people,
             last_provider_start: Mutex::new(HashMap::new()),
@@ -1922,7 +1946,7 @@ impl ArmadaEngine {
     fn push_stream(&self) -> (u64, mpsc::Receiver<ServerPush>) {
         let (tx, rx) = mpsc::sync_channel(PUSH_QUEUE_CAP);
         let id = push_sub_id();
-        self.push_subs.lock().unwrap_or_else(|e| e.into_inner()).push(PushSub { id, tx, present: None, scoped_pty: false, on_full: None });
+        self.push_subs.lock().unwrap_or_else(|e| e.into_inner()).push(PushSub { id, tx: PushSink::Stream(tx), present: None, scoped_pty: false, on_full: None });
         (id, rx)
     }
 
@@ -3929,7 +3953,16 @@ impl ArmadaEngine {
             match request {
                 req @ (Request::AgentHarnessPreview { .. } | Request::AgentHarnessChange { .. }) => self.harness_request(&env.caller, req),
                 req @ (Request::DeliveryList { .. } | Request::DeliveryRemove { .. } | Request::PastedList { .. } | Request::PastedRemove { .. }) => files::request(self, &env.caller, req),
-                req @ (Request::ActivityList { .. } | Request::ActivityMark { .. } | Request::ActivityDetail { .. }) => activity::request(self, &who, &env.caller, req),
+                req @ Request::ActivityMark { .. } => {
+                    let Request::ActivityMark { ref tree_id, .. } = req else { unreachable!() };
+                    let tree = tree_id.clone();
+                    let result = activity::request(self, &who, &env.caller, req);
+                    if result.is_ok() {
+                        self.helm_changed(Some(&tree));
+                    }
+                    result
+                }
+                req @ (Request::ActivityList { .. } | Request::ActivityDetail { .. }) => activity::request(self, &who, &env.caller, req),
                 request => self.dispatch(&env.caller, request),
             }
         })();
@@ -5015,6 +5048,7 @@ impl ArmadaEngine {
                 self.require_lead_or_operator(None, caller, "daemon_hold")?;
                 self.db.set_meta("upgrade_hold_until", until_epoch_ms.map(|v| v.to_string()).as_deref()).map_err(dbe)?;
                 self.db.set_meta("upgrade_hold_reason", reason.as_deref()).map_err(dbe)?;
+                self.helm_changed(None);
                 let _ = self.db.record_audit(caller.user.as_ref(), "daemon_hold", "daemon", serde_json::json!({ "until": until_epoch_ms, "reason": reason }));
                 Ok(ResponseData::DaemonStatus(self.daemon_status()))
             }
@@ -8904,6 +8938,7 @@ impl ArmadaEngine {
             monitor_heartbeat_ms: self.monitor_heartbeat_ms.load(Ordering::Relaxed),
             monitor_at_rest: self.monitor_at_rest.load(Ordering::Relaxed),
             ordered_views: true,
+            helm: olo_armada_proto::helm::VERSION,
             change_harness: true,
             files: true,
             projects: true,

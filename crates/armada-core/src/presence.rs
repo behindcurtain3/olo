@@ -314,7 +314,7 @@ impl People {
                 if let Some(old_sub) = replaced_sub {
                     subs.retain(|s| s.id != old_sub);
                 }
-                subs.push(crate::engine::PushSub { id: sub_id, tx: tx.clone(), present: Some(conn), scoped_pty, on_full: socket.clone() });
+                subs.push(crate::engine::PushSub { id: sub_id, tx: super::PushSink::Stream(tx.clone()), present: Some(conn), scoped_pty, on_full: socket.clone() });
             }
             let now = now_ms();
             reg.conns.insert(conn, Conn { user, since_ms: now, via, place: Place::default(), typing_since_ms: None, changed_ms: now, tx, sub_id, socket, draws_pins, scoped_pty, quick: None });
@@ -424,7 +424,8 @@ fn push_now(shared: &Shared, reg: &mut Registry) -> (Vec<Conn>, Vec<Arc<UnixStre
     {
         let mut subs = shared.subs.lock().unwrap_or_else(|e| e.into_inner());
         subs.retain(|sub| {
-            if sub.tx.try_send(ServerPush::PresenceUpdated(list.clone())).is_ok() {
+            let super::PushSink::Stream(tx) = &sub.tx else { return true };
+            if tx.try_send(ServerPush::PresenceUpdated(list.clone())).is_ok() {
                 true
             } else {
                 if let Some(conn) = sub.present {

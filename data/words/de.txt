@@ -31034,3 +31034,180 @@ other: {n} Übergaben fehlen
 
 {} resumed in a fresh session with the saved transcript.
 {} arbeitet in einer neuen Sitzung mit dem gespeicherten Protokoll weiter.
+
+Active Only
+Nur aktive
+
+Add a host to see its projects in Helm.
+Füge einen Host hinzu, um hier seine Projekte zu sehen.
+
+Age
+Alter
+
+Agent stopped
+Agent beendet
+
+All Hosts
+Alle Hosts
+
+All projects
+Alle Projekte
+
+Approval
+Freigabe
+
+Build slots: {} of {} in use
+Build-Plätze: {} von {} belegt
+
+Checking hosts…
+Hosts werden geprüft…
+
+Choose a conversation
+Gespräch wählen
+
+Choose a response
+Antwort wählen
+
+Content filter
+Inhaltsfilter
+
+Cut off
+Getrennt
+
+Decision
+Entscheidung
+
+Draining
+Beendet Aufgaben
+
+Exited with code {}
+Mit Code {} beendet
+
+File sent
+Datei gesendet
+
+Filter projects or agents…
+Projekte oder Agenten filtern…
+
+Helm
+Helm
+
+Host unreachable
+Host unerreichbar
+
+Job failed
+Auftrag fehlgeschlagen
+
+Job input
+Auftrag wartet
+
+Last connected {}
+Zuletzt verbunden {}
+
+Latest activity / Status Board
+Letzte Aktivität / Status-Board
+
+Lead status and focus
+Status und Aufgabe der Leitung
+
+Most urgent first
+Dringendes zuerst
+
+Needs You
+Anfragen
+
+Needs You ({})
+Anfragen ({})
+
+Needs You Only
+Nur mit Anfragen
+
+Needs you
+Anfrage
+
+No lead
+Keine Leitung
+
+No matching projects
+Keine passenden Projekte
+
+No matching requests
+Keine passenden Anfragen
+
+Nothing needs you
+Keine offenen Anfragen
+
+Open Activity
+Aktivität öffnen
+
+Open Agent
+Agent öffnen
+
+Open Job
+Auftrag öffnen
+
+Open Pin
+Pin öffnen
+
+Open Status
+Status öffnen
+
+Open a row to go to its lead
+Eine Zeile öffnet die Projektleitung
+
+Pin review
+Pin prüfen
+
+Project / Host
+Projekt / Host
+
+Project / Lead
+Projekt / Leitung
+
+Projects ({})
+Projekte ({})
+
+Quota reached
+Limit erreicht
+
+Reason
+Grund
+
+Renamed
+Umbenannt
+
+Request
+Anfrage
+
+Resets at {}
+Zurückgesetzt um {}
+
+Review…
+Prüfen…
+
+Sign in again to continue.
+Bitte erneut anmelden.
+
+Sign-in expired
+Anmeldung abgelaufen
+
+Starting
+Startet
+
+Update on hold
+Update wartet
+
+Update required
+Update erforderlich
+
+Update this host to see its projects in Helm.
+Aktualisiere diesen Host, um seine Projekte in Helm zu sehen.
+
+Update: {}
+Update: {}
+
+{} may be waiting for input
+{} wartet möglicherweise auf Eingaben
+
+{} working · {} idle · {} blocked · {} stopped · {} jobs running
+{} aktiv · {} bereit · {} blockiert · {} beendet · {} laufende Aufträge

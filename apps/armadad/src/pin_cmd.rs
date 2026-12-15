@@ -859,6 +859,7 @@ mod tests {
                     account_pool_revision: None,
                     account_holds: Vec::new(),
                     ordered_views: true,
+                    helm: 0,
                     change_harness: false,
                     files: true,
                     path_limits_unkept: Vec::new(),

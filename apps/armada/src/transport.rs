@@ -934,6 +934,16 @@ impl ArmadaConn {
         Ok((stream, reader))
     }
 
+    pub(super) fn open_helm(&self) -> Result<std::os::unix::net::UnixStream, String> {
+        use olo_armada_proto::helm::HEADER;
+        let header = serde_json::to_string(self.user()).map_err(|e| e.to_string())?;
+        match self {
+            Self::LocalUnix { sock_path, .. } => local_stream(sock_path, format!("{HEADER} {header}\n")),
+            Self::RemoteQuic { rt, conn, token, .. } => quic_stream(rt, conn, format!("AUTH {token} {HEADER}\n{header}\n")),
+            Self::RemoteSshStdio { rt, ssh, user, key_fp, older, .. } => bridge_stream(rt, ssh, "helm", user, key_fp.as_deref(), older, format!("{header}\n").as_bytes()),
+        }
+    }
+
     pub fn open_port(&self, ticket: String, id: String, revision: u64) -> Result<std::os::unix::net::UnixStream, String> {
         use olo_armada_proto::ports::{HEADER, Open, VERSION};
         let header = serde_json::to_string(&Open { version: VERSION, ticket, user: self.user().clone(), id, revision }).map_err(|e| e.to_string())?;

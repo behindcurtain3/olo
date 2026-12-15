@@ -30753,3 +30753,180 @@ other: 缺少 {n} 份交接说明
 
 {} resumed in a fresh session with the saved transcript.
 {} 已在新会话中使用保存的会话记录继续工作。
+
+Active Only
+仅活动项目
+
+Add a host to see its projects in Helm.
+添加主机后即可在 Helm 中查看它的项目。
+
+Age
+经过时间
+
+Agent stopped
+智能体已停止
+
+All Hosts
+所有主机
+
+All projects
+所有项目
+
+Approval
+批准
+
+Build slots: {} of {} in use
+构建槽位：已用 {} / {}
+
+Checking hosts…
+正在检查主机…
+
+Choose a conversation
+选择对话
+
+Choose a response
+选择回复
+
+Content filter
+内容过滤
+
+Cut off
+连接已断开
+
+Decision
+待决定
+
+Draining
+正在收尾
+
+Exited with code {}
+已退出，代码为 {}
+
+File sent
+文件已发送
+
+Filter projects or agents…
+筛选项目或智能体…
+
+Helm
+Helm
+
+Host unreachable
+无法连接主机
+
+Job failed
+作业失败
+
+Job input
+作业输入
+
+Last connected {}
+上次连接：{}
+
+Latest activity / Status Board
+最近活动 / 状态看板
+
+Lead status and focus
+负责人状态和任务
+
+Most urgent first
+紧急事项优先
+
+Needs You
+待处理
+
+Needs You ({})
+待处理（{}）
+
+Needs You Only
+仅待处理
+
+Needs you
+需要你处理
+
+No lead
+无负责人
+
+No matching projects
+没有匹配的项目
+
+No matching requests
+没有匹配的请求
+
+Nothing needs you
+没有待处理的请求
+
+Open Activity
+打开活动
+
+Open Agent
+打开智能体
+
+Open Job
+打开作业
+
+Open Pin
+查看置顶
+
+Open Status
+打开状态
+
+Open a row to go to its lead
+打开一行即可前往项目负责人
+
+Pin review
+检查置顶
+
+Project / Host
+项目 / 主机
+
+Project / Lead
+项目 / 负责人
+
+Projects ({})
+项目（{}）
+
+Quota reached
+已达到配额上限
+
+Reason
+原因
+
+Renamed
+已重命名
+
+Request
+请求
+
+Resets at {}
+{} 重置
+
+Review…
+检查…
+
+Sign in again to continue.
+请重新登录以继续。
+
+Sign-in expired
+登录已过期
+
+Starting
+正在启动
+
+Update on hold
+更新已暂缓
+
+Update required
+需要更新
+
+Update this host to see its projects in Helm.
+更新此主机后即可在 Helm 中查看它的项目。
+
+Update: {}
+更新：{}
+
+{} may be waiting for input
+{} 可能正在等待输入
+
+{} working · {} idle · {} blocked · {} stopped · {} jobs running
+工作中 {} · 空闲 {} · 受阻 {} · 已停止 {} · 运行中的作业 {}

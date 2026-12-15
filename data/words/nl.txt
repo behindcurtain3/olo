@@ -31034,3 +31034,180 @@ other: {n} overdrachten ontbreken
 
 {} resumed in a fresh session with the saved transcript.
 {} heeft het werk in een nieuwe sessie hervat met het opgeslagen transcript.
+
+Active Only
+Alleen actieve
+
+Add a host to see its projects in Helm.
+Voeg een host toe om de projecten ervan in Helm te zien.
+
+Age
+Ouderdom
+
+Agent stopped
+Agent gestopt
+
+All Hosts
+Alle hosts
+
+All projects
+Alle projecten
+
+Approval
+Goedkeuring
+
+Build slots: {} of {} in use
+Buildplekken: {}/{} bezet
+
+Checking hosts…
+Hosts controleren…
+
+Choose a conversation
+Kies een gesprek
+
+Choose a response
+Kies een antwoord
+
+Content filter
+Inhoudsfilter
+
+Cut off
+Verbinding verbroken
+
+Decision
+Beslissing
+
+Draining
+Rondt werk af
+
+Exited with code {}
+Afgesloten met code {}
+
+File sent
+Bestand verzonden
+
+Filter projects or agents…
+Projecten of agents filteren…
+
+Helm
+Helm
+
+Host unreachable
+Host onbereikbaar
+
+Job failed
+Job mislukt
+
+Job input
+Invoer voor job
+
+Last connected {}
+Laatst verbonden: {}
+
+Latest activity / Status Board
+Laatste activiteit / Statusbord
+
+Lead status and focus
+Status en taak van de leider
+
+Most urgent first
+Dringendste eerst
+
+Needs You
+Verzoeken
+
+Needs You ({})
+Verzoeken ({})
+
+Needs You Only
+Met verzoeken
+
+Needs you
+Vraagt aandacht
+
+No lead
+Geen leider
+
+No matching projects
+Geen passende projecten
+
+No matching requests
+Geen passende verzoeken
+
+Nothing needs you
+Geen openstaande verzoeken
+
+Open Activity
+Activiteit openen
+
+Open Agent
+Agent openen
+
+Open Job
+Job openen
+
+Open Pin
+Pin openen
+
+Open Status
+Status openen
+
+Open a row to go to its lead
+Open een rij om naar de projectleider te gaan
+
+Pin review
+Pin controleren
+
+Project / Host
+Project / Host
+
+Project / Lead
+Project / Leider
+
+Projects ({})
+Projecten ({})
+
+Quota reached
+Limiet bereikt
+
+Reason
+Reden
+
+Renamed
+Naam gewijzigd
+
+Request
+Verzoek
+
+Resets at {}
+Weer beschikbaar: {}
+
+Review…
+Controleren…
+
+Sign in again to continue.
+Meld u opnieuw aan.
+
+Sign-in expired
+Sessie verlopen
+
+Starting
+Start op
+
+Update on hold
+Update uitgesteld
+
+Update required
+Update vereist
+
+Update this host to see its projects in Helm.
+Werk deze host bij om de projecten ervan in Helm te zien.
+
+Update: {}
+Update: {}
+
+{} may be waiting for input
+{} wacht mogelijk op invoer
+
+{} working · {} idle · {} blocked · {} stopped · {} jobs running
+Bezig: {} · Inactief: {} · Geblokkeerd: {} · Gestopt: {} · Lopende jobs: {}

@@ -7,6 +7,7 @@
 pub mod about;
 pub mod account_login;
 pub mod activity;
+pub mod helm;
 pub mod bridge;
 pub mod brings;
 pub mod events;

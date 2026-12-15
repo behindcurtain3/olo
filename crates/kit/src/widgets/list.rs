@@ -325,7 +325,9 @@ impl ListModel {
         RefMut::map(self.0.borrow_mut(), |m| &mut m.state)
     }
 
-    fn scroll(&self) -> ScrollHandle {
+    /// The list’s scroll position. Use set_offset_once_laid_out to
+    /// restore a visit after replacing the rows.
+    pub fn scroll(&self) -> ScrollHandle {
         self.0.borrow().scroll.clone()
     }
 
@@ -1091,13 +1093,15 @@ impl<V: View> IntoElement for ColumnListView<V> {
             })
             .collect();
         model.0.borrow_mut().over = over.iter().map(|(b, _)| *b).collect();
-        // Sideways or not as the view's width changes: the view that
-        // holds the list says what it shows again.
+        // The last column stretches to the right edge. Place its controls
+        // again before paint if layout changed that edge, even when the
+        // list still fits without a horizontal bar.
+        let placed_at = (!over.is_empty()).then_some(view.width);
         let (near_scroll, near_columns, near_model) = (scroll.clone(), columns.clone(), model.clone());
         list = list.on_scroll(move |_, cx| {
             let view = near_scroll.bounds().size;
             let total: f32 = widths(&near_model.0.borrow(), &near_columns).iter().sum();
-            if (view.width > px(0.0) && total > f32::from(view.width) + 0.5) != sideways {
+            if placed_at.is_some_and(|width| width != view.width) || (view.width > px(0.0) && total > f32::from(view.width) + 0.5) != sideways {
                 cx.invalidate_owner();
             }
         });

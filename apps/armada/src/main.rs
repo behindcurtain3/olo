@@ -38,6 +38,7 @@ mod keys_channel;
 mod launch_lead_dialog;
 mod change_harness_dialog;
 mod message_row;
+mod helm;
 mod navigation;
 mod people;
 mod pin_draw;
@@ -334,6 +335,7 @@ struct ProjectStart {
 
 #[derive(Clone)]
 enum Msg {
+    Helm(helm::Message),
     Go(isize),
     ResumeVisit(u64, bool),
     VisitReady(u64, std::sync::Weak<ArmadaConn>, Result<Option<Box<navigation::Loaded>>, ()>),
@@ -730,6 +732,7 @@ struct ArmadaApp {
     /// permission): the keys channel is opened only while the entry is still that.
     connected_host: Option<crate::config::HostEntry>,
     navigation: navigation::Navigation,
+    helm: helm::Helm,
     connections: connections::Connections,
     /// Identifies the current visit, including a return to the same host.
     connect_generation: u64,
@@ -1159,6 +1162,7 @@ impl ArmadaApp {
             messenger: cx.messenger(),
             connected_host_id: None,
             connected_host: None,
+            helm: helm::Helm::new(cx),
             navigation: navigation::Navigation::new(saved.as_ref().filter(|_| settings_unread.is_none()).and_then(|s| s.navigation.clone())),
             connections: Default::default(),
             connect_generation: 0,
@@ -1447,6 +1451,7 @@ impl ArmadaApp {
             }
         }
 
+        app.restore_helm(cx);
         let valid = |id: &String| app.config.hosts.iter().any(|host| host.id == *id);
         let target_host = saved.and_then(|s| s.host_id).filter(valid).or_else(|| app.config.active_host_id.clone().filter(valid)).or_else(|| app.config.hosts.first().map(|h| h.id.clone()));
         if let Some(hid) = target_host {
@@ -1651,6 +1656,9 @@ impl ArmadaApp {
         if let Some(field) = shown.into_iter().find(|field| field.is_focused(cx)) {
             return Some(EditTarget::Field(field));
         }
+        if self.helm.active && self.helm.search.read(cx).is_focused(cx) {
+            return Some(EditTarget::Search(&self.helm.search));
+        }
         if self.sidebar_search_drawn && self.sidebar_search.read(cx).is_focused(cx) {
             return Some(EditTarget::Search(&self.sidebar_search));
         }
@@ -1665,7 +1673,7 @@ impl ArmadaApp {
 
     /// Whether any search field in the window (sidebar, Jobs, or Agent Screens) holds focus.
     pub(crate) fn any_search_focused(&self, cx: &Cx<Self>) -> bool {
-        self.sidebar_search.read(cx).is_focused(cx) || self.jobs_pane.search_focused(cx) || self.screens_pane.search_focused(cx)
+        (self.helm.active && self.helm.search.read(cx).is_focused(cx)) || self.sidebar_search.read(cx).is_focused(cx) || self.jobs_pane.search_focused(cx) || self.screens_pane.search_focused(cx)
     }
 
     /// Which tab's message bar is shown and eligible for Edit ▸ Earlier/Later Message right now.
@@ -3019,6 +3027,9 @@ impl ArmadaApp {
     // ---- Menu Bar ----------------------------------------------------------
 
     fn menus(&mut self, cx: &mut Cx<Self>) -> Vec<Menu> {
+        if self.helm.active {
+            return self.helm_menus();
+        }
         let cur = self.current_agent();
         let has_agent = cur.is_some();
         let is_ro_fork = cur.as_ref().is_some_and(|a| a.lineage.read_only_fork);
@@ -3235,7 +3246,7 @@ impl ArmadaApp {
         all.extend(files_menu);
         // (And, while Agent Screens lists the host's, its commands on the screens selected.)
         all.extend(screens_shown.then(|| self.screens_menu(Menu::new("Screen"))));
-        all.extend([tree_menu, agent_menu, view_menu, olo_kit::history::go_items(Menu::new("Go"), self.can_go(-1), self.can_go(1))]);
+        all.extend([tree_menu, agent_menu, view_menu, olo_kit::history::go_items(Menu::new("Go"), self.can_go(-1), self.can_go(1)).separator().item("Helm", "helm")]);
         all
     }
 
@@ -4584,7 +4595,7 @@ impl View for ArmadaApp {
     fn window_activated(&mut self, active: bool, cx: &mut Cx<Self>) {
         // (Activity or Agent Pins in front in the window the person comes to: what it
         // shows is seen.)
-        if active {
+        if active && !self.helm.active {
             self.activity_looked(cx);
             self.pins_looked(cx);
         }
@@ -4638,6 +4649,8 @@ impl View for ArmadaApp {
             return true;
         }
         match command {
+            "helm" => self.message(Msg::Helm(helm::Message::Switch(true)), cx),
+            "project" => self.message(Msg::Helm(helm::Message::Switch(false)), cx),
             "back" => self.message(Msg::Go(-1), cx),
             "forward" => self.message(Msg::Go(1), cx),
             "host.manage" | "host.edit" => self.message(Msg::OpenManageHosts, cx),
@@ -4709,6 +4722,7 @@ impl View for ArmadaApp {
             "terminal.copy" => self.terminal.update(cx, |t, cx| t.copy(cx)),
             "terminal.paste" => self.terminal.update(cx, |t, cx| t.paste(cx)),
             "terminal.select_all" => self.terminal.update(cx, |t, cx| t.select_all(cx)),
+            "edit.find" if self.helm.active => self.helm.search.update(cx, |s, cx| s.focus(cx)),
             "edit.find" => {
                 if self.is_disconnected() || self.connecting {
                     return true;
@@ -4873,6 +4887,9 @@ impl View for ArmadaApp {
 
     fn body(&mut self, cx: &mut Cx<Self>) -> Element {
         self.note_place(cx, false);
+        if self.helm.active {
+            return self.helm_body(cx);
+        }
         self.refresh_details();
         let win_w = f32::from(cx.viewport_size().width).max(MIN_WIDTH);
         let win_h = f32::from(cx.viewport_size().height).max(MIN_HEIGHT);
@@ -4934,12 +4951,13 @@ impl View for ArmadaApp {
         // the arrows' row for the list, especially under host warnings.
         let sidebar = !matches!(panes, Panes::Rest);
         let arrows_x = titles_end + m::SPACING;
-        let arrows_end = arrows_x + 2.0 * m::CONTROL_HEIGHT;
+        let arrows_w = 2.0 * m::CONTROL_HEIGHT + helm::switch_width();
+        let arrows_end = arrows_x + arrows_w;
         // Budget for the arrows, host, project and filter rows, both
         // one-line warnings and three agent rows between the two bars.
         let sidebar_min = 2.0 * m::SPACING + 4.0 * (m::CONTROL_HEIGHT + m::STACK) + 2.0 * (m::LABEL_ROW + m::STACK) + SIDEBAR_LIST_LEAST;
         let short_sidebar = win_h - olo_kit::menu::BAR_HEIGHT - 22.0 < sidebar_min + if folded { m::SECTION - m::SPACING } else { 0.0 };
-        let in_bar = self.settings_unread.is_none() && arrows_end <= win_w - m::WINDOW_INSET && if sidebar { short_sidebar } else { !folded };
+        let in_bar = self.settings_unread.is_none() && arrows_end <= win_w - m::WINDOW_INSET && (!sidebar || short_sidebar);
         self.navigation.in_sidebar = sidebar && !in_bar && self.settings_unread.is_none();
         let titles_end = if in_bar { arrows_end } else { titles_end };
         let notice = self.settings_notice(win_w, raw_h, titles_end, cx);
@@ -5018,16 +5036,19 @@ impl View for ArmadaApp {
                     None => SharedString::from(*name),
                 })
                 .collect();
-            let mut head = div().flex().flex_row().items_center().gap(px(m::TIGHT)).w_full().flex_shrink_0();
-            if !sidebar && self.settings_unread.is_none() {
+            let section = MenuField::new("armada-section", names, self.tab.index()).name("Section").on_change(cx.msg_with(|i: &usize| Msg::SelectTab(*i)));
+            // Keep Section on the left, clear of a dialog over the project.
+            let in_head = !sidebar && !in_bar && self.settings_unread.is_none();
+            let inset = m::WINDOW_INSET - m::SPACING;
+            let space = room - inset - section.natural_width() - if in_head { arrows_w + m::TIGHT } else { 0.0 };
+            let mut head = div().flex().flex_row().items_center().gap(px(m::TIGHT)).w_full().flex_shrink_0().child(section);
+            if in_head {
                 head = head.child(self.arrows(cx));
             }
-            let section = MenuField::new("armada-section", names, self.tab.index()).name("Section").on_change(cx.msg_with(|i: &usize| Msg::SelectTab(*i)));
-            // The folded Agent header keeps Actions at the window inset.
-            let inset = if self.tab == MainTab::Agent { m::WINDOW_INSET - m::SPACING } else { 0.0 };
-            let space = room - inset - section.natural_width() - 2.0 * (m::CONTROL_HEIGHT + m::TIGHT);
-            head = head.pr(px(inset)).child(section);
             if self.side_pane.alone() {
+                // Leave the same space for the arrow on every page. Only
+                // Agent moves the button in to line up with Actions below.
+                let mut end = div().flex_1().min_w(px(m::CONTROL_HEIGHT + inset)).flex().justify_end();
                 let (label, action) = if self.tab == MainTab::Screens && self.screens_pane.compact_back_in_section {
                     ("Show Screens", Msg::Screens(crate::screens_tab::ScreensMsg::ShowList))
                 } else {
@@ -5037,13 +5058,15 @@ impl View for ArmadaApp {
                 if self.tab == MainTab::Agent {
                     // Leave a gap past the terminal lock to the left of Actions.
                     use olo_kit::widgets::{LOCK_BUTTON_WIDTH, MENU_MARK_ROOM, button_width};
+                    end = end.pr(px(inset));
                     button = button.min_width(button_width("Actions", true) + MENU_MARK_ROOM + LOCK_BUTTON_WIDTH + 2.0 * m::TIGHT);
                 }
-                head = head.child(div().flex_1()).child(if button.natural_width() + m::TIGHT <= space {
+                let show = if button.natural_width() + m::TIGHT <= space {
                     button.on_click(cx.msg(action)).into_element()
                 } else {
                     ArrowButton::back(label).on_click(cx.msg(action)).into_element()
-                });
+                };
+                head = head.child(end.child(show));
             }
             right_workspace.flex().flex_col().gap(px(m::STACK)).child(head).child(div().flex_1().min_h_0().w_full().child(active_page))
         };
@@ -5119,6 +5142,10 @@ impl View for ArmadaApp {
     }
 
     fn message(&mut self, msg: Msg, cx: &mut Cx<Self>) {
+        if let Msg::Helm(action) = msg {
+            self.helm_message(action, cx);
+            return;
+        }
         if let Msg::HostPush(id, generation, push) = msg {
             self.host_push(&id, generation, push, cx);
             return;
@@ -5270,6 +5297,7 @@ impl ArmadaApp {
             self.pushed.heard(push, self.active_tree.as_deref());
         }
         match msg {
+            Msg::Helm(action) => self.helm_message(action, cx),
             Msg::Go(by) => self.go(by, cx),
             Msg::ResumeVisit(serial, ok) => self.resume_visit(serial, ok, cx),
             Msg::VisitReady(serial, from, r) => self.visit_ready(serial, from, r, cx),
@@ -10507,6 +10535,18 @@ mod tree_rows {
             })
         };
         for scale in [1.0f32, 1.5, 2.0] {
+            // In a vertical third, choosing Status moved the middle of Section
+            // under the Launch Lead dialog, hiding the way back to Agent.
+            for width in [MIN_WIDTH, 407.0] {
+                let section = |tab| {
+                    ask(&window, move |app, _| app.tab = tab);
+                    at(width, scale, 36);
+                    let field = olo_kit::lint::nodes(&window).into_iter().find(|n| n.role == "ComboBox" && n.name.as_deref() == Some("Section")).unwrap();
+                    (field.x, field.width)
+                };
+                assert_eq!(section(MainTab::Agent), section(MainTab::Board), "Section moved at {width}, {scale}×");
+            }
+            ask(&window, |app, _| app.tab = MainTab::Vault);
             // (A vertical third of 1650 points, where they were cut; and every width with the
             // agents' list beside the tabs where there is room for it, each name whole.)
             at(550.0, scale, 36);
@@ -14564,6 +14604,7 @@ mod projects_shown {
 
 #[cfg(test)]
 mod heard_while_listed {
+    mod helm_tests { include!("helm_tests.rs"); }
     use super::*;
     use crate::projects::test_host::{WAIT, ask, project};
     use olo_armada_proto::{RpcEnvelope, RpcReply};

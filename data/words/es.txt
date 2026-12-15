@@ -31039,3 +31039,180 @@ other: Faltan {n} traspasos
 
 {} resumed in a fresh session with the saved transcript.
 {} reanudó el trabajo en una sesión nueva con la transcripción guardada.
+
+Active Only
+Solo activos
+
+Add a host to see its projects in Helm.
+Añada un host para ver sus proyectos en Helm.
+
+Age
+Antigüedad
+
+Agent stopped
+Agente detenido
+
+All Hosts
+Todos los hosts
+
+All projects
+Todos los proyectos
+
+Approval
+Aprobación
+
+Build slots: {} of {} in use
+Compilaciones: {} de {}
+
+Checking hosts…
+Comprobando hosts…
+
+Choose a conversation
+Elija una conversación
+
+Choose a response
+Elija una respuesta
+
+Content filter
+Filtro de contenido
+
+Cut off
+Sin conexión
+
+Decision
+Decisión
+
+Draining
+Terminando tareas
+
+Exited with code {}
+Terminó con el código {}
+
+File sent
+Archivo enviado
+
+Filter projects or agents…
+Filtrar proyectos o agentes…
+
+Helm
+Helm
+
+Host unreachable
+Host inaccesible
+
+Job failed
+Trabajo fallido
+
+Job input
+Entrada de trabajo
+
+Last connected {}
+Última conexión: {}
+
+Latest activity / Status Board
+Última actividad / Tablero de estado
+
+Lead status and focus
+Estado y tarea del líder
+
+Most urgent first
+Lo más urgente primero
+
+Needs You
+Solicitudes
+
+Needs You ({})
+Solicitudes ({})
+
+Needs You Only
+Solo con solicitudes
+
+Needs you
+Requiere atención
+
+No lead
+Sin líder
+
+No matching projects
+Ningún proyecto coincide
+
+No matching requests
+Ninguna solicitud coincide
+
+Nothing needs you
+No hay solicitudes pendientes
+
+Open Activity
+Abrir Actividad
+
+Open Agent
+Abrir agente
+
+Open Job
+Abrir trabajo
+
+Open Pin
+Abrir pin
+
+Open Status
+Abrir estado
+
+Open a row to go to its lead
+Abra una fila para ir al líder del proyecto
+
+Pin review
+Revisar pin
+
+Project / Host
+Proyecto / Host
+
+Project / Lead
+Proyecto / Líder
+
+Projects ({})
+Proyectos ({})
+
+Quota reached
+Cuota agotada
+
+Reason
+Motivo
+
+Renamed
+Nombre cambiado
+
+Request
+Solicitud
+
+Resets at {}
+Restablecimiento: {}
+
+Review…
+Revisar…
+
+Sign in again to continue.
+Vuelva a iniciar sesión.
+
+Sign-in expired
+Sesión caducada
+
+Starting
+Iniciando
+
+Update on hold
+Actualización en espera
+
+Update required
+Actualización necesaria
+
+Update this host to see its projects in Helm.
+Actualice este host para ver sus proyectos en Helm.
+
+Update: {}
+Actualización: {}
+
+{} may be waiting for input
+Es posible que {} esté esperando una entrada
+
+{} working · {} idle · {} blocked · {} stopped · {} jobs running
+En actividad: {} · En reposo: {} · Bloqueados: {} · Detenidos: {} · Trabajos en curso: {}

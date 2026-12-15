@@ -31038,3 +31038,180 @@ other: Il manque {n} relais
 
 {} resumed in a fresh session with the saved transcript.
 {} a repris le travail dans une nouvelle session avec la transcription enregistrée.
+
+Active Only
+Actifs seulement
+
+Add a host to see its projects in Helm.
+Ajoutez un hôte pour voir ses projets dans Helm.
+
+Age
+Ancienneté
+
+Agent stopped
+Agent arrêté
+
+All Hosts
+Tous les hôtes
+
+All projects
+Tous les projets
+
+Approval
+Approbation
+
+Build slots: {} of {} in use
+Compilations : {} sur {}
+
+Checking hosts…
+Vérification des hôtes…
+
+Choose a conversation
+Choisissez une conversation
+
+Choose a response
+Choisissez une réponse
+
+Content filter
+Filtre de contenu
+
+Cut off
+Connexion perdue
+
+Decision
+Décision
+
+Draining
+Termine sa tâche
+
+Exited with code {}
+Arrêt avec le code {}
+
+File sent
+Fichier envoyé
+
+Filter projects or agents…
+Filtrer les projets ou agents…
+
+Helm
+Helm
+
+Host unreachable
+Hôte inaccessible
+
+Job failed
+Échec de la tâche
+
+Job input
+Saisie pour la tâche
+
+Last connected {}
+Dernière connexion : {}
+
+Latest activity / Status Board
+Dernière activité / Tableau d’état
+
+Lead status and focus
+État et tâche du responsable
+
+Most urgent first
+Par ordre d’urgence
+
+Needs You
+Demandes
+
+Needs You ({})
+Demandes ({})
+
+Needs You Only
+Avec demandes
+
+Needs you
+À traiter
+
+No lead
+Sans responsable
+
+No matching projects
+Aucun projet correspondant
+
+No matching requests
+Aucune demande correspondante
+
+Nothing needs you
+Aucune demande en attente
+
+Open Activity
+Voir l’activité
+
+Open Agent
+Voir l’agent
+
+Open Job
+Voir la tâche
+
+Open Pin
+Voir l’épingle
+
+Open Status
+Voir l’état
+
+Open a row to go to its lead
+Ouvrez une ligne pour voir le responsable du projet
+
+Pin review
+Épingle à vérifier
+
+Project / Host
+Projet / Hôte
+
+Project / Lead
+Projet / Responsable
+
+Projects ({})
+Projets ({})
+
+Quota reached
+Quota atteint
+
+Reason
+Motif
+
+Renamed
+Renommé
+
+Request
+Demande
+
+Resets at {}
+Réinitialisation : {}
+
+Review…
+Vérifier…
+
+Sign in again to continue.
+Reconnectez-vous.
+
+Sign-in expired
+Session expirée
+
+Starting
+Démarrage
+
+Update on hold
+Mise à jour en attente
+
+Update required
+Mise à jour requise
+
+Update this host to see its projects in Helm.
+Mettez cet hôte à jour pour voir ses projets dans Helm.
+
+Update: {}
+Mise à jour : {}
+
+{} may be waiting for input
+{} attend peut-être une saisie
+
+{} working · {} idle · {} blocked · {} stopped · {} jobs running
+Au travail : {} · Au repos : {} · Bloqués : {} · Arrêtés : {} · Tâches en cours : {}

@@ -30753,3 +30753,180 @@ other: 引き継ぎが {n} 件ありません
 
 {} resumed in a fresh session with the saved transcript.
 {} は保存済みの会話記録を使って新しいセッションで作業を再開しました。
+
+Active Only
+稼働中のみ
+
+Add a host to see its projects in Helm.
+ホストを追加すると、そのプロジェクトが Helm に表示されます。
+
+Age
+経過時間
+
+Agent stopped
+エージェントが停止
+
+All Hosts
+すべてのホスト
+
+All projects
+すべてのプロジェクト
+
+Approval
+承認
+
+Build slots: {} of {} in use
+ビルド枠：{1} 枠中 {0} 枠を使用中
+
+Checking hosts…
+ホストを確認中…
+
+Choose a conversation
+会話を選択
+
+Choose a response
+回答を選択
+
+Content filter
+コンテンツフィルター
+
+Cut off
+接続が切れました
+
+Decision
+判断待ち
+
+Draining
+作業を終了中
+
+Exited with code {}
+コード {} で終了
+
+File sent
+ファイルを送信
+
+Filter projects or agents…
+プロジェクトやエージェントを絞り込む…
+
+Helm
+Helm
+
+Host unreachable
+ホストに接続できません
+
+Job failed
+ジョブが失敗
+
+Job input
+ジョブへの入力
+
+Last connected {}
+前回の接続：{}
+
+Latest activity / Status Board
+最新のアクティビティ / ステータスボード
+
+Lead status and focus
+リーダーの状態と作業
+
+Most urgent first
+緊急度の高い順
+
+Needs You
+要対応
+
+Needs You ({})
+要対応（{}）
+
+Needs You Only
+要対応のみ
+
+Needs you
+対応が必要
+
+No lead
+リーダーなし
+
+No matching projects
+該当するプロジェクトなし
+
+No matching requests
+該当する依頼なし
+
+Nothing needs you
+対応が必要な項目はありません
+
+Open Activity
+アクティビティを開く
+
+Open Agent
+エージェントを開く
+
+Open Job
+ジョブを開く
+
+Open Pin
+ピンを開く
+
+Open Status
+状態を開く
+
+Open a row to go to its lead
+行を開くとリーダーに移動します
+
+Pin review
+ピンの確認
+
+Project / Host
+プロジェクト / ホスト
+
+Project / Lead
+プロジェクト / リーダー
+
+Projects ({})
+プロジェクト（{}）
+
+Quota reached
+上限に到達
+
+Reason
+理由
+
+Renamed
+名前を変更
+
+Request
+依頼
+
+Resets at {}
+{} にリセット
+
+Review…
+確認…
+
+Sign in again to continue.
+再ログインが必要です。
+
+Sign-in expired
+ログイン期限切れ
+
+Starting
+起動中
+
+Update on hold
+更新を保留中
+
+Update required
+更新が必要
+
+Update this host to see its projects in Helm.
+このホストのプロジェクトを Helm に表示するには、ホストを更新してください。
+
+Update: {}
+更新：{}
+
+{} may be waiting for input
+{} は入力を待っている可能性があります
+
+{} working · {} idle · {} blocked · {} stopped · {} jobs running
+作業中 {} · 待機 {} · ブロック中 {} · 停止中 {} · 実行中のジョブ {}

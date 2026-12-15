@@ -15,6 +15,8 @@ pub(super) struct Connections {
 
 struct Host {
     entry: HostEntry,
+    book: helm::Book,
+    helm_only: bool,
     user: LocalUserConfig,
     generation: u64,
     sign_in: Arc<transport::SignIn>,
@@ -36,6 +38,7 @@ enum State {
 
 struct Live {
     payload: ConnectedPayload,
+    helm: Option<helm::Watch>,
     out: Option<transport::PresenceOut>,
     present: Option<u64>,
     ready: Option<olo_armada_proto::quick::Notice>,
@@ -64,6 +67,35 @@ impl Connections {
         self.hosts.get(id).is_some_and(|h| matches!(h.state, State::Disconnected))
     }
 
+    pub(super) fn helm(&self, id: &str) -> Option<(&helm::Book, bool)> {
+        let host = self.hosts.get(id)?;
+        Some((&host.book, matches!(&host.state, State::Live(live) if live.helm.is_none())))
+    }
+
+    pub(super) fn helm_only(&self, id: &str) -> bool {
+        self.hosts.get(id).is_some_and(|h| h.helm_only)
+    }
+
+    // A jump has already read the first full listing. Give that listing to
+    // show_connected so it never brings up a different project on the way.
+    pub(super) fn first_listing(&mut self, id: &str, listing: &mut Option<FullSnapshot>) {
+        if let Some(host) = self.hosts.get_mut(id).filter(|h| h.helm_only)
+            && let State::Live(live) = &mut host.state
+            && let Some(snapshot) = listing.take()
+        {
+            live.payload.snapshot = snapshot;
+            host.helm_only = false;
+        }
+    }
+
+    pub(super) fn take_helm(&mut self, id: &str, generation: u64) -> bool {
+        let Some(host) = self.hosts.get_mut(id).filter(|h| h.generation == generation) else { return false };
+        let State::Live(live) = &host.state else { return false };
+        let Some(watch) = &live.helm else { return false };
+        watch.take(&mut host.book);
+        true
+    }
+
     pub(super) fn states(&self) -> HashMap<String, HostState> {
         self.hosts
             .iter()
@@ -86,6 +118,7 @@ impl Host {
     }
 
     fn stop(&mut self, cx: &mut Cx<ArmadaApp>) {
+        self.book.clear_private();
         match std::mem::replace(&mut self.state, State::Disconnected) {
             State::Waiting(Some(timer), _) => cx.cancel(timer),
             State::Dialing => self.sign_in.cancel(),
@@ -148,12 +181,12 @@ impl Live {
     }
 }
 
-fn dial(host: HostEntry, user: LocalUserConfig, sign_in: &transport::SignIn, active_tree: Option<String>, replaces: Option<u64>) -> Result<Box<ConnectedPayload>, String> {
+fn dial(host: HostEntry, user: LocalUserConfig, sign_in: &transport::SignIn, active_tree: Option<String>, replaces: Option<u64>, helm_only: bool) -> Result<Box<ConnectedPayload>, String> {
     let deadline = Instant::now() + transport::CONNECT_WAIT;
     let conn = Arc::new(ArmadaConn::connect_until(&host, &user, sign_in, deadline)?);
     // Hello drains this person's queued notifications. A background dial
     // only reads the protocol version and the authenticated user's profile.
-    let (status, profile) = if sign_in.background.load(std::sync::atomic::Ordering::Acquire) {
+    let (status, profile) = if helm_only || sign_in.background.load(std::sync::atomic::Ordering::Acquire) {
         let ResponseData::DaemonStatus(status) = conn.read_until(Request::DaemonStatus, sign_in, deadline)? else { return Err("expected daemon status".into()) };
         if status.protocol_version != olo_armada_proto::PROTOCOL_VERSION {
             return Err(format!("expected protocol {}, got {}", olo_armada_proto::PROTOCOL_VERSION, status.protocol_version));
@@ -167,7 +200,15 @@ fn dial(host: HostEntry, user: LocalUserConfig, sign_in: &transport::SignIn, act
     };
     // Listen first so changes during the listing arrive on top of it.
     let hearing = conn.hear_until(status.presence_channel, replaces, transport::remaining(deadline)?, sign_in)?;
-    let snapshot = fetch_snapshot_until(&conn, active_tree.or(profile.active_tree.clone()), None, deadline, Some(sign_in))?;
+    let requested = active_tree.or(profile.active_tree.clone());
+    let snapshot = if helm_only {
+        // Back needs the tree IDs. The project, Vault and providers can
+        // wait until someone visits this host in Project.
+        let ResponseData::Trees(trees) = conn.read_until(Request::TreeList, sign_in, deadline)? else { return Err("expected project list".into()) };
+        FullSnapshot { trees, status: Some(status.clone()), asked_for: requested, ..Default::default() }
+    } else {
+        fetch_snapshot_until(&conn, requested, None, deadline, Some(sign_in))?
+    };
     let daemon_behind = crate::host_setup::daemon_is_behind(&status);
     Ok(Box::new(ConnectedPayload { host_id: host.id.clone(), host, conn, status, daemon_behind, profile, snapshot, hearing }))
 }
@@ -183,6 +224,8 @@ impl ArmadaApp {
         for entry in &self.config.hosts {
             let slot = self.connections.hosts.entry(entry.id.clone()).or_insert_with(|| Host {
                 entry: entry.clone(),
+                book: Default::default(),
+                helm_only: false,
                 user: self.config.user.clone(),
                 project: None,
                 replaces: None,
@@ -217,13 +260,15 @@ impl ArmadaApp {
             slot.state = State::Dialing;
             slot.moved = false;
             slot.sign_in = Arc::new(slot.sign_in.next(&host));
-            slot.sign_in.background.store(chosen != Some(id.as_str()), std::sync::atomic::Ordering::Release);
+            let helm_only = self.helm.active;
+            slot.helm_only = helm_only;
+            slot.sign_in.background.store(helm_only || chosen != Some(id.as_str()), std::sync::atomic::Ordering::Release);
             let sign_in = slot.sign_in.clone();
             let user = slot.user.clone();
             let replaces = slot.replaces;
             let project = if self.connected_host_id.as_ref().or(self.restored_host.as_ref()) == Some(&id) { self.active_tree.clone() } else { slot.project.clone() };
             self.connections.dialing += 1;
-            cx.work(move || dial(host, user, &sign_in, project, replaces), move |done| Msg::Connected(id, generation, done));
+            cx.work(move || dial(host, user, &sign_in, project, replaces, helm_only), move |done| Msg::Connected(id, generation, done));
         }
     }
 
@@ -231,7 +276,7 @@ impl ArmadaApp {
         self.connections.dialing -= 1;
         self.pump(cx);
         let Some(slot) = self.connections.hosts.get_mut(&id).filter(|s| s.generation == generation && matches!(s.state, State::Dialing)) else { return };
-        let active = self.config.active_host_id.as_ref() == Some(&id);
+        let active = !self.helm.active && self.config.active_host_id.as_ref() == Some(&id);
         match result {
             Ok(payload) => {
                 let to = cx.messenger();
@@ -247,7 +292,8 @@ impl ArmadaApp {
                     },
                 );
                 let out = payload.hearing.take_out();
-                let mut live = Box::new(Live { payload: *payload, out, present: None, ready: None, ports: None, dirty: false, unread: false });
+                let helm = helm::Watch::start(id.clone(), generation, payload.conn.clone(), payload.status.helm, cx.messenger());
+                let mut live = Box::new(Live { helm, payload: *payload, out, present: None, ready: None, ports: None, dirty: false, unread: false });
                 crate::file_manager::connected(&id, live.payload.conn.clone());
                 let home = live.payload.status.home.clone();
                 let probe = slot.moved;
@@ -265,6 +311,7 @@ impl ArmadaApp {
                         self.host_push(&id, generation, Box::new(push), cx);
                     }
                 }
+                if self.helm.active { cx.invalidate(); }
                 self.file_managers_reached(&id, &home, cx);
                 self.visit_connected(&id, cx);
                 if probe {
@@ -306,9 +353,15 @@ impl ArmadaApp {
         };
         let heard =
             first.unwrap_or_else(|| live.present.map(|conn| ServerPush::Present { conn }).into_iter().chain(live.ready.clone().map(ServerPush::Quick)).chain(live.ports.as_deref().cloned()).collect());
-        let refresh = std::mem::take(&mut live.dirty) | std::mem::take(&mut live.unread);
+        let first = std::mem::take(&mut slot.helm_only);
+        let refresh = first | std::mem::take(&mut live.dirty) | std::mem::take(&mut live.unread);
         self.presence_out = live.out.clone();
-        let snapshot = std::mem::take(&mut live.payload.snapshot);
+        let mut snapshot = std::mem::take(&mut live.payload.snapshot);
+        if first {
+            // Switching to Project without a history destination, including
+            // switching while the initial connection is still opening.
+            snapshot.active_tree = snapshot.asked_for.take().filter(|tree| projects::is_shown(&snapshot.trees, tree, live.payload.status.projects));
+        }
         let mut payload = live.payload.clone();
         payload.snapshot = snapshot;
         payload.host = slot.entry.clone();
@@ -321,7 +374,7 @@ impl ArmadaApp {
         }
     }
 
-    fn leave_host(&mut self, cx: &mut Cx<Self>) {
+    pub(super) fn leave_host(&mut self, cx: &mut Cx<Self>) {
         if let Some(slot) = self.config.active_host_id.as_ref().and_then(|id| self.connections.hosts.get(id)) {
             slot.sign_in.background.store(true, std::sync::atomic::Ordering::Release);
         }
@@ -404,7 +457,15 @@ impl ArmadaApp {
         if !self.config.hosts.iter().any(|h| h.id == id) {
             return;
         }
+        if self.helm.active {
+            self.config.active_host_id = Some(id.to_owned());
+            self.reconcile_hosts(cx);
+            return;
+        }
         let switching = self.select_host(id, cx);
+        if let Some(slot) = self.connections.hosts.get(id) {
+            slot.sign_in.background.store(false, std::sync::atomic::Ordering::Release);
+        }
         if switching {
             self.keep_settings(cx);
         }
@@ -426,6 +487,17 @@ impl ArmadaApp {
         self.queue_again(id, cx);
         self.connect_host(id, cx);
         self.pump(cx);
+    }
+
+    pub(super) fn retry_helm(&mut self, id: &str, cx: &mut Cx<Self>) {
+        if let Some(host) = self.connections.hosts.get_mut(id)
+            && let State::Live(live) = &mut host.state
+        {
+            live.helm = helm::Watch::start(id.to_owned(), host.generation, live.payload.conn.clone(), live.payload.status.helm, cx.messenger());
+            host.book.failed = false;
+            return;
+        }
+        self.retry_for_visit(id, cx);
     }
 
     pub(super) fn retry_for_visit(&mut self, id: &str, cx: &mut Cx<Self>) {
@@ -481,8 +553,9 @@ impl ArmadaApp {
 
     fn host_failed(&mut self, id: &str, why: String, cx: &mut Cx<Self>) {
         self.visit_failed(id, cx);
+        if self.helm.active { cx.invalidate(); }
         let slot = self.connections.hosts.get_mut(id).unwrap();
-        let active = self.config.active_host_id.as_deref() == Some(id);
+        let active = !self.helm.active && self.config.active_host_id.as_deref() == Some(id);
         let live = matches!(slot.state, State::Live(_));
         slot.stop(cx);
         if !live && slot.sign_in.needs_person() {

@@ -31599,3 +31599,180 @@ other: Не хватает {n} записки
 
 {} resumed in a fresh session with the saved transcript.
 {} продолжил работу в новом сеансе с сохранённой историей диалога.
+
+Active Only
+Только активные
+
+Add a host to see its projects in Helm.
+Добавьте узел, чтобы увидеть его проекты в Helm.
+
+Age
+Давность
+
+Agent stopped
+Агент остановлен
+
+All Hosts
+Все узлы
+
+All projects
+Все проекты
+
+Approval
+Одобрение
+
+Build slots: {} of {} in use
+Сборки: {}/{}
+
+Checking hosts…
+Проверка узлов…
+
+Choose a conversation
+Выберите диалог
+
+Choose a response
+Выберите ответ
+
+Content filter
+Фильтр содержимого
+
+Cut off
+Связь потеряна
+
+Decision
+Решение
+
+Draining
+Завершает задачи
+
+Exited with code {}
+Код выхода: {}
+
+File sent
+Файл отправлен
+
+Filter projects or agents…
+Фильтр проектов или агентов…
+
+Helm
+Helm
+
+Host unreachable
+Узел недоступен
+
+Job failed
+Сбой задания
+
+Job input
+Ввод для задания
+
+Last connected {}
+Последнее подключение: {}
+
+Latest activity / Status Board
+Последняя активность / Доска состояния
+
+Lead status and focus
+Состояние и задача
+
+Most urgent first
+Сначала срочные
+
+Needs You
+Запросы
+
+Needs You ({})
+Запросы ({})
+
+Needs You Only
+С запросами
+
+Needs you
+Требует внимания
+
+No lead
+Нет руководителя
+
+No matching projects
+Нет подходящих проектов
+
+No matching requests
+Нет подходящих запросов
+
+Nothing needs you
+Нет открытых запросов
+
+Open Activity
+Активность
+
+Open Agent
+К агенту
+
+Open Job
+К заданию
+
+Open Pin
+К закрепу
+
+Open Status
+К состоянию
+
+Open a row to go to its lead
+Строка ведёт к руководителю проекта
+
+Pin review
+Проверка закрепа
+
+Project / Host
+Проект / Узел
+
+Project / Lead
+Проект / Руководитель
+
+Projects ({})
+Проекты ({})
+
+Quota reached
+Квота исчерпана
+
+Reason
+Причина
+
+Renamed
+Переименовано
+
+Request
+Запрос
+
+Resets at {}
+Сброс: {}
+
+Review…
+Проверить…
+
+Sign in again to continue.
+Войдите снова.
+
+Sign-in expired
+Сеанс истёк
+
+Starting
+Запуск
+
+Update on hold
+Обновление отложено
+
+Update required
+Нужно обновление
+
+Update this host to see its projects in Helm.
+Обновите этот узел, чтобы увидеть его проекты в Helm.
+
+Update: {}
+Обновление: {}
+
+{} may be waiting for input
+Возможно, {} ожидает ввода
+
+{} working · {} idle · {} blocked · {} stopped · {} jobs running
+Работают: {} · Простаивают: {} · Заблокированы: {} · Остановлены: {} · Заданий в работе: {}

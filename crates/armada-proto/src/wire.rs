@@ -226,6 +226,9 @@ pub struct DaemonStatus {
     /// the time the agent was read at: a client keeps what it was told last.)
     #[serde(default)]
     pub ordered_views: bool,
+    /// Version of the read-only summary stream on the operator socket.
+    #[serde(default)]
+    pub helm: u8,
     /// The host can preview and apply a harness or model change.
     #[serde(default)]
     pub change_harness: bool,

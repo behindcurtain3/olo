@@ -31037,3 +31037,180 @@ other: {n} हैंडऑफ़ नहीं मिले
 
 {} resumed in a fresh session with the saved transcript.
 {} ने बातचीत के सहेजे गए रिकॉर्ड के साथ नए सत्र में काम फिर शुरू किया।
+
+Active Only
+केवल सक्रिय
+
+Add a host to see its projects in Helm.
+Helm में प्रोजेक्ट देखने के लिए उनका होस्ट जोड़ें।
+
+Age
+समय
+
+Agent stopped
+एजेंट रुक गया
+
+All Hosts
+सभी होस्ट
+
+All projects
+सभी प्रोजेक्ट
+
+Approval
+स्वीकृति
+
+Build slots: {} of {} in use
+बिल्ड के {1} में से {0} स्लॉट उपयोग में
+
+Checking hosts…
+होस्ट जाँचे जा रहे हैं…
+
+Choose a conversation
+बातचीत चुनें
+
+Choose a response
+जवाब चुनें
+
+Content filter
+सामग्री फ़िल्टर
+
+Cut off
+संपर्क टूटा
+
+Decision
+निर्णय
+
+Draining
+काम पूरा कर रहा है
+
+Exited with code {}
+कोड {} के साथ बंद हुआ
+
+File sent
+फ़ाइल भेजी गई
+
+Filter projects or agents…
+प्रोजेक्ट या एजेंट फ़िल्टर करें…
+
+Helm
+Helm
+
+Host unreachable
+होस्ट से संपर्क नहीं
+
+Job failed
+जॉब विफल
+
+Job input
+जॉब का इनपुट
+
+Last connected {}
+पिछला कनेक्शन: {}
+
+Latest activity / Status Board
+हाल की गतिविधि / स्थिति बोर्ड
+
+Lead status and focus
+प्रमुख एजेंट की स्थिति और काम
+
+Most urgent first
+सबसे ज़रूरी पहले
+
+Needs You
+अनुरोध
+
+Needs You ({})
+अनुरोध ({})
+
+Needs You Only
+सिर्फ़ अनुरोध वाले
+
+Needs you
+आपकी ज़रूरत है
+
+No lead
+कोई प्रमुख एजेंट नहीं
+
+No matching projects
+कोई मेल खाता प्रोजेक्ट नहीं
+
+No matching requests
+कोई मेल खाता अनुरोध नहीं
+
+Nothing needs you
+कोई अनुरोध लंबित नहीं
+
+Open Activity
+गतिविधि खोलें
+
+Open Agent
+एजेंट खोलें
+
+Open Job
+जॉब खोलें
+
+Open Pin
+पिन खोलें
+
+Open Status
+स्थिति खोलें
+
+Open a row to go to its lead
+प्रमुख एजेंट पर जाने के लिए प्रोजेक्ट की पंक्ति खोलें
+
+Pin review
+पिन की समीक्षा
+
+Project / Host
+प्रोजेक्ट / होस्ट
+
+Project / Lead
+प्रोजेक्ट / प्रमुख
+
+Projects ({})
+प्रोजेक्ट ({})
+
+Quota reached
+कोटा पूरा हुआ
+
+Reason
+कारण
+
+Renamed
+नाम बदला गया
+
+Request
+अनुरोध
+
+Resets at {}
+{} पर कोटा फिर से मिलेगा
+
+Review…
+जाँचें…
+
+Sign in again to continue.
+फिर से साइन इन करें।
+
+Sign-in expired
+सत्र खत्म हुआ
+
+Starting
+शुरू हो रहा है
+
+Update on hold
+अपडेट रुका हुआ है
+
+Update required
+अपडेट ज़रूरी है
+
+Update this host to see its projects in Helm.
+इस होस्ट के प्रोजेक्ट Helm में देखने के लिए इसे अपडेट करें।
+
+Update: {}
+अपडेट: {}
+
+{} may be waiting for input
+शायद {} को इनपुट का इंतज़ार है
+
+{} working · {} idle · {} blocked · {} stopped · {} jobs running
+काम कर रहे: {} · निष्क्रिय: {} · बाधित: {} · बंद: {} · चल रहे जॉब: {}

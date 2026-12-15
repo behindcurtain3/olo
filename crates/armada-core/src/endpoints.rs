@@ -1731,6 +1731,12 @@ fn serve_counted(engine: &Arc<ArmadaEngine>, stream: UnixStream, principal: Prin
             }
             return;
         }
+        if let Some(header) = trimmed.strip_prefix(olo_armada_proto::helm::HEADER).and_then(|rest| rest.strip_prefix(' ')) {
+            if people && matches!(principal, Principal::Operator) && reader.buffer().is_empty() {
+                engine.serve_helm(header, out);
+            }
+            return;
+        }
         if people && trimmed == "SUBSCRIBE_PUSH" {
             engine.serve_push_stream(out);
             return;

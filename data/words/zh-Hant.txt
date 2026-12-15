@@ -30753,3 +30753,180 @@ other: 缺少 {n} 份交接說明
 
 {} resumed in a fresh session with the saved transcript.
 {} 已在新的工作階段中使用儲存的對話紀錄繼續工作。
+
+Active Only
+僅活動專案
+
+Add a host to see its projects in Helm.
+加入主機後，即可在 Helm 中查看該主機的專案。
+
+Age
+經過時間
+
+Agent stopped
+代理程式已停止
+
+All Hosts
+所有主機
+
+All projects
+所有專案
+
+Approval
+核准
+
+Build slots: {} of {} in use
+建置名額：已用 {} / {}
+
+Checking hosts…
+正在檢查主機…
+
+Choose a conversation
+選擇對話
+
+Choose a response
+選擇回覆
+
+Content filter
+內容篩選
+
+Cut off
+連線已中斷
+
+Decision
+待決定
+
+Draining
+正在收尾
+
+Exited with code {}
+已結束，結束碼為 {}
+
+File sent
+檔案已送出
+
+Filter projects or agents…
+篩選專案或代理程式…
+
+Helm
+Helm
+
+Host unreachable
+無法連上主機
+
+Job failed
+工作失敗
+
+Job input
+工作輸入
+
+Last connected {}
+上次連線：{}
+
+Latest activity / Status Board
+最近活動 / 狀態看板
+
+Lead status and focus
+負責人狀態與任務
+
+Most urgent first
+緊急事項優先
+
+Needs You
+待處理
+
+Needs You ({})
+待處理（{}）
+
+Needs You Only
+僅待處理
+
+Needs you
+需要你處理
+
+No lead
+無負責人
+
+No matching projects
+沒有符合條件的專案
+
+No matching requests
+沒有符合條件的要求
+
+Nothing needs you
+沒有待處理的要求
+
+Open Activity
+開啟活動
+
+Open Agent
+開啟代理程式
+
+Open Job
+開啟工作
+
+Open Pin
+開啟釘選
+
+Open Status
+開啟狀態
+
+Open a row to go to its lead
+開啟一列即可前往專案負責人
+
+Pin review
+檢查釘選
+
+Project / Host
+專案 / 主機
+
+Project / Lead
+專案 / 負責人
+
+Projects ({})
+專案（{}）
+
+Quota reached
+已達配額上限
+
+Reason
+原因
+
+Renamed
+已重新命名
+
+Request
+要求
+
+Resets at {}
+{} 重設
+
+Review…
+檢查…
+
+Sign in again to continue.
+請重新登入以繼續。
+
+Sign-in expired
+登入已逾時
+
+Starting
+正在啟動
+
+Update on hold
+更新已暫緩
+
+Update required
+需要更新
+
+Update this host to see its projects in Helm.
+更新此主機後，即可在 Helm 中查看該主機的專案。
+
+Update: {}
+更新：{}
+
+{} may be waiting for input
+{} 可能正在等候輸入
+
+{} working · {} idle · {} blocked · {} stopped · {} jobs running
+工作中 {} · 閒置 {} · 受阻 {} · 已停止 {} · 執行中的工作 {}
