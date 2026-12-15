@@ -9046,3 +9046,22 @@ nothing to deliver. The handover now waits for the two rules around Pi’s
 empty editor and the context footer below them. The fixture lets the
 first run exit before drawing those rows and checks the next run’s
 first prompt. [Pi 0.76’s editor](https://github.com/badlogic/pi-mono/blob/v0.76.0/packages/tui/src/components/editor.ts)
+
+## Olo on NixOS with a root wiped at boot (2026-12-13, a ThinkPad T460s)
+
+Olo Doctor's root fixes write `/etc` and `/usr/local`. On NixOS with
+impermanence, both are erased at every boot, and `/etc/systemd/system`
+is a link into the read-only Nix store. A fix there either fails or
+lasts until the next boot. The fan profile's helper copies `olo-fans` to
+`/usr/local/libexec/olo` and writes `olo-fans.service`, so on that host
+the unit, `/etc/olo/fans` and `options thinkpad_acpi fan_control=1`
+are declared in the NixOS configuration instead. UPower isn't on by
+default there, and Preferences offers no charge limit without it.
+
+Where Jato isn't installed (as on that NixOS machine), Olo's crates
+build with Cargo, as CLAUDE.md allows: `nix-shell` with the pinned
+nightly from rust-overlay (`rust-bin.nightly."2026-11-14"`), `mold`,
+`clang` with `LIBCLANG_PATH`, `cmake`, `nasm` (rav1d's assembly), and
+the libraries app_server links. nixpkgs names libseat's package `seatd`.
+libdisplay-info-sys 0.3 takes libdisplay-info below 0.4, and nixpkgs
+26.11 has 0.4.0, so the shell needs 0.3.0 built from its tarball.

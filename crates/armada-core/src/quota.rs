@@ -288,56 +288,88 @@ pub(crate) enum Display {
     Conflict(Vec<Sample>),
 }
 
+pub(crate) struct Readings {
+    pub display: Display,
+    pub windows: Vec<Sample>,
+    pub candidates: Vec<Sample>,
+}
+
 impl Account<'_> {
+    #[cfg(test)]
     pub fn display(&self, db: &Db, clock: Clock, active: Option<&[&str]>) -> Result<Display, DbError> {
-        let c = db.conn.lock().unwrap();
-        if !c.table_exists(None, "account_quota_v1")? {
-            return Ok(Display::Unavailable);
+        Ok(self.readings(db, clock, active, &[])?.display)
+    }
+
+    pub fn readings(&self, db: &Db, clock: Clock, active: Option<&[&str]>, required: &[&str]) -> Result<Readings, DbError> {
+        let mut view = Readings { display: Display::Unavailable, windows: vec![], candidates: vec![] };
+        let Some(mut saved) = self.saved_readings(db)? else { return Ok(view) };
+        let mut samples = Vec::new();
+        let Some(ids) = active else {
+            view.candidates = saved.candidates(clock, |bucket| required.contains(&bucket));
+            for window in saved.windows {
+                let last = window.samples.into_iter()
+                    .filter(|s| s.observed <= clock.now && s.reset.is_none_or(|t| t > clock.now))
+                    .max_by(latest);
+                samples.extend(last);
+            }
+            let last = samples.iter().cloned().max_by(latest);
+            view.display = last.map_or(Display::Unavailable, Display::LastSession);
+            view.windows = samples;
+            return Ok(view);
+        };
+        if saved.generation != self.generation { return Ok(view) }
+        let mut conflicts = Vec::new();
+        for mut window in saved.windows {
+            if window.samples.first().is_some_and(|s| ids.contains(&s.bucket.as_str())) {
+                let mut result = Decision::new(false);
+                window.assess(clock, &mut result);
+                if result.conflicts.is_empty() {
+                    samples.extend(result.lowest);
+                } else {
+                    samples.extend(result.conflicts.iter().cloned());
+                    conflicts.extend(result.conflicts);
+                }
+            }
         }
+        let reading = if conflicts.is_empty() {
+            samples.iter().min_by(|a,b| a.remaining.total_cmp(&b.remaining)).cloned()
+                .map_or(Display::Unavailable, Display::Current)
+        } else {
+            Display::Conflict(conflicts)
+        };
+        Ok(Readings { display: reading, windows: samples, ..view })
+    }
+
+    fn saved_readings(&self, db: &Db) -> Result<Option<Saved>, DbError> {
+        let c = db.conn.lock().unwrap();
+        if !c.table_exists(None, "account_quota_v1")? { return Ok(None) }
         let json: Option<String> = c.query_row("SELECT record FROM account_quota_v1 WHERE program=?1 AND account=?2",
             (self.program.as_str(), self.id), |row| row.get(0)).optional()?;
         drop(c);
-        let Some(json) = json else { return Ok(Display::Unavailable) };
-        let mut saved: Saved = serde_json::from_str(&json)?;
-        if saved.sign_in != self.sign_in || saved.generation > self.generation {
-            return Ok(Display::Unavailable);
-        }
-        let Some(ids) = active else {
-            let last = saved.windows.into_iter().flat_map(|w| w.samples)
-                .filter(|s| s.observed <= clock.now && s.reset.is_none_or(|t| t > clock.now))
-                .max_by(|a,b| a.observed.cmp(&b.observed).then_with(|| b.remaining.total_cmp(&a.remaining)));
-            return Ok(last.map_or(Display::Unavailable, Display::LastSession));
-        };
-        if saved.generation != self.generation { return Ok(Display::Unavailable) }
-        let mut result = Decision::new(false);
-        for window in &mut saved.windows {
-            if window.samples.first().is_some_and(|s| ids.contains(&s.bucket.as_str())) {
-                window.assess(clock, &mut result);
-            }
-        }
-        Ok(if result.conflicts.is_empty() {
-            result.lowest.map_or(Display::Unavailable, Display::Current)
-        } else {
-            Display::Conflict(result.conflicts)
-        })
+        let Some(json) = json else { return Ok(None) };
+        let saved: Saved = serde_json::from_str(&json)?;
+        Ok((saved.sign_in == self.sign_in && saved.generation <= self.generation).then_some(saved))
     }
+}
+
+fn latest(a: &Sample, b: &Sample) -> std::cmp::Ordering {
+    a.observed.cmp(&b.observed).then_with(|| b.remaining.total_cmp(&a.remaining))
 }
 
 impl Account<'_> {
     // Older generations of the same sign-in may supply a recent reading.
     // A new sign-in must never inherit the previous one's limits.
     pub(crate) fn candidate(&self, db: &Db, clock: Clock, buckets: &[String]) -> Result<Vec<Sample>, DbError> {
-        let c = db.conn.lock().unwrap();
-        if !c.table_exists(None, "account_quota_v1")? { return Ok(vec![]) }
-        let row: Option<String> = c.query_row("SELECT record FROM account_quota_v1 WHERE program=?1 AND account=?2",
-            (self.program.as_str(), self.id), |row| row.get(0)).optional()?;
-        drop(c);
-        let Some(row) = row else { return Ok(vec![]) };
-        let saved: Saved = serde_json::from_str(&row)?;
-        if saved.generation > self.generation || saved.sign_in != self.sign_in { return Ok(vec![]) }
+        let Some(mut saved) = self.saved_readings(db)? else { return Ok(vec![]) };
+        Ok(saved.candidates(clock, |bucket| buckets.iter().any(|b| b == bucket)))
+    }
+}
+
+impl Saved {
+    fn candidates(&mut self, clock: Clock, required: impl Fn(&str) -> bool) -> Vec<Sample> {
         let mut samples = Vec::new();
-        for mut window in saved.windows {
-            if !window.samples.first().is_some_and(|s| buckets.contains(&s.bucket)) { continue }
+        for window in &mut self.windows {
+            if !window.samples.first().is_some_and(|s| required(&s.bucket)) { continue }
             let mut decision = Decision::new(false);
             window.assess(clock, &mut decision);
             if let Some(best) = decision.lowest.filter(|s| s.source != Source::Status) {
@@ -348,6 +380,6 @@ impl Account<'_> {
                 }
             }
         }
-        Ok(samples)
+        samples
     }
 }

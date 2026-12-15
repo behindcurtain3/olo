@@ -24,6 +24,69 @@ fn bundle(rig: &mut Rig) -> ([Window; 2], [crate::shell::WindowElement; 2]) {
 }
 
 #[test]
+fn deskbar_raises_the_bundle_until_a_window_is_named() {
+    isolated("input_handler::bundle_input_tests::deskbar_raises_the_bundle_until_a_window_is_named", || {
+        use olo_protocol::Request;
+
+        let mut rig = Rig::start();
+        let (mut clients, windows) = bundle(&mut rig);
+        let front = rig.state.focused_bundle().unwrap();
+        let hidden = windows.iter().find(|w| **w != front).unwrap();
+        clients[1].app_id(&mut rig, "olo.test.touch-0");
+        assert_eq!(front.app_id(), hidden.app_id());
+        for hide in [false, true] {
+            if hide {
+                rig.state.hide_bundle_group(&front).unwrap();
+                rig.state.tick();
+                assert!(windows.iter().all(|w| w.meta().minimized.get()));
+            }
+            let ids = windows.iter().map(|w| w.id()).collect();
+            rig.request_ok(Request::ActivateAll { ids });
+            rig.state.tick();
+            assert!(windows.iter().all(|w| !w.meta().minimized.get()));
+            assert!(rig.state.focused_bundle().is_some(), "the app row opened a tab");
+            assert_eq!(rig.state.bundles.of(front.id()).unwrap().count(), 2);
+        }
+
+        // In a mixed bundle each app has its own row in Deskbar.
+        clients[1].app_id(&mut rig, "olo.test.touch-1");
+        assert_ne!(front.app_id(), hidden.app_id());
+        rig.state.hide_bundle_group(&front).unwrap();
+        rig.state.tick();
+        assert!(windows.iter().all(|w| w.meta().minimized.get()));
+        rig.request_ok(Request::ActivateAll { ids: vec![hidden.id()] });
+        rig.state.tick();
+        assert!(windows.iter().all(|w| !w.meta().minimized.get()));
+        assert!(rig.state.focused_bundle().is_some(), "showing a hidden group opened a tab");
+        rig.state.press_physical(&[45]);
+        for client in &mut clients {
+            assert!(client.take_keys(&mut rig).is_empty(), "a filter key reached a bundled app");
+        }
+
+        rig.request_ok(Request::Activate { id: front.id() });
+        rig.state.tick();
+        assert_eq!(rig.state.focused_window().as_ref(), Some(&front));
+        assert!(rig.state.bundles.of(hidden.id()).unwrap().contains(hidden.id()));
+
+        // The other app is still inside the bundle beside the exposed tab.
+        for hide in [false, true] {
+            if hide {
+                rig.state.hide_bundle_group(&front).unwrap();
+                rig.state.tick();
+            }
+            rig.request_ok(Request::ActivateAll { ids: vec![hidden.id()] });
+            rig.state.tick();
+            let panel = rig.state.focused_bundle().unwrap();
+            assert!(panel.decoration().bundle.as_ref().unwrap().panel);
+            assert!(rig.state.bundles.of(hidden.id()).unwrap().contains(hidden.id()));
+            rig.request_ok(Request::Activate { id: front.id() });
+            rig.state.tick();
+            assert_eq!(rig.state.focused_window().as_ref(), Some(&front));
+        }
+    });
+}
+
+#[test]
 fn cancelling_twitcher_leaves_a_bundled_tab_and_a_hidden_stack_alone() {
     isolated("input_handler::bundle_input_tests::cancelling_twitcher_leaves_a_bundled_tab_and_a_hidden_stack_alone", || {
         let mut rig = Rig::start();

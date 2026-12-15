@@ -998,6 +998,32 @@ pub fn raise<V: View>(window: Option<&WindowHandle<V>>) -> bool {
     }
 }
 
+/// Bring this copy of the app forward on a launch with no document.
+/// Deskbar does the same, keeping bundled tabs together. On other
+/// desktops, raise the app's chosen window. Use [`raise`] instead
+/// when the caller picked a particular document.
+pub fn raise_app<V: View>(fallback: &WindowHandle<V>) {
+    let fallback = fallback.clone();
+    let app = app_id();
+    std::thread::spawn(move || {
+        use olo_protocol::{Client, Reply, Request};
+
+        if !app.is_empty()
+            && let Ok(client) = Client::connect()
+        {
+            let mut client = client.answers_within(Duration::from_secs(2));
+            if let Ok(Reply::Windows { windows }) = client.request(&Request::ListWindows) {
+                let pid = std::process::id() as i32;
+                let ids: Vec<_> = windows.into_iter().filter(|w| w.pid == Some(pid) && w.app_id == app).map(|w| w.id).collect();
+                if !ids.is_empty() && matches!(client.request(&Request::ActivateAll { ids }), Ok(Reply::Ok)) {
+                    return;
+                }
+            }
+        }
+        raise(Some(&fallback));
+    });
+}
+
 /// A window the app keeps one of (its main window, History, a review):
 /// `kept` brought forward, or, if it isn't open, one opened with
 /// `options` showing what `build` makes and kept there.

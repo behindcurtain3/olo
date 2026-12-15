@@ -13,13 +13,7 @@ use std::sync::Arc;
 type Result<T> = std::result::Result<T, State>;
 const REVISION: u32 = 1;
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Mode {
-    Direct,
-    TokenPool,
-    AccountPool,
-}
+pub(crate) use olo_armada_proto::provider_accounts::Mode;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,18 +47,18 @@ pub(crate) struct Affected {
     pub jobs: Vec<String>,
     pub pin: Option<String>,
     pub problems: Vec<Problem>,
-    session: Option<String>,
+    pub(super) session: Option<String>,
     manifest: [u8; 32],
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Plan {
-    cli: CliKind,
-    target: Mode,
+    pub(super) cli: CliKind,
+    pub(super) target: Mode,
     original: Mode,
-    generation: u64,
-    operation: String,
+    pub(super) generation: u64,
+    pub(super) operation: String,
     pub affected: Vec<Affected>,
 }
 
@@ -112,11 +106,18 @@ fn session(agent: &StoredAgent) -> Result<Option<&str>> {
 }
 
 impl ArmadaEngine {
+    pub(super) fn pending_mode(&self, cli: CliKind) -> Result<Plan> {
+        let text = self.db.get_meta(&key(cli)).map_err(|_| State::Uncertain)?.ok_or(State::Conflict)?;
+        let intent: Intent = serde_json::from_str(&text).map_err(|_| State::Conflict)?;
+        if intent.plan.cli != cli { return Err(State::Conflict) }
+        Ok(intent.plan)
+    }
+
     pub(super) fn changing_mode(&self, cli: CliKind) -> bool {
         self.takes_account_runs() && !matches!(self.db.get_meta(&key(cli)), Ok(None))
     }
 
-    fn affected(&self, cli: CliKind) -> Result<Vec<Affected>> {
+    pub(super) fn affected(&self, cli: CliKind) -> Result<Vec<Affected>> {
         let jobs = self.db.list_unfinished_jobs().map_err(|_| State::Uncertain)?;
         let mut rows = Vec::new();
         for a in self.db.list_stored_agents(None).map_err(|_| State::Uncertain)? {
@@ -197,12 +198,15 @@ impl ArmadaEngine {
         let mut saved = self.db.get_meta(&key(cli)).map_err(|_| State::Uncertain)?
             .map(|text| serde_json::from_str::<Intent>(&text).map_err(|_| State::Conflict)).transpose()?;
         if saved.as_ref().is_some_and(|s| s.plan != *plan) { return Err(State::Conflict) }
-        loop {
-            stop.wait(None)?;
-            let Some(pid) = clients()?.first().copied() else { break };
-            let fd = managed::process(pid).map_err(|_| State::Uncertain)?;
-            stop.wait(Some(&fd))?;
-        }
+        let wait_for_clients = || -> Result<()> {
+            loop {
+                stop.wait(None)?;
+                let Some(pid) = clients()?.first().copied() else { return Ok(()) };
+                let fd = managed::process(pid).map_err(|_| State::Uncertain)?;
+                stop.wait(Some(&fd))?;
+            }
+        };
+        wait_for_clients()?;
         self.check_program(cli, stop)?;
         let mut view = plan.ask(&self.pool, "inspect")?;
         if plan.target == Mode::TokenPool && !view.proxy_ready && !plan.complete(&view) {
@@ -217,7 +221,7 @@ impl ArmadaEngine {
                 || Change::resume_saved(&self.db, cli).map_err(|_| State::Conflict)?.is_some() {
                 return Err(State::Conflict);
             }
-            let intent = Intent { plan: plan.clone(), stopped: 0, begun: false, confirmed: false, notices: Default::default() };
+            let intent = Intent { plan: plan.clone(), stopped: 0, stopping: false, begun: false, confirmed: false, notices: Default::default() };
             intent.save(self)?;
             saved = Some(intent);
         }
@@ -237,7 +241,7 @@ impl ArmadaEngine {
                 intent.save(self)?;
             }
             self.wait_mode_writer(cli, stop)?;
-            if !clients()?.is_empty() { return Err(State::Waiting) }
+            wait_for_clients()?;
             self.check_program(cli, stop)?;
             self.check_stopped(plan)?;
             view = plan.ask(&self.pool, "begin")?;
@@ -248,7 +252,8 @@ impl ArmadaEngine {
             intent.save(self)?;
             stop.wait(None)?;
             let drained = plan.ask(&self.pool, "drain")?;
-            if !plan.pending(&drained) || drained.busy || !clients()?.is_empty() { return Err(State::Busy) }
+            if !plan.pending(&drained) || drained.busy { return Err(State::Busy) }
+            wait_for_clients()?;
             self.check_program(cli, stop)?;
             self.check_stopped(plan)?;
             // A disconnected peer may have committed the final rename.
@@ -300,8 +305,16 @@ impl ArmadaEngine {
             && old.lineage.left.last().is_some_and(|l| Some(&l.id) == row.session.as_ref()
                 && l.plain_copy.as_deref().is_some_and(|path| path.ends_with(&format!("/account-{}.txt", plan.operation))));
         if !copied && current != row.session.as_deref() { return Err(State::Conflict) }
-        self.withdraw_start(&mut held);
-        self.stop_run_held(tree, handle, plan.cli, &old.state);
+        if copied {
+            if pty.is_some() || !matches!(old.state, AgentState::Stopped) { return Err(State::Conflict) }
+            let left = old.lineage.left.last().ok_or(State::Incomplete)?;
+            self.account_handover(&old, &left.id, left.plain_copy.as_deref().ok_or(State::Incomplete)?)
+                .map_err(|_| State::Incomplete)?;
+        } else {
+            if row.terminal.is_some() && pty.is_none() { return Err(State::Uncertain) }
+            self.withdraw_start(&mut held);
+            self.stop_run_held(tree, handle, plan.cli, &old.state);
+        }
         if row.terminal.is_some() {
             self.db.retire_drain_notice(tree, handle).map_err(|_| State::Uncertain)?;
         }
@@ -341,6 +354,10 @@ struct Intent {
     plan: Plan,
     confirmed: bool,
     notices: std::collections::BTreeMap<String, Notice>,
+    // Save the decision before the first stop. Its terminal may already
+    // be gone when a retry reads a zero count.
+    #[serde(default)]
+    stopping: bool,
     stopped: usize,
     begun: bool,
 }
@@ -389,7 +406,9 @@ impl ArmadaEngine {
             && notice.receipt(self, &m.handle).is_ok_and(|i| i.is_some())
             && confirmed_notice(&self.db, &notice.id).unwrap_or(false)
         {
-            let _ = self.db.set_meta(&notice.id, Some("ack"));
+            if self.db.set_meta(&notice.id, Some("ack")).is_ok() {
+                self.ownership.controls.wake(m.cli);
+            }
         }
     }
 
@@ -403,7 +422,7 @@ impl ArmadaEngine {
             if self.clock_ms() < notice.requested.saturating_add(120_000) { return Ok(None) }
             missing.push(agent.clone());
         }
-        Ok((!missing.is_empty() && !intent.confirmed && intent.stopped == 0)
+        Ok((!missing.is_empty() && !intent.confirmed && !intent.stopping && intent.stopped == 0)
             .then(|| ModeStop { operation: plan.operation.clone(), missing }))
     }
 
@@ -427,7 +446,7 @@ impl Intent {
     // Save the notice and the initial transcript position before the
     // inbox can publish it. Retrying uses the same inbox ID.
     fn handoffs(&mut self, engine: &ArmadaEngine) -> Result<()> {
-        if self.stopped != 0 { return Ok(()) }
+        if self.stopping || self.stopped != 0 { return Ok(()) }
         let mut waiting = false;
         for row in &self.plan.affected {
             let Some((spawn, id)) = &row.terminal else { continue };
@@ -484,8 +503,28 @@ impl Intent {
             }
             waiting |= !notice.complete(engine, self.plan.cli);
         }
+        self.stopping = !waiting || self.confirmed;
         self.save(engine)?;
-        if waiting && !self.confirmed { return Err(State::Waiting) }
-        Ok(())
+        if self.stopping { Ok(()) } else { Err(State::Waiting) }
+    }
+}
+
+impl ArmadaEngine {
+    #[cfg(test)]
+    pub(super) fn mode_clients(&self, _: &Plan) -> Result<Vec<i32>> {
+        self.ownership.fixture.get().map(|_| Vec::new()).ok_or(State::Uncertain)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn mode_clients(&self, plan: &Plan) -> Result<Vec<i32>> {
+        if plan.original != Mode::TokenPool { return Ok(Vec::new()) }
+        let mut owned = std::collections::HashSet::new();
+        for pty in self.ptys.all().into_iter().filter(|p| !p.personal && p.is_alive()) {
+            let pid = pty.pid as i32;
+            owned.insert(pid);
+            owned.extend(olo_armada_pty::tree::descendants(pid).into_iter().map(|(child,_)|child));
+        }
+        let bin = self.agy_auth.find_cli_binary(plan.cli).ok_or(State::Incomplete)?;
+        managed::other_clients(&bin,plan.cli, &owned)
     }
 }

@@ -391,13 +391,29 @@ impl Change {
         Ok(())
     }
 
+    fn missing(&self) -> usize {
+        self.starting.len() + self.members.iter().filter(|m| !m.run.session.is_empty() && !m.saved() && m.waiting()).count()
+    }
+
+    pub(crate) fn counts(&self, counts: &mut olo_armada_proto::provider_accounts::Counts) -> bool {
+        counts.pending = self.starting.len();
+        counts.missing = self.missing();
+        counts.paused = self.members.iter().filter(|m| !m.manual && !m.waiting()).count();
+        counts.stopped = self.members.iter().filter(|m| m.stop.as_ref().is_some_and(|s| s.exited)).count();
+        counts.saved = self.members.iter().filter(|m| m.saved()).count();
+        counts.runs = self.members.len() + counts.pending;
+        counts.projects = self.members.iter().map(|m| &m.run.tree).chain(self.starting.iter().map(|s| &s.tree))
+            .collect::<std::collections::HashSet<_>>().len();
+        self.members.iter().any(|m| m.stop.as_ref().is_some_and(|s| s.repair))
+    }
+
     pub fn decision(&self, db: &Db, now: i64) -> Result<Decision> {
         let expected = serde_json::to_string(self)?;
         let c = db.conn.lock().unwrap();
         if unknown(&c)? || !self.matches(&c, &expected)? {
             return Err(stale());
         }
-        let missing = self.starting.len() + self.members.iter().filter(|m| !m.run.session.is_empty() && !m.saved() && m.waiting()).count();
+        let missing = self.missing();
         Ok(if self.hard_limit || missing == 0 {
             Decision::Stop
         } else if now.saturating_sub(self.requested) >= 120_000 {

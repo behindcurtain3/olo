@@ -85,7 +85,7 @@ pub mod words;
 
 pub use app::{
     FIRST_SHOW_WAIT, FirstShowHold, Frame, SMALLEST_SCREEN_HEIGHT, SMALLEST_SCREEN_WIDTH, WindowOptions, app_id, background_app, begin_move, display_height, hold_first_show, log_to_stderr,
-    message_handler, on_displays_changed, open_or_raise, open_window, open_window_here, proxy, raise, run, screen_room, screen_room_across, set_content_height, stay_resident, tab_step,
+    message_handler, on_displays_changed, open_or_raise, open_window, open_window_here, proxy, raise, raise_app, run, screen_room, screen_room_across, set_content_height, stay_resident, tab_step,
 };
 pub use lock::{lock_session, unlock_session};
 pub use menu::{Menu, MenuBar, MenuItem};

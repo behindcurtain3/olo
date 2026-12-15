@@ -5625,6 +5625,9 @@ Ogni account
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 Ogni schermo agente conserva le azioni e i fotogrammi mostrati, così puoi rivederli o esportarli come video. I più vecchi vengono eliminati per primi.
 
+Each battery uses its own charge settings.
+Ogni batteria usa le proprie impostazioni di carica.
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 Ogni riquadro di {} a cui Approvazione automatica può rispondere fa un conto alla rovescia di {}, poi riceve Sì. Interrompi, o un tasto premuto nel suo terminale, lascia a te quel riquadro.
 
@@ -9544,6 +9547,9 @@ Come:
 Limit
 Limite
 
+Limit charging
+Limita la carica
+
 Limit charging to {}%
 Limita la carica al {}%
 
@@ -11566,6 +11572,9 @@ Non ancora chiesto
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
 Non erano al loro prompt in tempo, quindi il messaggio dello spostamento non viene digitato: {}.
 
+Not authorized
+Non autorizzato
+
 Not backed up yet
 Nessun backup finora
 
@@ -12657,6 +12666,15 @@ Sono supportati solo i repository su github.com.
 
 Only on battery power
 Solo a batteria
+
+Only some batteries may have changed.
+Potrebbero essere cambiate solo alcune batterie.
+
+Only some batteries may have changed. {}
+Potrebbero essere cambiate solo alcune batterie. {}
+
+Only some of the batteries are limited. Turn on to limit them all.
+Solo alcune batterie sono limitate. Attiva per limitarle tutte.
 
 Only the active window shows, zoomed, with its dialogs over it.
 Si vede solo la finestra attiva, ingrandita, con le sue finestre di dialogo sopra.
@@ -17799,6 +17817,9 @@ Impossibile applicare la modifica: {}.
 The change’s result is unknown. Check the agent before trying again.
 L’esito della modifica è sconosciuto. Controlla l’agente prima di riprovare.
 
+The charge limit is no longer available.
+Il limite di carica non è più disponibile.
+
 The clipboard holds no file or picture to attach.
 Gli appunti non contengono alcun file né immagine da allegare.
 
@@ -21781,6 +21802,9 @@ modificato da {} {}
 changed {}
 modificato {}
 
+charging
+in carica
+
 charging, full in {}
 in carica, completa tra {}
 
@@ -24762,6 +24786,9 @@ Profilo {} · {}
 
 {} read back
 {} riletti
+
+{} remaining
+ancora {}
 
 {} renamed the project “{}” to “{}”
 {} ha rinominato il progetto «{}» in «{}»

@@ -13843,6 +13843,53 @@ computer): charging stops at its end (80 % on a ThinkPad) and starts
 again below its start (75 %). Power is two columns (the power mode and
 the battery; when idle and caffeinated), to fit 1280 × 800.
 
+**Two batteries are one** (a ThinkPad T460s's, 2026-12-13: the owner
+asked for both batteries to be limited and shown as one). `battery()`
+used to read only the first battery that `/sys/class/power_supply`
+lists. The T460s's kernel lists BAT1 before BAT0 (`ls -U`). On battery
+its firmware drains BAT0 while BAT1 waits, saying "Full" or "Not
+charging". So Deskbar showed BAT1's 100 % with the bolt while BAT0
+drained (2026-12-14: 48 % and 100 %, 68 % together). Now the batteries'
+energy is added up, as UPower's display device does. A driver that
+reports charge (µAh) has it turned into energy at the battery's design
+voltage, so batteries whose drivers count differently are weighed
+fairly. Where a battery's energy isn't known (charge with no voltage),
+the lowest battery's percentage is taken. A mean of an empty 90 Wh
+battery and a full 10 Wh one would read 50 % where the two hold 10 %.
+Charge added up would read an empty 4 Ah battery at 15 V and a full
+1 Ah one at 10 V as 20 % where they hold 14 %. Either way Battery Saver
+would come late. A battery with no `capacity` file has its
+percentage worked out from what it holds. The state is charging or
+discharging when either battery is. A battery that says it is full or held while every
+adapter (`Mains`) is out counts as discharging, so Deskbar's bolt and
+Power's "plugged in" show only with an adapter in. The health is the
+batteries' capacity against new. Times are left out, since each
+driver's estimate covers its own battery alone.
+The charge limit covers every battery UPower can limit and is on only
+when it is on for all of them. It used to limit only the first battery
+UPower listed, so the other one went on charging to 100 %. On for some
+and off for others is `ChargeLimit::mixed`, which Preferences shows as
+a dash in the box. Preferences gives a percentage only when every
+battery reports the same value. Otherwise the box says "Limit charging".
+`set_charge_limit` reads every battery's setting before writing. If none
+of them supports a limit any more, it returns `LimitError::Unavailable`.
+If a battery refuses a change, Olo restores the batteries it already
+changed. It checks the result by UPower device path, since UPower can
+list the batteries in a different order each time. `Unchanged` means
+nothing was written or every battery is back as it was. `Partial` means
+Olo couldn't confirm the change or the rollback. Preferences keeps the
+error visible even if the battery readings disappear. The box waits for
+the last change to finish before it accepts another click. UPower keeps one
+switch for all its batteries
+(`/var/lib/upower/charging-threshold-status`) and puts the limit back on
+every battery when it starts. `battery::tests::two_batteries_read_as_one`,
+`a_held_battery_with_the_adapter_out_is_on_battery` and
+`batteries_are_weighed_by_what_they_hold` read stand-ins of sysfs.
+`limit_tests::the_limit_covers_every_battery`,
+`a_battery_that_refuses_leaves_both_as_they_were` and
+`a_change_that_cant_be_undone_isnt_called_unchanged` change the limit
+against a stand-in UPower on a bus of its own.
+
 app_server owns idleness: any input (or a synthetic event) is activity; a
 5 s tick turns the displays off (`settings.power.display_off_minutes`) and
 then asks logind to suspend (`sleep_minutes`). Caffeinated mode
@@ -13868,7 +13915,29 @@ KEY_NOTIFICATION_CENTER opens the notifications' history, as Deskbar's
 bell does; the phone keys, F10 and F11, and the star, F12, go to the
 app in front and can be shortcuts); the brightness keys act on the
 display under the pointer when its brightness can be set, else the
-built-in one.
+built-in one. Older ThinkPads' F9 to F12 (a T460s's, 2026-12-13: they
+did nothing) are the gear, the magnifier, a window grid and a folder.
+They send KEY_CONFIG (read with `evtest` on the T460s), which opens
+Preferences, KEY_SEARCH, which opens the palette as Spotlight's key
+does, KEY_SCALE, which shows the overview as Mission Control's key does,
+and KEY_FILE, which opens Tracker's home folder. A key that opens a
+program or the overview opens nothing where command shortcuts can't
+start (`keyboard_free_for`, which `commands_live` asks too). That is
+over the lock screen, in the login screen's session (`OLO_GREETER`), in
+Olo Rescue, and while an exclusive layer, an open menu or a window that
+inhibits shortcuts has the keyboard. The Palette and the emoji picker
+are exclusive layers, and over each only its own key works, so the key
+still puts it away. A login layer that shows (the greeter's,
+`power::LOGIN_LAYER`) stops them too, whether or not the session says it
+is the login screen's. A program key also lets go of a command shortcut
+of two keys that waits for its second (`chord_let_go`), as the key was
+no part of it. The brightness and volume keys work everywhere.
+`physical_key` reads the media keys before its own lock and Rescue
+guards, so `media_key` makes these checks itself (`program_key_live`).
+`input_handler::program_key_tests` presses the keys through the same
+dispatch as a keyboard's, in each of those states; under `cfg(test)`,
+`spawn_program` keeps what it was asked to start
+(`desktop::started_by_tests`) and starts nothing.
 
 **An ASUS laptop's keys** (`asus_keys.rs`; a ProArt PX13, 2026-12-11).
 Its own keyboard ("N-KEY Device", USB 0b05) sends two keys of its row as
@@ -15965,7 +16034,12 @@ their effective values on each supply. The first edit materializes the
 two columns. Lock and presence are under the disclosure and temporary
 Caffeinated mode is available in Deskbar. Screen Saver's display timer
 edits the current supply. The location `olo-preferences gpus` still
-opens Power with the hardware disclosure expanded.
+opens Power with the hardware disclosure expanded. With
+`OLO_POWER_DEMO`, `OLO_POWER_DEMO_LIMIT=mixed|refused|partial|unread`
+shows the charge limit on for some batteries only, refused by one, left
+mixed after a refusal, or not read back after one, for pictures. Use
+`gone` to lose the sysfs readings too, or `different` for two batteries
+with different charge thresholds.
 
 **Hardware ownership.** Olo Doctor installs or updates the privileged
 follower and, on supported ThinkPads, its fan service. The three named
@@ -20168,6 +20242,52 @@ Olo does with each:
   0489:e11e.
 - **Camera**: "ASUS FHD webcam" (USB 3277:0059) on a fixed port, with an
   infrared camera in the same device, which Face unlock can use.
+
+## A ThinkPad T460s (20F9003GUS, 2016)
+
+Read from one on 2026-12-13 (DMI "ThinkPad T460s", BIOS N1CET90W 1.58,
+EC N1CHT32W), NixOS 26.11, kernel 6.18.67, Olo 2026.12.13. What it has,
+and what Olo does with each:
+
+- **Processors**: Intel Core i5-6300U (Skylake), 2 cores and 4 threads,
+  `intel_pstate` with HWP and EPP, 0.4 to 3.0 GHz. There is no platform
+  profile (no `/sys/firmware/acpi/platform_profile`). The owner measured
+  that EPP `power` holds every core at 800 MHz under full load.
+- **Graphics**: Intel HD 520 (8086:1916, `i915`, DMC 1.27) alone. It
+  drives eDP-1 and has two DisplayPort and two HDMI connectors besides.
+- **Panel**: LG Display LP140WF6-SPB4 (LGD 0x0521), 14", 309 × 174 mm,
+  1920 × 1080 at 60 Hz and at 48 Hz, 6 bits a colour, no HDR, no VRR.
+  The backlight is `intel_backlight` (raw, 0 to 852).
+- **Keyboard**: PS/2 ("AT Translated Set 2 keyboard") and "ThinkPad
+  Extra Buttons" (`thinkpad_acpi`). The gear, magnifier, window grid
+  and folder keys (F9 to F12) send KEY_CONFIG, KEY_SEARCH, KEY_SCALE and
+  KEY_FILE, read with `evtest` ("Power"). The mute and microphone
+  lights follow the `audio-mute` and `audio-micmute` triggers. The
+  keyboard's light is `tpacpi::kbd_backlight` (0 to 2). Fn+Space changes
+  it in the firmware and sends no key, so Olo's light key never sees it.
+- **Touchpad and TrackPoint**: "SynPS/2 Synaptics TouchPad" (PNP
+  LEN004b, firmware 8.2, board 3145). It reports positions and pressure
+  and no contact size, and libinput's own palm detection applies. The
+  kernel says it can also run over SMBus (RMI4), which it doesn't do for
+  LEN004b unless `psmouse.synaptics_intertouch=1` is set. "TPPS/2 IBM
+  TrackPoint" (firmware 0x0e) is on the pad's pass-through port.
+- **Sound**: Realtek ALC293 on the PCH's HDA, analog stereo, no UCM
+  profile or SOF firmware needed.
+- **Batteries**: two, both `thinkpad_acpi` with start and stop
+  thresholds: BAT0 (LGC 00HW022, 23.85 of 24.75 Wh) and BAT1 (SMP
+  01AV406, 14.88 of 25.08 Wh). On battery the firmware drains BAT0
+  first (9.8 W) while BAT1 stays full. Olo shows the two as one battery
+  and limits both ("Power").
+- **Fans**: `thinkpad_acpi`'s one fan and its `thinkpad` hwmon. The fan
+  takes levels only with `fan_control=1`. `olo-fans --status` reads the
+  cores' and the package's temperatures and `pch_skylake`.
+- **Sleep**: `deep` (S3) and s2idle. The lid, the sleep button, the
+  wired network and USB can wake it.
+- **Radios**: Intel 8260 (Wi-Fi, `iwlwifi`, firmware 36), Intel
+  Bluetooth (8087:0a2b, `ibt-11-5`), Intel Ethernet (`e1000e`).
+- **Camera and reader**: an RGB camera (5986:0706) with no infrared one,
+  so no Face unlock. The fingerprint reader, Validity VFS7500
+  (138a:0090), isn't supported by libfprint, so fprintd can't use it.
 
 ## Realtime threads and the kept core (`olo_app::realtime`, `olo_xdg::realtime`, `olo_system::cores`)
 

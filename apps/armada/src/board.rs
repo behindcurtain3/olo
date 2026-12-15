@@ -357,6 +357,7 @@ impl ArmadaApp {
             BoardMsg::View(i) => {
                 self.board_pane.view = BoardView::from_index(i);
                 self.board_pane.drag = None;
+                self.give_tab_keyboard(cx);
                 cx.invalidate();
             }
             BoardMsg::Selected => {

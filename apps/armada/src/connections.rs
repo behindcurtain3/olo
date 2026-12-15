@@ -45,6 +45,16 @@ struct Live {
 }
 
 impl Connections {
+    pub(super) fn listing(&self, id: &str) -> Option<&FullSnapshot> {
+        let State::Live(live) = &self.hosts.get(id)?.state else { return None };
+        Some(&live.payload.snapshot)
+    }
+
+    pub(super) fn route(&self, id: &str) -> Option<Arc<ArmadaConn>> {
+        let State::Live(live) = &self.hosts.get(id)?.state else { return None };
+        Some(live.payload.conn.clone())
+    }
+
     #[cfg(test)]
     pub(super) fn generation(&self, id: &str) -> Option<u64> {
         self.hosts.get(id).map(|h| h.generation)
@@ -256,6 +266,7 @@ impl ArmadaApp {
                     }
                 }
                 self.file_managers_reached(&id, &home, cx);
+                self.visit_connected(&id, cx);
                 if probe {
                     self.probe_host(&id, cx);
                 }
@@ -411,6 +422,17 @@ impl ArmadaApp {
         if self.config.active_host_id.as_deref() == Some(id) && self.conn.is_some() {
             self.disconnect_host(id, cx);
         }
+        self.queue_again(id, cx);
+        self.connect_host(id, cx);
+        self.pump(cx);
+    }
+
+    pub(super) fn retry_for_visit(&mut self, id: &str, cx: &mut Cx<Self>) {
+        self.queue_again(id, cx);
+        self.pump(cx);
+    }
+
+    fn queue_again(&mut self, id: &str, cx: &mut Cx<Self>) {
         if let Some(slot) = self.connections.hosts.get_mut(id)
             && matches!(slot.state, State::Waiting(..) | State::Failed(_) | State::Disconnected)
         {
@@ -418,8 +440,6 @@ impl ArmadaApp {
             slot.attempts = 0;
             slot.state = State::Queued;
         }
-        self.connect_host(id, cx);
-        self.pump(cx);
     }
 
     pub(super) fn disconnect_host(&mut self, id: &str, cx: &mut Cx<Self>) {
@@ -458,6 +478,7 @@ impl ArmadaApp {
     }
 
     fn host_failed(&mut self, id: &str, why: String, cx: &mut Cx<Self>) {
+        self.visit_failed(id, cx);
         let slot = self.connections.hosts.get_mut(id).unwrap();
         let active = self.config.active_host_id.as_deref() == Some(id);
         let live = matches!(slot.state, State::Live(_));

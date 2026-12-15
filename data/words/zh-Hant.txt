@@ -5590,6 +5590,9 @@ Each account
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 每個代理螢幕都會儲存操作記錄和繪製的畫面，以便重播或匯出為影片。最早的記錄會最先清除。
 
+Each battery uses its own charge settings.
+每顆電池都使用自己的充電設定。
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 {} 顯示的、自動核准可以回答的每個方塊會倒數 {}，然後回答「是」。按「停止」或在其終端機中按任一鍵，該方塊就交給你。
 
@@ -9496,6 +9499,9 @@ Like:
 Limit
 限制
 
+Limit charging
+限制充電
+
 Limit charging to {}%
 將充電上限設為 {}%
 
@@ -11518,6 +11524,9 @@ Not asked yet
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
 未及時回到提示字元，因此未輸入遷移訊息：{}。
 
+Not authorized
+未獲授權
+
 Not backed up yet
 尚未備份
 
@@ -12609,6 +12618,15 @@ Only github.com repositories are supported.
 
 Only on battery power
 僅在電池供電時
+
+Only some batteries may have changed.
+可能只有部分電池已變更。
+
+Only some batteries may have changed. {}
+可能只有部分電池已變更。{}
+
+Only some of the batteries are limited. Turn on to limit them all.
+只有部分電池設了充電上限。開啟後將全部設定。
 
 Only the active window shows, zoomed, with its dialogs over it.
 只顯示作用中視窗，並放大鋪滿，其對話框顯示在上方。
@@ -17734,6 +17752,9 @@ The change couldn’t be made: {}.
 The change’s result is unknown. Check the agent before trying again.
 無法確認變更結果。請先檢查代理，再試一次。
 
+The charge limit is no longer available.
+充電上限已無法使用。
+
 The clipboard holds no file or picture to attach.
 剪貼簿中沒有可附加的檔案或圖片。
 
@@ -21697,6 +21718,9 @@ changed by {} {}
 changed {}
 {}更改
 
+charging
+正在充電
+
 charging, full in {}
 正在充電，{} 後充滿
 
@@ -24525,6 +24549,9 @@ Olo 的 {1} 條文案中，已有 {0} 條譯為{2}，其餘仍以英語顯示。
 
 {} read back
 已讀回 {}
+
+{} remaining
+剩餘 {}
 
 {} renamed the project “{}” to “{}”
 {} 將專案「{}」重新命名為「{}」

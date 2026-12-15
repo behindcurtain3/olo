@@ -42,7 +42,7 @@ const GATHER: Duration = Duration::from_millis(400);
 const PAGE: u32 = 100;
 
 /// What the list shows: its filter's choices, in the menu's order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Filter {
     #[default]
     All,
@@ -685,7 +685,9 @@ impl ArmadaApp {
         self.activity.confirm = None;
         self.activity.preview.clear();
         self.activity_sync_rows();
-        self.activity_ask(false, cx);
+        if !self.bringing_activity() {
+            self.activity_ask(false, cx);
+        }
     }
 
     /// Whether event `ev` may change the Activity list: an event that is an item of it (a
@@ -766,7 +768,7 @@ impl ArmadaApp {
     }
 
     /// The order the list is asked in: the person's, where the host sorts.
-    fn activity_order(&self) -> Option<ActivitySort> {
+    pub(super) fn activity_order(&self) -> Option<ActivitySort> {
         self.activity.sort.filter(|_| self.activity_sorts())
     }
 
@@ -865,7 +867,7 @@ impl ArmadaApp {
 
     /// A page taken: the list (or its older part), what is new said in a note, and, in
     /// front, seen.
-    fn activity_took(&mut self, mut page: ActivityPage, past: bool, cx: &mut Cx<Self>) {
+    pub(super) fn activity_took(&mut self, mut page: ActivityPage, past: bool, cx: &mut Cx<Self>) {
         let pane = &mut self.activity;
         pane.checked = Some(chrono::Local::now().time());
         // (Nothing listed from part of the host's history, nor taken for listed: what was
@@ -1072,7 +1074,7 @@ impl ArmadaApp {
     }
 
     /// The list's selection, from the items selected (the rows move as items come and go).
-    fn activity_sync_rows(&mut self) {
+    pub(super) fn activity_sync_rows(&mut self) {
         self.activity.who_names = self.activity.items.iter().filter_map(|i| who_of(i).map(|w| (w.to_owned(), is_persons(i)))).collect();
         let rows: Vec<u64> = self.activity.items.iter().map(|i| i.seq).collect();
         let listed: std::collections::HashSet<u64> = rows.iter().copied().collect();
@@ -1784,6 +1786,31 @@ fn next_part(listed: &[ActivityItem], sorted: bool, page: ActivityPage) -> (Vec<
     let next: Vec<ActivityItem> = page.items.into_iter().filter(|i| if sorted { !had.contains(&i.seq) } else { i.seq < last }).collect();
     let more = page.more && !next.is_empty();
     (next, more)
+}
+
+// Locate the exact event before moving the window. Activity groups
+// messages and other events, so a former row can now be part of another.
+pub(super) fn visit_page(conn: &ArmadaConn, tree_id: String, filter: Filter, sort: Option<ActivitySort>, seq: u64) -> Result<Option<ActivityPage>, ()> {
+    let ask = |before_seq, skip| {
+        let req = Request::ActivityList { tree_id: tree_id.clone(), kinds: filter.kinds(), archived: filter == Filter::Archived, before_seq, limit: ACTIVITY_PAGE_MAX, news_after: None, sort, skip };
+        match conn.call(req) {
+            Ok(ResponseData::Activity(page)) if page.reading.is_none() => Ok(page),
+            _ => Err(()),
+        }
+    };
+    let mut page = ask(None, 0)?;
+    loop {
+        if page.items.iter().any(|i| i.seq == seq || i.seqs.contains(&seq)) {
+            return Ok(Some(page));
+        }
+        if !page.more || page.items.is_empty() || page.items.len() >= ACTIVITY_REACH {
+            return Ok(None);
+        }
+        let (before, skip) = page_after(&page.items, sort.is_some());
+        let (next, more) = next_part(&page.items, sort.is_some(), ask(before, skip)?);
+        page.items.extend(next);
+        page.more = more;
+    }
 }
 
 /// What a note of several new items says.

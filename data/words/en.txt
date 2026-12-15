@@ -1857,6 +1857,7 @@ Each Network's Own
 Each above everything else, as it started (rtkit)
 Each account
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
+Each battery uses its own charge settings.
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 Each box {} shows that Auto Approve may answer is answered Yes at once.
 Each cluster's cores change speed together; the governor decides how
@@ -3159,6 +3160,7 @@ Light:
 Like this
 Like:
 Limit
+Limit charging
 Limit charging to {}%
 Limit the built-in display to 60 Hz
 Limit what waits to be written to them
@@ -3833,6 +3835,7 @@ Not applied.
 Not applied: an administrator's password is needed.
 Not asked yet
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
+Not authorized
 Not backed up yet
 Not boosted
 Not boosted (suggested)
@@ -4197,6 +4200,9 @@ Only an https:// address: one that can be listened in on could be changed on its
 Only files and pictures can be attached, not text or links.
 Only github.com repositories are supported.
 Only on battery power
+Only some batteries may have changed.
+Only some batteries may have changed. {}
+Only some of the batteries are limited. Turn on to limit them all.
 Only the active window shows, zoomed, with its dialogs over it.
 Only the latest of the same notification
 Only this computer can reach these sessions.
@@ -5905,6 +5911,7 @@ The bell's count in:
 The certificate of {} has changed since you trusted it. Trust the new one only if you know why it changed, for example because you renewed it yourself. Otherwise someone may be intercepting the connection.
 The change couldn’t be made: {}.
 The change’s result is unknown. Check the agent before trying again.
+The charge limit is no longer available.
 The clipboard holds no file or picture to attach.
 The clock service (systemd-timedated) isn't answering.
 The code from {}, at {}.
@@ -7227,6 +7234,7 @@ can’t be read: {}
 ceiling {}%
 changed by {} {}
 changed {}
+charging
 charging, full in {}
 command
 compact
@@ -8174,6 +8182,7 @@ Olo couldn’t restore the previous settings for {}. Check the display settings.
 {} ran out of quota ({})
 {} ran out of quota ({}). Choose an option in the terminal.
 {} read back
+{} remaining
 {} renamed the project “{}” to “{}”
 {} repeats. Change only this one, or every one of them?
 {} repositories, {} on. Packages come from those that are on.

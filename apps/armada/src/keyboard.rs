@@ -21,6 +21,9 @@ use super::*;
 impl ArmadaApp {
     /// The tab shown takes the keyboard: a tab chosen, by whatever means.
     pub(crate) fn give_tab_keyboard(&mut self, cx: &mut Cx<Self>) {
+        // A child can keep focus after its tab leaves the window. Give
+        // the window the keyboard first, in case the new page is empty.
+        self.navigation.fallback.focus(cx);
         match self.tab {
             MainTab::Agent => self.give_agent_keyboard(cx),
             MainTab::Board => {

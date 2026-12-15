@@ -5695,6 +5695,9 @@ Each account
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 На каждом экране агента сохраняются действия и кадры. Их можно воспроизвести или экспортировать как видео. Самые старые удаляются первыми.
 
+Each battery uses its own charge settings.
+У каждого аккумулятора свои настройки зарядки.
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 Каждое окно {}, на которое может ответить автоодобрение, отсчитывает {} и получает ответ «Да». «Остановить» или клавиша, нажатая в его терминале, оставляет это окно вам.
 
@@ -9640,6 +9643,9 @@ Like:
 Limit
 Предел
 
+Limit charging
+Ограничить зарядку
+
 Limit charging to {}%
 Заряжать до {}%
 
@@ -11662,6 +11668,9 @@ Not asked yet
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
 Не вернулись к приглашению вовремя, поэтому сообщение о переносе не введено: {}.
 
+Not authorized
+Нет разрешения
+
 Not backed up yet
 Копий пока нет
 
@@ -12753,6 +12762,15 @@ Only github.com repositories are supported.
 
 Only on battery power
 Только при питании от батареи
+
+Only some batteries may have changed.
+Возможно, изменились только некоторые батареи.
+
+Only some batteries may have changed. {}
+Возможно, изменились только некоторые батареи. {}
+
+Only some of the batteries are limited. Turn on to limit them all.
+Ограничены только некоторые батареи. Включите, чтобы ограничить все.
 
 Only the active window shows, zoomed, with its dialogs over it.
 Видно только активное окно, развёрнутое, а поверх него — его диалоги.
@@ -17929,6 +17947,9 @@ The change couldn’t be made: {}.
 The change’s result is unknown. Check the agent before trying again.
 Результат изменения неизвестен. Проверьте агента перед повторной попыткой.
 
+The charge limit is no longer available.
+Ограничение зарядки больше недоступно.
+
 The clipboard holds no file or picture to attach.
 В буфере обмена нет файла или изображения, которое можно прикрепить.
 
@@ -21949,6 +21970,9 @@ changed by {} {}
 changed {}
 изменён {}
 
+charging
+заряжается
+
 charging, full in {}
 заряжается, до полной зарядки {}
 
@@ -25239,6 +25263,9 @@ The histories and pictures of {} will be deleted. Each screen’s Chrome profile
 
 {} read back
 Прочитано обратно: {}
+
+{} remaining
+осталось {}
 
 {} renamed the project “{}” to “{}”
 {}: проект «{}» переименован в «{}»

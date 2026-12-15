@@ -2006,6 +2006,9 @@ fn event_item(ev: &ArmadaEvent, now: &Now, words: bool) -> Option<ActivityItem> 
                 .map(Box::new);
             Some(ActivityItem { wording, state: ActivityState::AsItStood, ..base(ev, ActivityKind::Agent) })
         }
+        EventKind::DaemonNotice if ev.payload["account_operation"].is_string() => {
+            Some(ActivityItem { state: ActivityState::AsItStood, ..base(ev, ActivityKind::Agent) })
+        }
         EventKind::DaemonNotice if ev.payload.get("account_hold").is_some() => {
             let hold = serde_json::from_value(ev.payload["account_hold"].clone()).ok()?;
             let wording = Some(Box::new(ActivityWording::AccountHold { hold }));

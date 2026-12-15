@@ -5590,6 +5590,9 @@ Each account
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 エージェント画面ごとに操作と表示内容を記録します。後で再生したり、動画として書き出したりできます。古い記録から順に削除します。
 
+Each battery uses its own charge settings.
+各バッテリーは個別の充電設定を使います。
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 自動承認が答えてよい{}のボックスは、{}カウントダウンした後に「はい」と答えられます。停止するか、その端末でキーを押すと、そのボックスはあなたに任されます。
 
@@ -9496,6 +9499,9 @@ Like:
 Limit
 上限
 
+Limit charging
+充電を制限
+
 Limit charging to {}%
 充電上限を{}%にする
 
@@ -11518,6 +11524,9 @@ Not asked yet
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
 時間内にプロンプトに戻らなかったため、移動のメッセージは入力されません：{}。
 
+Not authorized
+許可されていません
+
 Not backed up yet
 まだバックアップされていません
 
@@ -12609,6 +12618,15 @@ github.comのリポジトリのみ対応しています。
 
 Only on battery power
 バッテリー駆動時のみ
+
+Only some batteries may have changed.
+一部のバッテリーだけが変更された可能性があります。
+
+Only some batteries may have changed. {}
+一部のバッテリーだけが変更された可能性があります。{}
+
+Only some of the batteries are limited. Turn on to limit them all.
+一部のバッテリーだけが制限されています。有効にするとすべてを制限します。
 
 Only the active window shows, zoomed, with its dialogs over it.
 アクティブなウィンドウだけがズームして表示され、そのダイアログが上に重なります。
@@ -17734,6 +17752,9 @@ The change couldn’t be made: {}.
 The change’s result is unknown. Check the agent before trying again.
 変更の結果を確認できませんでした。再試行する前にエージェントを確認してください。
 
+The charge limit is no longer available.
+充電上限が利用できなくなりました。
+
 The clipboard holds no file or picture to attach.
 クリップボードに添付できるファイルや画像がありません。
 
@@ -21697,6 +21718,9 @@ changed by {} {}
 changed {}
 {}に変更
 
+charging
+充電中
+
 charging, full in {}
 充電中、満充電まで{}
 
@@ -24525,6 +24549,9 @@ Oloの全{1}項目のうち{0}項目を{2}で利用できます。残りは英�
 
 {} read back
 {}読み戻し済み
+
+{} remaining
+残り{}
 
 {} renamed the project “{}” to “{}”
 {} がプロジェクト「{}」の名前を「{}」に変更しました

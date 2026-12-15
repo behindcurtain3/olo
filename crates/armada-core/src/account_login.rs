@@ -205,6 +205,8 @@ impl ArmadaEngine {
             let result = terminal.run(&lease, &s, bin, rx).unwrap_or(Kind::NoAccount);
             s.pool.lock().unwrap().take();
             terminal.dispose(result);
+            let words = if matches!(result, Kind::Added) { "Account added." } else { "No account added." };
+            lease.engine.account_news(program, &olo_armada_proto::new_id(), words);
         }).ok()?;
         Some(session)
     }

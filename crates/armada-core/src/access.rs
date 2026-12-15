@@ -763,6 +763,7 @@ impl ArmadaEngine {
             | Request::PoolAccountSetEnabled { .. }
             | Request::PoolAccountRemove { .. }
             | Request::ProviderList
+            | Request::ProviderAccounts(_)
             | Request::ProviderSetPoolEnabled { .. }
             | Request::ProviderLoginStart { .. }
             | Request::ProviderSkillsInstall { .. }

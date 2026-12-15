@@ -1078,6 +1078,12 @@ impl TerminalView {
             self.command_chord = Some(keys.key.clone());
             return;
         }
+        // The window captures these first. A focused terminal must
+        // also leave them to the window when the menu item is disabled.
+        if crate::navigation::chord(keys).is_some() {
+            self.command_chord = Some(keys.key.clone());
+            return;
+        }
         self.take_size_back(cx);
         // The window's tab keys (Ctrl+Tab, Ctrl+Page Up/Down) are the window's, to go to
         // another tab; Tab alone is the program's. (Sent to the program, Ctrl+Tab never

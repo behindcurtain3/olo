@@ -896,6 +896,18 @@ pub fn display_identity(output: &Output) -> (String, String, String) {
     (p.make, p.model, p.serial_number)
 }
 
+thread_local! {
+    /// What `spawn_program` was asked to start, in a test: each program
+    /// with its arguments, as one line.
+    static STARTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What `spawn_program` was asked to start since the last call, in a test.
+#[cfg(test)]
+pub(crate) fn started_by_tests() -> Vec<String> {
+    STARTED.take()
+}
+
 /// The order of a display's colour stripes as the kernel had it from the
 /// display when it was set up (what wl_output says may be a guess).
 pub struct DrmSubpixel(pub smithay::output::Subpixel);
@@ -1644,7 +1656,7 @@ impl<B: Backend + 'static> AnvilState<B> {
         self.restore_visible_tab(window);
     }
 
-    /// The overview picks the visible frame. If it shows a bundle,
+    /// Overview and Deskbar pick the visible frame. If it shows a bundle,
     /// leave the keyboard on its panel and the client behind it.
     pub(crate) fn restore_visible_tab(&mut self, window: &WindowElement) {
         self.overview_interrupted();
@@ -1694,7 +1706,23 @@ impl<B: Backend + 'static> AnvilState<B> {
                 self.space.raise_element(w, false);
             }
         }
-        self.restore(&front);
+        // In a mixed group this app can be inside the bundle while
+        // another app has an exposed tab in front. Open the panel before
+        // giving it the keyboard. A hidden group must first rejoin.
+        if let Some(bundle) = self.bundles.of(front.id())
+            && bundle.contains(front.id())
+            && matches!(bundle.target(), crate::shell::bundles::Target::Window(_))
+        {
+            self.overview_interrupted();
+            if self.parked.0.borrow().contains(&front) {
+                self.unpark(&front);
+            }
+            if !self.groups.has(&front) {
+                self.sync_groups();
+            }
+            return self.open_bundle(&front).is_ok();
+        }
+        self.restore_visible_tab(&front);
         true
     }
 
@@ -2138,7 +2166,13 @@ impl<B: Backend + 'static> AnvilState<B> {
     }
 
     /// Start one of our programs in the session, without waiting for it.
+    /// A test starts none: what it would have started is kept for it
+    /// (`started_by_tests`), whatever is installed beside it or on PATH.
     pub fn spawn_program(&self, program: &str, args: &[&str]) {
+        if cfg!(test) {
+            STARTED.with_borrow_mut(|started| started.push(std::iter::once(program).chain(args.iter().copied()).collect::<Vec<_>>().join(" ")));
+            return;
+        }
         // Our programs are installed beside app_server; prefer those (so a
         // dev build starts dev apps), then PATH.
         let Some(path) = olo_xdg::find_program(program) else {

@@ -5625,6 +5625,9 @@ Elk account
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 Elk agentscherm bewaart de uitgevoerde handelingen en getoonde beelden. U kunt ze terugkijken of als video exporteren. De oudste worden als eerste verwijderd.
 
+Each battery uses its own charge settings.
+Elke accu gebruikt zijn eigen laadinstellingen.
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 Elk venster van {} dat Automatisch goedkeuren mag beantwoorden, telt {} af en krijgt dan Ja. Stoppen, of een toets in zijn terminal, laat dat venster aan u.
 
@@ -9544,6 +9547,9 @@ Zoals:
 Limit
 Limiet
 
+Limit charging
+Opladen beperken
+
 Limit charging to {}%
 Opladen beperken tot {}%
 
@@ -11566,6 +11572,9 @@ Nog niet gevraagd
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
 Niet op tijd bij hun prompt, dus het bericht over de verhuizing wordt niet ingetypt: {}.
 
+Not authorized
+Niet toegestaan
+
 Not backed up yet
 Nog geen back-up
 
@@ -12657,6 +12666,15 @@ Alleen github.com-repositories worden ondersteund.
 
 Only on battery power
 Alleen op accuvoeding
+
+Only some batteries may have changed.
+Mogelijk zijn slechts enkele accu's gewijzigd.
+
+Only some batteries may have changed. {}
+Mogelijk zijn slechts enkele accu's gewijzigd. {}
+
+Only some of the batteries are limited. Turn on to limit them all.
+Slechts enkele accu's zijn beperkt. Schakel in om ze allemaal te beperken.
 
 Only the active window shows, zoomed, with its dialogs over it.
 Alleen het actieve venster is zichtbaar, gezoomd, met zijn dialoogvensters erboven.
@@ -17799,6 +17817,9 @@ De wijziging is mislukt: {}.
 The change’s result is unknown. Check the agent before trying again.
 Het resultaat van de wijziging is onbekend. Controleer de agent voordat je het opnieuw probeert.
 
+The charge limit is no longer available.
+De laadlimiet is niet meer beschikbaar.
+
 The clipboard holds no file or picture to attach.
 Het klembord bevat geen bestand of afbeelding om bij te voegen.
 
@@ -21781,6 +21802,9 @@ gewijzigd door {} {}
 changed {}
 gewijzigd {}
 
+charging
+bezig met opladen
+
 charging, full in {}
 bezig met opladen, vol over {}
 
@@ -24762,6 +24786,9 @@ Profiel {} · {}
 
 {} read back
 {} teruggelezen
+
+{} remaining
+nog {}
 
 {} renamed the project “{}” to “{}”
 {} heeft project ‘{}’ hernoemd naar ‘{}’

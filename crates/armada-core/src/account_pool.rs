@@ -59,7 +59,11 @@ enum Exit {
 mod stop;
 use stop::{RosterState, Drain};
 
+use crate::engine::provider_accounts::Manual;
+
 enum Request {
+    Change(Box<Manual>, Sender<bool>),
+    Retry(String, Sender<bool>),
     Drain(stop::Event),
     Select(SelectionEvent),
     LoginFinished(Option<(Source, u64)>),
@@ -94,6 +98,7 @@ struct Seen {
 
 pub(in crate::engine) struct Worker {
     seen: Mutex<Seen>,
+    failed_save: AtomicBool,
     source: Source,
     gate: Arc<Mutex<Gate>>,
     returning: AtomicBool,
@@ -147,7 +152,7 @@ impl Worker {
             }
         }).map_err(|e| e.to_string())?;
         let gate = wait.recv().map_err(|_| closed())?;
-        Ok(Arc::new(Self { source, gate, tx, returning: AtomicBool::new(false), seen: Mutex::new(Seen::default()) }))
+        Ok(Arc::new(Self { source, gate, tx, failed_save: AtomicBool::new(false), returning: AtomicBool::new(false), seen: Mutex::new(Seen::default()) }))
     }
 
     fn ask<T>(&self, request: impl FnOnce(Sender<T>) -> Request) -> Result<T> {
@@ -262,11 +267,11 @@ impl Completion {
     }
 }
 
-fn save(spawn: u64, writer: Session, ending: Option<Completion>, notify: Weak<Sender<Request>>) -> Saving {
+fn save(spawn: u64, finish: impl FnOnce() -> bool + Send + 'static, ending: Option<Completion>, notify: Weak<Sender<Request>>) -> Saving {
     let (wait, wake) = ending.or_else(Completion::new).map(|c| (c.wait, c.wake)).unzip();
     let (tx, rx) = mpsc::channel();
     let _ = std::thread::Builder::new().name("account-final-save".into()).spawn(move || {
-        let ok = writer.finish().is_ok();
+        let ok = finish();
         let _ = tx.send(ok);
         if let Some(tx) = notify.upgrade() {
             let _ = tx.send(Request::Drain(stop::Event::Saved(spawn, ok)));
@@ -311,6 +316,74 @@ fn serve(mut starts: Launches<'_>, source: &Source, engine: &Weak<ArmadaEngine>,
         }
         let starts = roster.launches();
         match request {
+            Request::Change(plan, reply) => {
+                if frozen || rolling || selecting.busy() || saving.is_some() || ending.is_some()
+                    || starts.intent.is_some() || !starts.deferred.issued.is_empty() || !starts.admission.reservations().is_empty()
+                    || terminals.len() > 1 { continue }
+                let Some(engine) = engine.upgrade() else { continue };
+                let Some(_permit) = engine.choose_account(source.program) else { continue };
+                if plan.generation != source.generation || plan.from.id != source.id || plan.from.sign_in != source.sign_in
+                    || !engine.meter_for(source.program).is_some_and(|w| Arc::ptr_eq(&w.gate, &starts.worker))
+                    || starts.worker.lock().unwrap().generation != source.generation
+                    || !plan.current(&engine) { continue }
+                // A settled pause retains its old runs for the handover.
+                // None of those terminals may still own the writer.
+                if plan.prior.is_some() {
+                    if !terminals.is_empty() || !writers.is_empty() || plan.running() { continue }
+                } else if !plan.matches_runs(&starts.live, &terminals) { continue }
+                let (spawn, terminal) = terminals.iter().next().map(|(&n,id)| (n,id.as_str())).unwrap_or_default();
+                match &mut roster {
+                    RosterState::Active(starts) if plan.prior.is_none() => {
+                        let Ok(intent) = Change::manual(source.account(), starts.live.values().cloned().collect(),
+                            engine.clock_ms(), plan.to.clone(), plan.operation.clone()) else { continue };
+                        starts.intent = Some(intent);
+                        roster = drain.advance(&engine, source, roster, quota::Action::Pause, spawn, terminal);
+                    }
+                    RosterState::Held(pause) if plan.prior.as_deref() == Some(pause.change.id()) => {
+                        if pause.change.request_target(&engine.db, plan.to.clone(), plan.operation.clone()).is_err() { continue }
+                    }
+                    _ => continue,
+                }
+                if let RosterState::Held(pause) = &roster {
+                    plan.announce(&engine);
+                    if pause.change.settled() && let Some(tx) = notify.upgrade() {
+                        let _ = tx.send(Request::Select(SelectionEvent::Resume));
+                    }
+                    let _ = reply.send(true);
+                }
+            }
+            Request::Retry(id, reply) => {
+                if frozen || rolling || selecting.busy() || (drain.busy && drain.unsaved().is_none()) { continue }
+                let (Some(engine), Some(tx)) = (engine.upgrade(), notify.upgrade()) else { continue };
+                if engine.changing_mode(source.program) || starts.worker.lock().unwrap().generation != source.generation { continue }
+                let Ok(Some(change)) = Change::snapshot(&engine.db, source.program) else { continue };
+                if change.id() != id || Source::from(change.owner()) != *source { continue }
+                let ok = match &mut roster {
+                    RosterState::Active(_) if change.installed() => tx.send(Request::Rollout).is_ok(),
+                    RosterState::Held(pause) if pause.change.current(&engine.db).unwrap_or(false) => {
+                        if change.settled() { tx.send(Request::Select(SelectionEvent::Resume)).is_ok() }
+                        else if let Some(spawn) = drain.unsaved() {
+                            if !writers.is_empty() || !terminals.is_empty() || saving.is_none() { continue }
+                            let Some(permit) = engine.choose_account(source.program) else { continue };
+                            let owner = source.clone();
+                            let engine = engine.clone();
+                            let tx = tx.clone();
+                            drain.retrying_save();
+                            saving = Some(save(spawn, move || {
+                                let _permit = permit;
+                                if !change.current(&engine.db).unwrap_or(false)
+                                    || !engine.meter_for(owner.program).is_some_and(|w| Arc::ptr_eq(&w.tx, &tx))
+                                    || Source::read(&engine, owner.program).as_ref() != Ok(&owner) { return false }
+                                owner.selection(&format!("{spawn:016x}")).finish_pending(&engine.pool, &engine.home_dir).is_ok()
+                            }, None, notify.clone()));
+                            true
+                        }
+                        else { drain.resume(&engine, source, pause) }
+                    }
+                    _ => false,
+                };
+                let _ = reply.send(ok);
+            }
             Request::Rechoose(mut change) => {
                 if frozen || saving.is_some() || !writers.is_empty() || !terminals.is_empty()
                     || !starts.live.is_empty() || !starts.deferred.issued.is_empty() { continue }
@@ -405,8 +478,11 @@ fn serve(mut starts: Launches<'_>, source: &Source, engine: &Weak<ArmadaEngine>,
             }
             Request::Drain(event) => {
                 if !frozen && let Some(engine) = engine.upgrade() {
-                    if let stop::Event::Saved(spawn,true) = &event {
-                        engine.return_ended(source,*spawn);
+                    if let stop::Event::Saved(spawn,ok) = &event {
+                        if let Some(worker) = engine.meter_for(source.program).filter(|w|Arc::ptr_eq(&w.gate,&starts.worker)) {
+                            worker.failed_save.store(!ok,SeqCst);
+                        }
+                        if *ok { engine.return_ended(source,*spawn); }
                     }
                     drain.event(&engine, source, &mut roster, event);
                 }
@@ -495,7 +571,7 @@ fn serve(mut starts: Launches<'_>, source: &Source, engine: &Weak<ArmadaEngine>,
                 }
                 if collected && slot.registered().is_none() {
                     if let Some(writer) = writers.remove(&spawn) {
-                        saving = Some(save(spawn, writer, ending.take(), notify.clone()));
+                        saving = Some(save(spawn, move || writer.finish().is_ok(), ending.take(), notify.clone()));
                     } else if let Some(engine) = engine.upgrade() {
                         engine.return_ended(source,spawn);
                     }
@@ -550,7 +626,7 @@ fn serve(mut starts: Launches<'_>, source: &Source, engine: &Weak<ArmadaEngine>,
                 }
                 drain.ended(&mut roster, spawn, engine);
                 if let Some(writer) = writers.remove(&spawn) {
-                    saving = Some(save(spawn, writer, ending.take(), notify.clone()));
+                    saving = Some(save(spawn, move || writer.finish().is_ok(), ending.take(), notify.clone()));
                 }
             }
             Request::Freeze(reply) => {
@@ -689,12 +765,7 @@ impl ArmadaEngine {
 
     // Reserve outside RunHeld. An ordinary start still uses admit_program
     // at dispatch, including when ownership changes during a wait.
-    pub(in crate::engine) fn reserve_account(self: &Arc<Self>, agent: &crate::db::StoredAgent, stop: &crate::pool::managed::Cancel) -> Result<Reservation> {
-        let m = &agent.manifest;
-        if !self.managed_launch(m.cli) || self.changing_mode(m.cli) { return Err(closed()) }
-        let _lock = self.account_lock().map_err(|_| closed())?;
-        self.account_holds();
-        let source = Source::read(self, m.cli)?;
+    fn worker_for(self: &Arc<Self>, source: Source) -> Result<Arc<Worker>> {
         let programs = self.ownership.programs.get_or_init(Programs::default);
         let worker = match programs.lookup(&source)? {
             Some(worker) => worker,
@@ -703,19 +774,47 @@ impl ArmadaEngine {
                 // the ownership lock and publish only to the original owner.
                 let worker = Worker::start(self, source.clone())?;
                 let _stable = self.stable_ownership();
-                if !self.account_hold(m.cli).is_some_and(|h| h.reason == olo_armada_proto::AccountReason::Managed) {
+                if !self.account_hold(source.program).is_some_and(|h| h.reason == olo_armada_proto::AccountReason::Managed) {
                     return Err(closed());
                 }
                 let mut map = programs.by_program.lock().unwrap();
                 if programs.updating.load(SeqCst) {
                     return Err(closed());
                 }
-                map.entry(m.cli).or_insert(worker).clone()
+                map.entry(source.program).or_insert(worker).clone()
             }
         };
         if worker.source != source {
             return Err(closed());
         }
+        Ok(worker)
+    }
+
+    fn operator_worker(self: &Arc<Self>, cli: CliKind) -> Result<Arc<Worker>> {
+        let _lock = self.account_lock().map_err(|_|closed())?;
+        self.account_holds();
+        if self.changing_mode(cli) { return Err(closed()) }
+        if let Some(worker) = self.meter_for(cli) {
+            return Ok(worker)
+        }
+        self.worker_for(Source::read(self, cli)?)
+    }
+
+    pub(in crate::engine) fn change_account(self: &Arc<Self>, plan: Manual) -> bool {
+        self.operator_worker(plan.cli).and_then(|worker| worker.ask(|reply| Request::Change(Box::new(plan), reply))).unwrap_or(false)
+    }
+
+    pub(in crate::engine) fn retry_account(self: &Arc<Self>, cli: CliKind, operation: String) -> bool {
+        self.operator_worker(cli).and_then(|worker| worker.ask(|reply| Request::Retry(operation, reply))).unwrap_or(false)
+    }
+
+    pub(in crate::engine) fn reserve_account(self: &Arc<Self>, agent: &crate::db::StoredAgent, stop: &crate::pool::managed::Cancel) -> Result<Reservation> {
+        let m = &agent.manifest;
+        if !self.managed_launch(m.cli) || self.changing_mode(m.cli) { return Err(closed()) }
+        let _lock = self.account_lock().map_err(|_| closed())?;
+        self.account_holds();
+        let source = Source::read(self, m.cli)?;
+        let worker = self.worker_for(source)?;
         drop(_lock);
         // A restart may arrive while its previous writer is still saving.
         // Wait on that save or Stop, outside the worker and ownership lock.
@@ -1195,7 +1294,7 @@ impl Reservation {
 
 // Only an exact enabled ID can select an Antigravity bucket. A display
 // name, an amount or the first entry in a group cannot identify it.
-fn bucket(agent: &crate::db::StoredAgent) -> Option<&str> {
+pub(in crate::engine) fn bucket(agent: &crate::db::StoredAgent) -> Option<&str> {
     match agent.manifest.cli {
         CliKind::Codex => Some("codex"),
         CliKind::Claude => Some("account"),
@@ -1252,6 +1351,19 @@ impl ArmadaEngine {
                 let _ = worker.tx.send(Request::Select(SelectionEvent::Resume));
             }
         }
+    }
+
+    pub(in crate::engine) fn account_save_failed(&self, cli: CliKind) -> bool {
+        self.meter_for(cli).is_some_and(|w|w.failed_save.load(SeqCst))
+    }
+
+    pub(in crate::engine) fn account_worker_matches(&self, cli: CliKind, owner: Option<Account<'_>>, held: bool) -> bool {
+        self.meter_for(cli).is_none_or(|worker| {
+            let Some(owner) = owner else { return false };
+            if worker.source != Source::from(owner) { return false }
+            let gate = worker.gate.lock().unwrap();
+            (gate.open || held) && gate.generation == owner.generation && gate.sign_in == owner.sign_in
+        })
     }
 
     pub(in crate::engine) fn login_owner(&self, cli: CliKind) -> bool {
@@ -1342,7 +1454,7 @@ enum Input {
     Checked(u64),
 }
 
-const FRESH: i64 = 60_000;
+pub(in crate::engine) const FRESH: i64 = 60_000;
 
 struct Feed {
     path: PathBuf,
@@ -1603,6 +1715,13 @@ impl Selecting {
             let name = bucket(&agent).ok_or_else(closed)?.to_owned();
             if !buckets.contains(&name) { buckets.push(name); }
         }
+        if buckets.is_empty() && change.progress().is_some_and(|p| p.requested.is_some()) {
+            match source.program {
+                CliKind::Codex => buckets.push("codex".into()),
+                CliKind::Claude => buckets.push("account".into()),
+                _ => {}
+            }
+        }
         let now = engine.clock_ms();
         let clock = quota::Clock { now, since: now.saturating_sub(FRESH) };
         let mut checked = None;
@@ -1661,7 +1780,7 @@ impl Selecting {
             }
             return self.publish(engine, worker, change, permit, switch);
         }
-        let roster = engine.pool.roster(source.program).map_err(|_| closed())?;
+        let roster = engine.pool.directory(source.program).map_err(|_| closed())?.eligible();
         if Source::from_roster(source.program, &roster)? != *source { return Err(closed()) }
         let previous = change.progress().and_then(|p| p.deadline.map(|_|p.wake));
         let choice = change.choose(db, &roster.accounts, &buckets, clock).map_err(|_| closed())?;
@@ -1699,7 +1818,7 @@ impl Selecting {
             Step::Try(id) => {
                 let version = roster.accounts.iter().find(|a| a.id == id).ok_or_else(closed)?;
                 let confirmed = checked.as_ref().is_some_and(|v| v.id == id && v.sign_in == version.sign_in);
-                if !confirmed && source.program == CliKind::Antigravity {
+                if !confirmed && !buckets.is_empty() && source.program == CliKind::Antigravity {
                     change.mark(db, version, Reason::Checking, &buckets, clock).map_err(|_| closed())?;
                     let selection = check::Target { program: source.program, account: id, paused: false,
                         generation: source.generation, sign_in: version.sign_in, buckets };
@@ -1802,6 +1921,7 @@ impl ArmadaEngine {
             if Source::from(change.owner()) != current { return Err(closed()) }
         } else {
             change.accept_switch(&self.db, current.account()).map_err(|_| closed())?;
+            self.account_news(cli, change.id(), "Armada changed the active account.");
         }
         let new = Worker::start(self, current)?;
         {
@@ -1988,6 +2108,7 @@ impl ArmadaEngine {
         self.release_descendants(&mut change)?;
         if change.ready_to_release(db).map_err(|_|closed())? {
             change.finish_rollout(db).map_err(|_| closed())?;
+            self.account_news(source.program, change.id(), "Armada finished the account handoff.");
             if let Some(worker) = self.meter_for(source.program).filter(|w| w.source == *source) {
                 worker.returning.store(false, SeqCst);
             }

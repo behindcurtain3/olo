@@ -5625,6 +5625,9 @@ Cada cuenta
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 Cada pantalla de agente guarda lo que se hizo en ella y los fotogramas que dibujó, para reproducirlos o exportarlos como vídeo. Lo más antiguo se borra primero.
 
+Each battery uses its own charge settings.
+Cada batería usa sus propios ajustes de carga.
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 Cada cuadro de {} que Aprobar solo puede responder cuenta atrás {} y luego se responde Sí. Detener, o una tecla pulsada en su terminal, te deja ese cuadro a ti.
 
@@ -9544,6 +9547,9 @@ Como:
 Limit
 Límite
 
+Limit charging
+Limitar la carga
+
 Limit charging to {}%
 Limitar la carga al {} %
 
@@ -11566,6 +11572,9 @@ Aún no preguntado
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
 No estaban en su prompt a tiempo, así que no se escribe el mensaje del traslado: {}.
 
+Not authorized
+No autorizado
+
 Not backed up yet
 Aún sin copia
 
@@ -12657,6 +12666,15 @@ Solo se admiten repositorios de github.com.
 
 Only on battery power
 Solo con batería
+
+Only some batteries may have changed.
+Puede que solo hayan cambiado algunas baterías.
+
+Only some batteries may have changed. {}
+Puede que solo hayan cambiado algunas baterías. {}
+
+Only some of the batteries are limited. Turn on to limit them all.
+Solo algunas baterías están limitadas. Actívalo para limitarlas todas.
 
 Only the active window shows, zoomed, with its dialogs over it.
 Solo se ve la ventana activa, ampliada, con sus diálogos encima.
@@ -17799,6 +17817,9 @@ No se pudo hacer el cambio: {}.
 The change’s result is unknown. Check the agent before trying again.
 Se desconoce el resultado del cambio. Comprueba el agente antes de volver a intentarlo.
 
+The charge limit is no longer available.
+El límite de carga ya no está disponible.
+
 The clipboard holds no file or picture to attach.
 El portapapeles no tiene ningún archivo ni imagen para adjuntar.
 
@@ -21781,6 +21802,9 @@ cambiado por {} {}
 changed {}
 cambió {}
 
+charging
+cargando
+
 charging, full in {}
 cargando, lleno en {}
 
@@ -24762,6 +24786,9 @@ Perfil {} · {}
 
 {} read back
 {} releídos
+
+{} remaining
+quedan {}
 
 {} renamed the project “{}” to “{}”
 {} cambió el nombre del proyecto «{}» a «{}»
