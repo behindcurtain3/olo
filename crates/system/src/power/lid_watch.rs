@@ -34,14 +34,21 @@ impl FakeLid {
     }
 }
 
-// Closing the watching connection ends the signal iterator even when
-// an assertion fails. The scope joins the bus and watcher threads before
-// the test folder goes away.
-struct Watch(zbus::blocking::Connection);
+// Close the signal iterator and join the watcher before the private bus
+// shuts down, even if an assertion fails.
+struct Watch {
+    connection: zbus::blocking::Connection,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        let _ = self.0.clone().close();
+        let _ = self.connection.clone().close();
+        if let Err(panic) = self.thread.take().unwrap().join()
+            && !std::thread::panicking()
+        {
+            std::panic::resume_unwind(panic);
+        }
     }
 }
 
@@ -82,9 +89,8 @@ fn follows_the_lid_without_accessing_the_host_bus() {
         let (tx, rx) = mpsc::channel();
         let (again_tx, again_rx) = mpsc::channel::<()>();
         let client = zbus::blocking::connection::Builder::address(address.as_str()).unwrap().build().unwrap();
-        let watch = Watch(client.clone());
         let watcher = super::watch_lid_on(
-            client,
+            client.clone(),
             move |closed| {
                 let _ = tx.send(closed);
             },
@@ -93,6 +99,7 @@ fn follows_the_lid_without_accessing_the_host_bus() {
             },
         )
         .unwrap();
+        let watch = Watch { connection: client, thread: Some(watcher) };
         assert!(rx.recv_timeout(HANG_GUARD).expect("already closed when the first read failed"));
         reads.recv_timeout(HANG_GUARD).unwrap();
 
@@ -132,7 +139,6 @@ fn follows_the_lid_without_accessing_the_host_bus() {
         assert!(rx.try_recv().is_err(), "the same lid state is not forwarded when the service returns");
         drop(watch);
         drop(stop);
-        watcher.join().unwrap();
     });
 }
 

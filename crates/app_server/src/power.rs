@@ -123,9 +123,10 @@ struct DisplayLevel {
     control: Control,
 }
 
-/// Whether a connector is an outside display rather than a built-in panel.
+/// Both the DRM scan and mapped outputs supply full names such as "DP-1".
+/// Virtual outputs and writeback buffers can stay connected after unplug.
 pub(crate) fn is_outside_connector(connector: &str) -> bool {
-    !is_internal(connector)
+    !is_internal(connector) && !matches!(connector.split('-').next(), Some("Virtual" | "Writeback"))
 }
 
 /// Whether a connector is the built-in panel.
@@ -1254,10 +1255,8 @@ impl<B: Backend> AnvilState<B> {
         self.space.outputs().chain(self.mirrors.iter()).chain(self.lid_hidden.iter())
     }
 
-    /// Hold logind's lid switch while an external display is connected:
-    /// logind counts connected connectors for its docked check, and with
-    /// the displays turned off for idleness or switched off it could no
-    /// longer see them, suspending on a lid that is already shut.
+    /// Turning off the last active monitor can make logind suspend a
+    /// laptop whose lid is already closed. Keep the inhibitor until unplug.
     pub(crate) fn sync_lid_inhibit(&mut self) {
         self.set_lid_inhibit(false);
     }
@@ -1771,6 +1770,7 @@ mod tests {
     #[test]
     fn an_external_display_holds_the_lid_switch_through_display_sleep_and_unplug() {
         use crate::test_panels::{Rig, isolated};
+        use smithay::reexports::drm::control::connector::Interface;
         isolated("power::tests::an_external_display_holds_the_lid_switch_through_display_sleep_and_unplug", || {
             let mut rig = Rig::start();
             let (tx, rx) = channel();
@@ -1785,6 +1785,11 @@ mod tests {
                     .collect::<Vec<_>>()
             };
             assert!(holds(&rx).is_empty(), "no external display at first");
+            for interface in [Interface::Virtual, Interface::Writeback] {
+                let name = format!("{}-1", interface.as_str());
+                rig.attach(&name);
+                assert!(holds(&rx).is_empty(), "{name} has no external display to keep awake");
+            }
             rig.state.backend_data.extra_external_connector = true;
             rig.state.displays_changed();
             assert_eq!(holds(&rx), [(true, false)], "a connectionless outside connector holds the lid switch");

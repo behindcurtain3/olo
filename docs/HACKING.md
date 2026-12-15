@@ -13808,9 +13808,9 @@ without polling and reads the switch again on wake or when logind returns.
 While an outside display is connected, Olo holds logind's
 `handle-lid-switch` block inhibitor. The inhibitor stays held when Olo
 turns the displays off for idleness or when one is switched off in
-Preferences. logind's docked check counts connected connectors, so a
-docked laptop must not sleep on a lid that is already shut. When the last
-outside display is unplugged, Olo releases the inhibitor, and logind
+Preferences. A monitor still counts even if the GPU has no free display
+controller for it. Virtual and writeback connectors do not count. When
+the last outside display is unplugged, Olo releases the inhibitor, and logind
 handles the lid again. When logind returns or the computer wakes while an
 outside display is connected, Olo takes the inhibitor again. With Stay
 Awake set to keep running with the lid shut, the computer stays awake and
