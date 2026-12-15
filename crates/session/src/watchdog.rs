@@ -122,6 +122,12 @@ fn ping(path: &PathBuf) -> bool {
 }
 
 impl Watchdog {
+    #[cfg(test)]
+    pub(super) fn idle() -> Self {
+        let now = Instant::now();
+        Self { epoch: now, answered: Arc::new(AtomicU64::new(0)), pid: 0, since: now, aborted: None, asleep: Duration::ZERO, said_held: false }
+    }
+
     pub fn start(path: PathBuf) -> Watchdog {
         let epoch = Instant::now();
         let answered = Arc::new(AtomicU64::new(0));

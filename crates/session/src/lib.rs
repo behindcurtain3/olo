@@ -400,22 +400,6 @@ fn restart_if_wanted_allowed(c: &Child) -> bool {
     c.held != Some(Held::Stopped)
 }
 
-/// How a restart request applies to the service it names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RestartRequest {
-    Unconditional,
-    IfWanted,
-}
-
-/// The service and kind a restart request asks for, if it is one.
-fn restart_request(ask: &olo_protocol::services::Ask) -> Option<(&str, RestartRequest)> {
-    match ask {
-        olo_protocol::services::Ask::Restart { program } => Some((program, RestartRequest::Unconditional)),
-        olo_protocol::services::Ask::RestartIfWanted { program } => Some((program, RestartRequest::IfWanted)),
-        _ => None,
-    }
-}
-
 struct Session {
     links: passwords::Links,
     display: String,
@@ -1074,11 +1058,8 @@ impl Session {
                     self.reload();
                     continue;
                 }
-                Ok(asked @ (Ask::Restart { .. } | Ask::RestartIfWanted { .. })) => match restart_request(asked) {
-                    Some((program, RestartRequest::Unconditional)) => self.restart_service(program),
-                    Some((program, RestartRequest::IfWanted)) => self.restart_if_wanted(program),
-                    None => unreachable!(),
-                },
+                Ok(Ask::Restart { program }) => self.restart_service(program),
+                Ok(Ask::RestartIfWanted { program }) => self.restart_if_wanted(program),
                 Ok(Ask::Stop { program }) => self.stop_service(program),
                 Ok(Ask::Start { program }) => self.start_service(program),
             };
@@ -2189,36 +2170,62 @@ mod retire_tests {
 mod service_restart_tests {
     use super::*;
 
-    /// The conditional restart sees Held::Stopped directly: a Stop before
-    /// the child is reaped, a Stop after a List said NotWanted (between
-    /// requests), all leave the service alone; NotWanted and Running (on
-    /// its way out) may restart. Explicit Restart stays unconditional.
-    /// Request-level dispatch: an unconditional Restart and a conditional
-    /// RestartIfWanted parsed as the session receives them pick the
-    /// service they name and the right mode, so a Stopped service is
-    /// restarted only by the explicit request.
+    /// A service stopped in Preferences stays stopped when Mail opens.
+    /// An explicit Restart still starts the same program.
     #[test]
     fn restart_requests_dispatch_conditionally_and_unconditionally() {
-        use olo_protocol::services::Ask;
-        let unconditional: Ask = serde_json::from_str(r#"{"do":"restart","program":"olo-mail"}"#).unwrap();
-        let conditional: Ask = serde_json::from_str(r#"{"do":"restart_if_wanted","program":"olo-mail"}"#).unwrap();
-        let stopped = {
-            let mut c = Child::started(vec!["olo-mail".into()], 123);
-            c.held = Some(Held::Stopped);
-            c
+        use olo_protocol::services::State;
+        let dir = test_dir::with_limit("services-", 85);
+        let path = |name: &str| dir.path().join(name);
+        let socket = |name: &str| UnixListener::bind(path(name)).unwrap();
+        // Use the test executable in list mode so the stand-in exits on its own.
+        std::os::unix::fs::symlink(std::env::current_exe().unwrap(), path("olo-mail")).unwrap();
+        let mut mail = Child::started(vec![path("olo-mail").to_string_lossy().into_owned(), "--list".into(), "--exact".into(), "unused".into()], 0);
+        mail.held = Some(Held::Stopped);
+        let mut session = Session {
+            links: passwords::Links::default(),
+            display: String::new(),
+            wayland: socket("wayland"),
+            ipc: socket("ipc"),
+            ipc_path: path("ipc"),
+            lock: std::fs::File::create(path("lock")).unwrap(),
+            backend: Vec::new(),
+            server: Child::started(Vec::new(), 0),
+            rescue_next: false,
+            shell: vec![mail],
+            stale_check: None,
+            leftovers: Vec::new(),
+            nudge_at: None,
+            binary: None,
+            replaced_since: None,
+            stopping: false,
+            real: false,
+            upgrades: None,
+            os_checks: os_updates::Checks::new(),
+            keyd_at: Instant::now(),
+            files: Vec::new(),
+            watchdog: watchdog::Watchdog::idle(),
+            shell_check_at: None,
+            proxy: None,
+            proxy_binary: None,
+            retired: Vec::new(),
+            no_proxy: true,
+            starting: false,
+            greeter: false,
+            control: Some(services::Control::new(path("services"), socket("services"))),
         };
-        for (ask, expected) in [(&unconditional, ("olo-mail", RestartRequest::Unconditional, true)), (&conditional, ("olo-mail", RestartRequest::IfWanted, false))] {
-            let (program, kind) = restart_request(ask).expect("a restart request wasn't dispatched");
-            assert_eq!(program, expected.0);
-            assert_eq!(kind, expected.1);
-            let allowed = match kind {
-                RestartRequest::Unconditional => true,
-                RestartRequest::IfWanted => restart_if_wanted_allowed(&stopped),
-            };
-            assert_eq!(allowed, expected.2, "{program}: wrong restart mode for a Stopped service");
+        for (request, expected) in [
+            (r#"{"do":"restart_if_wanted","program":"olo-mail"}"#, State::Stopped),
+            (r#"{"do":"restart","program":"olo-mail"}"#, State::Running),
+        ] {
+            session.control.as_mut().unwrap().pending.push_back((0, Ok(serde_json::from_str(request).unwrap())));
+            session.answer_services();
+            let mail = &session.services()[1];
+            if mail.pid > 0 {
+                assert_eq!(wait_status(mail.pid, Duration::from_secs(30)), Some(0));
+            }
+            assert_eq!(mail.state, expected, "{request}");
         }
-        let list: Ask = serde_json::from_str(r#"{"do":"list"}"#).unwrap();
-        assert!(restart_request(&list).is_none());
     }
 
     #[test]

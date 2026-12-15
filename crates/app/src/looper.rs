@@ -116,8 +116,9 @@ impl LooperHandle {
         self.shared.waiting.load(Ordering::Relaxed)
     }
 
-    /// Runs `f` once when the looper has ended (never on its own loop);
-    /// immediately if it has already ended. Never blocks the looper.
+    /// Runs `f` once as the loop ends or the looper drops. After that,
+    /// this call runs `f` immediately on the calling thread. Callbacks run
+    /// outside the lock and may register another callback. Keep them short.
     pub fn on_end(&self, f: impl FnOnce() + Send + 'static) {
         if self.shared.gone.load(Ordering::Acquire) {
             f();
@@ -524,8 +525,8 @@ impl Looper {
                 break;
             }
         }
-        self.handle.shared.gone.store(true, Ordering::Release);
         CURRENT.with(|c| c.set(None));
+        self.handle.fire_end();
     }
 
     /// Takes everything that's ready and returns without sleeping: for
@@ -613,4 +614,18 @@ impl Drop for Looper {
     fn drop(&mut self) {
         self.handle.fire_end();
     }
+}
+
+#[test]
+fn end_callbacks_run_before_the_owner_drops_the_looper() {
+    let mut looper = Looper::new("retained");
+    let handle = looper.handle();
+    let again = handle.clone();
+    let (sent, received) = std::sync::mpsc::channel();
+    handle.on_end(move || {
+        again.on_end(move || sent.send(()).unwrap());
+    });
+    looper.quit();
+    looper.run();
+    received.try_recv().expect("the owner still holds the stopped looper");
 }

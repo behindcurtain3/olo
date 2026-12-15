@@ -97,7 +97,7 @@ fn conversation_selection() {
         ask(w, |v, cx| {
             v.replying.insert(7);
             assert!(v.command("quit", cx), "Mail took no Quit");
-            assert!(v.quitting && !v.leaving, "Quit didn't wait for the pending send");
+            assert!(v.quitting.is_some() && !v.leaving, "Quit didn't wait for the pending send");
         });
         assert!(crate::resident::quit_pending(), "Quit wasn't published as pending before its worker");
         assert!(crate::upgrade_busy(), "an upgrade didn't wait for the pending Quit");
@@ -130,8 +130,8 @@ fn conversation_selection() {
         });
         ask(w, |v, cx| {
             v.replying.remove(&7);
-            v.message(Msg::QuitCancelled, cx);
-            assert!(!v.quitting && !v.closing, "QuitCancelled didn't clear quitting");
+            v.message(Msg::QuitCancelled(v.quitting), cx);
+            assert!(v.quitting.is_none() && !v.closing, "QuitCancelled didn't clear quitting");
             let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
             crate::flush_deferred_launches(&launched);
             assert!(launched.borrow().is_some(), "the deferred launch wasn't delivered when Quit was cancelled");
@@ -168,12 +168,12 @@ fn conversation_selection() {
         ask(w, |v, cx| {
             v.replying.insert(8);
             assert!(v.command("quit", cx), "Mail took no Quit");
-            assert!(v.quitting && !v.leaving, "Quit didn't wait for the second send");
+            assert!(v.quitting.is_some() && !v.leaving, "Quit didn't wait for the second send");
         });
         assert!(crate::resident::quit_pending());
         ask(w, |v, cx| {
             v.message(Msg::Proposed(8, Err("the server said no".into())), cx);
-            assert!(!v.quitting && !v.leaving, "a failed send didn't clear Quit");
+            assert!(v.quitting.is_none() && !v.leaving, "a failed send didn't clear Quit");
             assert!(v.notice.as_ref().is_some_and(|(said, _)| said.starts_with("Mail didn’t quit: a reply wasn’t sent")), "a failed send with Quit waiting said nothing");
             assert!(!crate::resident::quit_pending(), "a failed send left the app pending");
             assert!(!crate::upgrade_busy(), "an upgrade still waited after a failed send cancelled Quit");
@@ -212,7 +212,7 @@ fn conversation_selection() {
         });
         ask(w, |v, cx| {
             assert!(v.command("quit", cx), "Mail took no Quit");
-            assert!(v.quitting && v.closing, "Quit didn't wait beside the earlier Close");
+            assert!(v.quitting.is_some() && v.closing, "Quit didn't wait beside the earlier Close");
         });
         w.messenger().send(Msg::Proposed(7, Ok(String::new())));
         entered.recv_timeout(HANG_GUARD).expect("the quit worker never started after the send finished");
@@ -227,7 +227,7 @@ fn conversation_selection() {
         release.send(()).unwrap();
         let deadline = Instant::now() + HANG_GUARD;
         loop {
-            let (leaving, quitting, closing, said) = ask(w, |v, _| (v.leaving, v.quitting, v.closing, v.notice.as_ref().map(|(said, _)| said.clone())));
+            let (leaving, quitting, closing, said) = ask(w, |v, _| (v.leaving, v.quitting.is_some(), v.closing, v.notice.as_ref().map(|(said, _)| said.clone())));
             if !leaving {
                 assert!(!quitting, "Mail still says it is quitting after the service couldn't be told");
                 assert!(!closing, "the earlier Close survived the failed Quit worker");
@@ -252,7 +252,7 @@ fn conversation_selection() {
         assert!(ask(w, |v, cx| v.command("quit", cx)), "Mail took no Quit");
         entered.recv_timeout(HANG_GUARD).expect("the quit worker never started");
         ask(w, |v, cx| {
-            assert!(v.leaving && v.quitting && !v.closing, "Quit didn't start leaving");
+            assert!(v.leaving && v.quitting.is_some() && !v.closing, "Quit didn't start leaving");
             assert!(v.command("close", cx), "Mail took no Close");
             assert!(!v.closing, "Close started while Mail was quitting to tell the service");
             assert!(!v.command("compose", cx), "Compose was accepted while Mail was quitting to tell the service");
@@ -266,7 +266,7 @@ fn conversation_selection() {
         release.send(()).unwrap();
         let deadline = Instant::now() + HANG_GUARD;
         loop {
-            let (leaving, quitting, said) = ask(w, |v, _| (v.leaving, v.quitting, v.notice.as_ref().map(|(said, _)| said.clone())));
+            let (leaving, quitting, said) = ask(w, |v, _| (v.leaving, v.quitting.is_some(), v.notice.as_ref().map(|(said, _)| said.clone())));
             if !leaving {
                 assert!(!quitting, "Mail still says it is quitting after the service couldn't be told");
                 assert!(said.as_deref().is_some_and(|s| s.starts_with("Mail didn’t quit: the service couldn’t be told (")), "Mail didn't say why it stayed: {said:?}");
@@ -315,20 +315,20 @@ fn conversation_selection() {
         // The worker has cleared its pending flag but its error has not
         // reached the window: a second Quit command arrives in that gap.
         ask(w, |v, cx| {
-            assert!(v.leaving && v.quitting, "the failed Quit worker's window didn't show leaving");
+            assert!(v.leaving && v.quitting.is_some(), "the failed Quit worker's window didn't show leaving");
             assert!(v.command("quit", cx), "Mail took the second Quit command");
         });
         release_tx.send(()).unwrap();
         let deadline = Instant::now() + HANG_GUARD;
         loop {
-            let (leaving, quitting) = ask(w, |v, _| (v.leaving, v.quitting));
+            let (leaving, quitting) = ask(w, |v, _| (v.leaving, v.quitting.is_some()));
             if !leaving && !quitting {
                 break;
             }
             assert!(Instant::now() < deadline, "the failed Quit result never reached Mail");
         }
         ask(w, |v, cx| {
-            assert!(!v.leaving && !v.quitting && !v.closing, "the window stayed leaving/quitting/closing after the failed Quit");
+            assert!(!v.leaving && v.quitting.is_none() && !v.closing, "the window stayed leaving/quitting/closing after the failed Quit");
             assert!(!crate::resident::quit_pending(), "QUIT_PENDING stayed stuck after a Quit in the failed worker's result window");
             assert!(!crate::upgrade_busy(), "upgrade waits stayed blocked after the failed Quit");
             assert!(v.command("compose", cx), "Compose stayed blocked after the failed Quit");
@@ -376,7 +376,7 @@ fn conversation_selection() {
         assert!(taken, "Mail took no Quit");
         let deadline = Instant::now() + HANG_GUARD;
         loop {
-            let (leaving, said, quitting) = ask(w, |v, _| (v.leaving, v.notice.as_ref().map(|(said, _)| said.clone()), v.quitting));
+            let (leaving, said, quitting) = ask(w, |v, _| (v.leaving, v.notice.as_ref().map(|(said, _)| said.clone()), v.quitting.is_some()));
             if !leaving {
                 assert!(!quitting, "Mail still says it is quitting after the service couldn't be told");
                 assert!(said.as_deref().is_some_and(|s| s.starts_with("Mail didn’t quit: the service couldn’t be told (")), "Mail didn't say why it stayed: {said:?}");
@@ -552,14 +552,18 @@ fn a_launch_accepted_across_windowed_quit_result_is_not_lost() {
     w.messenger().send(Msg::Say(quit_notice.to_string()));
     assert!(ask(w, move |v, _| v.notice.as_ref().is_some_and(|(said, _)| said == quit_notice)));
     // A Quit is pending (as when its worker is about to succeed).
-    crate::resident::request_quit();
+    let quit = crate::resident::request_quit();
+    ask(w, move |v, _| {
+        v.quitting = Some(quit);
+        v.leaving = true;
+    });
     assert!(crate::resident::quit_pending());
     // The launcher's launch is already accepted (kit calls Launch::take on
     // the app looper before the app handler queues it); hold its queue
     // step across the window's successful QuitResult.
     let launch = olo_kit::instance::Launch::new(vec!["--show".into(), "x".into()], None);
     assert!(launch.take(), "the launcher's launch wasn't acknowledged");
-    w.messenger().send(Msg::QuitResult(Ok(())));
+    w.messenger().send(Msg::QuitResult(quit, Ok(())));
     // (Its looper handles the messenger send before this update.)
     ask(w, |_, _| ());
     assert!(!crate::quit_requested_for_tests(), "the windowed QuitResult ended Mail before the app looper handled the accepted launch");
@@ -575,7 +579,7 @@ fn a_launch_accepted_across_windowed_quit_result_is_not_lost() {
     assert!(slot.borrow().is_some(), "the surviving Mail lost its window");
     assert!(w.is_open(), "Mail's window closed after the superseded Quit");
     ask(w, |v, _| {
-        assert!(!v.leaving && !v.quitting && !v.closing, "the view stayed quitting after the superseded Quit");
+        assert!(!v.leaving && v.quitting.is_none() && !v.closing, "the view stayed quitting after the superseded Quit");
         assert!(v.notice.is_none(), "a stale quit notice stayed after QuitSuperseded: {:?}", v.notice);
     });
     window.close();

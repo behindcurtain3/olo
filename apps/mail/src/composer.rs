@@ -240,8 +240,13 @@ pub enum Said {
     Saved(u64, u64, Result<Result<Uploaded, String>, String>),
     /// The answer to "save changes?".
     Closing(Option<Unsaved>),
-    /// Mail is quitting: closed, as closing does (asked to save first).
-    Quit,
+    Quit(Close),
+}
+
+#[derive(Clone, Copy)]
+pub enum Close {
+    Window,
+    Quit(crate::resident::Quit),
 }
 
 /// What a composer is doing (one thing at a time: a save and a send at
@@ -294,7 +299,7 @@ pub struct Composer {
     close_after: bool,
     /// Closing because Mail's quitting: Mail's told when it's closed, or
     /// the person said Cancel.
-    quitting: bool,
+    closing_for: Option<Close>,
 }
 
 /// The labels' column, their words at its right edge, and the room
@@ -380,7 +385,7 @@ impl Composer {
                 revision: u64::from(unsaved.is_some()),
                 kept: 0,
                 close_after: false,
-                quitting: false,
+                closing_for: None,
             }
         })
     }
@@ -621,6 +626,15 @@ impl Composer {
         self.closed(cx);
     }
 
+    fn cancel_close(&mut self) {
+        if let Some(request) = self.closing_for.take() {
+            self.main.send(Msg::QuitCancelled(match request {
+                Close::Window => None,
+                Close::Quit(quit) => Some(quit),
+            }));
+        }
+    }
+
     /// Gone: Mail told (it's quitting, or keeping count of what's open).
     fn closed(&mut self, cx: &mut Cx<Self>) {
         self.main.send(Msg::ComposerClosed(self.id.clone()));
@@ -859,10 +873,7 @@ impl View for Composer {
                         self.wrong = Some(if e.starts_with(olo_mail::smtp::MAYBE_SENT) { olo_kit::tr!("It {}.", e.trim_start_matches("it ")) } else { olo_kit::tr!("It wasn’t sent: {}", e) });
                         self.note = None;
                         self.close_after = false;
-                        if self.quitting {
-                            self.quitting = false;
-                            self.main.send(Msg::QuitCancelled);
-                        }
+                        self.cancel_close();
                     }
                 }
             }
@@ -907,10 +918,7 @@ impl View for Composer {
                     Err(e) => {
                         self.wrong = Some(olo_kit::tr!("It couldn’t be saved: {}", e));
                         self.close_after = false;
-                        if self.quitting {
-                            self.quitting = false;
-                            self.main.send(Msg::QuitCancelled);
-                        }
+                        self.cancel_close();
                     }
                 }
             }
@@ -925,14 +933,11 @@ impl View for Composer {
                     return;
                 }
                 None => {
-                    if self.quitting {
-                        self.quitting = false;
-                        self.main.send(Msg::QuitCancelled);
-                    }
+                    self.cancel_close();
                 }
             },
-            Said::Quit => {
-                self.quitting = true;
+            Said::Quit(request) => {
+                self.closing_for = Some(request);
                 self.close(cx);
             }
         }

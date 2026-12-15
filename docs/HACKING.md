@@ -33133,23 +33133,17 @@ every layout, light and dark.
   are ignored: the window stays until the result arrives, Ok ends Mail
   and an error clears the quit and any earlier Close flags and shows the
   reason in the same window, so a later release does not close it.
-  Windowless Quit starts the same single pending action and shows the
-  same notice as an alert; a second Quit while one is pending starts no
-  second worker, and a Quit command arriving while a Quit worker is
-  already leaving is ignored without republishing the pending intent;
-  the failure result clears any stale pending flag that slipped in
-  without a worker (`finish_quit_failure`) and reopens the gates. Quit
-  intent is published atomically (`QUIT_PENDING`) as
-  soon as Quit is asked, before composers or a send finish and the worker
-  starts (`request_quit`); a Deskbar Quit publishes it on the app looper
-  before posting the window its `Msg::Quit`, so a launch arriving while
-  the window hasn't handled Quit yet is deferred rather than answered
-  Stay; if the window vanished or its looper stopped taking messages, the
-  pending Quit settles through the windowless path; a looper `on_end`
-  callback reports when the window's looper ends without the live window
-  having taken the message, and the app looper drops the dead handle and
-  settles the Quit. `quit_pending()` reads
-  it without a lock so the looper never waits for disk. While a Quit is pending, Close,
+  When Mail has no window, it starts the same worker and shows errors
+  in an alert. Deskbar publishes the pending Quit on the app looper
+  before sending `Msg::DeskbarQuit(token)` to the window. If the window
+  closes first, one `on_end` callback reports the unanswered request
+  so the app can finish Quit without a window.
+  Repeated requests share one decision until it settles. A composer
+  cancelling Quit, a worker returning an error and a request to deliver
+  queued launches all carry the decision number. If the user has since
+  asked to quit again, the earlier reply leaves the new Quit and its
+  launches alone. `quit_pending()` reads `QUIT_PENDING` without a lock.
+  While a Quit is pending, Close,
   Compose and reply/forward/draft opening, proposal approval and
   upgrades wait (`upgrade_waits_while` includes it). A forwarded launch
   arriving while a Quit is pending is accepted and deferred: its args
@@ -33164,7 +33158,7 @@ every layout, light and dark.
   with launch intake (not on the window looper), so a launch accepted as
   the result arrives is either handled and keeps Mail alive or refused
   before acknowledgement, never confirmed and dropped. A second launch
-  after that is still taken by the same copying process. Every open, Quit and
+  after that is still taken by the same Mail process. Every open, Quit and
   service-restart decision has a serial number in `resident`
   (`DECISIONS`, a short lock holding only memory, never filesystem or
   session I/O): a held or late open/restart worker from an older decision

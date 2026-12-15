@@ -4535,6 +4535,9 @@ impl Deskbar {
         // Preferences ▸ Deskbar's other way: the applications with no
         // windows under a heading of their own, after the workspaces.
         if self.running_group && !windowless.is_empty() {
+            let group = rect(0.0, y, WIDTH, HEADING_H + windowless.len() as f32 * ROW_H);
+            let ground = self.ground(&p, display.as_deref(), None);
+            d.paint(move |g| style::fill_rect(g, group, c(ground)));
             running_heading(&mut d, rect(0.0, y, WIDTH, HEADING_H));
             y += HEADING_H;
             for team in &windowless {

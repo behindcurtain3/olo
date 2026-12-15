@@ -419,7 +419,7 @@ pub enum Msg {
     /// person said Cancel to a composer's "save changes?").
     ComposerClosed(String),
     Quit,
-    QuitCancelled,
+    QuitCancelled(Option<resident::Quit>),
     /// Mail started again while its window waited for a send to close:
     /// it stays open.
     Stay,
@@ -435,13 +435,13 @@ pub enum Msg {
     Released,
     /// The worker that told the service Mail quit has finished, with why
     /// if it couldn't: Ok ends Mail, an error leaves it running and says so.
-    QuitResult(Result<(), String>),
+    QuitResult(resident::Quit, Result<(), String>),
     /// A deferred launch kept Mail alive after its Quit worker succeeded:
     /// clear the quitting flags so the surviving window stays open.
-    QuitSuperseded,
+    QuitSuperseded(resident::Quit),
     /// Deskbar asked Mail to Quit, with the token the app looper watches
     /// for this attempt's confirmation.
-    DeskbarQuit(u64),
+    DeskbarQuit(resident::Quit),
     /// The answer to "delete for good?" (Delete).
     Asked(Option<usize>),
     /// Something to say for a moment in the status line.
@@ -567,7 +567,7 @@ pub struct Mail {
     /// The composers open (their drafts' ids); quitting (once they've all
     /// closed); drafts to open again after an upgrade.
     open_composers: Vec<String>,
-    quitting: bool,
+    quitting: Option<resident::Quit>,
     /// The service is being told Mail quit on a worker; its result ends
     /// Mail, or says why it stays.
     leaving: bool,
@@ -842,7 +842,7 @@ impl Mail {
             awaiting: Vec::new(),
             proposals: 100,
             open_composers: Vec::new(),
-            quitting: false,
+            quitting: None,
             leaving: false,
             closing: false,
             restore_composers,
@@ -2218,7 +2218,7 @@ impl Mail {
     }
 
     pub fn open_composer(&mut self, opening: composer::Opening, cx: &mut Cx<Self>) {
-        if self.leaving || self.quitting || resident::quit_pending() {
+        if self.leaving || self.quitting.is_some() || resident::quit_pending() {
             return;
         }
         if self.accounts.is_empty() {
@@ -2278,7 +2278,7 @@ impl Mail {
     /// composers report to this window, so each is closed first (asked to
     /// save its changes), and a reply being sent or a save is waited for.
     fn close(&mut self, cx: &mut Cx<Self>) {
-        if self.leaving || self.quitting || resident::quit_pending() {
+        if self.leaving || self.quitting.is_some() || resident::quit_pending() {
             return;
         }
         self.composers.retain(|c| c.is_open());
@@ -2295,7 +2295,7 @@ impl Mail {
             return;
         }
         for c in &self.composers {
-            c.messenger().send(composer::Said::Quit);
+            c.messenger().send(composer::Said::Quit(composer::Close::Window));
         }
     }
 
@@ -2303,19 +2303,21 @@ impl Mail {
     /// save its changes: quitting lost them); Mail quits once they're all
     /// closed, unless one's "save changes?" is cancelled.
     fn quit(&mut self, cx: &mut Cx<Self>) {
-        if self.leaving {
-            // (A Quit worker is already running: another Quit must not
-            // publish a pending intent whose worker won't start. Its result
-            // ends Mail or clears the flags.)
+        if !self.leaving {
+            self.quit_for(resident::request_quit(), cx);
+        }
+    }
+
+    fn quit_for(&mut self, quit: resident::Quit, cx: &mut Cx<Self>) {
+        if !quit.pending() || self.quitting == Some(quit) {
             return;
         }
+        // Deskbar can ask again before this window sees the previous failure.
+        self.leaving = false;
+        self.quitting = Some(quit);
         self.composers.retain(|c| c.is_open());
         if self.composers.is_empty() {
             self.open_composers.clear();
-        }
-        self.quitting = true;
-        if !demo() {
-            resident::request_quit();
         }
         if self.may_quit() {
             self.quit_now(cx);
@@ -2329,7 +2331,7 @@ impl Mail {
             return;
         }
         for c in &self.composers {
-            c.messenger().send(composer::Said::Quit);
+            c.messenger().send(composer::Said::Quit(composer::Close::Quit(quit)));
         }
     }
 
@@ -2348,7 +2350,7 @@ impl Mail {
         if self.leaving || !self.may_quit() {
             return;
         }
-        if self.quitting {
+        if self.quitting.is_some() {
             self.quit_now(cx);
         } else if self.closing {
             self.close_now(cx);
@@ -2362,28 +2364,26 @@ impl Mail {
         if self.leaving {
             return;
         }
+        let Some(quit) = self.quitting else { return };
+        self.leaving = true;
         if demo() {
-            end_mail();
+            self.message(Msg::QuitResult(quit, Ok(())), cx);
             return;
         }
-        self.leaving = true;
         let messenger = cx.messenger();
-        match resident::start_quit(&olo_mail::store::root(), move |result| {
-            let _ = messenger.send(Msg::QuitResult(result));
+        match resident::start_quit(quit, &olo_mail::store::root(), move |result| {
+            let _ = messenger.send(Msg::QuitResult(quit, result));
+            #[cfg(test)]
+            if let Some(sent) = QUIT_RESULT_POSTED.lock().unwrap().take() {
+                let _ = sent.send(());
+            }
         }) {
             Ok(true) => {}
             Ok(false) => {
                 self.leaving = false;
-                self.quitting = false;
+                self.quitting = None;
             }
-            Err(e) => {
-                self.leaving = false;
-                self.quitting = false;
-                self.closing = false;
-                olo_kit::proxy().send(FlushLaunches);
-                self.after_quit_flushed(cx);
-                self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
-            }
+            Err(e) => self.message(Msg::QuitResult(quit, Err(e.to_string())), cx),
         }
     }
 
@@ -2485,7 +2485,7 @@ impl Mail {
     /// taken back the same way), its card done once the server's said so;
     /// or sent (a reply, to whom and what its card fixed).
     fn approve(&mut self, id: u64, cx: &mut Cx<Self>) {
-        if self.leaving || self.quitting || resident::quit_pending() {
+        if self.leaving || self.quitting.is_some() || resident::quit_pending() {
             return;
         }
         let Some(p) = self.proposal(id).cloned() else { return };
@@ -3241,20 +3241,28 @@ impl View for Mail {
                 self.load(cx);
             }
             Msg::Quit => return self.quit(cx),
-            Msg::DeskbarQuit(token) => {
-                // (Confirmed that a live window actually took the Deskbar
-                // Quit; the app looper otherwise falls back to the
-                // windowless path.)
-                DESKBAR_QUIT_ACK.store(token, std::sync::atomic::Ordering::Release);
-                return self.quit(cx);
-            }
-            Msg::QuitCancelled => {
-                self.quitting = false;
-                self.closing = false;
-                if !demo() {
-                    resident::cancel_quit(&olo_mail::store::root());
+            Msg::DeskbarQuit(quit) => {
+                let mut watch = DESKBAR_QUIT.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some((_, pending)) = watch.as_mut()
+                    && *pending == Some(quit)
+                {
+                    *pending = None;
                 }
-                olo_kit::proxy().send(FlushLaunches);
+                drop(watch);
+                return self.quit_for(quit, cx);
+            }
+            Msg::QuitCancelled(request) => {
+                if self.quitting != request || self.leaving {
+                    return;
+                }
+                if let Some(quit) = request {
+                    if !quit.cancel(&olo_mail::store::root()) {
+                        return;
+                    }
+                    post_to_app(FlushLaunches(quit));
+                }
+                self.quitting = None;
+                self.closing = false;
                 self.after_quit_flushed(cx);
             }
             Msg::Stay => {
@@ -3348,13 +3356,8 @@ impl View for Mail {
                 // (Quitting or closing, and it failed: Mail stays, its card
                 // saying so; it went with the card unseen: Neon's review,
                 // and the lead's of Close.)
-                if failed && self.quitting {
-                    self.quitting = false;
-                    self.closing = false;
-                    if !demo() {
-                        resident::cancel_quit(&olo_mail::store::root());
-                    }
-                    olo_kit::proxy().send(FlushLaunches);
+                if failed && let Some(quit) = self.quitting {
+                    self.message(Msg::QuitCancelled(Some(quit)), cx);
                     self.say(olo_kit::words::tr("Mail didn’t quit: a reply wasn’t sent (its card says why)."), cx);
                 } else if failed && self.closing {
                     self.closing = false;
@@ -3364,42 +3367,36 @@ impl View for Mail {
                 self.load(cx);
             }
             Msg::Released => self.released(cx),
-            Msg::QuitResult(Ok(())) => {
-                // (The end-or-continue decision and the deferred-launch
-                // queue belong to the app looper, where launch intake is
-                // sequential with them. Only without an app looper (tests)
-                // is it decided here.)
-                if !post_windowed_quit_ok() {
-                    if has_deferred_launches() {
-                        self.quitting = false;
-                        self.leaving = false;
-                        self.closing = false;
-                        if !demo() {
-                            resident::reopen_after_quit(&olo_mail::store::root());
-                        }
-                        olo_kit::proxy().send(FlushLaunches);
+            Msg::QuitResult(quit, result) => {
+                if self.quitting != Some(quit) {
+                    return;
+                }
+                if let Err(e) = result {
+                    self.quitting = None;
+                    self.leaving = false;
+                    self.closing = false;
+                    if quit.settled() {
+                        post_to_app(FlushLaunches(quit));
                         self.after_quit_flushed(cx);
+                        self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
+                    }
+                } else if !post_to_app(WindowedQuitOk(quit)) && quit.pending() {
+                    // A standalone test window has no app looper.
+                    if has_deferred_launches() {
+                        quit.reopen(&olo_mail::store::root());
+                        self.message(Msg::QuitSuperseded(quit), cx);
                     } else {
                         end_mail();
                     }
                 }
             }
-            Msg::QuitSuperseded => {
-                self.quitting = false;
-                self.leaving = false;
-                self.closing = false;
-                self.after_quit_flushed(cx);
-            }
-            Msg::QuitResult(Err(e)) => {
-                self.quitting = false;
-                self.leaving = false;
-                self.closing = false;
-                if !demo() {
-                    resident::finish_quit_failure(&olo_mail::store::root());
+            Msg::QuitSuperseded(quit) => {
+                if self.quitting == Some(quit) {
+                    self.quitting = None;
+                    self.leaving = false;
+                    self.closing = false;
+                    self.after_quit_flushed(cx);
                 }
-                olo_kit::proxy().send(FlushLaunches);
-                self.after_quit_flushed(cx);
-                self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
             }
             Msg::Asked(choice) => {
                 if let (Some((keys, doomed)), Some(1)) = (self.deleting.take(), choice) {
@@ -3415,7 +3412,7 @@ impl View for Mail {
         let chosen = self.chosen();
         match command {
             "new" | "compose" => {
-                if self.leaving || self.quitting || resident::quit_pending() {
+                if self.leaving || self.quitting.is_some() || resident::quit_pending() {
                     return false;
                 }
                 self.compose("", cx)
@@ -3452,19 +3449,19 @@ impl View for Mail {
                 cx,
             ),
             "reply" => {
-                if self.leaving || self.quitting || resident::quit_pending() {
+                if self.leaving || self.quitting.is_some() || resident::quit_pending() {
                     return false;
                 }
                 self.reply(composer::How::Reply, cx)
             }
             "reply-all" => {
-                if self.leaving || self.quitting || resident::quit_pending() {
+                if self.leaving || self.quitting.is_some() || resident::quit_pending() {
                     return false;
                 }
                 self.reply(composer::How::ReplyAll, cx)
             }
             "forward-message" => {
-                if self.leaving || self.quitting || resident::quit_pending() {
+                if self.leaving || self.quitting.is_some() || resident::quit_pending() {
                     return false;
                 }
                 self.reply(composer::How::Forward, cx)
@@ -3612,7 +3609,7 @@ impl View for Mail {
                 self.find(text, cx);
             }
             c if c.starts_with("compose:") => {
-                if self.leaving || self.quitting || resident::quit_pending() {
+                if self.leaving || self.quitting.is_some() || resident::quit_pending() {
                     return false;
                 }
                 let to = c[8..].to_owned();
@@ -3642,7 +3639,7 @@ impl View for Mail {
                 cx.send(Msg::Dismiss(id));
             }
             c if c.starts_with("draft:") => {
-                if self.leaving || self.quitting || resident::quit_pending() {
+                if self.leaving || self.quitting.is_some() || resident::quit_pending() {
                     return false;
                 }
                 let id = c[6..].to_owned();
@@ -3807,92 +3804,51 @@ fn main() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
-/// Deskbar Quit attempts: a token per attempt and the token a live window
-/// confirmed it handled. The window-looper follow-up checks the ack and
-/// tells the app looper when the window was gone before taking the message.
-static NEXT_DESKBAR_QUIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static DESKBAR_QUIT_ACTIVE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static DESKBAR_QUIT_ACK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Keep one end callback per window. Acknowledging a Quit leaves the
+/// callback in place for the next request.
+static DESKBAR_QUIT: olo_sync::Mutex<Option<(olo_kit::WindowId, Option<resident::Quit>)>> = olo_sync::Mutex::new(None);
 
-/// Tells the app looper a Deskbar Quit's window never took its message.
-pub(crate) struct DeskbarQuitUnhandled(u64, olo_kit::WindowId);
+struct DeskbarQuitUnhandled(resident::Quit, olo_kit::WindowId);
 
-fn post_deskbar_quit_unhandled(token: u64, id: olo_kit::WindowId) {
-    #[cfg(test)]
-    {
-        let tx = TEST_APP_LOOPER.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(tx) = tx {
-            let _ = tx.send(Box::new(DeskbarQuitUnhandled(token, id)));
-            return;
-        }
-    }
-    if APP_LOOPER_READY.load(std::sync::atomic::Ordering::Acquire) {
-        olo_kit::proxy().send(DeskbarQuitUnhandled(token, id));
-    } else if resident::quit_pending() {
-        leave_without_window();
-    }
-}
-
-/// The app looper's fallback when a Deskbar Quit's window was removed
-/// before its looper took the message: drop the dead window handle so a
-/// deferred launch opens a fresh window, and settle a still-pending Quit
-/// through the windowless path (or in the demo, leave if the window is
-/// gone). A pending Quit already settled/cancelled is left alone.
-fn on_deskbar_quit_unhandled(token: u64, id: olo_kit::WindowId, window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
-    if DESKBAR_QUIT_ACTIVE.compare_exchange(token, 0, std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire).is_err() {
+fn on_deskbar_quit_unhandled(quit: resident::Quit, id: olo_kit::WindowId, window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
+    if !quit.pending() {
         return;
     }
     {
         let mut slot = window.borrow_mut();
-        if slot.as_ref().is_some_and(|w| w.id() == id) {
-            slot.take();
+        if slot.as_ref().is_some_and(|w| w.id() != id) {
+            return;
         }
+        slot.take();
     }
-    if resident::quit_pending() || demo() {
-        leave_without_window();
-    }
+    leave_without_window(quit, window);
 }
 
-/// Deskbar's Quit on the app looper: publish the pending Quit before
-/// posting the window's Msg::DeskbarQuit so a launch forwarded in the
-/// interval before the window handles it is deferred, not treated as
-/// staying. A follow-up on the window's looper confirms the live window
-/// actually took the message; if its window was removed/closed first (or
-/// the send/post fails), the app looper settles the pending Quit through
-/// the windowless path instead of leaving it pending with no worker.
+/// Publish Quit before posting to the window. Mail must keep launches
+/// that arrive even before the window takes the message.
 pub(crate) fn deskbar_quit(window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
+    let quit = resident::request_quit();
     let target = window.borrow().as_ref().filter(|w| w.is_open()).cloned();
     let Some(w) = target else {
-        DESKBAR_QUIT_ACTIVE.store(0, std::sync::atomic::Ordering::Release);
         window.borrow_mut().take();
-        leave_without_window();
+        leave_without_window(quit, window);
         return;
     };
-    if !demo() {
-        resident::request_quit();
-    }
-    let token = NEXT_DESKBAR_QUIT.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
     let id = w.id();
-    DESKBAR_QUIT_ACTIVE.store(token, std::sync::atomic::Ordering::Release);
-    // (If the looper ends without a live window having confirmed the
-    // message, report it so the app looper settles the Quit instead of
-    // leaving it pending with no worker. on_end runs immediately if the
-    // looper already ended; the active token check there makes a send
-    // failure's own windowless path win.)
-    w.looper().on_end(move || {
-        if DESKBAR_QUIT_ACK.load(std::sync::atomic::Ordering::Acquire) != token {
-            post_deskbar_quit_unhandled(token, id);
-        }
-    });
-    if !w.messenger().send(Msg::DeskbarQuit(token)) {
-        DESKBAR_QUIT_ACTIVE.store(0, std::sync::atomic::Ordering::Release);
-        {
-            let mut slot = window.borrow_mut();
-            if slot.as_ref().is_some_and(|w| w.id() == id) {
-                slot.take();
+    let previous = DESKBAR_QUIT.lock().unwrap_or_else(|e| e.into_inner()).replace((id, Some(quit)));
+    if previous.is_none_or(|(old, _)| old != id) {
+        w.looper().on_end(move || {
+            let pending = {
+                let mut watch = DESKBAR_QUIT.lock().unwrap_or_else(|e| e.into_inner());
+                watch.take_if(|(watched, _)| *watched == id).and_then(|(_, pending)| pending)
+            };
+            if let Some(quit) = pending {
+                post_to_app(DeskbarQuitUnhandled(quit, id));
             }
-        }
-        leave_without_window();
+        });
+    }
+    if !w.messenger().send(Msg::DeskbarQuit(quit)) {
+        on_deskbar_quit_unhandled(quit, id, window);
     }
 }
 
@@ -3950,22 +3906,17 @@ pub(crate) fn set_test_app_looper(tx: std::sync::mpsc::Sender<Box<dyn std::any::
     *TEST_APP_LOOPER.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
 }
 
-/// The window's successful QuitResult, decided on the app looper together
-/// with launch intake.
-pub(crate) struct WindowedQuitOk;
+struct WindowedQuitOk(resident::Quit);
+struct FlushLaunches(resident::Quit);
+struct WindowlessQuitResult(resident::Quit, Result<(), String>);
 
-/// Routes a successful windowed QuitResult to the app looper; false when
-/// there is no app looper (a window opened by a unit test without run).
-fn post_windowed_quit_ok() -> bool {
+fn post_to_app(message: impl Send + 'static) -> bool {
     #[cfg(test)]
-    {
-        let tx = TEST_APP_LOOPER.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(tx) = tx {
-            return tx.send(Box::new(WindowedQuitOk)).is_ok();
-        }
+    if let Some(tx) = TEST_APP_LOOPER.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return tx.send(Box::new(message)).is_ok();
     }
     if APP_LOOPER_READY.load(std::sync::atomic::Ordering::Acquire) {
-        olo_kit::proxy().send(WindowedQuitOk);
+        olo_kit::proxy().send(message);
         return true;
     }
     false
@@ -3977,14 +3928,9 @@ fn post_windowed_quit_ok() -> bool {
 /// held for the app's looper (short memory lock).
 static DEFERRED_LAUNCHES: olo_sync::Mutex<Vec<Vec<String>>> = olo_sync::Mutex::new(Vec::new());
 
-/// Asks Mail's main handler (on the app's looper) to deliver deferred
-/// launches now that the pending Quit has settled.
-pub(crate) struct FlushLaunches;
+#[cfg(test)]
+static QUIT_RESULT_POSTED: olo_sync::Mutex<Option<std::sync::mpsc::Sender<()>>> = olo_sync::Mutex::new(None);
 
-/// The windowless Quit worker's result, handled on the app's looper.
-pub(crate) struct WindowlessQuitResult(pub(crate) Result<(), String>);
-
-/// Whether a forwarded launch is waiting for a pending Quit to settle.
 pub(crate) fn has_deferred_launches() -> bool {
     !DEFERRED_LAUNCHES.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
 }
@@ -4031,20 +3977,23 @@ pub(crate) fn flush_deferred_launches(window: &Rc<std::cell::RefCell<Option<Wind
 /// The app's messages on its looper: forwarded launches, deferred-launch
 /// flushes from windows, and the result of a windowless Quit worker.
 pub(crate) fn handle_app_message(message: Box<dyn std::any::Any + Send>, window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
-    if message.is::<FlushLaunches>() {
-        flush_deferred_launches(window);
+    if let Some(FlushLaunches(quit)) = message.downcast_ref() {
+        // A new Quit can start while this message waits on the app looper.
+        if quit.settled() {
+            flush_deferred_launches(window);
+        }
         return;
     }
     let message = match message.downcast::<WindowlessQuitResult>() {
         Ok(result) => {
-            on_windowless_quit_result(result.0, window);
+            on_windowless_quit_result(result.0, result.1, window);
             return;
         }
         Err(message) => message,
     };
     let message = match message.downcast::<WindowedQuitOk>() {
-        Ok(_) => {
-            on_windowed_quit_ok(window);
+        Ok(result) => {
+            finish_quit(result.0, window);
             return;
         }
         Err(message) => message,
@@ -4065,80 +4014,46 @@ pub(crate) fn handle_app_message(message: Box<dyn std::any::Any + Send>, window:
     }
 }
 
-/// A windowed Quit worker succeeded, decided on the app looper where
-/// launch intake is sequential with it: a deferred launch keeps Mail
-/// alive, reconciles the service and is delivered; otherwise Mail ends.
-fn on_windowed_quit_ok(window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
-    if has_deferred_launches() {
-        if !demo() {
-            resident::reopen_after_quit(&olo_mail::store::root());
-        }
+/// Decide on the app looper, in order with launch intake. A launch
+/// accepted during Quit keeps this Mail process and its listener alive.
+fn finish_quit(quit: resident::Quit, window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
+    if !quit.pending() {
+        return;
+    }
+    if !has_deferred_launches() {
+        end_mail();
+    } else if quit.reopen(&olo_mail::store::root()) {
         if let Some(w) = window.borrow().as_ref().filter(|w| w.is_open()) {
-            w.messenger().send(Msg::QuitSuperseded);
+            w.messenger().send(Msg::QuitSuperseded(quit));
         }
         flush_deferred_launches(window);
-    } else {
-        end_mail();
     }
 }
 
-/// A windowless Quit settled on the app's looper: if a launch arrived
-/// while it was pending, Mail stays, reconciles the service and delivers
-/// it; otherwise Ok ends Mail and an error says so in an alert.
-pub(crate) fn on_windowless_quit_result(result: Result<(), String>, window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
+fn on_windowless_quit_result(quit: resident::Quit, result: Result<(), String>, window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
     match result {
-        Ok(()) => {
-            if has_deferred_launches() {
-                if !demo() {
-                    resident::reopen_after_quit(&olo_mail::store::root());
-                }
-                flush_deferred_launches(window);
-            } else {
-                end_mail();
-            }
-        }
-        Err(e) => {
+        Ok(()) => finish_quit(quit, window),
+        Err(e) if quit.settled() => {
             flush_deferred_launches(window);
             let message = olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e);
             let _ = olo_kit::widgets::open_app_alert("Mail", "warning", &message, &["OK"], |_| {});
         }
+        Err(_) => {}
     }
 }
 
-/// Mail quits with no window open (Deskbar's Quit): the mail stops
-/// coming until Mail is opened again (the service told through the
-/// store's folder), then the program ends. One pending Quit only; the
-/// marker is written off the app's looper. If it couldn't be written
-/// Mail stays resident (so the service keeps in step with a Mail that
-/// didn't end) and says so in an alert.
-fn leave_without_window() {
+fn leave_without_window(quit: resident::Quit, window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
     if demo() {
-        end_mail();
+        finish_quit(quit, window);
         return;
     }
-    resident::request_quit();
-    let root = olo_mail::store::root();
-    let started = resident::start_quit(&root, |result| post_windowless_quit_result(result));
-    match started {
-        Ok(true) | Ok(false) => {}
-        Err(e) => post_windowless_quit_result(Err(e.to_string())),
+    if let Err(e) = resident::start_quit(quit, &olo_mail::store::root(), move |result| {
+        post_to_app(WindowlessQuitResult(quit, result));
+    }) {
+        on_windowless_quit_result(quit, Err(e.to_string()), window);
     }
 }
 
-/// Routes a windowless Quit worker's result to the app looper (the kit
-/// proxy in the app, a test channel in tests, no-op only where no app
-/// looper exists).
-fn post_windowless_quit_result(result: Result<(), String>) {
-    #[cfg(test)]
-    {
-        let tx = TEST_APP_LOOPER.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(tx) = tx {
-            let _ = tx.send(Box::new(WindowlessQuitResult(result)));
-            return;
-        }
-    }
-    olo_kit::proxy().send(WindowlessQuitResult(result));
-}
 #[cfg(test)]
 #[path = "../../../tools/dev/test_dir.rs"]
 mod test_dir;

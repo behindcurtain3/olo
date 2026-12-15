@@ -96,66 +96,56 @@ pub(crate) fn quit_pending() -> bool {
     QUIT_PENDING.load(Ordering::Acquire)
 }
 
-/// Marks the app's Quit intent as pending now (before composers or a
-/// send finish and a worker starts), and takes a decision generation.
-pub(crate) fn request_quit() {
+/// The decision a composer, worker or looper is answering. Its serial
+/// stays the same when that Quit fails or Mail stays open for a launch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Quit(u64);
+
+/// Publish Quit before asking composers to save or waiting for a send.
+pub(crate) fn request_quit() -> Quit {
     let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-    if d.want == Some(Want::Quit) && QUIT_PENDING.load(Ordering::Acquire) {
-        return;
-    }
-    d.generation += 1;
-    d.want = Some(Want::Quit);
-    QUIT_PENDING.store(true, Ordering::Release);
-}
-
-/// Clears a Quit that was only requested (its worker not started yet),
-/// as a composer's save prompt or a failed send cancels it, and starts an
-/// Open worker for the new Open generation so a marker still left or a
-/// Restart owed by an interrupted Open is reconciled. Returns whether the
-/// pending intent was cleared.
-pub(crate) fn cancel_quit(store: &Path) -> bool {
-    let generation = {
-        let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-        if d.quit_worker {
-            return false;
-        }
-        if !QUIT_PENDING.swap(false, Ordering::AcqRel) {
-            return false;
-        }
+    if d.want != Some(Want::Quit) {
         d.generation += 1;
-        d.want = Some(Want::Open);
-        d.generation
-    };
-    spawn_open_worker(store.to_path_buf(), generation);
-    true
+        d.want = Some(Want::Quit);
+        QUIT_PENDING.store(true, Ordering::Release);
+    }
+    Quit(d.generation)
 }
 
-/// Clears a pending Quit that has no worker after a failed Quit worker
-/// delivered its error, if a late Quit command slipped in after the
-/// worker cleared its own state but before its result reached the
-/// looper. A genuinely newer Quit worker is left alone. Returns whether a
-/// stale pending flag was cleared.
-pub(crate) fn finish_quit_failure(store: &Path) -> bool {
-    let cleared_open = {
-        let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-        if d.quit_worker {
-            return false;
-        }
-        if !QUIT_PENDING.swap(false, Ordering::AcqRel) {
-            return false;
-        }
-        if d.want == Some(Want::Quit) {
-            d.generation += 1;
-            d.want = Some(Want::Open);
-            Some(d.generation)
-        } else {
-            None
-        }
-    };
-    if let Some(generation) = cleared_open {
-        spawn_open_worker(store.to_path_buf(), generation);
+impl Quit {
+    pub(crate) fn pending(self) -> bool {
+        current(&DECISIONS.lock().unwrap_or_else(|e| e.into_inner()), self.0, Want::Quit)
     }
-    true
+
+    pub(crate) fn settled(self) -> bool {
+        current(&DECISIONS.lock().unwrap_or_else(|e| e.into_inner()), self.0, Want::Open)
+    }
+
+    /// A composer or send can cancel only before the marker worker starts.
+    pub(crate) fn cancel(self, store: &Path) -> bool {
+        self.resume(store, false)
+    }
+
+    /// The worker failed, or a launch arrived while it wrote the marker.
+    pub(crate) fn reopen(self, store: &Path) -> bool {
+        self.resume(store, true)
+    }
+
+    fn resume(self, store: &Path, worker_done: bool) -> bool {
+        {
+            let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+            if !current(&d, self.0, Want::Quit) || (d.quit_worker && !worker_done) {
+                return false;
+            }
+            d.quit_worker = false;
+            d.want = Some(Want::Open);
+            QUIT_PENDING.store(false, Ordering::Release);
+        }
+        if !crate::demo() {
+            spawn_open_worker(store.to_path_buf(), self.0);
+        }
+        true
+    }
 }
 
 #[cfg(test)]
@@ -539,35 +529,18 @@ fn reopen_ticket(store: &Path, generation: u64) {
     }
 }
 
-/// Mail stays after a successful Quit because a launch arrived while it
-/// was pending: begins a new Open decision (clears the pending state and
-/// starts the Open worker that removes the quit marker and asks Session
-/// for Restart).
-pub(crate) fn reopen_after_quit(store: &Path) {
-    let generation = begin(Want::Open);
-    spawn_open_worker(store.to_path_buf(), generation);
-}
-
-/// Starts Mail's one pending Quit, if none is pending. Blocks the marker
-/// write on a worker and calls `after` with Ok (Mail should end) or Err
-/// (stays open, with why). Returns Ok(true) when started, Ok(false) when
-/// a Quit worker is already pending (no second worker), or the spawn
-/// error.
-pub(crate) fn start_quit(store: &Path, after: impl FnOnce(Result<(), String>) + Send + 'static) -> io::Result<bool> {
+/// Only the current decision may start a worker. A second request for
+/// the same Quit shares its result.
+pub(crate) fn start_quit(quit: Quit, store: &Path, after: impl FnOnce(Result<(), String>) + Send + 'static) -> io::Result<bool> {
     let store = store.to_path_buf();
-    let generation = {
+    let generation = quit.0;
+    {
         let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-        if d.quit_worker && d.want == Some(Want::Quit) {
+        if d.quit_worker || !current(&d, generation, Want::Quit) {
             return Ok(false);
         }
-        if !(d.want == Some(Want::Quit) && QUIT_PENDING.load(Ordering::Acquire)) {
-            d.generation += 1;
-            d.want = Some(Want::Quit);
-            QUIT_PENDING.store(true, Ordering::Release);
-        }
         d.quit_worker = true;
-        d.generation
-    };
+    }
     let worker_store = store.clone();
     #[cfg(test)]
     let fail_spawn = QUIT_SPAWN_FAIL_FOR_TESTS.swap(false, Ordering::AcqRel);
@@ -602,19 +575,8 @@ pub(crate) fn start_quit(store: &Path, after: impl FnOnce(Result<(), String>) + 
                     Err(olo_kit::words::tr("another action replaced the quit").to_owned())
                 }
             };
-            let reconcile = {
-                let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-                if d.generation == generation && result.is_err() {
-                    d.quit_worker = false;
-                    d.want = Some(Want::Open);
-                    QUIT_PENDING.store(false, Ordering::Release);
-                    Some(d.generation)
-                } else {
-                    None
-                }
-            };
-            if let Some(generation) = reconcile {
-                spawn_open_worker(worker_store.clone(), generation);
+            if result.is_err() {
+                quit.reopen(&worker_store);
             }
             #[cfg(test)]
             run_hook(&QUIT_BEFORE_RESULT_HOOK);
@@ -624,20 +586,7 @@ pub(crate) fn start_quit(store: &Path, after: impl FnOnce(Result<(), String>) + 
     match started {
         Ok(_) => Ok(true),
         Err(e) => {
-            let reconcile = {
-                let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-                if d.generation == generation {
-                    d.quit_worker = false;
-                    d.want = Some(Want::Open);
-                    QUIT_PENDING.store(false, Ordering::Release);
-                    Some(d.generation)
-                } else {
-                    None
-                }
-            };
-            if let Some(generation) = reconcile {
-                spawn_open_worker(store.clone(), generation);
-            }
+            quit.reopen(&store);
             Err(e)
         }
     }

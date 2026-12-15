@@ -338,7 +338,7 @@ fn a_failed_restart_keeps_the_marker_for_the_next_open() {
     // taken; the next open reconciles it.
     let (quit_tx, quit_rx) = std::sync::mpsc::channel();
     assert!(
-        crate::resident::start_quit(&store, move |r| {
+        crate::resident::start_quit(crate::resident::request_quit(), &store, move |r| {
             let _ = quit_tx.send(r);
         })
         .unwrap()
@@ -427,7 +427,7 @@ fn a_held_startup_worker_cannot_undo_a_newer_quit() {
     // A newer Quit decides while the startup worker is held.
     let (quit_tx, quit_rx) = std::sync::mpsc::channel();
     assert!(
-        crate::resident::start_quit(&store, move |r| {
+        crate::resident::start_quit(crate::resident::request_quit(), &store, move |r| {
             let _ = quit_tx.send(r);
         })
         .unwrap()
@@ -475,7 +475,7 @@ fn a_second_quit_while_one_is_pending_starts_no_second_worker() {
     });
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     assert!(
-        crate::resident::start_quit(&store, {
+        crate::resident::start_quit(crate::resident::request_quit(), &store, {
             let done_tx = done_tx.clone();
             move |r| {
                 let _ = done_tx.send(r);
@@ -484,7 +484,7 @@ fn a_second_quit_while_one_is_pending_starts_no_second_worker() {
         .unwrap()
     );
     entered_rx.recv_timeout(HANG_GUARD).expect("the first quit worker never started");
-    assert!(!crate::resident::start_quit(&store, move |_| {}).unwrap(), "a second Quit started another writer while one was pending");
+    assert!(!crate::resident::start_quit(crate::resident::request_quit(), &store, move |_| {}).unwrap(), "a second Quit started another writer while one was pending");
     assert_eq!(workers.load(Ordering::Acquire), 1, "two quit workers started for one pending Quit");
     release_tx.send(()).unwrap();
     assert_eq!(done_rx.recv_timeout(HANG_GUARD).expect("the first quit worker never finished"), Ok(()));
@@ -524,7 +524,7 @@ fn a_held_marker_write_never_blocks_the_looper_checks() {
     });
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     assert!(
-        crate::resident::start_quit(&store, move |r| {
+        crate::resident::start_quit(crate::resident::request_quit(), &store, move |r| {
             let _ = done_tx.send(r);
         })
         .unwrap()
@@ -621,7 +621,7 @@ fn an_open_worker_held_before_asking_session_yields_to_a_newer_quit() {
     crate::resident::request_quit();
     let (quit_tx, quit_rx) = std::sync::mpsc::channel();
     assert!(
-        crate::resident::start_quit(&store, move |r| {
+        crate::resident::start_quit(crate::resident::request_quit(), &store, move |r| {
             let _ = quit_tx.send(r);
         })
         .unwrap()
@@ -676,8 +676,8 @@ fn a_cancelled_quit_reconciles_an_open_held_before_its_worker() {
     crate::resident::mail_on(&store);
     entered_rx.recv_timeout(HANG_GUARD).expect("the first open worker never started");
 
-    crate::resident::request_quit();
-    assert!(crate::resident::cancel_quit(&store), "cancelling the requested Quit didn't reconcile");
+    let quit = crate::resident::request_quit();
+    assert!(quit.cancel(&store), "cancelling the requested Quit didn't reconcile");
     asks_rx.recv_timeout(HANG_GUARD).expect("the cancelled Quit's Open didn't ask Session to restart");
     // (The replacement open worker is the only one not held: it finishes
     // first; then release the old worker and wait for it too.)
@@ -734,8 +734,8 @@ fn a_cancelled_quit_after_the_marker_was_removed_still_asks_session() {
     entered_rx.recv_timeout(HANG_GUARD).expect("the open worker never reached its point after removing the marker");
     assert!(!crate::resident::was_quit(&store).unwrap(), "the held open worker didn't remove the old marker");
 
-    crate::resident::request_quit();
-    assert!(crate::resident::cancel_quit(&store), "cancelling the requested Quit didn't reconcile");
+    let quit = crate::resident::request_quit();
+    assert!(quit.cancel(&store), "cancelling the requested Quit didn't reconcile");
     asks_rx.recv_timeout(HANG_GUARD).expect("the cancelled Quit's Open didn't ask Session to restart");
     done_rx.recv_timeout(HANG_GUARD).expect("the replacement open worker never finished");
     release_tx.send(()).unwrap();
@@ -777,8 +777,8 @@ fn a_failed_cancel_reconciliation_restores_the_marker_for_a_later_open() {
     crate::resident::set_open_worker_done_each_hook(move || {
         let _ = done_tx.send(());
     });
-    crate::resident::request_quit();
-    assert!(crate::resident::cancel_quit(&store));
+    let quit = crate::resident::request_quit();
+    assert!(quit.cancel(&store));
     done_rx.recv_timeout(HANG_GUARD).expect("the reconciliation open worker never finished");
     assert!(crate::resident::was_quit(&store).unwrap(), "a failed cancellation Restart didn't restore the marker");
 
@@ -953,7 +953,7 @@ fn a_newer_quit_during_a_successful_open_keeps_its_restart_intent() {
     crate::resident::request_quit();
     let (quit_tx, quit_rx) = std::sync::mpsc::channel();
     assert!(
-        crate::resident::start_quit(&store, move |r| {
+        crate::resident::start_quit(crate::resident::request_quit(), &store, move |r| {
             let _ = quit_tx.send(r);
         })
         .unwrap()
@@ -1000,7 +1000,7 @@ fn a_failed_quit_result_reconciles_the_open_and_clears_an_old_marker() {
     crate::resident::fail_next_quit_for_tests(false);
     let (tx, rx) = std::sync::mpsc::channel();
     assert!(
-        crate::resident::start_quit(&store, move |r| {
+        crate::resident::start_quit(crate::resident::request_quit(), &store, move |r| {
             let _ = tx.send(r);
         })
         .unwrap()
@@ -1042,7 +1042,7 @@ fn a_failed_quit_spawn_reconciles_the_open_and_clears_an_old_marker() {
         let _ = done_tx.send(());
     });
     crate::resident::fail_next_quit_for_tests(true);
-    assert!(crate::resident::start_quit(&store, |_| {}).is_err(), "the forced Quit spawn failure wasn't reported");
+    assert!(crate::resident::start_quit(crate::resident::request_quit(), &store, |_| {}).is_err(), "the forced Quit spawn failure wasn't reported");
     asks_rx.recv_timeout(HANG_GUARD).expect("a failed Quit spawn didn't reconcile the active Open (Session wasn't asked)");
     done_rx.recv_timeout(HANG_GUARD).expect("the reconciliation Open worker never finished");
     assert!(!crate::resident::was_quit(&store).unwrap(), "the old quit marker stayed after a failed Quit spawn on an open Mail");
@@ -1216,7 +1216,7 @@ fn a_delayed_restart_reply_does_not_clear_a_newer_quits_intent() {
         crate::resident::request_quit();
         let (quit_tx, quit_rx) = std::sync::mpsc::channel();
         assert!(
-            crate::resident::start_quit(&store, move |r| {
+            crate::resident::start_quit(crate::resident::request_quit(), &store, move |r| {
                 let _ = quit_tx.send(r);
             })
             .unwrap()
@@ -1291,6 +1291,7 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
                 let _ = tx_in.send(Ev::Command("eof".into()));
             });
             let window: std::rc::Rc<std::cell::RefCell<Option<olo_kit::WindowHandle<crate::Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let quit = crate::resident::request_quit();
             let mut release = if outcome == "quit" {
                 let (release_tx, release_rx) = mpsc::channel::<()>();
                 let _ = &release_rx;
@@ -1303,14 +1304,13 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
                 });
                 let tx_cb = tx.clone();
                 assert!(
-                    crate::resident::start_quit(&store, move |r| {
+                    crate::resident::start_quit(quit, &store, move |r| {
                         let _ = tx_cb.send(Ev::QuitResult(r));
                     })
                     .unwrap()
                 );
                 Some(release_tx)
             } else {
-                crate::resident::request_quit();
                 None
             };
             std::fs::write(markers.join("ready"), b"ready").unwrap();
@@ -1333,7 +1333,7 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
                             }
                         }
                         "cancel" => {
-                            assert!(crate::resident::cancel_quit(&store));
+                            assert!(quit.cancel(&store));
                             crate::flush_deferred_launches(&window);
                             assert!(!crate::has_deferred_launches());
                             let _ = std::fs::write(markers.join("delivered"), b"1");
@@ -1341,7 +1341,7 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
                         _ => unreachable!(),
                     },
                     Ev::QuitResult(result) if outcome == "quit" => {
-                        crate::on_windowless_quit_result(result, &window);
+                        crate::on_windowless_quit_result(quit, result, &window);
                         assert!(!crate::has_deferred_launches(), "a successful Quit with a deferred launch left it undelivered");
                         let _ = std::fs::write(markers.join("delivered"), b"1");
                     }
@@ -1394,6 +1394,7 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
                 std::fs::create_dir_all(&store).unwrap();
                 std::fs::create_dir_all(&markers).unwrap();
                 let (asks_rx, asks, stop, server) = session_server_at(&runtime, "w", "running", true);
+                let mut guard = ProcessGuard { child: None, stop, server: Some(server) };
                 let owner_child = Command::new(&exe)
                     .args(["--exact", "tests::resident::a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process", "--nocapture"])
                     .env_clear()
@@ -1411,7 +1412,7 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
                     .stderr(Stdio::null())
                     .spawn()
                     .unwrap();
-                let mut guard = ProcessGuard { child: Some(owner_child), stop, server: Some(server) };
+                guard.child = Some(owner_child);
                 wait_file(&markers.join("ready"), "the owning Mail to be ready");
                 let second = root.join("second");
                 let out = run_bounded(&mut launch(root, &runtime, &store, &markers, &second));
@@ -1467,7 +1468,7 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
 }
 
 /// Deskbar's Quit on the app looper publishes the pending Quit before
-/// posting Msg::Quit to a held window: a launch forwarded while the window
+/// posting Msg::DeskbarQuit to a held window: a launch forwarded while the window
 /// hasn't yet handled Quit is accepted and deferred, not treated as Stay
 /// and lost. When the window runs Quit, the successful worker is
 /// superseded by the deferred launch: it opens the requested message,
@@ -1475,6 +1476,15 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
 /// surviving listener.
 #[test]
 fn deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch() {
+    held_quit(false);
+}
+
+#[test]
+fn a_failed_quit_cannot_take_a_launch_accepted_during_the_next_quit() {
+    held_quit(true);
+}
+
+fn held_quit(fail_first: bool) {
     const CASE: &str = "OLO_MAIL_DESKBAR_HELD_TEST";
     match std::env::var(CASE).as_deref() {
         Ok("owner") => {
@@ -1540,14 +1550,24 @@ fn deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch() {
                 assert!(std::time::Instant::now() < deadline, "the requested message never loaded");
                 std::thread::sleep(Duration::from_millis(5));
             }
-            // Hold the window looper before it can handle Msg::Quit.
+            // Hold the window looper before it can handle Msg::DeskbarQuit.
             let (held_tx, held_rx) = mpsc::channel();
             let (release_tx, release_rx) = mpsc::channel::<()>();
-            window_handle.update(move |_, _| {
-                let _ = held_tx.send(());
+            window_handle.update(move |mail, cx| {
+                if fail_first {
+                    // Keep Quit A's error at the front of this window's queue.
+                    // The app can now accept Quit B and a real forwarded reveal.
+                    let (sent, posted) = mpsc::channel();
+                    *crate::QUIT_RESULT_POSTED.lock().unwrap() = Some(sent);
+                    crate::resident::fail_next_quit_for_tests(false);
+                    mail.quit(cx);
+                    posted.recv_timeout(HANG_GUARD).expect("Quit A never posted its result");
+                    assert!(!crate::resident::quit_pending());
+                }
+                let _ = held_tx.send(mail.quitting);
                 let _ = release_rx.recv_timeout(HANG_GUARD);
             });
-            held_rx.recv_timeout(HANG_GUARD).expect("the window never reached its held point");
+            let failed_quit = held_rx.recv_timeout(HANG_GUARD).expect("the window never reached its held point");
             std::fs::write(markers.join("ready"), b"ready").unwrap();
             let mut release = Some(release_tx);
             let mut launches = 0usize;
@@ -1557,6 +1577,9 @@ fn deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch() {
                         let launch_message = message.is::<olo_kit::instance::Launch>();
                         let was_deferred = crate::has_deferred_launches();
                         crate::handle_app_message(message, &window);
+                        if crate::quit_requested_for_tests() {
+                            std::fs::write(markers.join("lost-launch"), b"1").unwrap();
+                        }
                         if launch_message {
                             launches += 1;
                             let opened = if window.borrow().is_some() { "window" } else { "none" };
@@ -1572,10 +1595,18 @@ fn deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch() {
                     Ev::Command(cmd) => match cmd.as_str() {
                         "deskbar-quit" => {
                             crate::deskbar_quit(&window);
-                            assert!(crate::resident::quit_pending(), "Deskbar Quit wasn't published before posting Msg::Quit");
+                            assert!(crate::resident::quit_pending(), "Deskbar Quit wasn't published before posting Msg::DeskbarQuit");
                             let _ = std::fs::write(markers.join("quit-posted"), b"1");
                         }
                         "release-window" => {
+                            if let Some(quit) = failed_quit {
+                                // Old messages already in flight on the app looper
+                                // must leave the new request and its launch alone.
+                                crate::handle_app_message(Box::new(crate::FlushLaunches(quit)), &window);
+                                crate::on_windowless_quit_result(quit, Err("late failure".into()), &window);
+                                assert!(!quit.cancel(&olo_mail::store::root()));
+                                assert!(crate::resident::quit_pending() && crate::has_deferred_launches());
+                            }
                             if let Some(tx) = release.take() {
                                 let _ = tx.send(());
                             }
@@ -1603,6 +1634,11 @@ fn deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch() {
         }
         _ => {
             let exe = std::env::current_exe().unwrap();
+            let test = if fail_first {
+                "tests::resident::a_failed_quit_cannot_take_a_launch_accepted_during_the_next_quit"
+            } else {
+                "tests::resident::deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch"
+            };
             let dir = crate::test_dir::with_limit("mail-deskbar-held-", 60);
             let root = dir.path();
             let runtime = root.join("run");
@@ -1618,8 +1654,9 @@ fn deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch() {
             let secrets = root.join("secrets");
             std::fs::create_dir_all(&secrets).unwrap();
             let (asks_rx, asks, stop, server) = session_server_at(&runtime, "w", "running", true);
+            let mut guard = ProcessGuard { child: None, stop, server: Some(server) };
             let owner_child = Command::new(&exe)
-                .args(["--exact", "tests::resident::deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch", "--nocapture"])
+                .args(["--exact", test, "--nocapture"])
                 .env_clear()
                 .env("PATH", "/usr/bin:/bin")
                 .env("HOME", &home)
@@ -1637,10 +1674,11 @@ fn deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch() {
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap();
-            let mut guard = ProcessGuard { child: Some(owner_child), stop, server: Some(server) };
+            guard.child = Some(owner_child);
             let wait_file = |path: &std::path::Path, what: &str| {
                 let deadline = std::time::Instant::now() + HANG_GUARD;
                 while !path.exists() {
+                    assert!(!markers.join("lost-launch").exists(), "Mail quit despite accepting a reveal during Quit B");
                     assert!(std::time::Instant::now() < deadline, "waiting for {what}");
                     std::thread::sleep(Duration::from_millis(5));
                 }
@@ -1655,7 +1693,7 @@ fn deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch() {
             };
             let launch = |result: &std::path::Path, show: &str| {
                 let mut cmd = Command::new(&exe);
-                cmd.args(["--exact", "tests::resident::deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch", "--nocapture"])
+                cmd.args(["--exact", test, "--nocapture"])
                     .env_clear()
                     .env("PATH", "/usr/bin:/bin")
                     .env("HOME", &home)
@@ -1680,7 +1718,12 @@ fn deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch() {
             wait_file(&markers.join("deferred"), "the launch to be deferred while the window was held before Quit");
             send("release-window");
             wait_file(&markers.join("delivered"), "the deferred launch to be delivered when the Quit settled");
-            asks_rx.recv_timeout(HANG_GUARD).expect("the surviving process didn't reconcile the service after a Quit superseded by a launch");
+            let service_deadline = std::time::Instant::now() + HANG_GUARD;
+            while asks_rx.try_recv().is_err() {
+                assert!(!markers.join("lost-launch").exists(), "Mail quit despite accepting a reveal during Quit B");
+                assert!(std::time::Instant::now() < service_deadline, "the surviving process didn't reconcile the service");
+                std::thread::sleep(Duration::from_millis(5));
+            }
             let deadline = std::time::Instant::now() + HANG_GUARD;
             while crate::resident::was_quit(&store).unwrap() || crate::resident::restart_marked(&store).unwrap() {
                 assert!(std::time::Instant::now() < deadline, "the surviving process left the quit marker or restart intent");
@@ -1811,6 +1854,7 @@ fn deskbar_quit_for_a_removed_window_settles_windowlessly_and_keeps_its_launch()
                             let handle = handle.unwrap();
                             assert!(handle.is_open(), "the surviving Mail left a dead window handle");
                             assert!(window_check(&handle, |_| true), "the fresh Mail window didn't answer");
+                            assert!(!crate::resident::quit_pending(), "the Quit stayed pending after the deferred launch settled it");
                             let _ = std::fs::write(markers.join("window-ok"), b"1");
                         }
                         "exit" => break,
@@ -1844,6 +1888,7 @@ fn deskbar_quit_for_a_removed_window_settles_windowlessly_and_keeps_its_launch()
             let secrets = root.join("secrets");
             std::fs::create_dir_all(&secrets).unwrap();
             let (asks_rx, asks, stop, server) = session_server_at(&runtime, "w", "running", true);
+            let mut guard = ProcessGuard { child: None, stop, server: Some(server) };
             let owner_child = Command::new(&exe)
                 .args(["--exact", "tests::resident::deskbar_quit_for_a_removed_window_settles_windowlessly_and_keeps_its_launch", "--nocapture"])
                 .env_clear()
@@ -1863,7 +1908,7 @@ fn deskbar_quit_for_a_removed_window_settles_windowlessly_and_keeps_its_launch()
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap();
-            let mut guard = ProcessGuard { child: Some(owner_child), stop, server: Some(server) };
+            guard.child = Some(owner_child);
             let wait_file = |path: &std::path::Path, what: &str| {
                 let deadline = std::time::Instant::now() + HANG_GUARD;
                 while !path.exists() {
@@ -1911,7 +1956,6 @@ fn deskbar_quit_for_a_removed_window_settles_windowlessly_and_keeps_its_launch()
                 std::thread::sleep(Duration::from_millis(5));
             }
             assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1, "the surviving process didn't ask Restart exactly once");
-            assert!(!crate::resident::quit_pending(), "the Quit stayed pending after the deferred launch settled it");
             send("check-window");
             wait_file(&markers.join("window-ok"), "a fresh Mail window to open for the deferred launch");
             let third = root.join("third");
