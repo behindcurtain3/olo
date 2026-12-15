@@ -130,6 +130,7 @@ try:
     env = dict(os.environ, **{k: v for k, v in info.items() if isinstance(v, str)})
     # D-Bus's file manager first: no desktop and no window of its own.
     app = subprocess.Popen([tracker, "--file-manager"], env=env, stdout=subprocess.DEVNULL, stderr=log)
+    (root / "tracker.pid").write_text(str(app.pid))
     wait("the file manager listed", lambda: any(a["pid"] == app.pid for a in server(type="list_apps")["apps"]))
     # The desktop role arrives by a forwarded launch (the session's
     # Tracker would send it this way), not in this process's arguments.
@@ -167,4 +168,7 @@ finally:
         except subprocess.TimeoutExpired:
             pass
     log.close()
-    session("stop")
+    try:
+        session("stop")
+    except Exception:
+        pass

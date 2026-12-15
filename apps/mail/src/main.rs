@@ -3333,7 +3333,7 @@ impl View for Mail {
                 self.leaving = false;
                 self.closing = false;
                 if !demo() {
-                    resident::finish_quit_failure();
+                    resident::finish_quit_failure(&olo_mail::store::root());
                 }
                 self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
             }
@@ -3733,6 +3733,7 @@ fn main() -> std::process::ExitCode {
         // (On the app's looper alone, as both of these are.)
         let window = Rc::new(std::cell::RefCell::new((!windowless).then(open_main)));
         let open = window.clone();
+        olo_kit::take_launches_while(accept_launches);
         instance::listen(APP_ID, olo_kit::proxy());
         olo_kit::message_handler(app, move |message, _| {
             if let Ok(launch) = message.downcast::<Launch>() {
@@ -3780,12 +3781,20 @@ pub(crate) fn upgrade_busy() -> bool {
     composer::SENDING.load(std::sync::atomic::Ordering::SeqCst) > 0 || composer::SAVING.load(std::sync::atomic::Ordering::SeqCst) > 0 || resident::quit_pending()
 }
 
+/// Whether a forwarded launch is taken right now: not while a Quit is
+/// pending (`quit_pending`, lock-free). The kit is given this predicate
+/// too, so while Mail is quitting a launch is not acknowledged at all:
+/// the launcher opens a copy of its own instead of Mail dropping it.
+pub(crate) fn accept_launches() -> bool {
+    !resident::quit_pending()
+}
+
 /// A launch forwarded to Mail (Deskbar's row, Mail chosen again, an
 /// agent): ignored while a Quit is pending; else a window with none open
 /// opens one where the last was left, or an open one is raised and told
 /// it stays. Returns whether it was taken.
 pub(crate) fn handle_launch(window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>, args: &[String]) -> bool {
-    if resident::quit_pending() {
+    if !accept_launches() {
         return false;
     }
     let mut window = window.borrow_mut();

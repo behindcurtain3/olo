@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use olo_protocol::services::Ask;
+use olo_protocol::services::{Ask, Said, State};
 use olo_sync::Mutex;
 
 #[cfg(test)]
@@ -24,6 +24,12 @@ use std::sync::Arc;
 /// The file in the store's folder that says Mail was quit: while it is
 /// there, the service ends at once, saying it isn't wanted.
 const QUIT_FILE: &str = "quit";
+
+/// The file in the store's folder that carries a Restart owed to Mail
+/// across process replacement: written before the quit marker is removed
+/// and cleared once Session has answered (or the marker is restored on a
+/// failure).
+const RESTART_FILE: &str = "restart";
 
 /// What the next main window opens with: the last one's place and
 /// selection as it closed (or what an upgrade carried), as `Carried`.
@@ -129,17 +135,25 @@ pub(crate) fn cancel_quit(store: &Path) -> bool {
 /// worker cleared its own state but before its result reached the
 /// looper. A genuinely newer Quit worker is left alone. Returns whether a
 /// stale pending flag was cleared.
-pub(crate) fn finish_quit_failure() -> bool {
-    let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-    if d.quit_worker {
-        return false;
-    }
-    if !QUIT_PENDING.swap(false, Ordering::AcqRel) {
-        return false;
-    }
-    if d.want == Some(Want::Quit) {
-        d.generation += 1;
-        d.want = Some(Want::Open);
+pub(crate) fn finish_quit_failure(store: &Path) -> bool {
+    let cleared_open = {
+        let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+        if d.quit_worker {
+            return false;
+        }
+        if !QUIT_PENDING.swap(false, Ordering::AcqRel) {
+            return false;
+        }
+        if d.want == Some(Want::Quit) {
+            d.generation += 1;
+            d.want = Some(Want::Open);
+            Some(d.generation)
+        } else {
+            None
+        }
+    };
+    if let Some(generation) = cleared_open {
+        spawn_open_worker(store.to_path_buf(), generation);
     }
     true
 }
@@ -154,6 +168,10 @@ static OPEN_WORKER_DONE: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(No
 static OPEN_WORKER_DONE_EACH: Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = Mutex::new(None);
 #[cfg(test)]
 static QUIT_WORKER_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
+#[cfg(test)]
+static QUIT_FAIL_FOR_TESTS: AtomicBool = AtomicBool::new(false);
+#[cfg(test)]
+static QUIT_SPAWN_FAIL_FOR_TESTS: AtomicBool = AtomicBool::new(false);
 #[cfg(test)]
 static QUIT_BEFORE_RESULT_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 #[cfg(test)]
@@ -190,6 +208,15 @@ pub(crate) fn set_open_worker_done_hook(hook: impl FnOnce() + Send + 'static) {
 #[cfg(test)]
 pub(crate) fn set_quit_worker_hook(hook: impl FnOnce() + Send + 'static) {
     *QUIT_WORKER_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
+}
+
+#[cfg(test)]
+pub(crate) fn fail_next_quit_for_tests(spawn: bool) {
+    if spawn {
+        QUIT_SPAWN_FAIL_FOR_TESTS.store(true, Ordering::Release);
+    } else {
+        QUIT_FAIL_FOR_TESTS.store(true, Ordering::Release);
+    }
 }
 
 #[cfg(test)]
@@ -231,33 +258,45 @@ pub fn quit_path(store: &Path) -> PathBuf {
     store.join(QUIT_FILE)
 }
 
+/// The file that carries an owed Restart across process replacement.
+pub(crate) fn restart_path(store: &Path) -> PathBuf {
+    store.join(RESTART_FILE)
+}
+
+/// Whether a marker file is there as a regular file; only NotFound means
+/// absent, everything else (including a non-regular name) an error.
+fn marked_at(path: &Path) -> io::Result<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_file() => Ok(true),
+        Ok(_) => Err(io::Error::new(io::ErrorKind::InvalidData, "the marker is not a regular file")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// Whether Mail was quit, so its service isn't wanted. Only a missing
 /// marker means not quit: a marker that is there but isn't a regular
 /// file, or one that can't be looked at, is an error rather than taken
 /// for absent (the service must not keep syncing because it couldn't
 /// tell).
 pub fn was_quit(store: &Path) -> io::Result<bool> {
-    match std::fs::symlink_metadata(quit_path(store)) {
-        Ok(meta) if meta.file_type().is_file() => Ok(true),
-        Ok(_) => Err(io::Error::new(io::ErrorKind::InvalidData, "the quit marker is not a regular file")),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
-    }
+    marked_at(&quit_path(store))
 }
 
-/// Publishes the quit marker: a private regular file (0600), created
-/// without following a link at its name, written and synced, then put in
-/// place atomically as `quit`. A link planted at `quit` is replaced, never
-/// written through.
-pub fn mail_off(store: &Path) -> io::Result<()> {
-    #[cfg(test)]
-    run_hook(&MARKER_WRITE_HOOK);
+/// Whether a Restart is owed (carried across process replacement).
+pub(crate) fn restart_marked(store: &Path) -> io::Result<bool> {
+    marked_at(&restart_path(store))
+}
+
+/// Publishes a private regular marker (0600), created without following a
+/// link, synced, then put in place atomically by rename.
+fn publish_file(store: &Path, name: &str) -> io::Result<()> {
     // (A store not made yet, as before accounts or service: this mail is
     // the only thing using it; its folder is this person's alone.)
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(store)?;
     let temp = loop {
         let n = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = store.join(format!(".{QUIT_FILE}.{}.{n}.tmp", std::process::id()));
+        let path = store.join(format!(".{name}.{}.{n}.tmp", std::process::id()));
         match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&path) {
             Ok(mut file) => {
                 if let Err(e) = file.write_all(b"").and_then(|()| file.sync_all()) {
@@ -271,7 +310,7 @@ pub fn mail_off(store: &Path) -> io::Result<()> {
             Err(e) => return Err(e),
         }
     };
-    if let Err(e) = std::fs::rename(&temp, quit_path(store)) {
+    if let Err(e) = std::fs::rename(&temp, store.join(name)) {
         let _ = std::fs::remove_file(&temp);
         return Err(e);
     }
@@ -279,6 +318,28 @@ pub fn mail_off(store: &Path) -> io::Result<()> {
         let _ = dir.sync_all();
     }
     Ok(())
+}
+
+/// Publishes the quit marker: a private regular file (0600), created
+/// without following a link at its name, written and synced, then put in
+/// place atomically as `quit`. A link planted at `quit` is replaced, never
+/// written through.
+pub fn mail_off(store: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    run_hook(&MARKER_WRITE_HOOK);
+    publish_file(store, QUIT_FILE)
+}
+
+fn mark_restart(store: &Path) -> io::Result<()> {
+    publish_file(store, RESTART_FILE)
+}
+
+fn clear_restart(store: &Path) -> io::Result<()> {
+    match std::fs::remove_file(restart_path(store)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Mail opened: mail comes again. Only after a Quit, which it undoes:
@@ -298,8 +359,8 @@ pub fn mail_on(store: &Path) {
 
 /// Runs an Open worker for `generation`: it reconciles the marker and
 /// Session for this Open (removing a marker or finishing a Restart owed
-/// by an interrupted Open). On an older progress log entry that can't
-/// spawn, the decision stays Open (a later open can try).
+/// by an interrupted Open). If the thread can't start, the decision stays
+/// Open (a later open can try).
 fn spawn_open_worker(store: PathBuf, generation: u64) {
     let started = std::thread::Builder::new().name("mail-service-on".into()).spawn(move || {
         #[cfg(test)]
@@ -327,9 +388,10 @@ pub(crate) fn reopen(store: &Path) {
 /// couldn't be asked (and a newer decision hasn't replaced this one). The
 /// decision lock is only taken for short checks; the marker filesystem
 /// work is under MARKER_IO, Session asks are serialized under ASK_IO, and
-/// neither lock is DECISIONS.
+/// neither lock is DECISIONS. The restart intent is written before the
+/// marker is removed so a replacement process finishes the Restart.
 fn reopen_ticket(store: &Path, generation: u64) {
-    {
+    let supported = {
         let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
         let allowed = {
             let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
@@ -338,19 +400,49 @@ fn reopen_ticket(store: &Path, generation: u64) {
         if !allowed {
             return;
         }
-        match std::fs::remove_file(quit_path(store)) {
-            Ok(()) => {
-                // (The marker said the service was off: the Open owes a
-                // Restart now, even if a newer Quit replaces this Open.)
-                let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-                d.restart_owed = true;
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        let was_marker = match was_quit(store) {
+            Ok(v) => v,
             Err(e) => {
-                tracing::warn!("mail: the quit marker couldn't be cleared ({e}); the service stays off until Mail can be opened cleanly");
+                tracing::warn!("mail: whether Mail was quit couldn't be told ({e}); the service stays off");
                 return;
             }
+        };
+        if was_marker {
+            if let Err(e) = mark_restart(store) {
+                tracing::warn!("mail: the restart intent couldn't be kept ({e}); the service stays off until the next open");
+                return;
+            }
+            match std::fs::remove_file(quit_path(store)) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    tracing::warn!("mail: the quit marker couldn't be cleared ({e}); the service stays off until Mail can be opened cleanly");
+                    let _ = clear_restart(store);
+                    return;
+                }
+            }
+            true
+        } else {
+            match restart_marked(store) {
+                Ok(marked) => {
+                    let mem = {
+                        let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+                        d.restart_owed
+                    };
+                    marked || mem
+                }
+                Err(e) => {
+                    tracing::warn!("mail: the restart intent couldn't be read ({e}); the service stays off");
+                    return;
+                }
+            }
         }
+    };
+    if supported {
+        let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+        d.restart_owed = true;
+    } else {
+        return;
     }
     #[cfg(test)]
     run_hook(&OPEN_BEFORE_ASK_HOOK);
@@ -364,31 +456,62 @@ fn reopen_ticket(store: &Path, generation: u64) {
     if !ask {
         return;
     }
-    if let Err(e) = ask_session(Ask::Restart { program: "olo-mail".into() }) {
-        tracing::info!("mail: the session couldn't start the service ({e}); the window keeps the mail in step itself");
-        // Restore the marker only while this Open is still current; a
-        // newer Quit's marker must not be overwritten, a newer Open keeps
-        // the debt, and a newer Open's removal isn't undone.
-        let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
-        let restore = {
-            let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-            current(&d, generation, Want::Open)
-        };
-        if restore {
-            match mail_off(store) {
-                Ok(()) => {
-                    let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-                    if current(&d, generation, Want::Open) {
-                        d.restart_owed = false;
-                    }
+    let outcome: io::Result<bool> = (|| {
+        match ask_session(Ask::List)? {
+            Said::Services { services } => {
+                // (Stopped as the person asked in Preferences ▸ Services:
+                // Mail opened does not start a service turned off there.)
+                if services.iter().any(|s| s.program == "olo-mail" && s.state == State::Stopped) {
+                    return Ok(false);
                 }
-                Err(put) => tracing::warn!("mail: the quit marker couldn't be kept for the next open ({put})"),
+            }
+            _ => {}
+        }
+        match ask_session(Ask::Restart { program: "olo-mail".into() })? {
+            Said::Services { .. } => Ok(true),
+            _ => Err(io::Error::other("the session didn't restart the service")),
+        }
+    })();
+    match outcome {
+        Ok(true) => {
+            let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
+            if let Err(e) = clear_restart(store) {
+                tracing::warn!("mail: the restart intent couldn't be cleared ({e})");
+            }
+            let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+            d.restart_owed = false;
+        }
+        Ok(false) => {
+            let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = clear_restart(store);
+            let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+            d.restart_owed = false;
+        }
+        Err(e) => {
+            tracing::info!("mail: the session couldn't start the service ({e}); the window keeps the mail in step itself");
+            // Restore the marker only while this Open is still current; a
+            // newer Quit's marker must not be overwritten, a newer Open
+            // keeps the debt, and a newer Open's removal isn't undone.
+            let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
+            let restore = {
+                let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+                current(&d, generation, Want::Open)
+            };
+            if restore {
+                match mail_off(store) {
+                    Ok(()) => {
+                        if let Err(e) = clear_restart(store) {
+                            tracing::warn!("mail: the restart intent couldn't be cleared ({e})");
+                        }
+                        let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+                        if current(&d, generation, Want::Open) {
+                            d.restart_owed = false;
+                        }
+                    }
+                    Err(put) => tracing::warn!("mail: the quit marker couldn't be kept for the next open ({put})"),
+                }
             }
         }
-    } else {
-        let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-        // (The service has been told to come back; no Restart is owed.)
-        d.restart_owed = false;
     }
 }
 
@@ -412,70 +535,170 @@ pub(crate) fn start_quit(store: &Path, after: impl FnOnce(Result<(), String>) + 
         d.quit_worker = true;
         d.generation
     };
-    let started = std::thread::Builder::new().name("mail-quit".into()).spawn(move || {
-        #[cfg(test)]
-        run_hook(&QUIT_WORKER_HOOK);
-        let result = {
-            // (Marker filesystem work is serialized with Open's marker
-            // work here, not by the decision lock the looper reads; the
-            // looper's lock-free pending flag never waits for it.)
-            let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
-            let current_quit = {
-                let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-                current(&d, generation, Want::Quit)
+    let worker_store = store.clone();
+    #[cfg(test)]
+    let fail_spawn = QUIT_SPAWN_FAIL_FOR_TESTS.swap(false, Ordering::AcqRel);
+    #[cfg(not(test))]
+    let fail_spawn = false;
+    let started = if fail_spawn {
+        Err(io::Error::other("forced test spawn failure"))
+    } else {
+        std::thread::Builder::new().name("mail-quit".into()).spawn(move || {
+            #[cfg(test)]
+            run_hook(&QUIT_WORKER_HOOK);
+            #[cfg(test)]
+            let forced_fail = QUIT_FAIL_FOR_TESTS.swap(false, Ordering::AcqRel);
+            #[cfg(not(test))]
+            let forced_fail = false;
+            let result = if forced_fail {
+                Err("forced test failure".to_owned())
+            } else {
+                // (Marker filesystem work is serialized with Open's marker
+                // work here, not by the decision lock the looper reads; the
+                // looper's lock-free pending flag never waits for it.)
+                let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
+                let current_quit = {
+                    let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+                    current(&d, generation, Want::Quit)
+                };
+                if current_quit {
+                    mail_off(&worker_store).map_err(|e| e.to_string())
+                } else {
+                    // A newer action cancelled this Quit (Mail opened again):
+                    // its Open worker reconciles the marker and service.
+                    Err(olo_kit::words::tr("another action replaced the quit").to_owned())
+                }
             };
-            if current_quit {
-                mail_off(&store).map_err(|e| e.to_string())
-            } else {
-                // A newer action cancelled this Quit (Mail opened again):
-                // its Open worker reconciles the marker and service.
-                Err(olo_kit::words::tr("another action replaced the quit").to_owned())
+            let reconcile = {
+                let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+                if d.generation == generation && result.is_err() {
+                    d.quit_worker = false;
+                    d.want = Some(Want::Open);
+                    QUIT_PENDING.store(false, Ordering::Release);
+                    Some(d.generation)
+                } else {
+                    None
+                }
+            };
+            if let Some(generation) = reconcile {
+                spawn_open_worker(worker_store.clone(), generation);
             }
-        };
-        let owed = {
-            let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-            if d.generation == generation && result.is_err() {
-                d.quit_worker = false;
-                d.want = Some(Want::Open);
-                QUIT_PENDING.store(false, Ordering::Release);
-                d.restart_owed.then_some(d.generation)
-            } else {
-                None
-            }
-        };
-        if let Some(generation) = owed {
-            spawn_open_worker(store.clone(), generation);
-        }
-        #[cfg(test)]
-        run_hook(&QUIT_BEFORE_RESULT_HOOK);
-        after(result)
-    });
+            #[cfg(test)]
+            run_hook(&QUIT_BEFORE_RESULT_HOOK);
+            after(result)
+        })
+    };
     match started {
         Ok(_) => Ok(true),
         Err(e) => {
-            let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-            if d.generation == generation {
-                d.quit_worker = false;
-                d.want = Some(Want::Open);
-                QUIT_PENDING.store(false, Ordering::Release);
+            let reconcile = {
+                let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+                if d.generation == generation {
+                    d.quit_worker = false;
+                    d.want = Some(Want::Open);
+                    QUIT_PENDING.store(false, Ordering::Release);
+                    Some(d.generation)
+                } else {
+                    None
+                }
+            };
+            if let Some(generation) = reconcile {
+                spawn_open_worker(store.clone(), generation);
             }
             Err(e)
         }
     }
 }
 
-/// One request to the session's services socket.
-fn ask_session(ask: Ask) -> std::io::Result<()> {
+/// One request to the session's services socket, with connect, write and
+/// read all bounded by SESSION_TIMEOUT so a stalled socket can't hold
+/// ASK_IO across reconciliation or upgrade waits.
+fn ask_session(ask: Ask) -> io::Result<Said> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let mut stream = std::os::unix::net::UnixStream::connect(olo_protocol::services::socket_path(&runtime, &olo_xdg::display_name()))?;
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-    let mut line = serde_json::to_vec(&ask).map_err(std::io::Error::other)?;
+    let mut stream = connect_session(&olo_protocol::services::socket_path(&runtime, &olo_xdg::display_name()), SESSION_TIMEOUT)?;
+    stream.set_read_timeout(Some(SESSION_TIMEOUT))?;
+    stream.set_write_timeout(Some(SESSION_TIMEOUT))?;
+    let mut line = serde_json::to_vec(&ask).map_err(io::Error::other)?;
     line.push(b'\n');
     stream.write_all(&line)?;
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply)?;
-    match serde_json::from_str(&reply).map_err(std::io::Error::other)? {
-        olo_protocol::services::Said::Error { message } => Err(std::io::Error::other(message)),
-        olo_protocol::services::Said::Services { .. } => Ok(()),
+    match serde_json::from_str(&reply).map_err(io::Error::other)? {
+        Said::Error { message } => Err(io::Error::other(message)),
+        said => Ok(said),
+    }
+}
+
+/// How long one transaction with the session's services socket may take.
+const SESSION_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Connects to a unix socket with a timeout (connect itself can stall).
+fn connect_session(path: &Path, timeout: Duration) -> io::Result<std::os::unix::net::UnixStream> {
+    use std::{
+        os::{
+            fd::{AsRawFd as _, FromRawFd as _},
+            unix::{ffi::OsStrExt as _, net::UnixStream},
+        },
+        time::Instant,
+    };
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.len() >= 108 {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "the session's socket path is too long"));
+    }
+    // SAFETY: socket syscall; a valid descriptor is owned by `stream` below.
+    let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK, 0) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fd came from socket above and is closed on drop.
+    let stream = unsafe { UnixStream::from_raw_fd(fd) };
+    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    addr.sun_family = libc::AF_UNIX as _;
+    for (dst, src) in addr.sun_path.iter_mut().zip(bytes) {
+        *dst = *src as libc::c_char;
+    }
+    let len = (std::mem::offset_of!(libc::sockaddr_un, sun_path) + bytes.len() + 1) as libc::socklen_t;
+    // SAFETY: addr is initialized and terminated in sun_path.
+    let r = unsafe { libc::connect(fd, (&raw const addr).cast(), len) };
+    if r == 0 {
+        stream.set_nonblocking(false)?;
+        return Ok(stream);
+    }
+    let e = io::Error::last_os_error();
+    if e.raw_os_error() != Some(libc::EINPROGRESS) && e.raw_os_error() != Some(libc::EAGAIN) {
+        return Err(e);
+    }
+    let deadline = Instant::now() + timeout;
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the session's socket didn't connect in time"));
+        }
+        let wait = (deadline - now).as_millis().min(i32::MAX as u128) as i32;
+        let mut p = libc::pollfd { fd: stream.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
+        // SAFETY: polling our own descriptor with a nonzero timeout.
+        let ready = unsafe { libc::poll(&raw mut p, 1, wait) };
+        if ready < 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(e);
+        }
+        if ready == 0 {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the session's socket didn't connect in time"));
+        }
+        let mut error = 0;
+        let mut len = std::mem::size_of::<i32>() as libc::socklen_t;
+        // SAFETY: getsockopt writes one int into `error`.
+        let got = unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_ERROR, (&raw mut error).cast(), &mut len) };
+        if got != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if error != 0 {
+            return Err(io::Error::from_raw_os_error(error));
+        }
+        stream.set_nonblocking(false)?;
+        return Ok(stream);
     }
 }

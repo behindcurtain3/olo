@@ -3,10 +3,38 @@
 //! forwarded launch.
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     time::{Duration, Instant},
 };
+
+/// Stops the private session and its Tracker even when the outer driver
+/// killed the Python test before its own finally ran.
+fn cleanup_private(dir: &Path, target: &Path) {
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/dev/tsession");
+    let _ = Command::new("/usr/bin/python3")
+        .args(["-I", tool.to_str().unwrap_or_default(), "stop", "q"])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", dir.join("home"))
+        .env("TMPDIR", dir)
+        .env("TSESSION_DIR", dir)
+        .env("CARGO_TARGET_DIR", &target)
+        .status();
+    if let Ok(text) = std::fs::read_to_string(dir.join("tracker.pid"))
+        && let Ok(pid) = text.trim().parse::<i32>()
+    {
+        // (A pidfd pins the process: no signal can reach a recycled pid.)
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as i32;
+        if fd >= 0 {
+            let sig = libc::SIGKILL;
+            // SAFETY: pidfd_send_signal takes our own descriptor and a signal number.
+            let _ = unsafe { libc::syscall(libc::SYS_pidfd_send_signal, fd, sig, 0, 0) };
+            // SAFETY: closing our own pidfd.
+            unsafe { libc::close(fd) };
+        }
+    }
+}
 
 #[path = "../../../tools/dev/test_dir.rs"]
 mod test_dir;
@@ -27,7 +55,7 @@ fn desktop_quit_paths_before_and_after_upgrade() {
         .env("HOME", dir.join("home"))
         .env("TMPDIR", dir)
         .env("TSESSION_DIR", dir)
-        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_TARGET_DIR", &target)
         .env("DBUS_SYSTEM_BUS_ADDRESS", format!("unix:path={}/no-bus", dir.display()))
         .env("PULSE_SERVER", format!("unix:{}/no-sound", dir.display()))
         .env("OLO_POOL_PORT", "0")
@@ -43,9 +71,13 @@ fn desktop_quit_paths_before_and_after_upgrade() {
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
+            cleanup_private(dir, &target);
             panic!("Tracker's desktop Quit test did not finish within the hang guard");
         }
         std::thread::sleep(Duration::from_millis(20));
     };
+    if !status.success() {
+        cleanup_private(dir, &target);
+    }
     assert!(status.success(), "Tracker's desktop Quit test on a private desktop exited with {status}");
 }

@@ -69,6 +69,10 @@ enum Ev {
     Show(String),
     /// Mail was quit (`resident::mail_off`): the service ends.
     Quit,
+    /// The store folder was named by the watch (changed, replaced or a
+    /// watch re-registration): recheck that the quit marker is still
+    /// covered by a kernel watch, and re-arm or stop.
+    Invalidated,
 }
 
 /// The accounts' files (`accounts`) and the store's snoozes watched, each
@@ -99,8 +103,12 @@ fn watch_paths(store: &Store, accounts: &[std::path::PathBuf], tx: &mpsc::Sender
     if what.contains(&store.snoozed_path()) {
         let _ = tx.send(Ev::Snoozes);
     }
-    if what.contains(&quit) || (what.iter().any(|p| p.as_path() == store.root()) && crate::resident::was_quit(store.root()).unwrap_or(true)) {
+    let parent = what.iter().any(|p| p.as_path() == store.root());
+    if what.contains(&quit) || (parent && crate::resident::was_quit(store.root()).unwrap_or(true)) {
         let _ = tx.send(Ev::Quit);
+    }
+    if parent {
+        let _ = tx.send(Ev::Invalidated);
     }
 }
 
@@ -123,7 +131,7 @@ fn run_at(store: Store) -> std::process::ExitCode {
 /// The service's start, with the place between its first check of the
 /// quit marker and its watch that a test can hold (writing the marker
 /// there must still be seen).
-fn run_at_with(store: Store, between_check_and_watch: impl FnOnce(), arm_watch: impl FnOnce(&Store, mpsc::Sender<Ev>) -> Option<olo_kit::watch::Watch>) -> std::process::ExitCode {
+fn run_at_with(store: Store, between_check_and_watch: impl FnOnce(), mut arm_watch: impl FnMut(&Store, mpsc::Sender<Ev>) -> Option<olo_kit::watch::Watch>) -> std::process::ExitCode {
     use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
     // (This person's only: the folder 0700, the lock 0600.)
     let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(store.root());
@@ -170,11 +178,11 @@ fn run_at_with(store: Store, between_check_and_watch: impl FnOnce(), arm_watch: 
     // (The watch is armed before accounts are opened, and the marker
     // looked at again after it is armed: a Quit written between the first
     // look and the watch is caught here, and one written after is heard.)
-    let Some(_watch) = arm_watch(&store, tx.clone()) else {
+    let Some(mut watch) = arm_watch(&store, tx.clone()) else {
         tracing::warn!("mail: the store couldn't be watched; the service can't see Mail quit, so it doesn't run");
         return std::process::ExitCode::FAILURE;
     };
-    if !_watch.covers(&crate::resident::quit_path(store.root())) {
+    if !watch.covers(&crate::resident::quit_path(store.root())) {
         tracing::warn!("mail: the quit marker's folder couldn't be watched; the service can't see Mail quit, so it doesn't run");
         return std::process::ExitCode::FAILURE;
     }
@@ -276,6 +284,32 @@ fn run_at_with(store: Store, between_check_and_watch: impl FnOnce(), arm_watch: 
                     return std::process::ExitCode::FAILURE;
                 }
             },
+            Some(Ev::Invalidated) => {
+                let quit = crate::resident::quit_path(store.root());
+                if !watch.covers(&quit) {
+                    drop(watch);
+                    let Some(next) = arm_watch(&store, tx.clone()) else {
+                        tracing::warn!("mail: the store's watch couldn't be re-armed; Mail quit couldn't be seen, so the service doesn't run");
+                        return std::process::ExitCode::FAILURE;
+                    };
+                    if !next.covers(&quit) {
+                        tracing::warn!("mail: the quit marker's folder couldn't be watched after the store changed; the service can't see Mail quit, so it doesn't run");
+                        return std::process::ExitCode::FAILURE;
+                    }
+                    watch = next;
+                }
+                match crate::resident::was_quit(store.root()) {
+                    Ok(true) => {
+                        tracing::info!("mail: Mail was quit; the service ends until Mail is opened again");
+                        return not_wanted();
+                    }
+                    Ok(false) => {}
+                    Err(e) => {
+                        tracing::warn!("mail: whether Mail was quit couldn't be told ({e}); the service ends");
+                        return std::process::ExitCode::FAILURE;
+                    }
+                }
+            }
             Some(Ev::Woke(s, result)) => {
                 waking.retain(|w| *w != s);
                 match result {
@@ -576,6 +610,45 @@ mod tests {
         ended.join().unwrap();
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert_eq!(code, std::process::ExitCode::FAILURE, "the service ran though its quit marker couldn't be watched");
+    }
+
+    /// The service starts cleanly with no quit marker yet; then the store
+    /// directory is replaced by an unreadable-but-writable one. The parent
+    /// invalidation makes the service recheck watch coverage, and it stops
+    /// instead of running on unable to hear a later Quit.
+    #[test]
+    fn a_replaced_store_that_loses_watch_coverage_stops_the_service() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = crate::test_dir::new("mail-watch-replaced-");
+        let store = Store::at(dir.path().join("store"));
+        std::fs::create_dir_all(store.root()).unwrap();
+        let root = store.root().to_path_buf();
+        let old = dir.path().join("store-old");
+        let (armed_tx, armed_rx) = mpsc::channel();
+        let (result_tx, result_rx) = mpsc::channel();
+        let ended = std::thread::spawn(move || {
+            let code = run_at_with(
+                store,
+                || {},
+                move |store, tx| {
+                    let watch = watch_changes(store, Vec::new(), tx);
+                    if watch.as_ref().is_some_and(|w| w.covers(&crate::resident::quit_path(store.root()))) {
+                        let _ = armed_tx.send(());
+                    }
+                    watch
+                },
+            );
+            let _ = result_tx.send(code);
+        });
+        armed_rx.recv_timeout(HANG_GUARD).expect("the service didn't arm its watch on a clean store");
+        std::fs::rename(&root, &old).unwrap();
+        std::fs::create_dir(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o311)).unwrap();
+        let code = result_rx.recv_timeout(HANG_GUARD).expect("the service kept running after its store's watch coverage was lost");
+        ended.join().unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(code, std::process::ExitCode::FAILURE, "the service ran on after its quit marker's folder couldn't be watched");
     }
 
     /// An overflow reports only the followed folders (the store folder);

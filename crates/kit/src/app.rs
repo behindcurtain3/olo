@@ -1222,6 +1222,22 @@ pub fn log_to_stderr() {
     let _ = tracing_subscriber::fmt().with_env_filter(filter).with_ansi(ansi).with_writer(std::io::stderr).try_init();
 }
 
+/// A predicate an app can give: forwarded launches are taken only while
+/// it says yes. No means the launch is not acknowledged (`Launch::take`
+/// stays uncalled, so the launcher opens a copy of its own). Set once,
+/// before the app listens for launches (Mail while a Quit is pending).
+static LAUNCH_WHILE: std::sync::OnceLock<std::sync::Arc<dyn Fn() -> bool + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Sets the predicate that says whether forwarded launches are taken now
+/// (see [`LAUNCH_WHILE`]); a second call is ignored.
+pub fn take_launches_while(f: impl Fn() -> bool + Send + Sync + 'static) {
+    let _ = LAUNCH_WHILE.set(std::sync::Arc::new(f));
+}
+
+fn takes_launches() -> bool {
+    LAUNCH_WHILE.get().is_none_or(|f| f())
+}
+
 /// Runs the program as `app_id` ("olo.deskcalc"): its theme, its socket
 /// for agents, and `build`, which opens its windows. It returns when the
 /// program quits: when its last window closes, unless it's
@@ -1278,7 +1294,7 @@ pub fn run(app_id: &str, build: impl FnOnce(&mut AppCx)) {
             // take it with, or the process gave up.
             let has_handler = looper.state::<Messages>().is_some_and(|m| m.handler.is_some());
             if let Some(launch) = message.downcast_ref::<olo_kit_base::instance::Launch>()
-                && (olo_interface::is_quitting() || !has_handler || !launch.take())
+                && (olo_interface::is_quitting() || !has_handler || !takes_launches() || !launch.take())
             {
                 return;
             }

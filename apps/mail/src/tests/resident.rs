@@ -17,34 +17,62 @@ use std::{
 
 const HANG_GUARD: Duration = Duration::from_secs(75);
 
-/// A child test process, waited for at most `HANG_GUARD`: one owner keeps
-/// the child (pidfd watched, wait, kill and reap all here, never a raw pid
-/// after another thread reaped it), drains its pipes without blocking, and
-/// panics after killing and reaping if it overruns.
+/// Waits for the child at most the hang guard: one owner keeps the
+/// child (pidfd watched; wait, kill and reap all here), drains its pipes
+/// without blocking with a byte cap and the deadline, cleans the child up
+/// if pidfd or F_SETFL fails, and panics after killing and reaping if it
+/// overruns.
 pub(crate) fn run_bounded(cmd: &mut Command) -> Output {
     use std::os::fd::AsRawFd;
-    fn drain(file: &mut impl std::io::Read, bytes: &mut Vec<u8>) -> bool {
+    const MOST_BYTES: usize = 1024 * 1024;
+    fn drain(file: &mut impl std::io::Read, bytes: &mut Vec<u8>, deadline: std::time::Instant) -> bool {
         let mut buf = [0u8; 4096];
-        loop {
+        for _ in 0..64 {
+            if std::time::Instant::now() >= deadline {
+                return true;
+            }
             match file.read(&mut buf) {
                 Ok(0) => return false,
-                Ok(n) => bytes.extend_from_slice(&buf[..n]),
+                Ok(n) => {
+                    if bytes.len() < MOST_BYTES {
+                        let room = MOST_BYTES - bytes.len();
+                        bytes.extend_from_slice(&buf[..n.min(room)]);
+                    }
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return true,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(_) => return false,
             }
         }
+        true
     }
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().unwrap();
     let pid = child.id() as i32;
     let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as i32;
-    assert!(pidfd >= 0, "pidfd_open for the test child: {}", std::io::Error::last_os_error());
+    if pidfd < 0 {
+        let e = std::io::Error::last_os_error();
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("pidfd_open for the test child: {e}");
+    }
     let mut out = child.stdout.take().unwrap();
     let mut err = child.stderr.take().unwrap();
+    let mut fcntl_failed = None;
     for fd in [out.as_raw_fd(), err.as_raw_fd()] {
         // SAFETY: our own pipe descriptors.
-        unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) };
+        let r = unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) };
+        if r < 0 {
+            fcntl_failed = Some(std::io::Error::last_os_error());
+            break;
+        }
+    }
+    if let Some(e) = fcntl_failed {
+        let _ = child.kill();
+        let _ = child.wait();
+        // SAFETY: closing our own pidfd.
+        unsafe { libc::close(pidfd) };
+        panic!("making the test child's pipes non-blocking: {e}");
     }
     let (mut out_bytes, mut err_bytes) = (Vec::new(), Vec::new());
     let (mut out_open, mut err_open) = (true, true);
@@ -53,10 +81,10 @@ pub(crate) fn run_bounded(cmd: &mut Command) -> Output {
     let mut timed_out = false;
     while !exited {
         if out_open {
-            out_open = drain(&mut out, &mut out_bytes);
+            out_open = drain(&mut out, &mut out_bytes, deadline);
         }
         if err_open {
-            err_open = drain(&mut err, &mut err_bytes);
+            err_open = drain(&mut err, &mut err_bytes, deadline);
         }
         let now = std::time::Instant::now();
         if now >= deadline {
@@ -78,24 +106,26 @@ pub(crate) fn run_bounded(cmd: &mut Command) -> Output {
         let _ = child.kill();
     }
     let status = child.wait().expect("reaping the test child");
+    let end = std::time::Instant::now();
     if out_open {
-        let _ = drain(&mut out, &mut out_bytes);
+        let _ = drain(&mut out, &mut out_bytes, end);
     }
     if err_open {
-        let _ = drain(&mut err, &mut err_bytes);
+        let _ = drain(&mut err, &mut err_bytes, end);
     }
     drop(out);
     drop(err);
     // SAFETY: closing our own pidfd.
     unsafe { libc::close(pidfd) };
-    assert!(!timed_out, "the child test process did not end within {HANG_GUARD:?}");
+    assert!(!timed_out, "the child test did not end within {HANG_GUARD:?}");
     Output { status, stdout: out_bytes, stderr: err_bytes }
 }
 
-/// A session services listener that counts and accepts every Restart
-/// ask, answering Services: sends on the channel for each.
-fn counting_session(
+/// A session services listener answering the service list with `state`
+/// for olo-mail and counting Restart asks; sends on the channel for each.
+fn session_server(
     runtime: &std::path::Path,
+    state: &'static str,
 ) -> (std::sync::mpsc::Receiver<()>, std::sync::Arc<std::sync::atomic::AtomicUsize>, std::sync::Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>) {
     use std::{
         os::fd::AsRawFd as _,
@@ -125,20 +155,17 @@ fn counting_session(
                 asks_server.fetch_add(1, Ordering::AcqRel);
                 let _ = ask_tx.send(());
             }
-            let _ = stream.write_all(b"{\"type\":\"services\",\"services\":[]}\n");
+            let reply = format!("{{\"type\":\"services\",\"services\":[{{\"program\":\"olo-mail\",\"pid\":1234,\"state\":\"{state}\"}}]}}\n");
+            let _ = stream.write_all(reply.as_bytes());
         }
     });
     (ask_rx, asks, stop, server)
 }
 
-/// Wait for a connection to `listener` at most `HANG_GUARD`, then take it.
-fn accept_within(listener: &UnixListener) -> std::os::unix::net::UnixStream {
-    use std::os::fd::AsRawFd;
-    let mut p = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-    let ms = HANG_GUARD.as_millis().min(i32::MAX as u128) as i32;
-    let ready = unsafe { libc::poll(&raw mut p, 1, ms) };
-    assert_eq!(ready, 1, "the window never asked the session for its service within {HANG_GUARD:?}");
-    listener.accept().unwrap().0
+fn counting_session(
+    runtime: &std::path::Path,
+) -> (std::sync::mpsc::Receiver<()>, std::sync::Arc<std::sync::atomic::AtomicUsize>, std::sync::Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>) {
+    session_server(runtime, "running")
 }
 
 #[test]
@@ -162,20 +189,22 @@ fn opening_mail_after_quit_restarts_the_service() {
         return;
     };
     let runtime = std::path::PathBuf::from(runtime);
-    let listener = UnixListener::bind(olo_protocol::services::socket_path(&runtime, &olo_xdg::display_name())).unwrap();
     let store = runtime.join("store");
     std::fs::create_dir_all(&store).unwrap();
     crate::resident::mail_off(&store).expect("the quit marker could not be written");
+    let (asks_rx, asks, stop, server) = counting_session(&runtime);
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    crate::resident::set_open_worker_done_hook(move || {
+        let _ = done_tx.send(());
+    });
     crate::resident::mail_on(&store);
-
-    let mut stream = accept_within(&listener);
-    stream.set_read_timeout(Some(HANG_GUARD)).unwrap();
-    let mut reader = BufReader::new(stream.try_clone().unwrap());
-    let mut line = String::new();
-    reader.read_line(&mut line).unwrap();
-    let ask: olo_protocol::services::Ask = serde_json::from_str(line.trim()).unwrap();
-    stream.write_all(b"{\"type\":\"services\",\"services\":[]}\n").unwrap();
-    assert_eq!(ask, olo_protocol::services::Ask::Restart { program: "olo-mail".into() });
+    asks_rx.recv_timeout(HANG_GUARD).expect("opening Mail after Quit never asked Session to restart the service");
+    done_rx.recv_timeout(HANG_GUARD).expect("the open worker never finished");
+    assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1);
+    assert!(!crate::resident::was_quit(&store).unwrap(), "the restart intent or marker stayed after the session answered");
+    assert!(!crate::resident::restart_marked(&store).unwrap(), "the restart intent stayed after the session answered");
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    server.join().unwrap();
 }
 
 /// The marker is a private regular file (0600), put in place atomically:
@@ -251,20 +280,14 @@ fn a_failed_restart_keeps_the_marker_for_the_next_open() {
     assert_eq!(quit_rx.recv_timeout(HANG_GUARD).expect("the newer Quit never finished"), Ok(()));
     assert!(crate::resident::was_quit(&store).unwrap(), "a newer Quit after a failed restart left no marker");
 
-    let path = olo_protocol::services::socket_path(&runtime, &olo_xdg::display_name());
-    let listener = UnixListener::bind(&path).unwrap();
-    let asked = std::thread::spawn(move || {
-        let mut stream = accept_within(&listener);
-        stream.set_read_timeout(Some(HANG_GUARD)).unwrap();
-        let mut line = String::new();
-        BufReader::new(stream.try_clone().unwrap()).read_line(&mut line).unwrap();
-        let ask: olo_protocol::services::Ask = serde_json::from_str(line.trim()).unwrap();
-        stream.write_all(b"{\"type\":\"services\",\"services\":[]}\n").unwrap();
-        ask
-    });
+    let (asks_rx, asks, stop, server) = counting_session(&runtime);
     crate::resident::reopen(&store);
-    assert_eq!(asked.join().unwrap(), olo_protocol::services::Ask::Restart { program: "olo-mail".into() });
+    asks_rx.recv_timeout(HANG_GUARD).expect("the next open never asked Session to restart the service");
+    assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1);
     assert!(!crate::resident::was_quit(&store).unwrap(), "a successful restart kept the quit marker");
+    assert!(!crate::resident::restart_marked(&store).unwrap(), "a successful restart kept the restart intent");
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    server.join().unwrap();
 }
 
 /// A startup worker held while a newer Quit is decided must not delete
@@ -704,4 +727,207 @@ fn a_failed_cancel_reconciliation_restores_the_marker_for_a_later_open() {
     assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1, "the later open asked Session more than once");
     stop.store(true, std::sync::atomic::Ordering::Release);
     server.join().unwrap();
+}
+
+/// Mail opened after Quit does not start a service stopped as the person
+/// asked in Preferences: the list shows it Stopped, so no Restart is sent
+/// and the intent and marker are cleared.
+#[test]
+fn opening_mail_does_not_restart_a_service_stopped_in_preferences() {
+    const CASE: &str = "OLO_MAIL_DISABLED_SERVICE_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::new("mail-disabled-service-");
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::opening_mail_does_not_restart_a_service_stopped_in_preferences", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "opening Mail restarted a service stopped in Preferences: {}", String::from_utf8_lossy(&out.stderr));
+        return;
+    };
+    let runtime = std::path::PathBuf::from(runtime);
+    let store = runtime.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    crate::resident::mail_off(&store).expect("the prior quit marker could not be written");
+    let (_asks_rx, asks, stop, server) = session_server(&runtime, "stopped");
+    crate::resident::reopen(&store);
+    assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 0, "opening Mail sent Restart for a service stopped in Preferences");
+    assert!(!crate::resident::was_quit(&store).unwrap(), "the quit marker stayed after Mail opened with the service stopped");
+    assert!(!crate::resident::restart_marked(&store).unwrap(), "the restart intent stayed when the service is stopped in Preferences");
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    server.join().unwrap();
+}
+
+/// A Quit failure result reconciles the active Open: an old marker is
+/// removed and Session asked to Restart once, just as for a cancelled
+/// Quit.
+#[test]
+fn a_failed_quit_result_reconciles_the_open_and_clears_an_old_marker() {
+    const CASE: &str = "OLO_MAIL_FAILED_QUIT_RECONCILE_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::new("mail-failed-quit-reconcile-");
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::a_failed_quit_result_reconciles_the_open_and_clears_an_old_marker", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "a failed Quit result left the open unreconciled: {}", String::from_utf8_lossy(&out.stderr));
+        return;
+    };
+    let runtime = std::path::PathBuf::from(runtime);
+    let store = runtime.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    crate::resident::mail_off(&store).expect("the old quit marker could not be written");
+    let (asks_rx, asks, stop, server) = counting_session(&runtime);
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    crate::resident::set_open_worker_done_each_hook(move || {
+        let _ = done_tx.send(());
+    });
+    crate::resident::fail_next_quit_for_tests(false);
+    let (tx, rx) = std::sync::mpsc::channel();
+    assert!(
+        crate::resident::start_quit(&store, move |r| {
+            let _ = tx.send(r);
+        })
+        .unwrap()
+    );
+    assert_eq!(rx.recv_timeout(HANG_GUARD).expect("the failed Quit never returned"), Err("forced test failure".to_string()));
+    asks_rx.recv_timeout(HANG_GUARD).expect("a failed Quit didn't reconcile the active Open (Session wasn't asked)");
+    done_rx.recv_timeout(HANG_GUARD).expect("the reconciliation Open worker never finished");
+    assert!(!crate::resident::was_quit(&store).unwrap(), "the old quit marker stayed after a failed Quit on an open Mail");
+    assert!(!crate::resident::restart_marked(&store).unwrap(), "the restart intent stayed after the reconciliation asked Session");
+    assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1);
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    server.join().unwrap();
+}
+
+/// The same reconciliation on a Quit worker spawn failure.
+#[test]
+fn a_failed_quit_spawn_reconciles_the_open_and_clears_an_old_marker() {
+    const CASE: &str = "OLO_MAIL_FAILED_SPAWN_RECONCILE_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::new("mail-failed-spawn-reconcile-");
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::a_failed_quit_spawn_reconciles_the_open_and_clears_an_old_marker", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "a failed Quit spawn left the open unreconciled: {}", String::from_utf8_lossy(&out.stderr));
+        return;
+    };
+    let runtime = std::path::PathBuf::from(runtime);
+    let store = runtime.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    crate::resident::mail_off(&store).expect("the old quit marker could not be written");
+    let (asks_rx, asks, stop, server) = counting_session(&runtime);
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    crate::resident::set_open_worker_done_each_hook(move || {
+        let _ = done_tx.send(());
+    });
+    crate::resident::fail_next_quit_for_tests(true);
+    assert!(crate::resident::start_quit(&store, |_| {}).is_err(), "the forced Quit spawn failure wasn't reported");
+    asks_rx.recv_timeout(HANG_GUARD).expect("a failed Quit spawn didn't reconcile the active Open (Session wasn't asked)");
+    done_rx.recv_timeout(HANG_GUARD).expect("the reconciliation Open worker never finished");
+    assert!(!crate::resident::was_quit(&store).unwrap(), "the old quit marker stayed after a failed Quit spawn on an open Mail");
+    assert!(!crate::resident::restart_marked(&store).unwrap(), "the restart intent stayed after the reconciliation asked Session");
+    assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1);
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    server.join().unwrap();
+}
+
+/// A Restart owed after removing the marker is carried by the store's
+/// restart intent file across process replacement: a process killed while
+/// its open worker is held after removing the marker (both a normal and a
+/// windowless launch) is replaced by a new process that finds the intent,
+/// asks Session once and clears it.
+#[test]
+fn a_restart_owed_across_process_replacement_is_recovered_by_the_new_process() {
+    const CASE: &str = "OLO_MAIL_REPLACE_TEST";
+    if let Ok(case) = std::env::var(CASE) {
+        let store = std::path::PathBuf::from(std::env::var("OLO_REPLACE_STORE").unwrap());
+        match case.as_str() {
+            "hold" => {
+                let held = std::path::PathBuf::from(std::env::var("OLO_REPLACE_HELD").unwrap());
+                crate::resident::set_open_before_ask_hook(move || {
+                    let _ = std::fs::write(&held, b"held");
+                    loop {
+                        std::thread::sleep(Duration::from_secs(60));
+                    }
+                });
+                crate::resident::mail_on(&store);
+                loop {
+                    std::thread::sleep(Duration::from_secs(60));
+                }
+            }
+            "resume" => {
+                let (done_tx, done_rx) = std::sync::mpsc::channel();
+                crate::resident::set_open_worker_done_hook(move || {
+                    let _ = done_tx.send(());
+                });
+                crate::resident::mail_on(&store);
+                done_rx.recv_timeout(HANG_GUARD).expect("the replacement process's open worker never finished");
+                assert!(!crate::resident::was_quit(&store).unwrap(), "a marker remained after the replacement reconciled");
+                assert!(!crate::resident::restart_marked(&store).unwrap(), "the restart intent remained after the replacement asked Session");
+            }
+            other => panic!("unknown replacement case {other}"),
+        }
+        return;
+    }
+    let exe = std::env::current_exe().unwrap();
+    for mode in ["normal", "windowless"] {
+        let dir = crate::test_dir::new("mail-replace-");
+        let runtime = dir.path().to_path_buf();
+        let store = runtime.join("store");
+        std::fs::create_dir_all(&store).unwrap();
+        crate::resident::mail_off(&store).expect("the prior quit marker could not be written");
+        let (asks_rx, asks, stop, server) = counting_session(&runtime);
+        let held = runtime.join("held");
+        let spawn = |case: &str| {
+            let mut cmd = Command::new(&exe);
+            cmd.args(["--exact", "tests::resident::a_restart_owed_across_process_replacement_is_recovered_by_the_new_process", "--nocapture"])
+                .env_clear()
+                .env("HOME", dir.path())
+                .env("TMPDIR", dir.path())
+                .env("XDG_RUNTIME_DIR", &runtime)
+                .env("OLO_REPLACE_STORE", &store)
+                .env("OLO_REPLACE_HELD", &held)
+                .env("OLO_REPLACE_MODE", mode)
+                .env(CASE, case);
+            cmd
+        };
+        let mut child = spawn("hold").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let deadline = std::time::Instant::now() + HANG_GUARD;
+        while !held.exists() {
+            if std::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("{mode}: the held open worker never reached before-ask");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!crate::resident::was_quit(&store).unwrap(), "{mode}: the held worker didn't remove the old marker");
+        assert!(crate::resident::restart_marked(&store).unwrap(), "{mode}: the restart intent wasn't written before the marker was removed");
+        child.kill().unwrap();
+        let _ = child.wait().unwrap();
+        let mut resume = spawn("resume");
+        let out = run_bounded(&mut resume);
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "{mode}: the replacement process didn't recover the restart intent: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        asks_rx.recv_timeout(HANG_GUARD).expect("the replacement process never asked Session to restart");
+        assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1, "{mode}: Session was not asked Restart exactly once");
+        stop.store(true, std::sync::atomic::Ordering::Release);
+        server.join().unwrap();
+    }
 }

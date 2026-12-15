@@ -92,50 +92,76 @@ fn child_command(case: &str, test: &str, paths: &Paths) -> Command {
     cmd
 }
 
-/// Waits for the child at most the hang guard: one owner keeps the child
-/// (wait, kill and reap all here, never on a saved raw pid after a reaping
-/// thread), drains its pipes without blocking, and panics after killing
-/// and reaping if it overruns.
+/// Waits for the child at most the hang guard: one owner keeps the
+/// child (pidfd watched; wait, kill and reap all here), drains its pipes
+/// without blocking with a byte cap and the deadline, cleans the child up
+/// if pidfd or F_SETFL fails, and panics after killing and reaping if it
+/// overruns.
 fn run_bounded(cmd: &mut Command) -> Output {
     use std::os::fd::AsRawFd;
-    fn drain(file: &mut impl std::io::Read, bytes: &mut Vec<u8>) -> bool {
+    const MOST_BYTES: usize = 1024 * 1024;
+    fn drain(file: &mut impl std::io::Read, bytes: &mut Vec<u8>, deadline: std::time::Instant) -> bool {
         let mut buf = [0u8; 4096];
-        loop {
+        for _ in 0..64 {
+            if std::time::Instant::now() >= deadline {
+                return true;
+            }
             match file.read(&mut buf) {
                 Ok(0) => return false,
-                Ok(n) => bytes.extend_from_slice(&buf[..n]),
+                Ok(n) => {
+                    if bytes.len() < MOST_BYTES {
+                        let room = MOST_BYTES - bytes.len();
+                        bytes.extend_from_slice(&buf[..n.min(room)]);
+                    }
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return true,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(_) => return false,
             }
         }
+        true
     }
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().unwrap();
     let pid = child.id() as i32;
-    // (A pidfd before wait: readable when the child ends, while the
-    // unreaped child keeps its pid from being reused.)
     let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as i32;
-    assert!(pidfd >= 0, "pidfd_open for the test child: {}", std::io::Error::last_os_error());
+    if pidfd < 0 {
+        let e = std::io::Error::last_os_error();
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("pidfd_open for the test child: {e}");
+    }
     let mut out = child.stdout.take().unwrap();
     let mut err = child.stderr.take().unwrap();
+    let mut fcntl_failed = None;
     for fd in [out.as_raw_fd(), err.as_raw_fd()] {
         // SAFETY: our own pipe descriptors.
-        unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) };
+        let r = unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) };
+        if r < 0 {
+            fcntl_failed = Some(std::io::Error::last_os_error());
+            break;
+        }
+    }
+    if let Some(e) = fcntl_failed {
+        let _ = child.kill();
+        let _ = child.wait();
+        // SAFETY: closing our own pidfd.
+        unsafe { libc::close(pidfd) };
+        panic!("making the test child's pipes non-blocking: {e}");
     }
     let (mut out_bytes, mut err_bytes) = (Vec::new(), Vec::new());
     let (mut out_open, mut err_open) = (true, true);
-    let deadline = Instant::now() + HANG_GUARD;
+    let deadline = std::time::Instant::now() + HANG_GUARD;
     let mut exited = false;
     let mut timed_out = false;
     while !exited {
         if out_open {
-            out_open = drain(&mut out, &mut out_bytes);
+            out_open = drain(&mut out, &mut out_bytes, deadline);
         }
         if err_open {
-            err_open = drain(&mut err, &mut err_bytes);
+            err_open = drain(&mut err, &mut err_bytes, deadline);
         }
-        let now = Instant::now();
+        let now = std::time::Instant::now();
         if now >= deadline {
             timed_out = true;
             break;
@@ -155,13 +181,12 @@ fn run_bounded(cmd: &mut Command) -> Output {
         let _ = child.kill();
     }
     let status = child.wait().expect("reaping the test child");
-    // (One last non-blocking drain; a pipe still held open by something
-    // else is closed here, never waited on.)
+    let end = std::time::Instant::now();
     if out_open {
-        let _ = drain(&mut out, &mut out_bytes);
+        let _ = drain(&mut out, &mut out_bytes, end);
     }
     if err_open {
-        let _ = drain(&mut err, &mut err_bytes);
+        let _ = drain(&mut err, &mut err_bytes, end);
     }
     drop(out);
     drop(err);
@@ -454,5 +479,65 @@ fn an_announcement_refused_by_an_old_server_is_tried_again_after_it_is_replaced(
     peer.reply(&Reply::Ok);
     peer.reply(&Reply::Event { event: Event::QuitRequested });
     wait_channel(&ended, "the app didn't announce itself again to the replaced app_server");
+    app.join().unwrap();
+}
+
+/// A launch is not acknowledged while the app's launch gate says no: the
+/// listener answers "no" (the launcher starts its own copy) and the app
+/// does not receive it; once the gate allows, the next launch is taken and
+/// delivered.
+#[test]
+fn a_launch_is_not_taken_while_the_launch_gate_refuses() {
+    let Some(paths) = isolated("launchgate", "a_launch_is_not_taken_while_the_launch_gate_refuses") else { return };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ALLOW: AtomicBool = AtomicBool::new(false);
+    let server = Server::new(&paths.socket);
+    let (accepted_tx, accepted) = mpsc::channel::<Vec<String>>();
+    let (ended_tx, ended) = mpsc::channel();
+    let app: JoinHandle<()> = std::thread::spawn(move || {
+        olo_kit::take_launches_while(|| ALLOW.load(Ordering::Acquire));
+        olo_kit::run("olo.roster-gate", move |app| {
+            olo_kit::stay_resident();
+            olo_kit::message_handler(app, move |message, _| {
+                if let Ok(launch) = message.downcast::<olo_kit::instance::Launch>() {
+                    let _ = accepted_tx.send(launch.args);
+                }
+            });
+            olo_kit::instance::listen("olo.roster-gate", olo_kit::proxy());
+        });
+        let _ = ended_tx.send(());
+    });
+    let (mut roster, _) = server.roster();
+    roster.reply(&Reply::Ok);
+    let display = olo_xdg::display_name();
+    let display = if display.is_empty() { "wayland-0".to_owned() } else { display };
+    let sock = paths.runtime.join(format!("olo.roster-gate-{display}.sock"));
+    let deadline = Instant::now() + HANG_GUARD;
+    while !sock.exists() {
+        assert!(Instant::now() < deadline, "the app never listened for launches");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let send = |args: &[&str]| -> String {
+        let stream = UnixStream::connect(&sock).unwrap();
+        stream.set_read_timeout(Some(HANG_GUARD)).unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let launch = olo_kit::instance::Launch::new(args.iter().map(|a| a.to_string()).collect(), None);
+        writer.write_all(serde_json::to_string(&launch).unwrap().as_bytes()).unwrap();
+        writer.write_all(b"\n").unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut hello = String::new();
+        reader.read_line(&mut hello).unwrap();
+        assert_eq!(hello.trim(), "olo-instance 2");
+        let mut answer = String::new();
+        reader.read_line(&mut answer).unwrap();
+        answer.trim().to_owned()
+    };
+    assert_eq!(send(&["--show", "one"]), "no", "a launch was acknowledged while the gate refused it");
+    assert!(accepted.try_recv().is_err(), "a refused launch reached the app");
+    ALLOW.store(true, Ordering::Release);
+    assert_eq!(send(&["--show", "two"]), "ok", "a launch wasn't taken once the gate allowed");
+    assert_eq!(wait_channel(&accepted, "the allowed launch never reached the app"), vec!["--show".to_owned(), "two".to_owned()]);
+    olo_kit::quit();
+    wait_channel(&ended, "the gated app never ended");
     app.join().unwrap();
 }

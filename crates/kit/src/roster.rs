@@ -153,12 +153,19 @@ fn announce(app_id: &str, control: &Control) {
             }
             continue;
         };
-        if let Ok(closer) = client.closer() {
-            *control.closer.lock().unwrap_or_else(|e| e.into_inner()) = Some(closer);
-            if control.stop.load(Ordering::Acquire) {
-                shutdown(control);
+        // (No announcement without its socket in hand for withdrawal to
+        // shut down: a detached thread must not be able to announce a
+        // row after the app ended and lingers for the clipboard.)
+        let Ok(closer) = client.closer() else {
+            if !pause(control, Duration::from_millis(500)) {
                 return;
             }
+            continue;
+        };
+        *control.closer.lock().unwrap_or_else(|e| e.into_inner()) = Some(closer);
+        if control.stop.load(Ordering::Acquire) {
+            shutdown(control);
+            return;
         }
         match client.announce(app_id) {
             Ok(pending) => {
