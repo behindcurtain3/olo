@@ -30738,3 +30738,21 @@ Tastenkürzel ersetzen
 
 another action replaced the quit
 Eine andere Aktion hat das Beenden ersetzt.
+
+Battery health
+Batteriezustand
+
+Capacity
+Kapazität
+
+Normal
+Normal
+
+Service recommended
+Wartung empfohlen
+
+{}% of original capacity
+{} % bezogen auf den Neuzustand
+
+The battery lasts less time than when new.
+Die Batterie hält kürzer durch als neu.

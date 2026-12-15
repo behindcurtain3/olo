@@ -30741,3 +30741,21 @@ Replace Shortcut
 
 another action replaced the quit
 किसी अन्य कार्रवाई ने बाहर निकलने को बदल दिया।
+
+Battery health
+बैटरी की स्थिति
+
+Capacity
+क्षमता
+
+Normal
+सामान्य
+
+Service recommended
+रखरखाव की सिफ़ारिश
+
+{}% of original capacity
+{}% मूल क्षमता के सापेक्ष
+
+The battery lasts less time than when new.
+बैटरी नई होने की तुलना में कम समय चलती है।

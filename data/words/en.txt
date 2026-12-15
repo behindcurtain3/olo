@@ -10151,3 +10151,9 @@ Olo keeps these keys for typing or desktop shortcuts. Choose other keys.
 These keys will run this command instead of “{}”.
 Command shortcuts work in every keyboard profile.
 Replace Shortcut
+Battery health
+Capacity
+Normal
+Service recommended
+{}% of original capacity
+The battery lasts less time than when new.

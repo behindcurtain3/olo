@@ -31299,3 +31299,21 @@ Replace Shortcut
 
 another action replaced the quit
 Другое действие заменило завершение работы.
+
+Battery health
+Состояние батареи
+
+Capacity
+Ёмкость
+
+Normal
+Норма
+
+Service recommended
+Рекомендуется обслуживание
+
+{}% of original capacity
+{}% от исходной ёмкости
+
+The battery lasts less time than when new.
+Батарея держит заряд меньше, чем когда была новой.

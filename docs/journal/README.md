@@ -6,6 +6,18 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-15
 
+### Power shows a healthy battery
+
+*21:27* — At 75% or more, Battery health reads Normal and the warning line is left out. The demo battery at 82% of original capacity, light, 2×.
+
+![Power shows a healthy battery](2026-12-15/212734-power-shows-a-healthy-battery.png)
+
+### Power shows battery health
+
+*21:27* — Preferences ▸ Power ▸ Battery & Idle shows the battery's condition and capacity against new under the charge status: Service recommended and 24% of original capacity here, with a line that the battery lasts less time than when new. The demo battery (OLO_POWER_DEMO_HEALTH=24), dark, 2×.
+
+![Power shows battery health](2026-12-15/212732-power-shows-battery-health.png)
+
 ### SSH approval after an in-place update
 
 *10:54* — The gold key and the quiet SSH notice show that Passwords received the approval. If an update broke the connection, enter your account password once in Deskbar to turn approval back on without signing out.

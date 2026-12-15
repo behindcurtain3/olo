@@ -30738,3 +30738,21 @@ Sneltoets vervangen
 
 another action replaced the quit
 Een andere actie heeft het afsluiten vervangen.
+
+Battery health
+Accuconditie
+
+Capacity
+Capaciteit
+
+Normal
+Normaal
+
+Service recommended
+Onderhoud aanbevolen
+
+{}% of original capacity
+{}% van de oorspronkelijke capaciteit
+
+The battery lasts less time than when new.
+De accu houdt minder lang vol dan toen hij nieuw was.

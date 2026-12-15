@@ -30742,3 +30742,21 @@ Remplacer le raccourci
 
 another action replaced the quit
 Une autre action a remplacé la fermeture.
+
+Battery health
+État de la batterie
+
+Capacity
+Capacité
+
+Normal
+Normal
+
+Service recommended
+Entretien recommandé
+
+{}% of original capacity
+{} % de la capacité d’origine
+
+The battery lasts less time than when new.
+La batterie tient moins longtemps que lorsqu’elle était neuve.

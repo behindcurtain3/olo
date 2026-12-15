@@ -30743,3 +30743,21 @@ Reemplazar atajo
 
 another action replaced the quit
 Otra acción sustituyó al cierre.
+
+Battery health
+Estado de la batería
+
+Capacity
+Capacidad
+
+Normal
+Normal
+
+Service recommended
+Mantenimiento recomendado
+
+{}% of original capacity
+{} % de la capacidad original
+
+The battery lasts less time than when new.
+La batería dura menos que cuando era nueva.

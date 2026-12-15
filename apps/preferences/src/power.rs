@@ -6,7 +6,7 @@ use crate::{
     server::Server,
 };
 use olo_kit::{
-    Cx, ParentElement as _, SharedString, Styled as _, WindowCx, div, metrics as m, px,
+    Cx, Element, FontWeight, IntoElement as _, ParentElement as _, SharedString, Styled as _, TextRun, WindowCx, div, metrics as m, px, relative, styled_text,
     widgets::{BBox, Button, CheckBox, MenuField, PaneSwitch, RadioButton, StringView, TabView},
 };
 use olo_protocol::{
@@ -77,6 +77,10 @@ const TOPS: [u8; 6] = [100, 90, 80, 70, 60, 50];
 const PRESET: f32 = 130.0;
 const UP_TO: f32 = 48.0;
 const TOP: f32 = 80.0;
+/// Below this share of its new capacity (0–100), the laptop says its
+/// battery needs service. UPower's `Capacity` documentation names 75 %
+/// as a sign to renew; it exposes no threshold to read.
+const SERVICE_BELOW: u32 = 75;
 
 pub fn presence_sensor() -> Option<bool> {
     olo_system::presence::sensor().map(|s| olo_system::presence::readable(&s))
@@ -124,6 +128,11 @@ impl Facts {
             // batteries with different thresholds. State supplies the error.
             let limit = std::env::var("OLO_POWER_DEMO_LIMIT").unwrap_or_default();
             let different = limit == "different";
+            let health = match std::env::var("OLO_POWER_DEMO_HEALTH").as_deref() {
+                Ok("none") => None,
+                Ok(v) => v.parse().ok(),
+                Err(_) => Some(82),
+            };
             let mut demo = Self {
                 battery: (limit != "gone").then_some(Battery {
                     percent: 79,
@@ -131,7 +140,7 @@ impl Facts {
                     time_to_empty: None,
                     time_to_full: None,
                     cycle_count: None,
-                    health: None,
+                    health,
                     charge_limit: None,
                     power_watts: None,
                 }),
@@ -826,6 +835,39 @@ fn idle_ui(ui: &mut Ui, facts: Option<&Facts>, st: &State) {
                 } else {
                     ui.label(summary(b));
                 }
+                if let Some(health) = b.health {
+                    let worn = health < SERVICE_BELOW;
+                    let label_w = (divider_for(&["Battery health", "Capacity"]) - m::LABEL_GAP).max(76.0);
+                    let fact = |label: &'static str, value: Element| {
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_start()
+                            .gap(px(m::SPACING))
+                            .child(div().w(px(label_w)).flex_shrink_0().child(StringView::new(label).dim(true).wrap(true)))
+                            .child(div().flex_1().min_w_0().child(value))
+                    };
+                    let palette = olo_kit::theme::palette();
+                    let condition: Element = if worn {
+                        StringView::new("Service recommended").color(olo_kit::style::c(palette.warning)).bold(true).wrap(true).into_element()
+                    } else {
+                        StringView::new("Normal").wrap(true).into_element()
+                    };
+                    let capacity = olo_kit::tr!("{}% of original capacity", health);
+                    let percent = capacity.find('%').map_or(capacity.len(), |i| i + 1);
+                    let split = capacity[percent..].char_indices().find(|(_, c)| !c.is_whitespace()).map_or(capacity.len(), |(i, _)| percent + i);
+                    let font = olo_kit::style::ui_font(FontWeight::NORMAL);
+                    let runs = vec![
+                        TextRun { len: split, font: font.clone(), color: olo_kit::style::c(palette.panel_text), background_color: None, underline: None, strikethrough: None, size: None },
+                        TextRun { len: capacity.len() - split, font, color: olo_kit::style::secondary_text(&palette), background_color: None, underline: None, strikethrough: None, size: None },
+                    ];
+                    let capacity = div().w_full().line_height(relative(olo_kit::style::LINE_HEIGHT)).text_size(px(olo_kit::style::PLAIN_SIZE)).child(styled_text(capacity, runs));
+                    let mut facts = div().flex().flex_col().gap(px(m::TIGHT)).child(fact("Battery health", condition)).child(fact("Capacity", capacity.into_element()));
+                    if worn {
+                        facts = facts.child(StringView::new("The battery lasts less time than when new.").dim(true).wrap(true));
+                    }
+                    ui.add(facts);
+                }
             } else if failure.is_none() {
                 ui.label("This computer has no battery.");
             }
@@ -1094,6 +1136,58 @@ mod tests {
 
     fn b(percent: u32, state: Charge) -> Battery {
         Battery { percent, state, time_to_empty: None, time_to_full: None, cycle_count: None, health: None, charge_limit: None, power_watts: None }
+    }
+
+    fn power_panel_with_health(health: Option<u32>) -> Vec<olo_kit::commands::UiNode> {
+        let mut lint = olo_kit::lint::Lint::new();
+        crate::set_for_tests(crate::lint::fresh_prefs());
+        let panel = crate::Panel::Power;
+        let (w, h) = panel.design();
+        let options = olo_kit::WindowOptions::new(panel.window_title(), w, h).fits_content();
+        lint.tree_after(
+            &options,
+            move |cx| PanelView::new(panel, Settings::default(), cx),
+            move |view, cx| {
+                let crate::panel::State::Power(st) = &mut view.state else { unreachable!() };
+                st.tab = 1;
+                let mut facts = Facts::read(false);
+                facts.battery.as_mut().expect("demo battery").health = health;
+                st.facts = Arc::new(Mutex::new(Some(facts)));
+                cx.notify();
+            },
+        )
+    }
+
+    #[test]
+    #[ignore = "live: rendering, headless windows"]
+    fn battery_health_warns_below_75_percent() {
+        let nodes = power_panel_with_health(Some(74));
+        let names: Vec<_> = nodes.iter().filter_map(|n| n.name.as_deref()).collect();
+        for want in ["Battery health", "Capacity", "Service recommended", "74% of original capacity", "The battery lasts less time than when new."] {
+            assert!(names.contains(&want), "missing {want:?}");
+        }
+        assert!(!names.contains(&"Normal"));
+
+        let nodes = power_panel_with_health(Some(75));
+        let names: Vec<_> = nodes.iter().filter_map(|n| n.name.as_deref()).collect();
+        for want in ["Battery health", "Capacity", "Normal", "75% of original capacity"] {
+            assert!(names.contains(&want), "missing {want:?}");
+        }
+        assert!(!names.contains(&"Service recommended"));
+        assert!(!names.contains(&"The battery lasts less time than when new."));
+    }
+
+    #[test]
+    #[ignore = "live: rendering, headless windows"]
+    fn battery_health_rows_are_hidden_without_a_reading() {
+        let nodes = power_panel_with_health(None);
+        let names: Vec<_> = nodes.iter().filter_map(|n| n.name.as_deref()).collect();
+        assert!(!names.contains(&"Battery health"));
+        assert!(!names.contains(&"Capacity"));
+        assert!(!names.contains(&"Normal"));
+        assert!(!names.contains(&"Service recommended"));
+        let limit = olo_kit::tr!("Limit charging to {}%", 80);
+        assert!(names.contains(&limit.as_str()), "the rest of the battery box still shows");
     }
 
     #[test]

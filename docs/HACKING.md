@@ -16057,12 +16057,20 @@ their effective values on each supply. The first edit materializes the
 two columns. Lock and presence are under the disclosure and temporary
 Caffeinated mode is available in Deskbar. Screen Saver's display timer
 edits the current supply. The location `olo-preferences gpus` still
-opens Power with the hardware disclosure expanded. With
-`OLO_POWER_DEMO`, `OLO_POWER_DEMO_LIMIT=mixed|refused|partial|unread`
-shows the charge limit on for some batteries only, refused by one, left
-mixed after a refusal, or not read back after one, for pictures. Use
-`gone` to lose the sysfs readings too, or `different` for two batteries
-with different charge thresholds.
+opens Power with the hardware disclosure expanded. Battery health is
+shown in the same box under the charge status, where the battery reports
+its capacity against new (`Battery::health`): its condition (`Normal` at
+75 % or more, `Service recommended` below that) and capacity
+(`24% of original capacity`, the number in primary ink and the qualifier
+in secondary). Below 75 % a dim line adds that the battery lasts less
+time than when new. Without a capacity reading both rows are left out;
+cycles stay in Activity's sensors. `OLO_POWER_DEMO`,
+`OLO_POWER_DEMO_LIMIT=mixed|refused|partial|unread` shows the charge
+limit on for some batteries only, refused by one, left mixed after a
+refusal, or not read back after one, for pictures. Use `gone` to lose the
+sysfs readings too, or `different` for two batteries with different
+charge thresholds. `OLO_POWER_DEMO_HEALTH=24` shows a worn battery and
+`none` hides the health rows; the demo's quiet battery is 82 %.
 
 **Hardware ownership.** Olo Doctor installs or updates the privileged
 follower and, on supported ThinkPads, its fan service. The three named

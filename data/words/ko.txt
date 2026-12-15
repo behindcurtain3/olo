@@ -30459,3 +30459,21 @@ Replace Shortcut
 
 another action replaced the quit
 다른 작업이 종료를 대체했습니다.
+
+Battery health
+배터리 상태
+
+Capacity
+용량
+
+Normal
+정상
+
+Service recommended
+점검 권장
+
+{}% of original capacity
+{}% 초기 용량 대비
+
+The battery lasts less time than when new.
+배터리 사용 시간이 새 배터리보다 짧습니다.

@@ -30743,3 +30743,21 @@ Substituir atalho
 
 another action replaced the quit
 Outra ação substituiu o encerramento.
+
+Battery health
+Saúde da bateria
+
+Capacity
+Capacidade
+
+Normal
+Normal
+
+Service recommended
+Manutenção recomendada
+
+{}% of original capacity
+{}% da capacidade original
+
+The battery lasts less time than when new.
+A bateria dura menos tempo do que quando era nova.

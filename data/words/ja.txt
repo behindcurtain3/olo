@@ -30459,3 +30459,21 @@ Replace Shortcut
 
 another action replaced the quit
 別の操作が終了を置き換えました。
+
+Battery health
+バッテリーの状態
+
+Capacity
+容量
+
+Normal
+正常
+
+Service recommended
+点検をおすすめします
+
+{}% of original capacity
+{}% 初期容量に対する割合
+
+The battery lasts less time than when new.
+バッテリーの持ちが新品時より短くなっています。

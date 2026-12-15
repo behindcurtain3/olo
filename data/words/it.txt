@@ -30743,3 +30743,21 @@ Sostituisci scorciatoia
 
 another action replaced the quit
 Un’altra azione ha sostituito l’uscita.
+
+Battery health
+Stato della batteria
+
+Capacity
+Capacità
+
+Normal
+Normale
+
+Service recommended
+Manutenzione consigliata
+
+{}% of original capacity
+{}% della capacità originale
+
+The battery lasts less time than when new.
+La batteria dura meno di quando era nuova.

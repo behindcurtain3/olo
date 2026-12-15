@@ -30459,3 +30459,21 @@ Replace Shortcut
 
 another action replaced the quit
 另一項操作取代了結束。
+
+Battery health
+電池健康
+
+Capacity
+容量
+
+Normal
+正常
+
+Service recommended
+建議維修
+
+{}% of original capacity
+{}% 佔初始容量
+
+The battery lasts less time than when new.
+電池續航時間比新電池時短。
