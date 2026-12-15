@@ -32936,14 +32936,22 @@ every layout, light and dark.
   reason in the same window, so a later release does not close it.
   Windowless Quit starts the same single pending action and shows the
   same notice as an alert; a second Quit while one is pending starts no
-  second worker. Every open, Quit and service-restart decision has a
-  serial number under one lock in `resident` (`DECISIONS`): a held or
-  late open/restart worker from an older decision never removes the
-  newer Quit marker or asks Session to restart, and a failed restart
-  restores the marker only if its Open is still current. While a Quit
-  is pending (`quit_pending`), Compose and reply/forward/draft opening,
-  proposal approval, forwarded launches, and upgrades wait (`upgrade_waits_while`
-  includes it); if the Quit fails those flags clear and the window stays.
+  second worker. Quit intent is published atomically (`QUIT_PENDING`) as
+  soon as Quit is asked, before composers or a send finish and the worker
+  starts (`request_quit`); `quit_pending()` reads it without a lock so
+  the looper never waits for disk. While a Quit is pending, Close,
+  Compose and reply/forward/draft opening, proposal approval, forwarded
+  launches and upgrades wait (`upgrade_waits_while` includes it);
+  cancelling a composer's save prompt or a failed send clears it
+  (`cancel_quit`), and the window stays. Every open, Quit and
+  service-restart decision has a serial number in `resident`
+  (`DECISIONS`, a short lock holding only memory, never filesystem or
+  session I/O): a held or late open/restart worker from an older decision
+  never removes the newer Quit marker and never asks Session after a
+  newer Quit is decided; the check just before `ask_session` is the
+  Open's linearization point against a newer Quit. Marker filesystem
+  work is serialized by `MARKER_IO`, which only the workers take, and a
+  failed restart restores the marker only if its Open is still current.
   `resident::was_quit` reports a missing marker as not
   quit, and a marker that is there but isn't a regular file, or can't
   be looked at, as an error rather than absent. `mail_off` makes the

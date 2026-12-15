@@ -362,3 +362,149 @@ fn a_second_quit_while_one_is_pending_starts_no_second_worker() {
     assert_eq!(done_rx.recv_timeout(HANG_GUARD).expect("the first quit worker never finished"), Ok(()));
     assert!(crate::resident::was_quit(&store).unwrap(), "the pending Quit wrote no marker");
 }
+
+/// While the quit marker write is held (the worker inside mail_off), the
+/// looper's lock-free pending check and launch gating return at once:
+/// they never wait for the marker's filesystem work.
+#[test]
+fn a_held_marker_write_never_blocks_the_looper_checks() {
+    const CASE: &str = "OLO_MAIL_MARKER_HOLD_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::new("mail-marker-hold-");
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::a_held_marker_write_never_blocks_the_looper_checks", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "a held marker write blocked quit_pending or launch gating: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    };
+    let store = std::path::PathBuf::from(runtime).join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    crate::resident::set_marker_write_hook(move || {
+        let _ = entered_tx.send(());
+        let _ = release_rx.recv_timeout(HANG_GUARD);
+    });
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    assert!(
+        crate::resident::start_quit(&store, move |r| {
+            let _ = done_tx.send(r);
+        })
+        .unwrap()
+    );
+    entered_rx.recv_timeout(HANG_GUARD).expect("the marker write never started");
+
+    let (check_tx, check_rx) = std::sync::mpsc::channel();
+    let checker = std::thread::spawn(move || {
+        let pending = crate::resident::quit_pending();
+        let launched = std::rc::Rc::new(std::cell::RefCell::new(None::<olo_kit::WindowHandle<crate::Mail>>));
+        let taken = crate::handle_launch(&launched, &[]);
+        let _ = check_tx.send((pending, taken, launched.borrow().is_none()));
+    });
+    let seen = check_rx.recv_timeout(HANG_GUARD).expect("quit_pending or launch gating waited for the held marker write");
+    assert_eq!(seen, (true, false, true), "the looper checks didn't see the pending Quit and gate the launch");
+    checker.join().unwrap();
+    release_tx.send(()).unwrap();
+    assert_eq!(done_rx.recv_timeout(HANG_GUARD).expect("the quit worker never finished"), Ok(()));
+    assert!(crate::resident::was_quit(&store).unwrap(), "the held marker write didn't finish");
+}
+
+/// An Open worker held after removing the old marker, before asking
+/// Session, yields to a newer Quit: the newer marker stays and Session is
+/// not asked after the Quit was decided.
+#[test]
+fn an_open_worker_held_before_asking_session_yields_to_a_newer_quit() {
+    const CASE: &str = "OLO_MAIL_OPEN_BEFORE_ASK_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::new("mail-open-before-ask-");
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::an_open_worker_held_before_asking_session_yields_to_a_newer_quit", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "an obsolete Open worker asked Session after a newer Quit: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+    let runtime = std::path::PathBuf::from(runtime);
+    let store = runtime.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    crate::resident::mail_off(&store).expect("the prior quit marker could not be written");
+
+    let listener = UnixListener::bind(olo_protocol::services::socket_path(&runtime, &olo_xdg::display_name())).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let asks = Arc::new(AtomicUsize::new(0));
+    let (stop_server, asks_server) = (stop.clone(), asks.clone());
+    let server = std::thread::spawn(move || {
+        use std::os::fd::AsRawFd as _;
+        while !stop_server.load(Ordering::Acquire) {
+            let mut p = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let ready = unsafe { libc::poll(&raw mut p, 1, 10) };
+            if ready <= 0 {
+                continue;
+            }
+            let Ok((mut stream, _)) = listener.accept() else { continue };
+            stream.set_read_timeout(Some(HANG_GUARD)).unwrap();
+            let mut line = String::new();
+            let _ = BufReader::new(stream.try_clone().unwrap()).read_line(&mut line);
+            if matches!(serde_json::from_str(line.trim()), Ok(olo_protocol::services::Ask::Restart { .. })) {
+                asks_server.fetch_add(1, Ordering::AcqRel);
+            }
+            let _ = stream.write_all(b"{\"type\":\"services\",\"services\":[]}\n");
+        }
+    });
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    crate::resident::set_open_before_ask_hook(move || {
+        let _ = entered_tx.send(());
+        let _ = release_rx.recv_timeout(HANG_GUARD);
+    });
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    crate::resident::set_open_worker_done_hook(move || {
+        let _ = done_tx.send(());
+    });
+    crate::resident::mail_on(&store);
+    entered_rx.recv_timeout(HANG_GUARD).expect("the open worker never reached its point after removing the marker");
+    assert!(!crate::resident::was_quit(&store).unwrap(), "the held open worker didn't remove the old marker");
+
+    // The newer Quit decides and writes its marker while the open worker
+    // is held before ask_session.
+    crate::resident::request_quit();
+    let (quit_tx, quit_rx) = std::sync::mpsc::channel();
+    assert!(
+        crate::resident::start_quit(&store, move |r| {
+            let _ = quit_tx.send(r);
+        })
+        .unwrap()
+    );
+    assert_eq!(quit_rx.recv_timeout(HANG_GUARD).expect("the newer Quit never finished"), Ok(()));
+    assert!(crate::resident::was_quit(&store).unwrap(), "the newer Quit wrote no marker");
+
+    release_tx.send(()).unwrap();
+    done_rx.recv_timeout(HANG_GUARD).expect("the open worker never finished");
+    assert!(crate::resident::was_quit(&store).unwrap(), "the held open worker removed the newer Quit marker");
+    assert_eq!(asks.load(Ordering::Acquire), 0, "the obsolete open worker asked Session after the newer Quit");
+    stop.store(true, Ordering::Release);
+    server.join().unwrap();
+}

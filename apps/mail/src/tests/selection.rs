@@ -91,6 +91,111 @@ fn conversation_selection() {
             });
             (entered, release_tx)
         };
+        // Quit while a send is pending: pending from the moment Quit is
+        // asked, before its worker starts. Compose, approve, a forwarded
+        // launch and upgrade waits are gated; cancelling reopens them.
+        ask(w, |v, cx| {
+            v.replying.insert(7);
+            assert!(v.command("quit", cx), "Mail took no Quit");
+            assert!(v.quitting && !v.leaving, "Quit didn't wait for the pending send");
+        });
+        assert!(crate::resident::quit_pending(), "Quit wasn't published as pending before its worker");
+        assert!(crate::upgrade_busy(), "an upgrade didn't wait for the pending Quit");
+        ask(w, |v, cx| {
+            assert!(!v.command("compose", cx), "Compose was accepted while Quit waited for a send");
+            assert!(v.open_composers.is_empty() && v.composers.is_empty(), "Compose made a composer while Quit was pending");
+            let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+            assert!(!crate::handle_launch(&launched, &[]), "a forwarded launch was taken while Quit waited for a send");
+            assert!(launched.borrow().is_none(), "a forwarded launch opened a window while Quit was pending");
+            v.turns.push(assistant::Turn {
+                question: String::new(),
+                answer: String::new(),
+                threads: Vec::new(),
+                proposals: vec![assistant::Proposal {
+                    id: 1,
+                    thread: "missing".into(),
+                    kind: assistant::Kind::Archive,
+                    said: String::new(),
+                    about: String::new(),
+                    state: assistant::State::Waiting,
+                    undo: None,
+                    retry: false,
+                    origin: ("none".into(), None),
+                }],
+                failed: false,
+            });
+            v.approve(1, cx);
+            assert!(matches!(v.proposal(1).map(|p| p.state.clone()), Some(assistant::State::Waiting)), "approve ran while Quit waited for a send");
+        });
+        ask(w, |v, cx| {
+            v.replying.remove(&7);
+            v.message(Msg::QuitCancelled, cx);
+            assert!(!v.quitting && !v.closing, "QuitCancelled didn't clear quitting");
+        });
+        assert!(!crate::resident::quit_pending(), "QuitCancelled left the app pending");
+        assert!(!crate::upgrade_busy(), "an upgrade still waited after QuitCancelled");
+        let composed = ask(w, |v, cx| {
+            let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+            assert!(crate::handle_launch(&launched, &[]), "a forwarded launch was still gated after QuitCancelled");
+            assert!(launched.borrow().is_some(), "a forwarded launch after QuitCancelled opened no window");
+            v.turns.push(assistant::Turn {
+                question: String::new(),
+                answer: String::new(),
+                threads: Vec::new(),
+                proposals: vec![assistant::Proposal {
+                    id: 2,
+                    thread: "missing".into(),
+                    kind: assistant::Kind::Archive,
+                    said: String::new(),
+                    about: String::new(),
+                    state: assistant::State::Waiting,
+                    undo: None,
+                    retry: false,
+                    origin: ("none".into(), None),
+                }],
+                failed: false,
+            });
+            v.approve(2, cx);
+            assert!(matches!(v.proposal(2).map(|p| p.state.clone()), Some(assistant::State::Failed(_))), "approve stayed gated after QuitCancelled");
+            v.command("compose", cx)
+        });
+        assert!(composed, "Compose stayed gated after QuitCancelled");
+        // A failed send while Quit waited cancels it the same way.
+        ask(w, |v, cx| {
+            v.replying.insert(8);
+            assert!(v.command("quit", cx), "Mail took no Quit");
+            assert!(v.quitting && !v.leaving, "Quit didn't wait for the second send");
+        });
+        assert!(crate::resident::quit_pending());
+        ask(w, |v, cx| {
+            v.message(Msg::Proposed(8, Err("the server said no".into())), cx);
+            assert!(!v.quitting && !v.leaving, "a failed send didn't clear Quit");
+            assert!(v.notice.as_ref().is_some_and(|(said, _)| said.starts_with("Mail didn’t quit: a reply wasn’t sent")), "a failed send with Quit waiting said nothing");
+            assert!(!crate::resident::quit_pending(), "a failed send left the app pending");
+            assert!(!crate::upgrade_busy(), "an upgrade still waited after a failed send cancelled Quit");
+            let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+            assert!(crate::handle_launch(&launched, &[]), "a forwarded launch was still gated after a failed send");
+            assert!(launched.borrow().is_some(), "a forwarded launch after a failed send opened no window");
+            v.turns.push(assistant::Turn {
+                question: String::new(),
+                answer: String::new(),
+                threads: Vec::new(),
+                proposals: vec![assistant::Proposal {
+                    id: 3,
+                    thread: "missing".into(),
+                    kind: assistant::Kind::Archive,
+                    said: String::new(),
+                    about: String::new(),
+                    state: assistant::State::Waiting,
+                    undo: None,
+                    retry: false,
+                    origin: ("none".into(), None),
+                }],
+                failed: false,
+            });
+            v.approve(3, cx);
+            assert!(matches!(v.proposal(3).map(|p| p.state.clone()), Some(assistant::State::Failed(_))), "approve stayed gated after a failed send");
+        });
         // A Close asked while a send is pending, then Quit; the send
         // finishes and the Quit worker fails. The earlier Close is cleared
         // with the failure: a later release must not close the window.

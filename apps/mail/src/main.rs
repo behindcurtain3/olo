@@ -2212,7 +2212,7 @@ impl Mail {
     }
 
     pub fn open_composer(&mut self, opening: composer::Opening, cx: &mut Cx<Self>) {
-        if self.leaving || resident::quit_pending() {
+        if self.leaving || self.quitting || resident::quit_pending() {
             return;
         }
         if self.accounts.is_empty() {
@@ -2272,7 +2272,7 @@ impl Mail {
     /// composers report to this window, so each is closed first (asked to
     /// save its changes), and a reply being sent or a save is waited for.
     fn close(&mut self, cx: &mut Cx<Self>) {
-        if self.leaving {
+        if self.leaving || self.quitting || resident::quit_pending() {
             return;
         }
         self.composers.retain(|c| c.is_open());
@@ -2302,6 +2302,7 @@ impl Mail {
             self.open_composers.clear();
         }
         self.quitting = true;
+        resident::request_quit();
         if self.may_quit() {
             self.quit_now(cx);
             return;
@@ -2448,7 +2449,7 @@ impl Mail {
     /// taken back the same way), its card done once the server's said so;
     /// or sent (a reply, to whom and what its card fixed).
     fn approve(&mut self, id: u64, cx: &mut Cx<Self>) {
-        if self.leaving || resident::quit_pending() {
+        if self.leaving || self.quitting || resident::quit_pending() {
             return;
         }
         let Some(p) = self.proposal(id).cloned() else { return };
@@ -3207,6 +3208,7 @@ impl View for Mail {
             Msg::QuitCancelled => {
                 self.quitting = false;
                 self.closing = false;
+                resident::cancel_quit();
             }
             Msg::Stay => {
                 self.closing = false;
@@ -3303,6 +3305,7 @@ impl View for Mail {
                 if failed && self.quitting {
                     self.quitting = false;
                     self.closing = false;
+                    resident::cancel_quit();
                     self.say(olo_kit::words::tr("Mail didn’t quit: a reply wasn’t sent (its card says why)."), cx);
                 } else if failed && self.closing {
                     self.closing = false;
@@ -3333,7 +3336,7 @@ impl View for Mail {
         let chosen = self.chosen();
         match command {
             "new" | "compose" => {
-                if self.leaving || resident::quit_pending() {
+                if self.leaving || self.quitting || resident::quit_pending() {
                     return false;
                 }
                 self.compose("", cx)
@@ -3370,19 +3373,19 @@ impl View for Mail {
                 cx,
             ),
             "reply" => {
-                if self.leaving || resident::quit_pending() {
+                if self.leaving || self.quitting || resident::quit_pending() {
                     return false;
                 }
                 self.reply(composer::How::Reply, cx)
             }
             "reply-all" => {
-                if self.leaving || resident::quit_pending() {
+                if self.leaving || self.quitting || resident::quit_pending() {
                     return false;
                 }
                 self.reply(composer::How::ReplyAll, cx)
             }
             "forward-message" => {
-                if self.leaving || resident::quit_pending() {
+                if self.leaving || self.quitting || resident::quit_pending() {
                     return false;
                 }
                 self.reply(composer::How::Forward, cx)
@@ -3530,7 +3533,7 @@ impl View for Mail {
                 self.find(text, cx);
             }
             c if c.starts_with("compose:") => {
-                if self.leaving || resident::quit_pending() {
+                if self.leaving || self.quitting || resident::quit_pending() {
                     return false;
                 }
                 let to = c[8..].to_owned();
@@ -3560,7 +3563,7 @@ impl View for Mail {
                 cx.send(Msg::Dismiss(id));
             }
             c if c.starts_with("draft:") => {
-                if self.leaving || resident::quit_pending() {
+                if self.leaving || self.quitting || resident::quit_pending() {
                     return false;
                 }
                 let id = c[6..].to_owned();
@@ -3693,7 +3696,7 @@ fn main() -> std::process::ExitCode {
     }
     // An upgrade in place waits for what's being sent; carries the main
     // window's state and the composers open (each saved as it went).
-    olo_kit::upgrade_waits_while(|| composer::SENDING.load(std::sync::atomic::Ordering::SeqCst) > 0 || composer::SAVING.load(std::sync::atomic::Ordering::SeqCst) > 0 || resident::quit_pending());
+    olo_kit::upgrade_waits_while(upgrade_busy);
     olo_kit::on_upgrade(carried);
     // (What an upgrade carried, for the first main window; with none
     // open then, none opens now.)
@@ -3756,6 +3759,12 @@ pub(crate) fn quit_requested_for_tests() -> bool {
     QUIT_REQUESTED.load(std::sync::atomic::Ordering::Acquire)
 }
 
+/// Whether an upgrade in place waits: something is being sent or saved,
+/// or a Quit is pending.
+pub(crate) fn upgrade_busy() -> bool {
+    composer::SENDING.load(std::sync::atomic::Ordering::SeqCst) > 0 || composer::SAVING.load(std::sync::atomic::Ordering::SeqCst) > 0 || resident::quit_pending()
+}
+
 /// A launch forwarded to Mail (Deskbar's row, Mail chosen again, an
 /// agent): ignored while a Quit is pending; else a window with none open
 /// opens one where the last was left, or an open one is raised and told
@@ -3795,6 +3804,7 @@ fn leave_without_window() {
         let message = olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e);
         let _ = olo_kit::widgets::open_app_alert("Mail", "warning", &message, &["OK"], |_| {});
     };
+    resident::request_quit();
     let root = olo_mail::store::root();
     match resident::start_quit(&root, |result| match result {
         Ok(()) => end_mail(),

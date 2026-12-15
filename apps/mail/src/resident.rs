@@ -11,6 +11,7 @@ use std::{
     io::{self, BufRead, BufReader, Write as _},
     os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
@@ -39,17 +40,27 @@ enum Want {
 struct Decisions {
     generation: u64,
     want: Option<Want>,
-    pending_quit: bool,
+    /// A Quit worker has been started for the current Quit intent.
+    quit_worker: bool,
 }
 
-static DECISIONS: Mutex<Decisions> = Mutex::new(Decisions { generation: 0, want: None, pending_quit: false });
+static DECISIONS: Mutex<Decisions> = Mutex::new(Decisions { generation: 0, want: None, quit_worker: false });
+
+/// Read without any lock by the app's looper (launch gating, Compose,
+/// sends, upgrade waits); written under the short DECISIONS lock.
+static QUIT_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Serializes the filesystem marker writes (never held by the looper,
+/// and never the decision lock: the lock-free pending flag stays free).
+static MARKER_IO: Mutex<()> = Mutex::new(());
 
 fn begin(want: Want) -> u64 {
     let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
     if want == Want::Open {
         // (A newer Open replaces a pending Quit: the exit is cancelled
         // and this worker reconciles the service state.)
-        d.pending_quit = false;
+        QUIT_PENDING.store(false, Ordering::Release);
+        d.quit_worker = false;
     }
     d.generation += 1;
     d.want = Some(want);
@@ -60,22 +71,61 @@ fn current(d: &Decisions, generation: u64, want: Want) -> bool {
     d.generation == generation && d.want == Some(want)
 }
 
-/// Whether a Quit of the app is pending (its service marker is being
-/// published): launches, Compose, sends and upgrades wait for its result.
+/// Whether a Quit of the app is pending, from the moment Quit is
+/// requested until it succeeds, is cancelled or fails: launches,
+/// Compose, sends and upgrades wait for its result. Lock-free, so the
+/// looper never waits for the marker's filesystem work.
 pub(crate) fn quit_pending() -> bool {
-    DECISIONS.lock().unwrap_or_else(|e| e.into_inner()).pending_quit
+    QUIT_PENDING.load(Ordering::Acquire)
+}
+
+/// Marks the app's Quit intent as pending now (before composers or a
+/// send finish and a worker starts), and takes a decision generation.
+pub(crate) fn request_quit() {
+    let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+    if d.want == Some(Want::Quit) && QUIT_PENDING.load(Ordering::Acquire) {
+        return;
+    }
+    d.generation += 1;
+    d.want = Some(Want::Quit);
+    QUIT_PENDING.store(true, Ordering::Release);
+}
+
+/// Clears a Quit that was only requested (its worker not started yet),
+/// as a composer's save prompt or a failed send cancels it. Returns
+/// whether the pending intent was cleared.
+pub(crate) fn cancel_quit() -> bool {
+    let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+    if d.quit_worker {
+        return false;
+    }
+    if !QUIT_PENDING.swap(false, Ordering::AcqRel) {
+        return false;
+    }
+    d.generation += 1;
+    d.want = Some(Want::Open);
+    true
 }
 
 #[cfg(test)]
 static OPEN_WORKER_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 #[cfg(test)]
+static OPEN_BEFORE_ASK_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
+#[cfg(test)]
 static OPEN_WORKER_DONE: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 #[cfg(test)]
 static QUIT_WORKER_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
+#[cfg(test)]
+static MARKER_WRITE_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 
 #[cfg(test)]
 pub(crate) fn set_open_worker_hook(hook: impl FnOnce() + Send + 'static) {
     *OPEN_WORKER_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
+}
+
+#[cfg(test)]
+pub(crate) fn set_open_before_ask_hook(hook: impl FnOnce() + Send + 'static) {
+    *OPEN_BEFORE_ASK_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
 }
 
 #[cfg(test)]
@@ -86,6 +136,11 @@ pub(crate) fn set_open_worker_done_hook(hook: impl FnOnce() + Send + 'static) {
 #[cfg(test)]
 pub(crate) fn set_quit_worker_hook(hook: impl FnOnce() + Send + 'static) {
     *QUIT_WORKER_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
+}
+
+#[cfg(test)]
+pub(crate) fn set_marker_write_hook(hook: impl FnOnce() + Send + 'static) {
+    *MARKER_WRITE_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
 }
 
 #[cfg(test)]
@@ -136,6 +191,8 @@ pub fn was_quit(store: &Path) -> io::Result<bool> {
 /// place atomically as `quit`. A link planted at `quit` is replaced, never
 /// written through.
 pub fn mail_off(store: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    run_hook(&MARKER_WRITE_HOOK);
     // (A store not made yet, as before accounts or service: this mail is
     // the only thing using it; its folder is this person's alone.)
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(store)?;
@@ -199,11 +256,17 @@ pub(crate) fn reopen(store: &Path) {
 
 /// Clears the quit marker and asks the session to restart the service for
 /// the Open decision `generation`, keeping the marker if the session
-/// couldn't be asked (and a newer decision hasn't replaced this one).
+/// couldn't be asked (and a newer decision hasn't replaced this one). The
+/// decision lock is only taken for short checks; the marker filesystem
+/// work is under MARKER_IO, and no lock is held across ask_session.
 fn reopen_ticket(store: &Path, generation: u64) {
     {
-        let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-        if !current(&d, generation, Want::Open) {
+        let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
+        let allowed = {
+            let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+            current(&d, generation, Want::Open)
+        };
+        if !allowed {
             return;
         }
         match std::fs::remove_file(quit_path(store)) {
@@ -215,13 +278,37 @@ fn reopen_ticket(store: &Path, generation: u64) {
             }
         }
     }
+    #[cfg(test)]
+    run_hook(&OPEN_BEFORE_ASK_HOOK);
+    // (The check below is this Open's linearization point against a newer
+    // Quit: an Open whose decision is no longer current, such as one held
+    // here across a newer Quit, never asks Session; an Open that passes
+    // was in flight before the Quit, and the Quit's marker then wins.)
+    let still_open = {
+        let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+        current(&d, generation, Want::Open)
+    };
+    if !still_open {
+        return;
+    }
     if let Err(e) = ask_session(Ask::Restart { program: "olo-mail".into() }) {
         tracing::info!("mail: the session couldn't start the service ({e}); the window keeps the mail in step itself");
-        let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-        if current(&d, generation, Want::Open)
-            && let Err(put) = mail_off(store)
-        {
-            tracing::warn!("mail: the quit marker couldn't be kept for the next open ({put})");
+        // Restore the marker only while this Open is still current; a
+        // newer Quit's marker must not be overwritten or a newer Open's
+        // removal undone.
+        let restore = {
+            let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+            current(&d, generation, Want::Open)
+        };
+        if restore {
+            let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
+            let restore = {
+                let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+                current(&d, generation, Want::Open)
+            };
+            if restore && let Err(put) = mail_off(store) {
+                tracing::warn!("mail: the quit marker couldn't be kept for the next open ({put})");
+            }
         }
     }
 }
@@ -229,25 +316,36 @@ fn reopen_ticket(store: &Path, generation: u64) {
 /// Starts Mail's one pending Quit, if none is pending. Blocks the marker
 /// write on a worker and calls `after` with Ok (Mail should end) or Err
 /// (stays open, with why). Returns Ok(true) when started, Ok(false) when
-/// a Quit is already pending (no second worker), or the spawn error.
+/// a Quit worker is already pending (no second worker), or the spawn
+/// error.
 pub(crate) fn start_quit(store: &Path, after: impl FnOnce(Result<(), String>) + Send + 'static) -> io::Result<bool> {
     let store = store.to_path_buf();
     let generation = {
         let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-        if d.pending_quit {
+        if d.quit_worker && d.want == Some(Want::Quit) {
             return Ok(false);
         }
-        d.pending_quit = true;
-        d.generation += 1;
-        d.want = Some(Want::Quit);
+        if !(d.want == Some(Want::Quit) && QUIT_PENDING.load(Ordering::Acquire)) {
+            d.generation += 1;
+            d.want = Some(Want::Quit);
+            QUIT_PENDING.store(true, Ordering::Release);
+        }
+        d.quit_worker = true;
         d.generation
     };
     let started = std::thread::Builder::new().name("mail-quit".into()).spawn(move || {
         #[cfg(test)]
         run_hook(&QUIT_WORKER_HOOK);
         let result = {
-            let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-            if current(&d, generation, Want::Quit) {
+            // (Marker filesystem work is serialized with Open's marker
+            // work here, not by the decision lock the looper reads; the
+            // looper's lock-free pending flag never waits for it.)
+            let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
+            let current_quit = {
+                let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+                current(&d, generation, Want::Quit)
+            };
+            if current_quit {
                 mail_off(&store).map_err(|e| e.to_string())
             } else {
                 // A newer action cancelled this Quit (Mail opened again):
@@ -255,13 +353,15 @@ pub(crate) fn start_quit(store: &Path, after: impl FnOnce(Result<(), String>) + 
                 Err(olo_kit::words::tr("another action replaced the quit").to_owned())
             }
         };
-        {
+        let result = {
             let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
             if d.generation == generation && result.is_err() {
-                d.pending_quit = false;
+                d.quit_worker = false;
                 d.want = Some(Want::Open);
+                QUIT_PENDING.store(false, Ordering::Release);
             }
-        }
+            result
+        };
         after(result)
     });
     match started {
@@ -269,8 +369,9 @@ pub(crate) fn start_quit(store: &Path, after: impl FnOnce(Result<(), String>) + 
         Err(e) => {
             let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
             if d.generation == generation {
-                d.pending_quit = false;
+                d.quit_worker = false;
                 d.want = Some(Want::Open);
+                QUIT_PENDING.store(false, Ordering::Release);
             }
             Err(e)
         }
