@@ -8211,13 +8211,16 @@ dependencies = [
 name = "olo-greeter"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "olo-crash",
  "olo-greet",
  "olo-kit",
+ "olo-protocol",
  "olo-theme",
  "olo-xdg",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
 ]
 

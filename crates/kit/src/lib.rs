@@ -88,7 +88,7 @@ pub use app::{
     message_handler, on_displays_changed, open_or_raise, open_window, open_window_here, proxy, raise, raise_app, run, screen_room, screen_room_across, set_content_height, stay_resident, tab_step,
     take_launches_while,
 };
-pub use lock::{lock_session, unlock_session};
+pub use lock::{lock_session, unlock_session, watch_password_displays};
 pub use menu::{Menu, MenuBar, MenuItem};
 pub use olo_app as app_kit;
 pub use olo_interface::*;

@@ -2133,12 +2133,13 @@ pub fn display_number(outputs: &[OutputInfo], output: &str) -> Option<i32> {
     Some(this as i32 - main as i32)
 }
 
-/// The displays a lock screen asks for the password on, best first: the
-/// main display, then the rest in `outputs`' order, every display that
-/// can be seen before any that is `dark`. Displays out of the desktop
-/// (switched off or mirroring another) aren't listed. The lock screen
-/// puts its password box on the first of these it has a window on, and
-/// app_server gives that window the keyboard by the same order.
+/// The displays a lock or login screen asks for the password on, best
+/// first: the main display, then the rest in `outputs`' order, every
+/// display that can be seen before any that is `dark`. Displays out of
+/// the desktop (switched off or mirroring another) aren't listed. The
+/// screen puts its password box on the first of these it has a window
+/// on. For the lock screen, app_server gives that window the keyboard
+/// by the same order.
 pub fn password_displays(outputs: &[OutputInfo]) -> Vec<String> {
     let mut shown: Vec<&OutputInfo> = outputs.iter().filter(|o| o.in_desktop()).collect();
     shown.sort_by_key(|o| (o.dark, !o.main));

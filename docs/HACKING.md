@@ -2092,6 +2092,10 @@ the Book: a worker with progress, a child view, a drawing, a menu.)
   crossed the bar stays open for that press.
 * Session lock (the lock screen only): `olo_kit::lock_session` and
   `unlock_session`. See "The lock screen".
+* Where a password box goes (the lock and login screens):
+  `olo_kit::watch_password_displays` hears app_server's displays in
+  `olo_protocol::password_displays`' order (the main display first,
+  dark ones last), now and on every change, on a thread of its own.
 * A window opened from another (`open_window_here`) that takes a
   parent (floating, a dialog: an alert)
   has **the window it was opened from** for its parent
@@ -7428,12 +7432,21 @@ with `--revert-plymouth`.
   against the kernel in a guest.
 * `olo-session --greeter`: app_server and `olo-greeter` alone, no
   upgrades watched; the greeter quitting ends it.
-* `olo-greeter` (apps/greeter): a layer surface on every display, the
-  first holding the keyboard: the person's picture, who (a choice when
-  there are several), their password, what the ways in say ("Place your
-  finger on the reader"), the session, and Sleep, Restart and Shut
-  Down. It remembers who logged in last and their session
-  (`$XDG_STATE_HOME/olo/greeter.json`, in `/var/lib/olo-greeter`).
+* `olo-greeter` (apps/greeter): a layer surface on every display, and
+  on each display plugged in later. The one on the main display (the
+  first that can be seen while the main one is dark, as for the lock
+  screen: `olo_kit::watch_password_displays`) shows the panel and alone
+  takes the keyboard (`LayerKeyboard::Exclusive`, moved with the
+  panel): the person's picture, who (a choice when there are several),
+  their password, what the ways in say ("Place your finger on the
+  reader"), the session, and Sleep, Restart and Shut Down. Until
+  app_server has said which display is main, the first window has it.
+  The greeter's own app_server picks the main display from its own
+  settings, so without a choice saved there it is the first display
+  connected. It remembers who logged in last and their session
+  (`$XDG_STATE_HOME/olo/greeter.json`, in `/var/lib/olo-greeter`). It
+  used to put the panel on the first display in a hash map's order,
+  which changed from one start to the next (2026-12-15).
 * **Plymouth handed over as GDM does** (apps/login `plymouth.rs`,
   Plymouth's own protocol on its abstract socket): told to let go of the
   screen before the greeter's session takes it, then, once the greeter
