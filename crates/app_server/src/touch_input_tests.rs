@@ -144,6 +144,7 @@ struct Client {
     touch_frames: usize,
     buttons: Vec<wl_pointer::ButtonState>,
     closes: usize,
+    layer_closes: usize,
     synced: usize,
     outputs: std::collections::HashMap<u32, SeenOutput>,
     xdg_outputs: Option<ZxdgOutputManagerV1>,
@@ -305,7 +306,9 @@ impl Dispatch<xdg_surface::XdgSurface, wl_surface::WlSurface> for Client {
 
 impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, wl_surface::WlSurface> for Client {
     fn event(c: &mut Self, layer: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, event: zwlr_layer_surface_v1::Event, surface: &wl_surface::WlSurface, _: &Connection, qh: &QueueHandle<Self>) {
-        if let zwlr_layer_surface_v1::Event::Configure { serial, width, height } = event {
+        if let zwlr_layer_surface_v1::Event::Closed = event {
+            c.layer_closes += 1;
+        } else if let zwlr_layer_surface_v1::Event::Configure { serial, width, height } = event {
             layer.ack_configure(serial);
             let (w, h) = if width > 0 && height > 0 { (width as i32, height as i32) } else { (WIDTH, HEIGHT) };
             let file = tempfile::tempfile().unwrap();
@@ -749,6 +752,52 @@ fn screen_lock_shortcut_works_in_overview() {
                 |r| assert!(r.state.overview.is_none()),
             );
         }
+    });
+}
+
+/// A dock can reconnect between Deskbar binding the output and asking
+/// for its bar. The connector name is the same on both sides of the gap.
+#[test]
+fn a_late_bar_for_a_disconnected_output_closes_and_can_reopen() {
+    isolated("input_handler::touch_input_tests::a_late_bar_for_a_disconnected_output_closes_and_can_reopen", || {
+        let mut rig = Rig::start();
+        let mut window = Window::framed(&mut rig, 0);
+        let open = |w: &Window| {
+            let qh = w.queue.handle();
+            let output = w.client.outputs.values().find(|o| o.name == "DP-1").unwrap();
+            let surface = w.client.compositor.as_ref().unwrap().create_surface(&qh, ());
+            let layer = w.client.layers.as_ref().unwrap().get_layer_surface(&surface, Some(&output.wl), zwlr_layer_shell_v1::Layer::Top, "deskbar".into(), &qh, surface.clone());
+            layer.set_size(172, 200);
+            surface.commit();
+            (surface, layer)
+        };
+        let mut results = Vec::new();
+        for held in [false, true] {
+            let old = rig.attach("DP-1");
+            window.sync(&mut rig);
+            window.sync(&mut rig);
+            rig.detach("DP-1");
+            let _keep_alive = held.then_some(old);
+            let new = rig.attach("DP-1");
+
+            // The request is already on its way when global_remove arrives.
+            let before = window.client.layer_closes;
+            let (surface, layer) = open(&window);
+            window.sync(&mut rig);
+            results.push((window.client.layer_closes - before, layer_shows(&rig, "deskbar")));
+            layer.destroy();
+            surface.destroy();
+            window.sync(&mut rig);
+
+            let (surface, layer) = open(&window);
+            window.sync(&mut rig);
+            assert!(layer_map_for_output(&new).layers().any(|l| l.namespace() == "deskbar"));
+            layer.destroy();
+            surface.destroy();
+            window.sync(&mut rig);
+            rig.detach("DP-1");
+        }
+        assert_eq!(results, [(1, false), (1, false)], "close once without placing a second bar on the main display");
     });
 }
 

@@ -6,6 +6,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-15
 
+### Deskbar returns to its display
+
+*23:21* — Each row shows the top right corners of D−1 on the left and D0 on the right. At the top, both bars opened on D0 when D−1 reconnected. At the bottom, each display has its own bar after reconnecting. StyledEdit stays on D0.
+
+![Deskbar returns to its display](2026-12-15/232114-deskbar-returns-to-its-display.png)
+
 ### Account Pool in Olo Agent Armada
 
 *21:36* — In Providers, choose Account Pool for Codex, Claude Code or Antigravity. At 5% quota remaining, Armada asks each agent using that program to write a handoff and pause. After two minutes, you can choose “Stop Now…” or keep waiting. At 1%, Armada stops the remaining runs.

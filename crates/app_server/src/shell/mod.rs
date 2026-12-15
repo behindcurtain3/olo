@@ -485,6 +485,14 @@ impl<BackendData: Backend> WlrLayerShellHandler for AnvilState<BackendData> {
             crate::realtime::always(pid);
         }
         let asked = wl_output.as_ref().and_then(Output::from_resource);
+        // A connector can return with the same name between bind and
+        // get_layer_surface. Close a request for the old output so Deskbar
+        // can ask again. Mirrors and displays switched off still advertise
+        // their outputs even while they are outside the desktop.
+        if wl_output.is_some() && asked.as_ref().is_none_or(|o| !self.space.outputs().chain(&self.mirrors).any(|live| live == o)) {
+            surface.send_close();
+            return;
+        }
         // The palette opens on the display in use (the focused window's,
         // else the pointer's), as shortcuts act there, not on the main one.
         let asked = asked.or_else(|| OPEN_WHERE_IN_USE.contains(&namespace.as_str()).then(|| self.active_output()).flatten());

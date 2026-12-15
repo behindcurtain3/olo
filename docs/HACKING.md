@@ -10524,9 +10524,12 @@ lint at a time).
   other layers that follow the main display in `homeless_layers`. Layers
   that arrive before any display at startup wait there too. The first
   display to connect gets those layers. The server closes layers that
-  requested the disconnected display. Deskbar stays running and opens
-  a new bar when it learns of the returning display. The server reports
-  display changes at once
+  requested the disconnected display, even if the request arrives after
+  the connector returns. `new_layer_surface` checks the Wayland output
+  itself because the new display can have the same connector name.
+  Only a request without an output can follow the main display.
+  Deskbar stays running and opens a new bar on the returning display.
+  The server reports display changes at once
   (`OutputsChanged` from `displays_changed`; before, only the power
   tick's next look at the external displays told it, up to 5 s on, and
   Deskbar's bar on a display back after an upgrade came that late, with

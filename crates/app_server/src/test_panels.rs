@@ -137,6 +137,12 @@ impl Rig {
         output
     }
 
+    /// A connector that comes back will have a new Wayland output.
+    pub(crate) fn detach(&mut self, name: &str) {
+        self.state.plug_display(name, false).unwrap();
+        self.state.backend_data.monitors.retain(|o| o.name() != name);
+    }
+
     /// Stand in for the lock screen. Keep the other end open so the
     /// server never needs to start the installed locker.
     pub(crate) fn locker(&mut self) -> std::os::unix::net::UnixStream {
