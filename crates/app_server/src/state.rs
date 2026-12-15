@@ -2070,16 +2070,18 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
         if BackendData::IS_SESSION {
             state.watch_login();
             let (lid_tx, lid_rx) = smithay::reexports::calloop::channel::channel();
-            if let Err(e) = olo_system::power::watch_lid(move |closed| {
-                let _ = lid_tx.send(closed);
-            }) {
+            let (again_tx, again_rx) = smithay::reexports::calloop::channel::channel();
+            if let Err(e) = olo_system::power::watch_lid(
+                move |closed| {
+                    let _ = lid_tx.send(closed);
+                },
+                move || {
+                    let _ = again_tx.send(());
+                },
+            ) {
                 warn!("not watching the lid: {e}");
-            } else if let Err(e) = state.handle.insert_source(lid_rx, |event, _, state| {
-                if let smithay::reexports::calloop::channel::Event::Msg(closed) = event {
-                    state.lid_changed(closed);
-                }
-            }) {
-                warn!("can't receive lid changes: {e}");
+            } else {
+                state.watch_lid_events(lid_rx, again_rx);
             }
         }
         crate::text::warm_up();
@@ -2429,6 +2431,12 @@ pub trait Backend {
     /// closed, the built-in panel at the bottom of its brightness).
     fn output_on(&self, _output: &Output) -> bool {
         true
+    }
+    /// Whether a connector of an outside display is connected to a GPU,
+    /// whether or not it has an output mapped (a connector without a CRTC
+    /// still counts connected to logind's docked check).
+    fn external_connector_connected(&self) -> bool {
+        false
     }
     fn seat_name(&self) -> String;
     /// Push touchpad/mouse settings to input devices.

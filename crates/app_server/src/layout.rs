@@ -1150,6 +1150,7 @@ impl<B: Backend + 'static> AnvilState<B> {
         self.sight_changed = true;
         self.sync_lid_layout();
         self.sync_lid_panel();
+        self.sync_lid_inhibit();
         // A display sliding under a swipe that is gone, hidden by the lid
         // or not as it was: its slide ends.
         self.swipe_displays_changed();
