@@ -33064,8 +33064,12 @@ every layout, light and dark.
   without a worker (`finish_quit_failure`) and reopens the gates. Quit
   intent is published atomically (`QUIT_PENDING`) as
   soon as Quit is asked, before composers or a send finish and the worker
-  starts (`request_quit`); `quit_pending()` reads it without a lock so
-  the looper never waits for disk. While a Quit is pending, Close,
+  starts (`request_quit`); a Deskbar Quit publishes it on the app looper
+  before posting the window its `Msg::Quit`, so a launch arriving while
+  the window hasn't handled Quit yet is deferred rather than answered
+  Stay; if the window vanished or its looper stopped taking messages, the
+  pending Quit settles through the windowless path. `quit_pending()` reads
+  it without a lock so the looper never waits for disk. While a Quit is pending, Close,
   Compose and reply/forward/draft opening, proposal approval and
   upgrades wait (`upgrade_waits_while` includes it). A forwarded launch
   arriving while a Quit is pending is accepted and deferred: its args
@@ -33103,13 +33107,17 @@ every layout, light and dark.
   Held::Stopped is visible (including while a stopped service is still
   being reaped): a Stopped service is left alone and the intent cleared,
   while NotWanted and Running are restarted; explicit manual Restart
-  stays unconditional. An older session refuses the new ask; Mail falls
-  back conservatively to List and only sends explicit Restart for a
-  service that ended NotWanted. A delayed reply is rechecked against
-  Mail's current Open generation before it changes the intent or marker.
-  The whole Session socket exchange (connect, write and read) shares one
-  monotonic 10 s deadline and a 256 KiB reply cap, so a stalled or chatty
-  socket cannot hold `ASK_IO`.
+  stays unconditional. An older session refuses the new ask; Mail sends
+  no automatic unconditional Restart on that legacy path (the open Mail
+  window keeps syncing, and a compatible session or an explicit Start
+  recovers the background service), clearing the marker and intent as
+  settled. A delayed reply is rechecked against Mail's current Open
+  generation before it changes the intent or marker, and a successful
+  Open rechecks the generation under `MARKER_IO` before deleting the
+  durable restart intent. The whole Session socket exchange (connect,
+  write and read) shares one monotonic 10 s deadline and a 256 KiB reply
+  cap checked through the newline after every 4096-byte read, so a
+  stalled or chatty socket cannot hold `ASK_IO`.
   `resident::was_quit` reports a missing marker as not
   quit, and a marker that is there but isn't a regular file, or can't
   be looked at, as an error rather than absent. `mail_off` makes the

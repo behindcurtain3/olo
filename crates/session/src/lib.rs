@@ -400,6 +400,22 @@ fn restart_if_wanted_allowed(c: &Child) -> bool {
     c.held != Some(Held::Stopped)
 }
 
+/// How a restart request applies to the service it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RestartRequest {
+    Unconditional,
+    IfWanted,
+}
+
+/// The service and kind a restart request asks for, if it is one.
+fn restart_request(ask: &olo_protocol::services::Ask) -> Option<(&str, RestartRequest)> {
+    match ask {
+        olo_protocol::services::Ask::Restart { program } => Some((program, RestartRequest::Unconditional)),
+        olo_protocol::services::Ask::RestartIfWanted { program } => Some((program, RestartRequest::IfWanted)),
+        _ => None,
+    }
+}
+
 struct Session {
     links: passwords::Links,
     display: String,
@@ -1053,8 +1069,11 @@ impl Session {
                     self.reload();
                     continue;
                 }
-                Ok(Ask::Restart { program }) => self.restart_service(program),
-                Ok(Ask::RestartIfWanted { program }) => self.restart_if_wanted(program),
+                Ok(asked @ (Ask::Restart { .. } | Ask::RestartIfWanted { .. })) => match restart_request(asked) {
+                    Some((program, RestartRequest::Unconditional)) => self.restart_service(program),
+                    Some((program, RestartRequest::IfWanted)) => self.restart_if_wanted(program),
+                    None => unreachable!(),
+                },
                 Ok(Ask::Stop { program }) => self.stop_service(program),
                 Ok(Ask::Start { program }) => self.start_service(program),
             };
@@ -2138,6 +2157,34 @@ mod service_restart_tests {
     /// the child is reaped, a Stop after a List said NotWanted (between
     /// requests), all leave the service alone; NotWanted and Running (on
     /// its way out) may restart. Explicit Restart stays unconditional.
+    /// Request-level dispatch: an unconditional Restart and a conditional
+    /// RestartIfWanted parsed as the session receives them pick the
+    /// service they name and the right mode, so a Stopped service is
+    /// restarted only by the explicit request.
+    #[test]
+    fn restart_requests_dispatch_conditionally_and_unconditionally() {
+        use olo_protocol::services::Ask;
+        let unconditional: Ask = serde_json::from_str(r#"{"do":"restart","program":"olo-mail"}"#).unwrap();
+        let conditional: Ask = serde_json::from_str(r#"{"do":"restart_if_wanted","program":"olo-mail"}"#).unwrap();
+        let stopped = {
+            let mut c = Child::started(vec!["olo-mail".into()], 123);
+            c.held = Some(Held::Stopped);
+            c
+        };
+        for (ask, expected) in [(&unconditional, ("olo-mail", RestartRequest::Unconditional, true)), (&conditional, ("olo-mail", RestartRequest::IfWanted, false))] {
+            let (program, kind) = restart_request(ask).expect("a restart request wasn't dispatched");
+            assert_eq!(program, expected.0);
+            assert_eq!(kind, expected.1);
+            let allowed = match kind {
+                RestartRequest::Unconditional => true,
+                RestartRequest::IfWanted => restart_if_wanted_allowed(&stopped),
+            };
+            assert_eq!(allowed, expected.2, "{program}: wrong restart mode for a Stopped service");
+        }
+        let list: Ask = serde_json::from_str(r#"{"do":"list"}"#).unwrap();
+        assert!(restart_request(&list).is_none());
+    }
+
     #[test]
     fn conditional_restart_respects_a_stop_as_the_person_asked() {
         let mut child = Child::started(vec!["olo-mail".into()], 123);

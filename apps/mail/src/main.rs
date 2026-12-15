@@ -3792,12 +3792,28 @@ fn main() -> std::process::ExitCode {
         APP_LOOPER_READY.store(true, std::sync::atomic::Ordering::Release);
         // Deskbar's Quit: the window's own Quit (composers asked first),
         // or with no window, Mail ends and the mail stops coming.
-        olo_kit::on_quit_requested(app, move |_| match window.borrow().as_ref().filter(|w| w.is_open()) {
-            Some(w) => drop(w.messenger().send(Msg::Quit)),
-            None => leave_without_window(),
-        });
+        olo_kit::on_quit_requested(app, move |_| deskbar_quit(&window));
     });
     std::process::ExitCode::SUCCESS
+}
+
+/// Deskbar's Quit on the app looper: publish the pending Quit before
+/// posting the window's Msg::Quit so a launch forwarded in the interval
+/// before the window handles it is deferred, not treated as staying. If
+/// the window has vanished or its looper no longer takes messages, settle
+/// the Quit without a window instead of leaving it pending with no worker.
+pub(crate) fn deskbar_quit(window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
+    let target = window.borrow().as_ref().filter(|w| w.is_open()).cloned();
+    let Some(w) = target else {
+        leave_without_window();
+        return;
+    };
+    if !demo() {
+        resident::request_quit();
+    }
+    if !w.messenger().send(Msg::Quit) {
+        leave_without_window();
+    }
 }
 
 /// Whether an upgrade's carried state says no main window was open:

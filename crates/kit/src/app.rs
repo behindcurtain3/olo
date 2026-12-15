@@ -1225,7 +1225,9 @@ pub fn log_to_stderr() {
 /// A predicate an app can give: forwarded launches are taken only while
 /// it says yes. No means the launch is not acknowledged (`Launch::take`
 /// stays uncalled, so the launcher opens a copy of its own). Set once,
-/// before the app listens for launches (Mail while a Quit is pending).
+/// before the app listens for launches. (Mail no longer uses this: it
+/// accepts launches while a Quit is pending and defers them on its app
+/// looper.)
 static LAUNCH_WHILE: std::sync::OnceLock<std::sync::Arc<dyn Fn() -> bool + Send + Sync>> = std::sync::OnceLock::new();
 
 /// Sets the predicate that says whether forwarded launches are taken now

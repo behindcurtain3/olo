@@ -17,6 +17,40 @@ use std::{
 
 const HANG_GUARD: Duration = Duration::from_secs(75);
 
+/// Reaps a child and stops/joins its mock session server on drop, so an
+/// early assertion failure can't leave either running.
+struct ProcessGuard {
+    child: Option<std::process::Child>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    server: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Runs `f` on a Mail window and waits for its answer (bounded).
+fn window_check(window: &olo_kit::WindowHandle<crate::Mail>, f: impl FnOnce(&mut crate::Mail) -> bool + Send + 'static) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = window.clone();
+    handle.update(move |v, cx| {
+        let result = f(v);
+        cx.after_flush(move |_| {
+            let _ = tx.send(result);
+        });
+    });
+    rx.recv_timeout(HANG_GUARD).expect("Mail's window stopped answering")
+}
+
+impl Drop for ProcessGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+        if let Some(server) = self.server.take() {
+            let _ = server.join();
+        }
+    }
+}
+
 /// Waits for the child at most the hang guard: one owner keeps the
 /// child (pidfd watched; wait, kill and reap all here), drains its pipes
 /// without blocking with a byte cap and the deadline, cleans the child up
@@ -793,16 +827,17 @@ fn opening_mail_does_not_restart_a_service_stopped_in_preferences() {
     server.join().unwrap();
 }
 
-/// An older session doesn't know RestartIfWanted: Mail falls back to a
-/// conservative List check and does not restart a Stopped (Preferences)
-/// service; a NotWanted service is still restarted without the new ask.
+/// An older session doesn't know RestartIfWanted: Mail sends no automatic
+/// unconditional Restart (neither for a Stopped nor a NotWanted service);
+/// it clears the marker and intent and leaves the open window syncing for
+/// a compatible session or an explicit Start.
 #[test]
-fn an_older_session_does_not_restart_a_stopped_service_but_recovers_not_wanted() {
+fn an_older_session_is_not_asked_to_restart_the_service_automatically() {
     const CASE: &str = "OLO_MAIL_OLD_SESSION_TEST";
     let Ok(runtime) = std::env::var(CASE) else {
         let dir = crate::test_dir::with_limit("mail-old-session-", 70);
         let mut cmd = Command::new(std::env::current_exe().unwrap());
-        cmd.args(["--exact", "tests::resident::an_older_session_does_not_restart_a_stopped_service_but_recovers_not_wanted", "--nocapture"])
+        cmd.args(["--exact", "tests::resident::an_older_session_is_not_asked_to_restart_the_service_automatically", "--nocapture"])
             .env_clear()
             .env("HOME", dir.path())
             .env("TMPDIR", dir.path())
@@ -811,7 +846,7 @@ fn an_older_session_does_not_restart_a_stopped_service_but_recovers_not_wanted()
         let out = run_bounded(&mut cmd);
         assert!(
             out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
-            "the older-session fallback restarted a stopped service or failed to recover NotWanted: {}",
+            "an older session was sent an automatic unconditional Restart: {}",
             String::from_utf8_lossy(&out.stderr)
         );
         return;
@@ -819,24 +854,117 @@ fn an_older_session_does_not_restart_a_stopped_service_but_recovers_not_wanted()
     let runtime = std::path::PathBuf::from(runtime);
     let store = runtime.join("store");
     std::fs::create_dir_all(&store).unwrap();
-    crate::resident::mail_off(&store).expect("the prior quit marker could not be written");
-    let (_asks_rx, asks, stop, server) = session_server_for(&runtime, "stopped", false);
-    crate::resident::reopen(&store);
-    assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 0, "an older session was asked to restart a stopped service");
-    assert!(!crate::resident::was_quit(&store).unwrap(), "the quit marker stayed after the older-session List saw Stopped");
-    assert!(!crate::resident::restart_marked(&store).unwrap(), "the restart intent stayed after the older-session List saw Stopped");
-    stop.store(true, std::sync::atomic::Ordering::Release);
+    for state in ["stopped", "not_wanted"] {
+        let _ = std::fs::remove_file(olo_protocol::services::socket_path(&runtime, &olo_xdg::display_name()));
+        crate::resident::mail_off(&store).unwrap();
+        let (_asks_rx, asks, stop, server) = session_server_for(&runtime, state, false);
+        crate::resident::reopen(&store);
+        assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 0, "an older session got an automatic Restart for a {state} service");
+        assert!(!crate::resident::was_quit(&store).unwrap(), "the quit marker stayed after an older session rejected RestartIfWanted ({state})");
+        assert!(!crate::resident::restart_marked(&store).unwrap(), "the restart intent stayed after an older session rejected RestartIfWanted ({state})");
+        stop.store(true, std::sync::atomic::Ordering::Release);
+        server.join().unwrap();
+    }
+}
+
+/// A reply whose newline lands one byte past the 256 KiB cap is refused
+/// even though its final chunk reads only the newline; a chunk that would
+/// otherwise overflow the cap is rejected after the read.
+#[test]
+fn a_reply_whose_newline_would_exceed_the_cap_is_refused() {
+    const CASE: &str = "OLO_MAIL_REPLY_CAP_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::with_limit("mail-reply-cap-", 70);
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::a_reply_whose_newline_would_exceed_the_cap_is_refused", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env("WAYLAND_DISPLAY", "w")
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "an over-cap reply through its newline was accepted: {}", String::from_utf8_lossy(&out.stderr));
+        return;
+    };
+    let runtime = std::path::PathBuf::from(runtime);
+    let listener = UnixListener::bind(olo_protocol::services::socket_path(&runtime, "w")).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(HANG_GUARD)).unwrap();
+        let mut line = String::new();
+        BufReader::new(stream.try_clone().unwrap()).read_line(&mut line).unwrap();
+        assert!(serde_json::from_str::<olo_protocol::services::Ask>(line.trim()).is_ok(), "{line}");
+        const CAP: usize = 256 * 1024;
+        let mut payload = b"{\"type\":\"services\",\"services\":[]".to_vec();
+        payload.resize(CAP - 1, b' ');
+        payload.push(b'}');
+        assert_eq!(payload.len(), CAP);
+        stream.write_all(&payload).unwrap();
+        stream.write_all(b"\n").unwrap();
+    });
+    let err = crate::resident::ask_session_for_test(olo_protocol::services::Ask::List).expect_err("a reply 1 byte past the cap was accepted");
+    assert!(err.to_string().contains("too long"), "wrong reply-cap error: {err}");
     server.join().unwrap();
-    let _ = std::fs::remove_file(olo_protocol::services::socket_path(&runtime, &olo_xdg::display_name()));
-    // Now NotWanted: the older session's NotWanted state is safely
-    // restarted with its explicit Restart.
+}
+
+/// A successful Open clears the restart intent only while its generation
+/// is still current after taking MARKER_IO: a Quit decided while the
+/// worker held the reply and waited for the marker lock keeps its intent.
+#[test]
+fn a_newer_quit_during_a_successful_open_keeps_its_restart_intent() {
+    const CASE: &str = "OLO_MAIL_MARKER_RECHECK_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::with_limit("mail-marker-recheck-", 70);
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::a_newer_quit_during_a_successful_open_keeps_its_restart_intent", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env("WAYLAND_DISPLAY", "w")
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "a delayed successful Open cleared a newer Quit's restart intent: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    };
+    let runtime = std::path::PathBuf::from(runtime);
+    let store = runtime.join("store");
+    std::fs::create_dir_all(&store).unwrap();
     crate::resident::mail_off(&store).unwrap();
-    let (asks_rx, asks, stop, server) = session_server_for(&runtime, "not_wanted", false);
-    crate::resident::reopen(&store);
-    asks_rx.recv_timeout(HANG_GUARD).expect("the older session never got the explicit Restart for a NotWanted service");
-    assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1);
-    assert!(!crate::resident::was_quit(&store).unwrap());
-    assert!(!crate::resident::restart_marked(&store).unwrap());
+    let (_asks_rx, _asks, stop, server) = session_server_at(&runtime, "w", "running", true);
+    let (clear_tx, clear_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    crate::resident::set_open_before_clear_hook(move || {
+        let _ = clear_tx.send(());
+        let _ = release_rx.recv_timeout(HANG_GUARD);
+    });
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    crate::resident::set_open_worker_done_each_hook(move || {
+        let _ = done_tx.send(());
+    });
+    crate::resident::mail_on(&store);
+    clear_rx.recv_timeout(HANG_GUARD).expect("the Open worker never reached the marker-lock wait");
+    // A newer Quit decides and writes its marker while the successful Open waits.
+    crate::resident::request_quit();
+    let (quit_tx, quit_rx) = std::sync::mpsc::channel();
+    assert!(
+        crate::resident::start_quit(&store, move |r| {
+            let _ = quit_tx.send(r);
+        })
+        .unwrap()
+    );
+    assert_eq!(quit_rx.recv_timeout(HANG_GUARD).expect("the newer Quit never finished"), Ok(()));
+    assert!(crate::resident::was_quit(&store).unwrap());
+    assert!(crate::resident::restart_marked(&store).unwrap());
+    release_tx.send(()).unwrap();
+    done_rx.recv_timeout(HANG_GUARD).expect("the Open worker never finished");
+    assert!(crate::resident::was_quit(&store).unwrap(), "the delayed Open cleared the newer Quit marker");
+    assert!(crate::resident::restart_marked(&store).unwrap(), "the delayed Open cleared the newer Quit's restart intent after MARKER_IO");
     stop.store(true, std::sync::atomic::Ordering::Release);
     server.join().unwrap();
 }
@@ -980,27 +1108,7 @@ fn a_restart_owed_across_process_replacement_is_recovered_by_the_new_process() {
         }
         return;
     }
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    };
-    struct Guard {
-        child: Option<std::process::Child>,
-        stop: Arc<AtomicBool>,
-        server: Option<std::thread::JoinHandle<()>>,
-    }
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            if let Some(mut child) = self.child.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-            self.stop.store(true, Ordering::Release);
-            if let Some(server) = self.server.take() {
-                let _ = server.join();
-            }
-        }
-    }
+    use std::sync::atomic::Ordering;
     let exe = std::env::current_exe().unwrap();
     for mode in ["normal", "windowless"] {
         let dir = crate::test_dir::with_limit("mail-replace-", 70);
@@ -1010,7 +1118,7 @@ fn a_restart_owed_across_process_replacement_is_recovered_by_the_new_process() {
         crate::resident::mail_off(&store).expect("the prior quit marker could not be written");
         let display = "w";
         let (asks_rx, asks, stop, server) = session_server_at(&runtime, display, "running", true);
-        let mut guard = Guard { child: None, stop, server: Some(server) };
+        let mut guard = ProcessGuard { child: None, stop, server: Some(server) };
         let held = runtime.join("held");
         let spawn = |case: &str| {
             let mut cmd = Command::new(&exe);
@@ -1247,7 +1355,8 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
         }
         Ok("launcher") => {
             let result = std::path::PathBuf::from(std::env::var("OLO_LAUNCHER_RESULT").unwrap());
-            let took = olo_kit::instance::forward(crate::APP_ID, &["--show".into(), "second".into()]);
+            let show = std::env::var("OLO_LAUNCHER_SHOW").unwrap_or_else(|_| "second".into());
+            let took = olo_kit::instance::forward(crate::APP_ID, &["--show".into(), show]);
             std::fs::write(result, if took { "true" } else { "false" }).unwrap();
         }
         _ => {
@@ -1285,7 +1394,7 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
                 std::fs::create_dir_all(&store).unwrap();
                 std::fs::create_dir_all(&markers).unwrap();
                 let (asks_rx, asks, stop, server) = session_server_at(&runtime, "w", "running", true);
-                let mut owner = Command::new(&exe)
+                let owner_child = Command::new(&exe)
                     .args(["--exact", "tests::resident::a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process", "--nocapture"])
                     .env_clear()
                     .env("HOME", dir.path().join("home"))
@@ -1302,6 +1411,7 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
                     .stderr(Stdio::null())
                     .spawn()
                     .unwrap();
+                let mut guard = ProcessGuard { child: Some(owner_child), stop, server: Some(server) };
                 wait_file(&markers.join("ready"), "the owning Mail to be ready");
                 let second = root.join("second");
                 let out = run_bounded(&mut launch(root, &runtime, &store, &markers, &second));
@@ -1310,8 +1420,8 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
                 wait_file(&markers.join("deferred"), "the second launch to be deferred");
                 {
                     use std::io::Write as _;
-                    owner.stdin.as_mut().unwrap().write_all(b"outcome\n").unwrap();
-                    owner.stdin.as_mut().unwrap().flush().unwrap();
+                    guard.child.as_mut().unwrap().stdin.as_mut().unwrap().write_all(b"outcome\n").unwrap();
+                    guard.child.as_mut().unwrap().stdin.as_mut().unwrap().flush().unwrap();
                 }
                 wait_file(&markers.join("delivered"), "the deferred launch to be delivered when the Quit settled");
                 if outcome == "quit" {
@@ -1335,27 +1445,267 @@ fn a_second_launch_while_quit_is_held_is_taken_by_the_surviving_process() {
                 let _ = std::fs::write(markers.join("exit"), b"1");
                 {
                     use std::io::Write as _;
-                    owner.stdin.as_mut().unwrap().write_all(b"exit\n").unwrap();
-                    owner.stdin.as_mut().unwrap().flush().unwrap();
+                    guard.child.as_mut().unwrap().stdin.as_mut().unwrap().write_all(b"exit\n").unwrap();
+                    guard.child.as_mut().unwrap().stdin.as_mut().unwrap().flush().unwrap();
                 }
                 let deadline = std::time::Instant::now() + HANG_GUARD;
                 let status = loop {
-                    if let Some(status) = owner.try_wait().unwrap() {
+                    if let Some(status) = guard.child.as_mut().unwrap().try_wait().unwrap() {
                         break status;
                     }
                     if std::time::Instant::now() >= deadline {
-                        let _ = owner.kill();
-                        let _ = owner.wait();
-                        stop.store(true, std::sync::atomic::Ordering::Release);
-                        let _ = server.join();
                         panic!("{outcome}: the surviving owner didn't exit when asked");
                     }
                     std::thread::sleep(Duration::from_millis(5));
                 };
+                guard.child = None;
                 assert!(status.success(), "{outcome}: the surviving owner failed");
-                stop.store(true, std::sync::atomic::Ordering::Release);
-                server.join().unwrap();
+                drop(guard);
             }
+        }
+    }
+}
+
+/// Deskbar's Quit on the app looper publishes the pending Quit before
+/// posting Msg::Quit to a held window: a launch forwarded while the window
+/// hasn't yet handled Quit is accepted and deferred, not treated as Stay
+/// and lost. When the window runs Quit, the successful worker is
+/// superseded by the deferred launch: it opens the requested message,
+/// reconciles the service, and a third launch still reaches the
+/// surviving listener.
+#[test]
+fn deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch() {
+    const CASE: &str = "OLO_MAIL_DESKBAR_HELD_TEST";
+    match std::env::var(CASE).as_deref() {
+        Ok("owner") => {
+            use std::{cell::RefCell, rc::Rc, sync::mpsc};
+            let store = std::path::PathBuf::from(std::env::var("OLO_HANDOFF_STORE").unwrap());
+            let markers = std::path::PathBuf::from(std::env::var("OLO_HANDOFF_MARKERS").unwrap());
+            let account = olo_mail::Account { provider: olo_mail::Provider::Gmail, address: "kim@example.invalid".into() };
+            let folder = olo_mail::Folder { name: "INBOX".into(), validity: 1, role: olo_mail::Role::Inbox, ..Default::default() };
+            let message_key = olo_mail::store::key_of(&account.id(), "requested@example.invalid", "INBOX", 1, 1);
+            let summary = olo_mail::Summary { uid: 1, id: "requested@example.invalid".into(), subject: "Requested".into(), ..Default::default() };
+            let kept = olo_mail::store::Kept { account: account.clone(), folders: vec![(folder, vec![summary])], reach: None };
+            let book = std::sync::Arc::new(olo_mail::book::Book::new(vec![kept], &[], crate::now()));
+            let _lint = olo_kit::lint::Lint::new();
+            let window_handle = olo_kit::open_window(olo_kit::WindowOptions::new("Mail", 1180., 740.), move |cx| {
+                let mut v = crate::Mail::with_store(cx, olo_mail::store::Store::at(&store), crate::Settings::default(), false);
+                v.loading = false;
+                v.book = book;
+                v.accounts = vec![account.clone()];
+                v.reaches.insert(account.id(), None);
+                v
+            });
+            enum Ev {
+                Message(Box<dyn std::any::Any + Send>),
+                Command(String),
+            }
+            let (tx, rx) = mpsc::channel::<Ev>();
+            let proxy = olo_kit::Proxy::new({
+                let tx = tx.clone();
+                move |message| {
+                    let _ = tx.send(Ev::Message(message));
+                }
+            });
+            let listener = olo_kit::instance::Listener::new(crate::APP_ID).expect("the owner owns the instance listener");
+            listener.listen(proxy);
+            let (app_tx, app_rx) = mpsc::channel::<Box<dyn std::any::Any + Send>>();
+            crate::set_test_app_looper(app_tx);
+            let tx_app = tx.clone();
+            std::thread::spawn(move || {
+                while let Ok(message) = app_rx.recv() {
+                    if tx_app.send(Ev::Message(message)).is_err() {
+                        break;
+                    }
+                }
+            });
+            let tx_in = tx.clone();
+            std::thread::spawn(move || {
+                use std::io::BufRead as _;
+                let stdin = std::io::stdin();
+                for line in stdin.lock().lines() {
+                    let Ok(line) = line else { break };
+                    let _ = tx_in.send(Ev::Command(line));
+                }
+                let _ = tx_in.send(Ev::Command("eof".into()));
+            });
+            let window: Rc<RefCell<Option<olo_kit::WindowHandle<crate::Mail>>>> = Rc::new(RefCell::new(Some(window_handle.clone())));
+            // Wait for the loaded fixture (or our injected book) to show the message.
+            let deadline = std::time::Instant::now() + HANG_GUARD;
+            loop {
+                let key = message_key.clone();
+                if window_check(&window_handle, move |v| v.book.letter(&key).is_some()) {
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline, "the requested message never loaded");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // Hold the window looper before it can handle Msg::Quit.
+            let (held_tx, held_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel::<()>();
+            window_handle.update(move |_, _| {
+                let _ = held_tx.send(());
+                let _ = release_rx.recv_timeout(HANG_GUARD);
+            });
+            held_rx.recv_timeout(HANG_GUARD).expect("the window never reached its held point");
+            std::fs::write(markers.join("ready"), b"ready").unwrap();
+            let mut release = Some(release_tx);
+            let mut launches = 0usize;
+            loop {
+                match rx.recv_timeout(HANG_GUARD).expect("the owner event loop stalled") {
+                    Ev::Message(message) => {
+                        let launch_message = message.is::<olo_kit::instance::Launch>();
+                        let was_deferred = crate::has_deferred_launches();
+                        crate::handle_app_message(message, &window);
+                        if launch_message {
+                            launches += 1;
+                            let opened = if window.borrow().is_some() { "window" } else { "none" };
+                            let _ = std::fs::write(markers.join(format!("handled-{launches}")), opened.as_bytes());
+                        }
+                        if !was_deferred && crate::has_deferred_launches() {
+                            let _ = std::fs::write(markers.join("deferred"), b"1");
+                        }
+                        if was_deferred && !crate::has_deferred_launches() {
+                            let _ = std::fs::write(markers.join("delivered"), b"1");
+                        }
+                    }
+                    Ev::Command(cmd) => match cmd.as_str() {
+                        "deskbar-quit" => {
+                            crate::deskbar_quit(&window);
+                            assert!(crate::resident::quit_pending(), "Deskbar Quit wasn't published before posting Msg::Quit");
+                            let _ = std::fs::write(markers.join("quit-posted"), b"1");
+                        }
+                        "release-window" => {
+                            if let Some(tx) = release.take() {
+                                let _ = tx.send(());
+                            }
+                        }
+                        "check-message" => {
+                            let key = message_key.clone();
+                            let opened = window_check(&window_handle, move |v| v.reveal.is_none() && v.book.letter(&key).is_some() && v.reading.expanded.contains(&key) && v.selected.is_some());
+                            assert!(opened, "the deferred launch did not open the requested message");
+                            let _ = std::fs::write(markers.join("message-opened"), b"1");
+                        }
+                        "exit" => break,
+                        _ => {}
+                    },
+                }
+            }
+            if let Some(w) = window.borrow().as_ref() {
+                w.close();
+            }
+        }
+        Ok("launcher") => {
+            let result = std::path::PathBuf::from(std::env::var("OLO_LAUNCHER_RESULT").unwrap());
+            let show = std::env::var("OLO_LAUNCHER_SHOW").unwrap();
+            let took = olo_kit::instance::forward(crate::APP_ID, &["--show".into(), show]);
+            std::fs::write(result, if took { "true" } else { "false" }).unwrap();
+        }
+        _ => {
+            let exe = std::env::current_exe().unwrap();
+            let dir = crate::test_dir::with_limit("mail-deskbar-held-", 60);
+            let root = dir.path();
+            let runtime = root.join("run");
+            let store = root.join("store");
+            let markers = root.join("markers");
+            let home = root.join("home");
+            std::fs::create_dir_all(&runtime).unwrap();
+            std::fs::create_dir_all(&home).unwrap();
+            std::fs::create_dir_all(&store).unwrap();
+            std::fs::create_dir_all(&markers).unwrap();
+            let accounts = root.join("accounts.json");
+            std::fs::write(&accounts, br#"[{"provider":"gmail","address":"kim@example.invalid"}]"#).unwrap();
+            let secrets = root.join("secrets");
+            std::fs::create_dir_all(&secrets).unwrap();
+            let (asks_rx, asks, stop, server) = session_server_at(&runtime, "w", "running", true);
+            let owner_child = Command::new(&exe)
+                .args(["--exact", "tests::resident::deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch", "--nocapture"])
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("HOME", &home)
+                .env("TMPDIR", root)
+                .env("XDG_RUNTIME_DIR", &runtime)
+                .env("WAYLAND_DISPLAY", "w")
+                .env(CASE, "owner")
+                .env("OLO_HANDOFF_STORE", &store)
+                .env("OLO_HANDOFF_MARKERS", &markers)
+                .env("OLO_MAIL_STORE", &store)
+                .env("OLO_MAIL_ACCOUNTS", &accounts)
+                .env("OLO_MAIL_SECRETS", &secrets)
+                .stdin(std::process::Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut guard = ProcessGuard { child: Some(owner_child), stop, server: Some(server) };
+            let wait_file = |path: &std::path::Path, what: &str| {
+                let deadline = std::time::Instant::now() + HANG_GUARD;
+                while !path.exists() {
+                    assert!(std::time::Instant::now() < deadline, "waiting for {what}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                std::fs::read_to_string(path).unwrap_or_else(|_| "1".into())
+            };
+            let mut send = |cmd: &str| {
+                use std::io::Write as _;
+                let child = guard.child.as_mut().unwrap();
+                child.stdin.as_mut().unwrap().write_all(cmd.as_bytes()).unwrap();
+                child.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
+                child.stdin.as_mut().unwrap().flush().unwrap();
+            };
+            let launch = |result: &std::path::Path, show: &str| {
+                let mut cmd = Command::new(&exe);
+                cmd.args(["--exact", "tests::resident::deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch", "--nocapture"])
+                    .env_clear()
+                    .env("PATH", "/usr/bin:/bin")
+                    .env("HOME", &home)
+                    .env("TMPDIR", root)
+                    .env("XDG_RUNTIME_DIR", &runtime)
+                    .env("WAYLAND_DISPLAY", "w")
+                    .env(CASE, "launcher")
+                    .env("OLO_HANDOFF_STORE", &store)
+                    .env("OLO_HANDOFF_MARKERS", &markers)
+                    .env("OLO_LAUNCHER_RESULT", result)
+                    .env("OLO_LAUNCHER_SHOW", show);
+                cmd
+            };
+            wait_file(&markers.join("ready"), "the owning Mail window to be held");
+            send("deskbar-quit");
+            wait_file(&markers.join("quit-posted"), "Deskbar Quit to be posted with pending published");
+            let key = olo_mail::store::key_of("gmail:kim@example.invalid", "requested@example.invalid", "INBOX", 1, 1);
+            let second = root.join("second");
+            let out = run_bounded(&mut launch(&second, &key));
+            assert!(out.status.success(), "launcher failed: {}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(std::fs::read_to_string(&second).unwrap(), "true", "a launch during the held window was not taken by the owner");
+            wait_file(&markers.join("deferred"), "the launch to be deferred while the window was held before Quit");
+            send("release-window");
+            wait_file(&markers.join("delivered"), "the deferred launch to be delivered when the Quit settled");
+            asks_rx.recv_timeout(HANG_GUARD).expect("the surviving process didn't reconcile the service after a Quit superseded by a launch");
+            let deadline = std::time::Instant::now() + HANG_GUARD;
+            while crate::resident::was_quit(&store).unwrap() || crate::resident::restart_marked(&store).unwrap() {
+                assert!(std::time::Instant::now() < deadline, "the surviving process left the quit marker or restart intent");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1, "the surviving process didn't ask Restart exactly once");
+            send("check-message");
+            wait_file(&markers.join("message-opened"), "the requested message to open");
+            let third = root.join("third");
+            let out = run_bounded(&mut launch(&third, &key));
+            assert!(out.status.success(), "third launcher failed: {}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(std::fs::read_to_string(&third).unwrap(), "true", "the third launch was not taken by the surviving owner");
+            wait_file(&markers.join("handled-2"), "the surviving owner to handle the third launch");
+            send("exit");
+            let deadline = std::time::Instant::now() + HANG_GUARD;
+            let status = loop {
+                if let Some(status) = guard.child.as_mut().unwrap().try_wait().unwrap() {
+                    break status;
+                }
+                assert!(std::time::Instant::now() < deadline, "the surviving owner didn't exit when asked");
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            guard.child = None;
+            assert!(status.success(), "the surviving owner failed");
+            drop(guard);
         }
     }
 }

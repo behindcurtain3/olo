@@ -102,14 +102,26 @@ else:
     raise SystemExit("failed session stop was swallowed when the test passed")
 m.stop_session(True)
 "#;
-    let status = Command::new("/usr/bin/python3")
-        .args(["-I", "-c", code, script.to_str().unwrap_or_default(), "dummy"])
+    let mut child = Command::new("/usr/bin/python3")
+        .args(["-I", "-B", "-c", code, script.to_str().unwrap_or_default(), "dummy"])
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("TMPDIR", scratch.path())
         .env("TSESSION_DIR", scratch.path())
-        .status()
+        .spawn()
         .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the Python stop-session stand-in did not finish within 20 s");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
     assert!(status.success(), "stop_session swallowed a failed stop when the test passed");
 }
 

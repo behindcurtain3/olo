@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use olo_protocol::services::{Ask, Said, State};
+use olo_protocol::services::{Ask, Said};
 use olo_sync::Mutex;
 
 #[cfg(test)]
@@ -163,6 +163,8 @@ static OPEN_WORKER_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(No
 #[cfg(test)]
 static OPEN_BEFORE_ASK_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 #[cfg(test)]
+static OPEN_BEFORE_CLEAR_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
+#[cfg(test)]
 static OPEN_WORKER_DONE: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 #[cfg(test)]
 static OPEN_WORKER_DONE_EACH: Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = Mutex::new(None);
@@ -198,6 +200,10 @@ fn run_done_each() {
 #[cfg(test)]
 pub(crate) fn set_open_before_ask_hook(hook: impl FnOnce() + Send + 'static) {
     *OPEN_BEFORE_ASK_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
+}
+#[cfg(test)]
+pub(crate) fn set_open_before_clear_hook(hook: impl FnOnce() + Send + 'static) {
+    *OPEN_BEFORE_CLEAR_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
 }
 
 #[cfg(test)]
@@ -345,9 +351,11 @@ fn clear_restart(store: &Path) -> io::Result<()> {
 /// Mail opened: mail comes again. After a Quit it asks Session for a
 /// conditional restart: a service that ended NotWanted (Mail quit) or is
 /// still on its way out is restarted, while one Stopped as the person
-/// asked in Preferences ▸ Services is left alone. An older Session gets
-/// a conservative List check (only NotWanted is restarted explicitly).
-/// If the restart worker cannot be started or cannot reach the session,
+/// asked in Preferences ▸ Services is left alone. An older Session that
+/// rejects the conditional ask gets no automatic unconditional Restart
+/// (the open Mail window keeps syncing; a compatible Session or an
+/// explicit Start recovers the background service). If the restart
+/// worker cannot be started or cannot reach the session,
 /// the marker is kept (or put back) so the next time Mail opens tries
 /// again. The decision is taken here, before the worker starts, and a
 /// delayed reply is rechecked against the Open generation: a worker from
@@ -462,24 +470,14 @@ fn reopen_ticket(store: &Path, generation: u64) {
             Ok(Said::Services { .. }) => Ok(true),
             Ok(_) => Err(io::Error::other("the session didn't answer the conditional restart")),
             Err(e) if older_session(&e) => {
-                // (An older session doesn't know the conditional restart:
-                // conservative fallback. List's Stopped state it can't
-                // always tell while a stop is still reaping, so only a
-                // service that ended NotWanted (Mail quit) is restarted;
-                // Running/Stopped/GaveUp are left alone.)
-                match ask_session(Ask::List)? {
-                    Said::Services { services } => {
-                        if services.iter().any(|s| s.program == "olo-mail" && s.state == State::NotWanted) {
-                            match ask_session(Ask::Restart { program: "olo-mail".into() })? {
-                                Said::Services { .. } => Ok(true),
-                                _ => Err(io::Error::other("the older session didn't restart the service")),
-                            }
-                        } else {
-                            Ok(false)
-                        }
-                    }
-                    _ => Err(io::Error::other("the older session didn't answer the service list")),
-                }
+                // (An older session doesn't know the conditional restart
+                // and can't check Stopped atomically with Restart: never
+                // send an unconditional automatic Restart. Treat the
+                // reconciliation as settled so the marker and intent are
+                // cleared; the open Mail window keeps syncing and a
+                // compatible Session or an explicit Start recovers the
+                // service.)
+                Ok(false)
             }
             Err(e) => Err(e),
         }
@@ -495,7 +493,16 @@ fn reopen_ticket(store: &Path, generation: u64) {
     }
     match outcome {
         Ok(_) => {
+            #[cfg(test)]
+            run_hook(&OPEN_BEFORE_CLEAR_HOOK);
             let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
+            let still_open = {
+                let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+                current(&d, generation, Want::Open)
+            };
+            if !still_open {
+                return;
+            }
             if let Err(e) = clear_restart(store) {
                 tracing::warn!("mail: the restart intent couldn't be cleared ({e})");
             }
@@ -661,9 +668,6 @@ fn ask_session(ask: Ask) -> io::Result<Said> {
     let mut reply = Vec::new();
     let mut chunk = [0u8; 4096];
     loop {
-        if reply.len() > MOST_REPLY {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "the session's reply is too long"));
-        }
         let left = remaining(deadline)?;
         stream.set_read_timeout(Some(left))?;
         match stream.read(&mut chunk) {
@@ -673,8 +677,14 @@ fn ask_session(ask: Ask) -> io::Result<Said> {
             Ok(n) => {
                 reply.extend_from_slice(&chunk[..n]);
                 if let Some(pos) = reply.iter().position(|&b| b == b'\n') {
+                    if pos + 1 > MOST_REPLY {
+                        return Err(io::Error::new(io::ErrorKind::InvalidData, "the session's reply is too long"));
+                    }
                     reply.truncate(pos);
                     break;
+                }
+                if reply.len() > MOST_REPLY {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "the session's reply is too long"));
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -686,6 +696,11 @@ fn ask_session(ask: Ask) -> io::Result<Said> {
         Said::Error { message } => Err(io::Error::other(message)),
         said => Ok(said),
     }
+}
+
+#[cfg(test)]
+pub(crate) fn ask_session_for_test(ask: Ask) -> io::Result<Said> {
+    ask_session(ask)
 }
 
 /// How long one whole transaction with the session's services socket may
