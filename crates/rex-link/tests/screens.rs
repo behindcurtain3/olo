@@ -329,6 +329,9 @@ fn olo_rex_link_installs_again_from_another_repository_and_follows_it() {
     assert_eq!((record()["repo"].as_str(), record()["tag"].as_str()), (Some("dana/olo"), Some("v2026.12.14")));
     let again = install_from(&host, &github, &["--tag", "v2026.12.14", "--repo", "dana/olo"]);
     assert_eq!((again["was"].as_bool(), again["changed"].as_u64()), (Some(true), Some(0)), "the same release from the same repository was put again: {again}");
+    // (GitHub ignores case in an owner and a name: the same repository.)
+    let cased = install_from(&host, &github, &["--tag", "v2026.12.14", "--repo", "Dana/OLO"]);
+    assert_eq!(cased["was"].as_bool(), Some(true), "the repository spelled in other case was taken for another: {cased}");
     assert_eq!(install_from(&host, &github, &["--tag", "v2026.12.15"])["installed"], "2026.12.15-dddddddd");
 
     // The account's Olo from the fork, the release asked for the official one's.
@@ -384,23 +387,39 @@ fn installed_record(host: &Host) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(host.prefix().join("share/olo/release.json")).unwrap()).unwrap()
 }
 
-/// `command`'s output once it ends. Past `guard` it is killed and the
-/// test fails, naming what hung.
+/// `command`'s output once it ends. Past `guard` the test kills it and
+/// fails, naming what hung.
 fn output_within(mut command: Command, guard: Duration) -> Output {
-    let child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    let pid = child.id();
-    let (ended, ending) = std::sync::mpsc::channel::<()>();
-    let watch = std::thread::spawn(move || {
-        let hung = matches!(ending.recv_timeout(guard), Err(std::sync::mpsc::RecvTimeoutError::Timeout));
-        if hung {
-            let _ = Command::new("/bin/kill").args(["-KILL", &pid.to_string()]).status();
-        }
-        hung
-    });
-    let output = child.wait_with_output().unwrap();
-    let _ = ended.send(());
-    assert!(!watch.join().unwrap(), "{command:?} hadn't ended after {guard:?}: {}\n{}", out(&output), err(&output));
-    output
+    use std::io::Read as _;
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    // (Each pipe is read on a thread of its own, which says so once the
+    // pipe ends, as it does when the program does. The test keeps the
+    // child itself, to kill and to reap.)
+    let (said, heard) = std::sync::mpsc::channel::<(usize, Vec<u8>)>();
+    let pipes: [Box<dyn std::io::Read + Send>; 2] = [Box::new(child.stdout.take().unwrap()), Box::new(child.stderr.take().unwrap())];
+    for (which, mut pipe) in pipes.into_iter().enumerate() {
+        let said = said.clone();
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            let _ = said.send((which, bytes));
+        });
+    }
+    let until = Instant::now() + guard;
+    let mut got = [Vec::new(), Vec::new()];
+    let mut ended = 0;
+    while ended < got.len() {
+        let Ok((which, bytes)) = heard.recv_timeout(until.saturating_duration_since(Instant::now())) else { break };
+        got[which] = bytes;
+        ended += 1;
+    }
+    if ended < got.len() {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("{command:?} hadn't ended after {guard:?}: {}\n{}", String::from_utf8_lossy(&got[0]), String::from_utf8_lossy(&got[1]));
+    }
+    let [stdout, stderr] = got;
+    Output { status: child.wait().unwrap(), stdout, stderr }
 }
 
 /// A release archive of Olo's form (`olo/` with `VERSION`, an
@@ -425,10 +444,14 @@ fn fork_archive(dl: &Path, version: &str) {
     std::fs::write(dl.join(format!("{name}.sha256")), format!("{hash}  {name}\n")).unwrap();
 }
 
+/// The longest head of a request the stand-in for GitHub reads.
+const MOST_REQUEST_HEAD: usize = 16 * 1024;
+
 /// A stand-in for GitHub on loopback, serving releases as its API and its
-/// downloads do: each a repository (`owner/name`), a tag, and the version
-/// of Olo its archive holds. It stops, its thread joined, when dropped, a
-/// failed test's too.
+/// downloads do: each a repository (`owner/name`, in any case, as on
+/// GitHub), a tag, and the version of Olo its archive holds. It serves
+/// those archives and their checksum files by name and nothing else. It
+/// stops, its thread joined, when dropped, a failed test's too.
 struct FakeGitHub {
     /// Where it listens: `http://127.0.0.1:PORT`.
     at: String,
@@ -439,31 +462,33 @@ struct FakeGitHub {
 impl FakeGitHub {
     /// Serving `releases`, their archives made in `dl`.
     fn serving(dl: &Path, releases: &[(&str, &str, &str)]) -> FakeGitHub {
-        use std::io::{Read as _, Write as _};
+        use std::io::Write as _;
         use std::sync::atomic::Ordering;
         std::fs::create_dir_all(dl).unwrap();
         let releases: Vec<(String, String, String)> = releases.iter().map(|&(r, t, v)| (r.to_owned(), t.to_owned(), v.to_owned())).collect();
-        let mut versions: Vec<&str> = releases.iter().map(|(_, _, v)| v.as_str()).collect();
-        versions.sort_unstable();
-        versions.dedup();
-        for version in versions {
-            fork_archive(dl, version);
+        let archive_of = |version: &str| format!("olo-{version}-{}.tar.zst", olo_release::arch());
+        let mut files = std::collections::HashMap::new();
+        for (_, _, version) in &releases {
+            let archive = archive_of(version);
+            if !files.contains_key(&archive) {
+                fork_archive(dl, version);
+                for name in [format!("{archive}.sha256"), archive] {
+                    files.insert(name.clone(), std::fs::read(dl.join(&name)).unwrap());
+                }
+            }
         }
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let at = format!("http://{}", listener.local_addr().unwrap());
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let (root, dl, stopping) = (at.clone(), dl.to_owned(), stop.clone());
+        let (root, stopping) = (at.clone(), stop.clone());
         let answer = move |path: &str| -> Option<Vec<u8>> {
             if let Some(name) = path.strip_prefix("/dl/") {
-                return std::fs::read(dl.join(name)).ok();
+                return files.get(name).cloned();
             }
             let (repo, tag) = path.strip_prefix("/repos/")?.split_once("/releases/tags/")?;
-            let (_, _, version) = releases.iter().find(|(r, t, _)| r == repo && t == tag)?;
-            let asset = |name: String| {
-                let size = std::fs::metadata(dl.join(&name)).map(|m| m.len()).unwrap_or(0);
-                serde_json::json!({ "name": name, "size": size, "browser_download_url": format!("{root}/dl/{name}") })
-            };
-            let archive = format!("olo-{version}-{}.tar.zst", olo_release::arch());
+            let (_, _, version) = releases.iter().find(|(r, t, _)| r.eq_ignore_ascii_case(repo) && t == tag)?;
+            let asset = |name: String| serde_json::json!({ "name": name, "size": files[&name].len(), "browser_download_url": format!("{root}/dl/{name}") });
+            let archive = archive_of(version);
             let v = serde_json::json!({
                 "tag_name": tag,
                 "name": format!("Olo {version} ({repo})"),
@@ -479,18 +504,9 @@ impl FakeGitHub {
                     break;
                 }
                 let Ok(mut stream) = stream else { continue };
-                let _ = stream.set_read_timeout(Some(FAKE_GITHUB_HANG_GUARD));
-                let _ = stream.set_write_timeout(Some(FAKE_GITHUB_HANG_GUARD));
-                let mut req = Vec::new();
-                let mut buf = [0u8; 4096];
-                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
-                    match stream.read(&mut buf) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => req.extend_from_slice(&buf[..n]),
-                    }
-                }
-                let line = String::from_utf8_lossy(&req).lines().next().unwrap_or_default().to_owned();
-                let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                // (A request not whole in time, or whose connection can't be
+                // given its timeouts, is dropped unanswered.)
+                let Some(path) = request_path(&mut stream) else { continue };
                 let (status, body) = match answer(&path) {
                     Some(body) => ("200 OK", body),
                     None => ("404 Not Found", b"Not Found".to_vec()),
@@ -506,6 +522,29 @@ impl FakeGitHub {
     fn releases(&self) -> String {
         format!("{}/repos/{{repo}}", self.at)
     }
+}
+
+/// The path a request on `stream` asks for, its head read in
+/// [`FAKE_GITHUB_HANG_GUARD`] from the start and no longer than
+/// [`MOST_REQUEST_HEAD`]: None for a request that isn't whole by then, or
+/// a connection whose timeouts can't be set.
+fn request_path(stream: &mut std::net::TcpStream) -> Option<String> {
+    use std::io::Read as _;
+    let until = Instant::now() + FAKE_GITHUB_HANG_GUARD;
+    stream.set_write_timeout(Some(FAKE_GITHUB_HANG_GUARD)).ok()?;
+    let mut head = Vec::new();
+    let mut buf = [0u8; 4096];
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || head.len() > MOST_REQUEST_HEAD {
+            return None;
+        }
+        stream.set_read_timeout(Some(left)).ok()?;
+        let n = stream.read(&mut buf).ok().filter(|&n| n > 0)?;
+        head.extend_from_slice(&buf[..n]);
+    }
+    let line = String::from_utf8_lossy(&head).lines().next()?.to_owned();
+    line.split_whitespace().nth(1).map(str::to_owned)
 }
 
 impl Drop for FakeGitHub {

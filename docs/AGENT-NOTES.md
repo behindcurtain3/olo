@@ -8972,6 +8972,11 @@ above is of the days before). What met:
   enable the worker on a non-default `OLO_ARMADA_STATE_DIR` via
   `OLO_ARMADA_TEST_HOST_SYNC=1` + `OLO_ARMADA_TEST_RELEASE_TAG` against
   stand-in helpers and never touch the live account, pool, or screens.
+  A stand-in for a daemon whose `OLO_ARMADA_TEST_RELEASE_REPO` isn't
+  `benmyles/olo` must list `install-repo` in its `screen --protocol`
+  capabilities and write that `repo` into the prefix's `release.json`.
+  Otherwise the daemon reports `NeedsHelper`, or keeps Agent Screens
+  pending after the install.
 - **A host's installed `~/.local/share/olo/desktop` bundle can lag
   `olo-armadad` and break per-agent screen isolation (2026-12-10,
   screens-shared).** `olo-armadad` isolates each agent's screens by

@@ -8,8 +8,12 @@
 //! 2. **Agent Screens** (`~/.local/share/olo/desktop`): when installed and behind the daemon's
 //!    exact release `X` (or missing per-agent screen isolation `OLO_SCREENS_STATE`), locate the
 //!    `olo-rex-link` helper whose `screen --protocol` reports release `X` (never picking by
-//!    mtime) and run `<helper> screen install --tag <X> --no-chrome --wait-for-network` (never `--under-screens`,
-//!    never `latest`).
+//!    mtime) and run `<helper> screen install --tag <X> [--repo <R>] --no-chrome --wait-for-network`
+//!    (never `--under-screens`, never `latest`). `R` is the repository that publishes the
+//!    daemon's release (`OLO_RELEASE_REPO`): the same tag from another repository is behind
+//!    too, and for a repository other than the official one only a helper whose protocol
+//!    says `install-repo` is run (an older one ignores `--repo` and installs the official
+//!    release).
 //!    - While any screen runs, the install exits `4` / `"held"`: record `Held { screens }`,
 //!      emit one Activity item for the person, park on a condvar (zero timers), and retry
 //!      automatically only when the last holding screen stops (`notify_screen_stopped`).
@@ -34,7 +38,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use olo_armada_proto::release::{build_release_repo, build_release_tag, build_release_version, format_release_name, release_matches, release_ordering, release_spec};
+use olo_armada_proto::release::{build_release_repo, build_release_tag, build_release_version, format_release_name, release_matches, release_matches_from, release_ordering, release_spec};
 use olo_armada_proto::{CliKind, EventKind, HostPieceInfo, HostPiecesStatus, PendingPieceUpdate, PieceSyncState, ServerPush, SkillsStand};
 use olo_sync::{Condvar, Mutex};
 
@@ -87,6 +91,8 @@ impl DaemonRelease {
 struct HelperProto {
     release: Option<String>,
     release_version: Option<String>,
+    /// Its `screen install` takes `--repo` (capability `install-repo`).
+    installs_from_repo: bool,
 }
 
 type FileStamp = (u64, SystemTime);
@@ -318,7 +324,7 @@ impl HostSync {
                 return;
             };
 
-            // 5. Run `<helper> screen install --tag <X> --no-chrome --wait-for-network` (never `--under-screens`).
+            // 5. Run `<helper> screen install --tag <X> [--repo <R>] --no-chrome --wait-for-network` (never `--under-screens`).
             let stop_seq_before = self.state.lock().unwrap_or_else(|e| e.into_inner()).screen_stopped_seq;
             status.screens.sync = PieceSyncState::Updating;
             rebuild_pending(&mut status, &release, engine.screens.stale_installed().as_deref());
@@ -519,19 +525,28 @@ impl HostSync {
 
         // --- Agent Screens ---
         let screens_installed = engine.screens.installed();
-        let (sc_tag, sc_ver) = engine.screens.installed_meta();
+        let (sc_tag, sc_ver, sc_repo) = engine.screens.installed_meta();
         let screens_isolate = screens_installed && engine.screens.isolates_agent_screens();
         let screens_from = format_release_name(sc_tag.as_deref(), sc_ver.as_deref());
         let screens_is_newer = release_ordering(sc_tag.as_deref(), sc_ver.as_deref(), target_tag, target_ver) == Some(std::cmp::Ordering::Greater);
-        let screens_behind = screens_installed
-            && !screens_is_newer
-            && (!screens_isolate || (release.is_release && !release_matches(sc_tag.as_deref(), sc_ver.as_deref(), target_tag, target_ver)));
+        // (The same tag from another repository is another release: the daemon's own
+        // repository publishes the release it asks for.)
+        let screens_current = release_matches_from(sc_tag.as_deref(), sc_ver.as_deref(), sc_repo.as_deref(), target_tag, target_ver, release.repo.as_deref());
+        let screens_behind = screens_installed && !screens_is_newer && (!screens_isolate || (release.is_release && !screens_current));
         let screens_sync = if !screens_installed {
             PieceSyncState::NotInstalled
         } else if !screens_isolate {
             PieceSyncState::Pending { reason: engine.screens.stale_agent_screens_refusal() }
         } else if release.is_release && screens_behind {
-            PieceSyncState::Pending { reason: format!("Agent Screens are behind {}", target_display.as_deref().unwrap_or("this release")) }
+            let target = target_display.as_deref().unwrap_or("this release");
+            let reason = match release.repo.as_deref() {
+                Some(to) if !olo_armada_proto::release::same_publisher(sc_repo.as_deref(), Some(to)) => {
+                    let from = sc_repo.as_deref().unwrap_or(olo_armada_proto::release::OFFICIAL_RELEASE_REPO);
+                    format!("Agent Screens came from {from}, and {to} publishes {target}")
+                }
+                _ => format!("Agent Screens are behind {target}"),
+            };
+            PieceSyncState::Pending { reason }
         } else {
             PieceSyncState::Current
         };
@@ -611,9 +626,12 @@ impl HostSync {
         (status, matching_helper, screens_behind, screens_from)
     }
 
-    /// Inspect `~/.local/share/olo/rex-link` for a helper whose `screen --protocol` matches `X`.
-    /// Never picks a helper by file modification time.
+    /// Inspect `~/.local/share/olo/rex-link` for a helper whose `screen --protocol` matches `X`
+    /// and, where another repository than the official one publishes `X`, says it takes
+    /// `--repo`: a helper from before `--repo` ignores it and installs the official release of
+    /// the same tag. Never picks a helper by file modification time.
     fn find_helper(&self, home: &Path, release: &DaemonRelease) -> (Option<PathBuf>, bool, Option<String>) {
+        let needs_repo = release.repo.as_deref().is_some_and(|r| !olo_armada_proto::release::same_publisher(None, Some(r)));
         let dir = home.join(".local/share/olo/rex-link");
         let suffix = format!("-{}", std::env::consts::ARCH);
         let Ok(entries) = std::fs::read_dir(&dir) else { return (None, false, None) };
@@ -645,6 +663,7 @@ impl HostSync {
                 }
                 if release.is_release
                     && release_matches(proto.release.as_deref(), proto.release_version.as_deref(), release.tag.as_deref(), release.version.as_deref())
+                    && (proto.installs_from_repo || !needs_repo)
                 {
                     return (Some(cand.clone()), true, format_release_name(Some(rel), proto.release_version.as_deref()));
                 }
@@ -672,6 +691,7 @@ impl HostSync {
         .map(|v| HelperProto {
             release: v["release"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
             release_version: v["release_version"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
+            installs_from_repo: v["capabilities"].as_array().is_some_and(|caps| caps.iter().any(|c| c == "install-repo")),
         })
         .unwrap_or_default();
 

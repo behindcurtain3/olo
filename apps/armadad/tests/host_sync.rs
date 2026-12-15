@@ -16,6 +16,9 @@
 //!    events, retrying only when an operator calls `Request::HostSyncRetry`.
 //! 6. Installed Token Pool behind `X` reports `from → to` in `DaemonStatus.host_pieces` and
 //!    `pending_updates` (with `needs_app: true`).
+//! 7. Agent Screens of the daemon's tag from another repository (or from a record naming
+//!    none) are updated from the daemon's repository, and only by a helper whose protocol
+//!    says `install-repo`, whichever helper of that tag sorts first.
 
 #[path = "../src/test_dir.rs"]
 mod test_dir;
@@ -287,7 +290,7 @@ fn release_daemon_syncs_skills_picks_helper_by_protocol_and_updates_screens_to_e
         r#"#!/bin/sh
 set -eu
 if [ "$1" = "screen" ] && [ "${{2:-}}" = "--protocol" ]; then
-  printf '{{"protocol":1,"release":"v2026.12.10.3","release_version":"2026.12.10-bbbbbbbb","capabilities":["screens-state"]}}\n'
+  printf '{{"protocol":1,"release":"v2026.12.10.3","release_version":"2026.12.10-bbbbbbbb","capabilities":["screens-state","install-repo"]}}\n'
   exit 0
 fi
 printf '%s\n' "$*" >> '{}'
@@ -299,7 +302,7 @@ if [ "$1" = "screen" ] && [ "${{2:-}}" = "install" ]; then
   printf '#!/bin/sh\n# OLO_SCREENS_STATE\nexit 0\n' > "$desktop/bin/olo-screen"
   chmod 755 "$desktop/bin/olo-screen"
   printf '2026.12.10-bbbbbbbb\n' > "$desktop/share/olo/version"
-  printf '{{"version":"2026.12.10-bbbbbbbb","tag":"v2026.12.10.3"}}\n' > "$desktop/share/olo/release.json"
+  printf '{{"version":"2026.12.10-bbbbbbbb","tag":"v2026.12.10.3","repo":"dana/olo"}}\n' > "$desktop/share/olo/release.json"
   printf '{{"installed":"2026.12.10-bbbbbbbb","changed":1}}\n'
   exit 0
 fi
@@ -382,6 +385,78 @@ exit 1
     assert_eq!(ds["release_repo"], "dana/olo");
     assert_eq!(ds["host_pieces"]["screens"]["release"], "v2026.12.10.3");
     assert_eq!(ds["host_pieces"]["pending_updates"].as_array().unwrap().len(), 0);
+}
+
+/// The host's screens run the official release of the tag a fork's daemon was built for
+/// (or the same release with a record from before Olo recorded the repository): the daemon
+/// installs its own repository's release over it. It runs only a helper that says it takes
+/// `--repo` (`install-repo`), whichever of two helpers of that tag sorts first: an older
+/// helper ignores `--repo` and would put the official release back. With no such helper,
+/// it asks for Armada to connect once.
+#[test]
+fn a_forks_daemon_replaces_the_official_screens_of_its_tag_using_a_helper_that_takes_repo() {
+    for (case, (record_repo, helpers)) in
+        [(Some("benmyles/olo"), &["0000decoy", "zzzzfork"][..]), (None, &["0000fork", "zzzzdecoy"][..]), (Some("benmyles/olo"), &["0000decoy"][..])].into_iter().enumerate()
+    {
+        let mut host = ScratchHost::new(&format!("same-tag-{case}"));
+        host.seed_project();
+        host.seed_desktop("2026.12.10-aaaaaaaa", Some("v2026.12.10.3"), true);
+        let record = host.home.join(".local/share/olo/desktop/share/olo/release.json");
+        if let Some(repo) = record_repo {
+            std::fs::write(&record, serde_json::json!({ "version": "2026.12.10-aaaaaaaa", "tag": "v2026.12.10.3", "repo": repo }).to_string()).unwrap();
+        }
+        let calls_log = host.dir.join("calls.log");
+        let decoy_flag = host.dir.join("decoy.flag");
+        // (The official helper of the tag, from before `--repo`.)
+        let decoy = format!(
+            r#"#!/bin/sh
+if [ "$1" = "screen" ] && [ "${{2:-}}" = "--protocol" ]; then
+  printf '{{"protocol":1,"release":"v2026.12.10.3","release_version":"2026.12.10-aaaaaaaa","capabilities":["screens-state"]}}\n'
+  exit 0
+fi
+printf '%s\n' "$*" > '{}'
+exit 1
+"#,
+            decoy_flag.display()
+        );
+        let fork = format!(
+            r#"#!/bin/sh
+set -eu
+if [ "$1" = "screen" ] && [ "${{2:-}}" = "--protocol" ]; then
+  printf '{{"protocol":1,"release":"v2026.12.10.3","release_version":"2026.12.10-bbbbbbbb","capabilities":["screens-state","install-repo"]}}\n'
+  exit 0
+fi
+printf '%s\n' "$*" >> '{}'
+desktop="$HOME/.local/share/olo/desktop"
+printf '2026.12.10-bbbbbbbb\n' > "$desktop/share/olo/version"
+printf '{{"version":"2026.12.10-bbbbbbbb","tag":"v2026.12.10.3","repo":"dana/olo"}}\n' > "$desktop/share/olo/release.json"
+printf '{{"installed":"2026.12.10-bbbbbbbb","changed":1}}\n'
+"#,
+            calls_log.display()
+        );
+        for id in helpers {
+            host.install_helper(id, if id.ends_with("decoy") { &decoy } else { &fork });
+        }
+        host.release_repo = Some("dana/olo");
+        host.start_daemon(true, Some("v2026.12.10.3"), Some("2026.12.10-bbbbbbbb"));
+
+        let st = host.wait_status("Agent Screens updated, failed or waiting for a helper", |s| {
+            s.host_pieces.as_ref().is_some_and(|hp| matches!(hp.screens.sync, PieceSyncState::Current | PieceSyncState::Failed { .. } | PieceSyncState::NeedsHelper))
+        });
+        let hp = st.host_pieces.as_ref().unwrap();
+        assert!(!decoy_flag.exists(), "case {case}: the helper from before --repo ran: {:?}", std::fs::read_to_string(&decoy_flag));
+        if helpers.len() == 1 {
+            assert_eq!(hp.screens.sync, PieceSyncState::NeedsHelper, "case {case}");
+            assert!(!calls_log.exists());
+            continue;
+        }
+        assert_eq!(hp.screens.sync, PieceSyncState::Current, "case {case}: {:?}", hp.screens);
+        let calls = std::fs::read_to_string(&calls_log).unwrap_or_else(|_| panic!("case {case}: the official screens of the daemon's tag were taken for the fork's"));
+        assert_eq!(calls.lines().collect::<Vec<_>>(), vec!["screen install --tag v2026.12.10.3 --repo dana/olo --no-chrome --wait-for-network"], "case {case}");
+        let installed: serde_json::Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+        assert_eq!((installed["repo"].as_str(), installed["version"].as_str()), (Some("dana/olo"), Some("2026.12.10-bbbbbbbb")), "case {case}");
+        assert!(hp.pending_updates.is_empty(), "case {case}: {:?}", hp.pending_updates);
+    }
 }
 
 #[test]

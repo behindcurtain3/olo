@@ -316,12 +316,13 @@ pub enum AgentScreensDesktop {
     /// Not installed (`~/.local/share/olo/desktop/bin/olo-screen` absent).
     #[default]
     Absent,
-    /// Installed (`isolates`: honours `OLO_SCREENS_STATE`; `tag` from `release.json`; `version`
-    /// from `share/olo/version`).
+    /// Installed (`isolates`: honours `OLO_SCREENS_STATE`; `tag` and `repo`, the repository
+    /// that published it, from `release.json`; `version` from `share/olo/version`).
     Installed {
         isolates: bool,
         tag: Option<String>,
         version: Option<String>,
+        repo: Option<String>,
     },
 }
 
@@ -338,30 +339,30 @@ impl AgentScreensDesktop {
         }
     }
 
-    /// Whether Agent Screens need updating to match `(target_tag, target_ver)`:
+    /// Whether Agent Screens need updating to match `(target_tag, target_ver)`, published by
+    /// `target_repo`:
     /// - never when absent;
     /// - never when the host's installed Agent Screens release is newer than `X` (never downgrade);
     /// - when installed without per-agent screen isolation (`!isolates`);
-    /// - when a release target `X` is given and the installed bundle is older than `X`.
-    pub fn needs_update(&self, target_tag: Option<&str>, target_ver: Option<&str>) -> bool {
+    /// - when a release target `X` is given and the installed bundle is older than `X`;
+    /// - when `X` is the installed release's tag but another repository than `target_repo`
+    ///   published the installed one, or another build of it (its version) is installed.
+    pub fn needs_update(&self, target_tag: Option<&str>, target_ver: Option<&str>, target_repo: Option<&str>) -> bool {
         match self {
             Self::Absent => false,
-            Self::Installed { isolates, tag, version } => {
+            Self::Installed { isolates, tag, version, repo } => {
+                let same = || olo_armada_proto::release::release_matches_from(tag.as_deref(), version.as_deref(), repo.as_deref(), target_tag, target_ver, target_repo);
                 if let Some(ord) = olo_armada_proto::release::release_ordering(tag.as_deref(), version.as_deref(), target_tag, target_ver) {
                     return match ord {
                         std::cmp::Ordering::Greater => false,
                         std::cmp::Ordering::Less => true,
-                        std::cmp::Ordering::Equal => !*isolates,
+                        std::cmp::Ordering::Equal => !*isolates || (target_repo.is_some() && !same()),
                     };
                 }
                 if !*isolates {
                     return true;
                 }
-                if target_tag.is_some() || target_ver.is_some() {
-                    !olo_armada_proto::release::release_matches(tag.as_deref(), version.as_deref(), target_tag, target_ver)
-                } else {
-                    false
-                }
+                if target_tag.is_some() || target_ver.is_some() { !same() } else { false }
             }
         }
     }
@@ -375,7 +376,7 @@ impl AgentScreensDesktop {
             "current" => {
                 let first = clean(parts.next());
                 let second = clean(parts.next());
-                Self::Installed { isolates: true, tag: first, version: second }
+                Self::Installed { isolates: true, tag: first, version: second, repo: clean(parts.next()) }
             }
             "stale" => {
                 let first = clean(parts.next());
@@ -388,7 +389,7 @@ impl AgentScreensDesktop {
                 } else {
                     (None, first)
                 };
-                Self::Installed { isolates: false, tag, version }
+                Self::Installed { isolates: false, tag, version, repo: clean(parts.next()) }
             }
             _ => Self::Absent,
         }
@@ -1453,7 +1454,7 @@ pub(crate) fn plan_setup_for_release(
         (Some(h), Some(t)) => olo_armada_proto::release::compare_release_tags(h, t) == std::cmp::Ordering::Greater,
         _ => false,
     };
-    let need_screens = probe.agent_screens_desktop.needs_update(target_tag, target_ver);
+    let need_screens = probe.agent_screens_desktop.needs_update(target_tag, target_ver, target_repo);
     let need_helper = !helper_is_newer && !probe.carried_helper_present && (probe.any_helper_present || probe.agent_screens_desktop.is_installed() || need_screens);
     if need_helper {
         let action = StepAction::UpdateHelper {
@@ -1555,7 +1556,7 @@ pub(crate) fn plan_setup_for_release(
                 "Olo on this host keeps every agent\u{2019}s screens in the account\u{2019}s folder. Downloads Olo (checked against its checksum, without wallpapers or Chrome) into ~/.local/share/olo/desktop as {}. Nothing is replaced while a screen is running.",
                 target_user
             ),
-            (false, Some(from), Some(to)) => olo_kit::tr!(
+            (false, Some(from), Some(to)) if from != to => olo_kit::tr!(
                 "Updates Agent Screens ({} \u{2192} {}) into ~/.local/share/olo/desktop as {} (checked against its checksum, without wallpapers or Chrome). Nothing is replaced while a screen is running.",
                 from,
                 to,
@@ -2720,10 +2721,11 @@ if [ -x .local/bin/olo-armadad ] && small .local/bin/olo-armadad {WRAPPER_READ_M
 if [ ! -L .local ] && [ ! -L .local/share ] && [ ! -L .local/share/olo ] && [ ! -L .local/share/olo/desktop ] && [ ! -L .local/share/olo/desktop/bin ] && [ -f .local/share/olo/desktop/bin/olo-screen ] && [ ! -L .local/share/olo/desktop/bin/olo-screen ]; then
   sv=$(small .local/share/olo/desktop/share/olo/version 128 2>/dev/null | tr -d '\r\n\t' | tr -cd 'A-Za-z0-9._-')
   st=$(small .local/share/olo/desktop/share/olo/release.json 4096 2>/dev/null | sed -n 's/.*"tag"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 | tr -cd 'A-Za-z0-9._-')
+  sr=$(small .local/share/olo/desktop/share/olo/release.json 4096 2>/dev/null | sed -n 's/.*"repo"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 | tr -cd 'A-Za-z0-9._/-')
   if grep -a -q -F OLO_SCREENS_STATE .local/share/olo/desktop/bin/olo-screen 2>/dev/null; then
-    printf 'AGENT_SCREENS_DESKTOP=current\t%s\t%s\n' "$st" "$sv"
+    printf 'AGENT_SCREENS_DESKTOP=current\t%s\t%s\t%s\n' "$st" "$sv" "$sr"
   else
-    printf 'AGENT_SCREENS_DESKTOP=stale\t%s\t%s\n' "$st" "$sv"
+    printf 'AGENT_SCREENS_DESKTOP=stale\t%s\t%s\t%s\n' "$st" "$sv" "$sr"
   fi
 else
   echo "AGENT_SCREENS_DESKTOP=absent"
@@ -6360,17 +6362,18 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
         };
         assert_eq!(parsed("AGENT_SCREENS_DESKTOP=absent\nCARRIED_HELPER=0\nANY_HELPER=0\nHOST_POOL=absent\n").agent_screens_desktop, AgentScreensDesktop::Absent);
         assert_eq!(
-            parsed("AGENT_SCREENS_DESKTOP=current\tv2026.12.10.3\t2026.12.10-12345678\nCARRIED_HELPER=1\nANY_HELPER=1\n").agent_screens_desktop,
+            parsed("AGENT_SCREENS_DESKTOP=current\tv2026.12.10.3\t2026.12.10-12345678\tdana/olo\nCARRIED_HELPER=1\nANY_HELPER=1\n").agent_screens_desktop,
             AgentScreensDesktop::Installed {
                 isolates: true,
                 tag: Some("v2026.12.10.3".into()),
                 version: Some("2026.12.10-12345678".into()),
+                repo: Some("dana/olo".into()),
             }
         );
-        let stale_probe = parsed("AGENT_SCREENS_DESKTOP=stale\t2026.12.07-084b6a61\nCARRIED_HELPER=1\n");
+        let stale_probe = parsed("AGENT_SCREENS_DESKTOP=stale\t\t2026.12.07-084b6a61\t\nCARRIED_HELPER=1\n");
         assert_eq!(
             stale_probe.agent_screens_desktop,
-            AgentScreensDesktop::Installed { isolates: false, tag: None, version: Some("2026.12.07-084b6a61".into()) }
+            AgentScreensDesktop::Installed { isolates: false, tag: None, version: Some("2026.12.07-084b6a61".into()), repo: None }
         );
         assert_eq!(stale_probe.agent_screens_desktop.display_release().as_deref(), Some("v2026.12.07"));
         assert!(stale_probe.carried_helper_present);
@@ -6401,16 +6404,39 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
                 isolates: true,
                 tag: Some("v2026.12.10.3".into()),
                 version: Some("2026.12.10-12345678".into()),
+                repo: Some("Dana/Olo".into()),
             };
             let cur_pool = HostPoolProbe { installed: true, current: true, link: Some(olo_pool_ui::remote::program()), release: Some("v2026.12.10.3".into()) };
-            let current = plan_with(cur_screens.clone(), cur_pool, mode, true, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"), None);
+            let current = plan_with(cur_screens.clone(), cur_pool.clone(), mode, true, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"), None);
             assert!(!current.iter().any(|s| matches!(s.id, "update-helper" | "update-token-pool" | "update-agent-screens")));
+            // (The same repository whatever its case, as on GitHub.)
+            let from_fork = plan_with(cur_screens.clone(), cur_pool.clone(), mode, true, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"), Some("dana/olo"));
+            assert!(!from_fork.iter().any(|s| s.id == "update-agent-screens"), "the fork's release is already here");
+
+            // The same tag from the official repository (and from a record that names none,
+            // made before Olo recorded the repository) is another release than the fork's.
+            for repo in [Some("benmyles/olo"), None] {
+                let official = AgentScreensDesktop::Installed {
+                    isolates: true,
+                    tag: Some("v2026.12.10.3".into()),
+                    version: Some("2026.12.10-aaaaaaaa".into()),
+                    repo: repo.map(str::to_owned),
+                };
+                let steps = plan_with(official.clone(), cur_pool.clone(), mode, true, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"), Some("dana/olo"));
+                let step = steps.iter().find(|s| s.id == "update-agent-screens").expect("the fork's release replaces the official one of its tag");
+                assert!(step.preview_cmd.contains("screen install --tag 'v2026.12.10.3' --repo 'dana/olo' --no-chrome"), "{}", step.preview_cmd);
+                assert!(step.detail.contains("Updates Agent Screens to v2026.12.10.3"), "{}", step.detail);
+                // A target that names no repository compares the tag alone, as before.
+                let unstamped = plan_with(official, cur_pool.clone(), mode, true, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"), None);
+                assert!(!unstamped.iter().any(|s| s.id == "update-agent-screens"));
+            }
 
             // Behind release X (screens isolating but older, pool older, helper older): all three planned in order.
             let older_screens = AgentScreensDesktop::Installed {
                 isolates: true,
                 tag: Some("v2026.12.09".into()),
                 version: Some("2026.12.09-aaaaaaaa".into()),
+                repo: Some("dana/olo".into()),
             };
             let older_pool = HostPoolProbe { installed: true, current: false, link: Some("olo-pool-host-old".into()), release: Some("v2026.12.07".into()) };
             let behind = plan_with(older_screens, older_pool, mode, false, true, Some("v2026.12.10.3"), Some("2026.12.10-12345678"), Some("dana/olo"));
@@ -6433,7 +6459,7 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
             assert!(!screens_step.preview_cmd.contains("--under-screens"), "{}", screens_step.preview_cmd);
 
             // Stale pre-isolation bundle on a dev build (target=None): still planned, no raw hash, no internal env names.
-            let stale = AgentScreensDesktop::Installed { isolates: false, tag: None, version: Some("2026.12.07-084b6a61".into()) };
+            let stale = AgentScreensDesktop::Installed { isolates: false, tag: None, version: Some("2026.12.07-084b6a61".into()), repo: None };
             let stale_steps = plan_with(stale, HostPoolProbe::default(), mode, true, true, None, None, None);
             let step = stale_steps.iter().find(|s| s.id == "update-agent-screens").expect("stale isolation must plan Update Agent Screens");
             assert!(step.detail.contains("v2026.12.07") && !step.detail.contains("084b6a61"), "detail should show release name without hash: {}", step.detail);
@@ -6446,7 +6472,7 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
             assert!(!dev_cur.iter().any(|s| s.id == "update-agent-screens"), "dev build must not update isolating screens");
 
             // Host running newer helper, pool, and Agent Screens than this app: NEVER downgrade any of them.
-            let newer_screens = AgentScreensDesktop::Installed { isolates: true, tag: Some("v2026.12.11".into()), version: Some("2026.12.11".into()) };
+            let newer_screens = AgentScreensDesktop::Installed { isolates: true, tag: Some("v2026.12.11".into()), version: Some("2026.12.11".into()), repo: Some("benmyles/olo".into()) };
             let newer_pool = HostPoolProbe { installed: true, current: false, link: Some("olo-pool-host-other".into()), release: Some("v2026.12.11".into()) };
             let mut probe_newer = sample_probe(false);
             probe_newer.running_release = Some("v2026.12.11".into());

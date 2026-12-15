@@ -1784,7 +1784,10 @@ pub fn run(args: Vec<String>) -> ! {
             std::process::exit(0);
         }
         Some("--protocol") => {
-            let mut caps = vec!["control-ack", "warning-status", "history-frame-error", "history-snapshot-done", "export-part-ranges"];
+            // (`install-repo`: `install` takes `--repo`. A helper from before it ignores the
+            // flag and installs the official release of the tag, so Armada's daemon asks a
+            // fork's release only of a helper that says this.)
+            let mut caps = vec!["control-ack", "warning-status", "history-frame-error", "history-snapshot-done", "export-part-ranges", "install-repo"];
             let prog = prefix().join("bin/olo-screen");
             if prog.is_file() && host_cli_supports_export_part(&prog) {
                 caps.push("discontiguous_part");
@@ -4524,10 +4527,13 @@ fn install_olo(
     // it writes release.json. Let the next install finish the repair. The
     // same release from another repository is put again too, so that the
     // record names the repository later installs by tag alone ask (a record
-    // from before repositories were recorded names none).
+    // from before repositories were recorded names none). As on GitHub, a
+    // repository spelled in other case is the same one.
     let here = read_installed_version(prefix);
     if wanted.is_some_and(|r| {
-        here.as_ref() == Some(&r.version) && read_installed_tag(prefix).as_ref() == Some(&r.tag) && olo_release::installed_repo_in(prefix).as_deref() == Some(r.repo.as_str())
+        here.as_ref() == Some(&r.version)
+            && read_installed_tag(prefix).as_ref() == Some(&r.tag)
+            && olo_release::installed_repo_in(prefix).is_some_and(|have| have.eq_ignore_ascii_case(&r.repo))
     }) {
         return Ok(json!({ "installed": here, "changed": 0, "was": true }));
     }

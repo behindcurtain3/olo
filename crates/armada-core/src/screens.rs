@@ -59,15 +59,21 @@ fn inspect_program(program: &Path) -> ToolCaps {
 
 /// Installed `(tag, version)` metadata under `prefix/share/olo` (`release.json` + `version`).
 pub fn installed_tag_and_version(prefix: &Path) -> (Option<String>, Option<String>) {
+    let (tag, version, _) = installed_release(prefix);
+    (tag, version)
+}
+
+/// Installed `(tag, version, repo)` under `prefix/share/olo` (`release.json` + `version`):
+/// `repo` is the repository the record says published the release, None where it names none.
+fn installed_release(prefix: &Path) -> (Option<String>, Option<String>, Option<String>) {
     if !prefix.join("bin/olo-screen").is_file() {
-        return (None, None);
+        return (None, None, None);
     }
     let share = prefix.join("share/olo");
     let file_version = std::fs::read_to_string(share.join("version")).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let record: Option<serde_json::Value> = std::fs::read(share.join("release.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
-    let tag = record.as_ref().and_then(|v| v["tag"].as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-    let rec_version = record.as_ref().and_then(|v| v["version"].as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-    (tag, file_version.or(rec_version))
+    let field = |name: &str| record.as_ref().and_then(|v| v[name].as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    (field("tag"), file_version.or(field("version")), field("repo"))
 }
 
 /// Human-readable installed release name under `prefix` (`v2026.12.07`, never a raw commit hash).
@@ -285,9 +291,10 @@ impl ScreenManager {
         self.program().is_file()
     }
 
-    /// Installed `(tag, version)` metadata under [`Self::prefix`].
-    pub fn installed_meta(&self) -> (Option<String>, Option<String>) {
-        installed_tag_and_version(&self.prefix)
+    /// Installed `(tag, version, repo)` under [`Self::prefix`]: `repo` is the repository that
+    /// published it, as its record says (None for a record from before Olo recorded one).
+    pub fn installed_meta(&self) -> (Option<String>, Option<String>, Option<String>) {
+        installed_release(&self.prefix)
     }
 
     /// Drop cached listings and capability probes (for example after an Agent Screens update).

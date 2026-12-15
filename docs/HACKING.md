@@ -28508,12 +28508,29 @@ installed and ready to use").
   version from another repository is installed again, so that the
   prefix's record names the repository a later install by tag alone
   asks; a record from before repositories were recorded counts as
-  another. A `--repo` with nothing after it is refused. Every install
-  used to ask `benmyles/olo`, so Set Up Agent Screens on a fork's release
-  said "GitHub has no such release" (`olo_rex_link_installs_a_forks_release_by_its_tag`,
+  another. Repositories are compared as GitHub compares them, ignoring
+  case. A `--repo` with nothing after it is refused.
+  The checks that decide whether a host's Agent Screens are behind (the
+  daemon's, `host_sync.rs`; host setup's, `AgentScreensDesktop::needs_update`)
+  compare the repository too, where the target's build names one
+  (`olo_armada_proto::release::release_matches_from`): the official
+  release of the daemon's tag is behind a fork's daemon, and so is
+  another build of the tag (its version). A record that names no
+  repository counts as official in these checks, since Olo recorded none
+  before it installed from forks: an official host isn't downloaded
+  again for its record alone. Host setup's probe reads `repo` from the
+  prefix's `release.json` beside `tag`. A helper from before `--repo`
+  ignores it and installs the official release, so the daemon runs a
+  helper for a repository other than the official one only when its
+  `screen --protocol` lists `install-repo`; with none, it reports
+  `NeedsHelper`, and Armada's Set Up Again brings the helper. Every
+  install used to ask `benmyles/olo`, so Set Up Agent Screens on a fork's
+  release said "GitHub has no such release" (`olo_rex_link_installs_a_forks_release_by_its_tag`,
   `olo_rex_link_installs_again_from_another_repository_and_follows_it`,
-  Armada's `set_up_asks_for_the_daemons_release_from_the_daemons_repository`,
-  armadad's `release_daemon_syncs_skills_picks_helper_by_protocol_and_updates_screens_to_exact_tag`).
+  Armada's `set_up_asks_for_the_daemons_release_from_the_daemons_repository`
+  and host setup's `update_agent_screens_planned_only_when_installed_and_stale`,
+  armadad's `release_daemon_syncs_skills_picks_helper_by_protocol_and_updates_screens_to_exact_tag`
+  and `a_forks_daemon_replaces_the_official_screens_of_its_tag_using_a_helper_that_takes_repo`).
 - **Its data is found beside it**: `olo_xdg::data_dirs` looks in
   `PREFIX/share/olo` for a program run from `PREFIX/bin` (before, only
   the tree, `~/.local/share/olo` and `/usr/share/olo`: an Olo in any
