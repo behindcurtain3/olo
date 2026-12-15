@@ -32,6 +32,8 @@ pub(crate) struct TestBackend {
     pub(crate) woken: std::collections::HashSet<String>,
     /// Displays whose picture can't be cleared: switching them off fails.
     pub(crate) cant_switch_off: std::collections::HashSet<String>,
+    /// Report an outside connector connected without any output mapped.
+    pub(crate) extra_external_connector: bool,
     /// Report VRR support but refuse to enable it, as a driver can.
     pub(crate) refuses_vrr: bool,
     pub(crate) refused_refresh: Option<i32>,
@@ -47,6 +49,9 @@ impl Backend for TestBackend {
     }
     fn output_on(&self, output: &Output) -> bool {
         !self.off.contains(&output.name())
+    }
+    fn external_connector_connected(&self) -> bool {
+        self.extra_external_connector
     }
     fn seat_name(&self) -> String {
         "panels".into()

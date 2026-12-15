@@ -95,6 +95,12 @@ enum Job {
         on: bool,
         lid: bool,
     },
+    /// Hold or release logind's lid switch for a connected external display,
+    /// renewing it when logind has come back.
+    LidSwitch {
+        hold: bool,
+        renew: bool,
+    },
     Brightness(Arc<Backlight>, u32),
     Monitor(Arc<olo_system::hid_monitor::HidMonitor>, f32),
     KeyboardBacklight(u32),
@@ -115,6 +121,11 @@ struct DisplayLevel {
     output: String,
     level: f32,
     control: Control,
+}
+
+/// Whether a connector is an outside display rather than a built-in panel.
+pub(crate) fn is_outside_connector(connector: &str) -> bool {
+    !is_internal(connector)
 }
 
 /// Whether a connector is the built-in panel.
@@ -191,8 +202,13 @@ pub struct Power {
     /// The built-in display is switched off, its brightness at the
     /// bottom (`off_at`).
     panel_off: bool,
-    /// The laptop's lid is closed; logind still handles sleep.
+    /// The laptop's lid is closed; logind handles sleep when no outside
+    /// display holds the lid switch.
     lid_closed: bool,
+    /// Whether an external display was connected at the last lid-switch job.
+    lid_external: bool,
+    /// Whether the worker's last lid-switch job held logind's inhibitor.
+    lid_ok: Arc<std::sync::atomic::AtomicBool>,
     /// Sleep was asked for in this idle stretch (don't ask again).
     slept: bool,
     inhibitors: Vec<WlSurface>,
@@ -272,11 +288,13 @@ impl Power {
         } else {
             (None, Some(0.5), None)
         };
+        let lid_ok = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let (jobs, volume, volume_feedback, displays_found) = if is_session {
             let (tx, rx) = channel();
             let (feedback, feedback_rx) = calloop::channel::channel();
             let (found, found_rx) = calloop::channel::channel();
-            std::thread::Builder::new().name("power".into()).spawn(move || worker(rx, feedback, found)).expect("thread");
+            let lid_ok = lid_ok.clone();
+            std::thread::Builder::new().name("power".into()).spawn(move || worker(rx, feedback, found, LID_INHIBIT_RETRY, olo_system::power::LidSwitch::default(), lid_ok)).expect("thread");
             (Some(tx), None, Some(feedback_rx), Some(found_rx))
         } else {
             (None, Some((0.5, false)), None, None)
@@ -294,6 +312,8 @@ impl Power {
             display_asleep: false,
             panel_off: false,
             lid_closed: false,
+            lid_external: false,
+            lid_ok,
             looked_away_since: None,
             dimmed: false,
             slept: false,
@@ -406,16 +426,48 @@ impl Power {
     }
 }
 
+/// The lid-switch inhibitor the power worker drives: logind's on this
+/// host, a scripted one in tests.
+trait LidInhibitor {
+    fn held(&self) -> bool;
+    fn sync(&mut self, wanted: bool, renew: bool) -> Result<(), String>;
+}
+
+impl LidInhibitor for olo_system::power::LidSwitch {
+    fn held(&self) -> bool {
+        olo_system::power::LidSwitch::held(self)
+    }
+
+    fn sync(&mut self, wanted: bool, renew: bool) -> Result<(), String> {
+        olo_system::power::LidSwitch::sync(self, wanted, renew).map_err(|e| e.to_string())
+    }
+}
+
 /// What the worker keeps between jobs.
-struct Worker {
+struct Worker<L> {
     inhibitor: Option<olo_system::power::Inhibitor>,
+    lid_switch: L,
+    /// Whether logind's lid switch is to be held for an external display.
+    lid_wanted: bool,
+    /// Whether a held lid switch still needs to be replaced after logind returned.
+    lid_renew: bool,
+    /// How many retries of the lid switch have been scheduled.
+    lid_retries: u8,
+    lid_ok: Arc<std::sync::atomic::AtomicBool>,
     feedback: calloop::channel::Sender<crate::osd::Indicator>,
     found: calloop::channel::Sender<Displays>,
     /// Displays we could not read (said once).
     warned: std::collections::HashSet<std::path::PathBuf>,
 }
 
-fn worker(rx: Receiver<Job>, feedback: calloop::channel::Sender<crate::osd::Indicator>, found: calloop::channel::Sender<Displays>) {
+fn worker<L: LidInhibitor>(
+    rx: Receiver<Job>,
+    feedback: calloop::channel::Sender<crate::osd::Indicator>,
+    found: calloop::channel::Sender<Displays>,
+    retry_delay: Duration,
+    lid_switch: L,
+    lid_ok: Arc<std::sync::atomic::AtomicBool>,
+) {
     // The sleep key is Olo's (power.rs `keys::SLEEP`): the Do Not Disturb
     // key of Apple's row (a Magic Keyboard's, a MacBook's own) sends it,
     // and logind would suspend on it. Held for the session (let go if
@@ -427,28 +479,63 @@ fn worker(rx: Receiver<Job>, feedback: calloop::channel::Sender<crate::osd::Indi
     // Preferences ▸ Keyboard says (power_button.rs). Held for the session.
     let _power_key =
         olo_system::power::inhibit("handle-power-key", "Olo", "Olo handles the power button (Preferences ▸ Keyboard)", true).map_err(|e| warn!("can't take the power button from logind: {e}")).ok();
-    let mut w = Worker { inhibitor: None, feedback, found, warned: Default::default() };
-    while let Ok(mut job) = rx.recv() {
-        // Only the newest brightness matters (a held key repeats).
-        loop {
-            let same = |a: &Job, b: &Job| match (a, b) {
-                (Job::Brightness(x, _), Job::Brightness(y, _)) => x == y,
-                (Job::Monitor(x, _), Job::Monitor(y, _)) => x == y,
-                _ => false,
-            };
-            if !matches!(job, Job::Brightness(..) | Job::Monitor(..)) {
-                break;
-            }
-            match rx.try_recv() {
-                Ok(next) if same(&job, &next) => job = next,
-                Ok(next) => {
-                    run(job, &mut w);
-                    job = next;
+    let mut w = Worker { inhibitor: None, lid_switch, lid_wanted: false, lid_renew: false, lid_retries: 0, lid_ok, feedback, found, warned: Default::default() };
+    let mut retry: Option<Instant> = None;
+    loop {
+        let job = match retry {
+            Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(job) => Some(job),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    retry = None;
+                    None
                 }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(job) => Some(job),
                 Err(_) => break,
+            },
+        };
+        if let Some(mut job) = job {
+            // Only the newest brightness matters (a held key repeats).
+            loop {
+                let same = |a: &Job, b: &Job| match (a, b) {
+                    (Job::Brightness(x, _), Job::Brightness(y, _)) => x == y,
+                    (Job::Monitor(x, _), Job::Monitor(y, _)) => x == y,
+                    _ => false,
+                };
+                if !matches!(job, Job::Brightness(..) | Job::Monitor(..)) {
+                    break;
+                }
+                match rx.try_recv() {
+                    Ok(next) if same(&job, &next) => job = next,
+                    Ok(next) => {
+                        run(job, &mut w);
+                        job = next;
+                    }
+                    Err(_) => break,
+                }
+            }
+            run(job, &mut w);
+        } else {
+            let result = w.lid_switch.sync(w.lid_wanted, w.lid_renew);
+            w.lid_ok.store(result.is_ok(), std::sync::atomic::Ordering::Relaxed);
+            if let Err(e) = result {
+                warn!("power: {e}");
+            } else {
+                w.lid_renew = false;
+                w.lid_retries = 0;
             }
         }
-        run(job, &mut w);
+        if w.lid_wanted && (!w.lid_switch.held() || w.lid_renew) && w.lid_retries < LID_INHIBIT_RETRIES {
+            if retry.is_none() {
+                let wait = retry_delay.saturating_mul(1u32 << w.lid_retries.min(4)).min(LID_INHIBIT_MAX_WAIT);
+                retry = Some(Instant::now() + wait);
+                w.lid_retries += 1;
+            }
+        } else {
+            retry = None;
+        }
     }
 }
 
@@ -522,9 +609,17 @@ impl Displays {
     }
 }
 
-fn run(job: Job, w: &mut Worker) {
+/// How long the worker waits before taking logind's lid switch again
+/// after logind refused it (a service restarting, a bus not up yet).
+const LID_INHIBIT_RETRY: Duration = Duration::from_secs(5);
+/// How many retries the worker makes before waiting for the next display
+/// or wake report.
+const LID_INHIBIT_RETRIES: u8 = 5;
+const LID_INHIBIT_MAX_WAIT: Duration = Duration::from_secs(60);
+
+fn run<L: LidInhibitor>(job: Job, w: &mut Worker<L>) {
     use olo_system::{audio, backlight, power};
-    let Worker { inhibitor, feedback, found, warned } = w;
+    let Worker { inhibitor, lid_switch, lid_wanted, lid_renew, lid_retries, lid_ok, feedback, found, warned } = w;
     let volume_key = matches!(job, Job::Volume(_) | Job::ToggleMute);
     let r: Result<(), String> = match job {
         Job::Caffeinate { on: true, lid } => {
@@ -535,6 +630,21 @@ fn run(job: Job, w: &mut Worker) {
         Job::Caffeinate { on: false, .. } => {
             *inhibitor = None;
             Ok(())
+        }
+        Job::LidSwitch { hold, renew } => {
+            *lid_wanted = hold;
+            *lid_retries = 0;
+            if !hold {
+                *lid_renew = false;
+            } else if renew {
+                *lid_renew = true;
+            }
+            let result = lid_switch.sync(*lid_wanted, *lid_renew);
+            lid_ok.store(result.is_ok(), std::sync::atomic::Ordering::Relaxed);
+            if result.is_ok() {
+                *lid_renew = false;
+            }
+            result
         }
         Job::Brightness(b, raw) => b.set_raw(raw).map_err(|e| e.to_string()),
         Job::Monitor(m, level) => m.set_level(level).map_err(|e| e.to_string()),
@@ -1144,6 +1254,48 @@ impl<B: Backend> AnvilState<B> {
         self.space.outputs().chain(self.mirrors.iter()).chain(self.lid_hidden.iter())
     }
 
+    /// Hold logind's lid switch while an external display is connected:
+    /// logind counts connected connectors for its docked check, and with
+    /// the displays turned off for idleness or switched off it could no
+    /// longer see them, suspending on a lid that is already shut.
+    pub(crate) fn sync_lid_inhibit(&mut self) {
+        self.set_lid_inhibit(false);
+    }
+
+    /// Take logind's lid switch again: logind dropped the old lock when
+    /// it restarted, and the switch has to be held before the next lid press.
+    pub(crate) fn reassert_lid_inhibit(&mut self) {
+        self.set_lid_inhibit(true);
+    }
+
+    /// Feed logind's lid reports and wake/return refreshes into the
+    /// compositor's event loop.
+    pub(crate) fn watch_lid_events(&mut self, lid_rx: smithay::reexports::calloop::channel::Channel<bool>, again_rx: smithay::reexports::calloop::channel::Channel<()>) {
+        if let Err(e) = self.handle.insert_source(lid_rx, |event, _, state| {
+            if let smithay::reexports::calloop::channel::Event::Msg(closed) = event {
+                state.lid_changed(closed);
+            }
+        }) {
+            warn!("can't receive lid changes: {e}");
+        }
+        if let Err(e) = self.handle.insert_source(again_rx, |event, _, state| {
+            if let smithay::reexports::calloop::channel::Event::Msg(()) = event {
+                state.reassert_lid_inhibit();
+            }
+        }) {
+            warn!("can't receive logind returns: {e}");
+        }
+    }
+
+    fn set_lid_inhibit(&mut self, renew: bool) {
+        let external = self.backend_data.external_connector_connected() || self.connected_outputs().any(|o| is_outside_connector(&o.name()));
+        let confirmed = self.power.lid_ok.load(std::sync::atomic::Ordering::Relaxed);
+        if renew || self.power.lid_external != external || !confirmed {
+            self.power.lid_external = external;
+            self.power.send(Job::LidSwitch { hold: external, renew });
+        }
+    }
+
     pub fn lid_changed(&mut self, closed: bool) {
         if self.power.lid_closed != closed {
             self.power.lid_closed = closed;
@@ -1610,6 +1762,173 @@ impl<B: Backend> AnvilState<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A closed lid stays ignored by logind while an external display is
+    /// connected, including after the displays sleep for idleness or one
+    /// is switched off in Preferences; only the last external display
+    /// unplugged releases it.
+    #[cfg(feature = "udev")]
+    #[test]
+    fn an_external_display_holds_the_lid_switch_through_display_sleep_and_unplug() {
+        use crate::test_panels::{Rig, isolated};
+        isolated("power::tests::an_external_display_holds_the_lid_switch_through_display_sleep_and_unplug", || {
+            let mut rig = Rig::start();
+            let (tx, rx) = channel();
+            rig.state.power.jobs = Some(tx);
+            rig.state.displays_changed();
+            let holds = |rx: &Receiver<Job>| {
+                rx.try_iter()
+                    .filter_map(|job| match job {
+                        Job::LidSwitch { hold, renew } => Some((hold, renew)),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert!(holds(&rx).is_empty(), "no external display at first");
+            rig.state.backend_data.extra_external_connector = true;
+            rig.state.displays_changed();
+            assert_eq!(holds(&rx), [(true, false)], "a connectionless outside connector holds the lid switch");
+            rig.state.backend_data.extra_external_connector = false;
+            rig.state.displays_changed();
+            assert_eq!(holds(&rx), [(false, false)], "the connectionless connector gone releases it");
+            rig.attach("DP-1");
+            rig.attach("DP-2");
+            assert_eq!(holds(&rx), [(true, false)], "external displays hold the lid switch");
+            rig.state.power.lid_ok.store(false, std::sync::atomic::Ordering::Relaxed);
+            rig.state.displays_changed();
+            assert_eq!(holds(&rx), [(true, false)], "a failed inhibitor is retried on the next display report");
+            rig.state.power.lid_ok.store(true, std::sync::atomic::Ordering::Relaxed);
+            for name in ["DP-1", "DP-2"] {
+                rig.state.configure_output(name, olo_protocol::OutputConfig { enabled: Some(false), mirror: Some(String::new()), ..Default::default() }).unwrap();
+                assert!(holds(&rx).is_empty(), "switching {name} off sends no release");
+            }
+            rig.state.displays_changed();
+            assert!(holds(&rx).is_empty(), "external displays switched off still hold it");
+            rig.state.reassert_lid_inhibit();
+            assert_eq!(holds(&rx), [(true, true)], "logind returning renews the held switch");
+            rig.state.lid_changed(true);
+            assert!(holds(&rx).is_empty(), "an ordinary lid change does not renew it");
+            rig.state.settings.power.display_off_minutes = 1;
+            rig.state.settings.power.battery_display_off_minutes = None;
+            rig.state.settings.power.lock_on_display_off = false;
+            rig.state.power.last_activity = Instant::now() - Duration::from_secs(120);
+            rig.state.power_tick();
+            assert!(rig.state.power.display_asleep);
+            assert!(holds(&rx).is_empty(), "turning the displays off sends no release");
+            rig.state.plug_display("DP-2", false).unwrap();
+            assert!(holds(&rx).is_empty(), "the other external display still holds it");
+            rig.state.plug_display("DP-1", false).unwrap();
+            assert_eq!(holds(&rx), [(false, false)]);
+        });
+    }
+
+    struct ScriptedLidSwitch {
+        held: bool,
+        outcomes: std::collections::VecDeque<bool>,
+        events: std::sync::mpsc::Sender<(bool, bool, bool)>,
+    }
+
+    impl LidInhibitor for ScriptedLidSwitch {
+        fn held(&self) -> bool {
+            self.held
+        }
+
+        fn sync(&mut self, wanted: bool, renew: bool) -> Result<(), String> {
+            if !wanted {
+                if self.held {
+                    self.held = false;
+                    self.events.send((false, false, false)).unwrap();
+                }
+                return Ok(());
+            }
+            if self.held && !renew {
+                return Ok(());
+            }
+            let fail = self.outcomes.pop_front().unwrap_or(false);
+            self.events.send((true, renew, fail)).unwrap();
+            if fail {
+                return Err("logind is busy".into());
+            }
+            self.held = true;
+            Ok(())
+        }
+    }
+
+    /// Lid reports and logind-return refreshes reach the compositor's
+    /// handlers through the channels state registers.
+    #[cfg(feature = "udev")]
+    #[test]
+    fn lid_channel_events_reach_the_power_jobs() {
+        use crate::test_panels::{HANG_GUARD, Rig, isolated};
+        isolated("power::tests::lid_channel_events_reach_the_power_jobs", || {
+            let mut rig = Rig::start();
+            let (tx, rx) = channel();
+            rig.state.power.jobs = Some(tx);
+            rig.attach("DP-1");
+            let holds = |rx: &Receiver<Job>| {
+                rx.try_iter()
+                    .filter_map(|job| match job {
+                        Job::LidSwitch { hold, renew } => Some((hold, renew)),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(holds(&rx), [(true, false)]);
+            let (lid_tx, lid_rx) = calloop::channel::channel();
+            let (again_tx, again_rx) = calloop::channel::channel();
+            rig.state.watch_lid_events(lid_rx, again_rx);
+            let deadline = Instant::now() + HANG_GUARD;
+            lid_tx.send(true).unwrap();
+            while !rig.state.lid_closed() {
+                assert!(Instant::now() < deadline, "the lid report did not reach the compositor");
+                rig.step();
+            }
+            assert!(holds(&rx).is_empty(), "an ordinary lid change does not renew the inhibitor");
+            again_tx.send(()).unwrap();
+            let mut got = Vec::new();
+            while got.is_empty() {
+                assert!(Instant::now() < deadline, "the logind return did not reach the compositor");
+                rig.step();
+                got.extend(holds(&rx));
+            }
+            assert_eq!(got, [(true, true)], "the logind return renews the inhibitor");
+        });
+    }
+
+    /// The power worker retries a failed lid-switch inhibitor, renews it
+    /// after logind returns, clears the renewal flag, and drops the lock
+    /// when the last external display leaves.
+    #[cfg(feature = "udev")]
+    #[test]
+    fn the_worker_retries_and_releases_the_lid_switch_inhibitor() {
+        use crate::test_panels::{HANG_GUARD, isolated};
+        isolated("power::tests::the_worker_retries_and_releases_the_lid_switch_inhibitor", || {
+            let (tx, rx) = channel();
+            let (events_tx, events_rx) = std::sync::mpsc::channel();
+            let (feedback, _feedback_rx) = calloop::channel::channel();
+            let (found, _found_rx) = calloop::channel::channel();
+            let lid = ScriptedLidSwitch { held: false, outcomes: [true, false, true, false].into(), events: events_tx };
+            let worker_thread = std::thread::spawn(move || worker(rx, feedback, found, Duration::from_millis(5), lid, Arc::new(std::sync::atomic::AtomicBool::new(true))));
+            let next = |what: &str| events_rx.recv_timeout(HANG_GUARD).unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+
+            tx.send(Job::LidSwitch { hold: true, renew: false }).unwrap();
+            assert_eq!(next("the failed first take"), (true, false, true));
+            assert_eq!(next("the retried first take"), (true, false, false));
+
+            tx.send(Job::LidSwitch { hold: true, renew: true }).unwrap();
+            assert_eq!(next("the failed renewal"), (true, true, true));
+            assert_eq!(next("the retried renewal"), (true, true, false));
+
+            // Holding without renewing after a successful renewal must not ask
+            // logind again: it proves the renewal flag was cleared.
+            tx.send(Job::LidSwitch { hold: true, renew: false }).unwrap();
+            tx.send(Job::LidSwitch { hold: false, renew: false }).unwrap();
+            assert_eq!(next("the release"), (false, false, false), "no extra logind call came after renewal");
+
+            drop(tx);
+            worker_thread.join().unwrap();
+        });
+    }
 
     #[cfg(feature = "udev")]
     #[test]

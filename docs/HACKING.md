@@ -13802,9 +13802,17 @@ response. `OLO_AI_BASE_URL` sends every call to a fake server instead:
 
 Logind decides whether to sleep. Olo watches its `LidClosed` property
 without polling and reads the switch again on wake or when logind returns.
-With Stay Awake set to keep running with the lid shut, the computer stays
-awake and the built-in panels stay dark. One switch covers every built-in
-panel because Olo cannot tell which panel is under the lid.
+While an outside display is connected, Olo holds logind's
+`handle-lid-switch` block inhibitor. The inhibitor stays held when Olo
+turns the displays off for idleness or when one is switched off in
+Preferences. logind's docked check counts connected connectors, so a
+docked laptop must not sleep on a lid that is already shut. When the last
+outside display is unplugged, Olo releases the inhibitor, and logind
+handles the lid again. When logind returns or the computer wakes while an
+outside display is connected, Olo takes the inhibitor again. With Stay
+Awake set to keep running with the lid shut, the computer stays awake and
+the built-in panels stay dark. One switch covers every built-in panel
+because Olo cannot tell which panel is under the lid.
 
 With an outside display connected, closing the lid moves the windows from
 all built-in panels to the main outside display, or the first available

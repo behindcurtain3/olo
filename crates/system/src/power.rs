@@ -60,13 +60,47 @@ pub fn suspend() -> Result<()> {
 #[derive(Debug)]
 pub struct Inhibitor(#[allow(dead_code)] OwnedFd);
 
+fn inhibit_on(conn: &zbus::blocking::Connection, what: &str, who: &str, why: &str, block: bool) -> Result<Inhibitor> {
+    let mode = if block { "block" } else { "delay" };
+    let fd: zvariant::OwnedFd = bus::call(conn, DEST, PATH, MANAGER, "Inhibit", &(what, who, why, mode))?;
+    Ok(Inhibitor(fd.into()))
+}
+
 /// Take an inhibitor lock. `what` is a colon-separated list from
 /// "shutdown", "sleep", "idle", "handle-lid-switch", …; `block` stops the
 /// action outright, otherwise it is only delayed.
 pub fn inhibit(what: &str, who: &str, why: &str, block: bool) -> Result<Inhibitor> {
-    let mode = if block { "block" } else { "delay" };
-    let fd: zvariant::OwnedFd = bus::call(bus::system()?, DEST, PATH, MANAGER, "Inhibit", &(what, who, why, mode))?;
-    Ok(Inhibitor(fd.into()))
+    inhibit_on(bus::system()?, what, who, why, block)
+}
+
+/// Holds logind's `handle-lid-switch` inhibitor while an external display
+/// is connected.
+#[derive(Debug, Default)]
+pub struct LidSwitch {
+    held: Option<Inhibitor>,
+}
+
+impl LidSwitch {
+    pub fn held(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// Hold or release the inhibitor. `renew` replaces a lock logind may
+    /// have dropped; a failed renewal keeps the old lock.
+    pub fn sync(&mut self, wanted: bool, renew: bool) -> Result<()> {
+        if !wanted {
+            self.held = None;
+            return Ok(());
+        }
+        self.sync_on(bus::system()?, renew)
+    }
+
+    fn sync_on(&mut self, conn: &zbus::blocking::Connection, renew: bool) -> Result<()> {
+        if self.held.is_none() || renew {
+            self.held = Some(inhibit_on(conn, "handle-lid-switch", "Olo", "An external display is connected", true)?);
+        }
+        Ok(())
+    }
 }
 
 /// What logind tells the session.
@@ -141,19 +175,37 @@ pub fn watch_wake(woke: impl Fn() + Send + 'static) -> Result<()> {
 }
 
 /// Follow logind's lid switch without taking over its sleep policy.
-pub fn watch_lid(changed: impl Fn(bool) + Send + 'static) -> Result<()> {
-    std::thread::Builder::new().name("logind-lid".into()).spawn(move || {
-        if let Err(e) = zbus::blocking::Connection::system().and_then(|conn| follow_lid(&conn, changed)) {
-            tracing::warn!("not watching the lid: {e}");
+/// `refreshed` is called when logind returns or the computer wakes, so the
+/// caller can take back locks logind dropped.
+pub fn watch_lid(changed: impl Fn(bool) + Send + 'static, refreshed: impl Fn() + Send + 'static) -> Result<()> {
+    watch_lid_thread(zbus::blocking::Connection::system, changed, refreshed).map(|_| ())
+}
+
+#[cfg(test)]
+fn watch_lid_on(conn: zbus::blocking::Connection, changed: impl Fn(bool) + Send + 'static, refreshed: impl Fn() + Send + 'static) -> Result<std::thread::JoinHandle<()>> {
+    watch_lid_thread(move || Ok(conn), changed, refreshed)
+}
+
+fn watch_lid_thread(
+    connect: impl FnOnce() -> zbus::Result<zbus::blocking::Connection> + Send + 'static,
+    changed: impl Fn(bool) + Send + 'static,
+    refreshed: impl Fn() + Send + 'static,
+) -> Result<std::thread::JoinHandle<()>> {
+    let handle = std::thread::Builder::new().name("logind-lid".into()).spawn(move || match connect() {
+        Ok(conn) => {
+            if let Err(e) = follow_lid(&conn, changed, refreshed) {
+                tracing::warn!("not watching the lid: {e}");
+            }
         }
+        Err(e) => tracing::warn!("not watching the lid: {e}"),
     })?;
-    Ok(())
+    Ok(handle)
 }
 
 #[cfg(test)]
 mod lid_watch;
 
-fn follow_lid(conn: &zbus::blocking::Connection, changed: impl Fn(bool)) -> Result<()> {
+fn follow_lid(conn: &zbus::blocking::Connection, changed: impl Fn(bool), refreshed: impl Fn()) -> Result<()> {
     // Subscribe on the watcher's own connection before reading the switch.
     // A new owner of the name or a wake can recover a missed lid change.
     let messages = zbus::blocking::MessageIterator::from(conn);
@@ -165,32 +217,41 @@ fn follow_lid(conn: &zbus::blocking::Connection, changed: impl Fn(bool)) -> Resu
         bus::call::<_, ()>(conn, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", &(rule,))?;
     }
     let mut last = None;
-    let mut report = || {
+    let mut report = |force: bool| {
         // Retry a transient failure once. After that only another signal
         // starts a read, even if the service stays unavailable.
         let read = || bus::property::<bool>(conn, DEST, PATH, MANAGER, "LidClosed");
         match read().or_else(|_| read()) {
-            Ok(closed) if last.replace(closed) != Some(closed) => changed(closed),
-            Ok(_) => {}
+            Ok(closed) => {
+                if last.replace(closed) != Some(closed) {
+                    changed(closed);
+                }
+            }
             Err(e) => tracing::warn!("couldn't read the lid switch: {e}"),
         }
+        if force {
+            refreshed();
+        }
     };
-    report();
+    report(false);
     for message in messages {
         let msg = message?;
         if msg.message_type() != zbus::message::Type::Signal {
             continue;
         }
-        let read = match msg.header().member().map(|m| m.as_str()) {
-            Some("PropertiesChanged") => msg.body().deserialize::<(String, std::collections::HashMap<String, zvariant::OwnedValue>, Vec<String>)>().is_ok_and(|(interface, values, invalidated)| {
-                interface == MANAGER && (values.contains_key("LidClosed") || invalidated.iter().any(|name| name == "LidClosed"))
-            }),
-            Some("PrepareForSleep") => msg.body().deserialize::<bool>().is_ok_and(|start| !start),
-            Some("NameOwnerChanged") => msg.body().deserialize::<(String, String, String)>().is_ok_and(|(name, _, owner)| name == DEST && !owner.is_empty()),
-            _ => false,
+        let (read, force) = match msg.header().member().map(|m| m.as_str()) {
+            Some("PropertiesChanged") => (
+                msg.body()
+                    .deserialize::<(String, std::collections::HashMap<String, zvariant::OwnedValue>, Vec<String>)>()
+                    .is_ok_and(|(interface, values, invalidated)| interface == MANAGER && (values.contains_key("LidClosed") || invalidated.iter().any(|name| name == "LidClosed"))),
+                false,
+            ),
+            Some("PrepareForSleep") => (msg.body().deserialize::<bool>().is_ok_and(|start| !start), true),
+            Some("NameOwnerChanged") => (msg.body().deserialize::<(String, String, String)>().is_ok_and(|(name, _, owner)| name == DEST && !owner.is_empty()), true),
+            _ => (false, false),
         };
         if read {
-            report();
+            report(force);
         }
     }
     Ok(())

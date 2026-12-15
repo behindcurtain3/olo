@@ -615,6 +615,16 @@ fn abs_capable(sysname: &str, code: u32) -> bool {
 }
 
 impl Backend for UdevData {
+    fn external_connector_connected(&self) -> bool {
+        self.backends.values().any(|backend| {
+            backend
+                .drm_scanner
+                .connectors()
+                .values()
+                .any(|info| info.state() == connector::State::Connected && crate::power::is_outside_connector(&format!("{}-{}", info.interface().as_str(), info.interface_id())))
+        })
+    }
+
     fn dmabuf_gate(&self, dmabuf: &Dmabuf) -> Option<crate::dmabuf_check::Gate> {
         self.dmabuf_checks.as_ref()?.gate(dmabuf)
     }
