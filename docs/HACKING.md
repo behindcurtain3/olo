@@ -1614,7 +1614,10 @@ the Book: a worker with progress, a child view, a drawing, a menu.)
   is in (an alert, a panel, a window that belongs to another);
   `proxy()` gives a thread a `Proxy` whose messages
   `message_handler(app, f)` takes on the app's looper;
-  `stay_resident()` keeps it running with no windows;
+  `stay_resident()` keeps it running with no windows, listed in
+  Deskbar while it has none, and `background_app()` keeps a service
+  running off that list; `on_quit_requested(app, f)` is what Deskbar's
+  Quit runs (Deskbar, "Applications with no windows");
   `on_upgrade(f)` and each window's `View::save_state` keep its state
   across an in-place upgrade
   (`restored_state` gives it back; see "In-place reload"), which is also
@@ -4933,7 +4936,11 @@ it.
 - Tips are `olo_kit::tip` (the palette's tooltip colours, BeOS's pale
   yellow in light mode): see "Tips" above.
 - `olo_kit::stay_resident()`: the app keeps running with no windows
-  (an agent); otherwise it quits when its last window closes.
+  and keeps its row in Deskbar (Tracker, Mail); otherwise it quits when
+  its last window closes. `olo_kit::background_app()`: the same, off
+  Deskbar's list (a service that opens windows when asked: an agent,
+  Notifications). `olo_kit::on_quit_requested(app, f)`: what the app
+  does when Deskbar's Quit reaches it with no window open.
 - `icons::paint(g, bounds, name)`: Olo's icon set (or a theme's,
   or a file's), from the bitmap made for the device size it's shown at,
   a texture pixel to a device pixel; decoded once, on a worker, the
@@ -30001,6 +30008,91 @@ looked at: Tracker showed each with its icon, and run from any of them
 Deskbar listed it as DBDelve with its icon and the window menu said
 "Quit DBDelve", at 1×, 1.25×, 1.5×, 1.75× and 2×, light and dark.
 
+### Applications with no windows (`roster`; Preferences ▸ Deskbar)
+
+Issue #89; Ben, 2026-12-14: "Make BeOS style the default … and also
+offer the separate "Running" group as an option in Preferences ▸
+Deskbar", and "Keep Tracker always listed in Deskbar". BeOS's Deskbar
+listed running applications, not windows: an application with no
+windows kept its row, and its menu had Quit Application. Olo's does
+the same.
+
+- **The roster.** A kit app that calls `olo_kit::stay_resident()`
+  announces itself to app_server (`Request::Announce { app_id }`) on a
+  connection the kit's `roster` thread keeps open, asleep in a read.
+  app_server keeps the roster by connection (crates/app_server
+  `roster.rs`, as `grabs.rs` keeps keys), so an app leaves it when its
+  connection closes, however the app ended. Only a change sends
+  `Event::AppsChanged`, and only to those who ask for it by name
+  (`EventKind::Apps`); agents ask with `Request::ListApps`. When
+  app_server restarts in place, the thread announces the app to the new
+  one. An app_server from before the roster refuses the announcement,
+  and the thread ends.
+- **Off the list.** A service that opens windows only when asked calls
+  `olo_kit::background_app()`, as `B_BACKGROUND_APP` kept an
+  application off BeOS's list: Deskbar itself, Notifications, the
+  polkit agent, Passwords, Token Pool, the portal, the palette, the
+  emoji picker, Screenshot, the supervisor and Rescue. Their windows
+  still show while they are open. Tracker is listed, as it always was
+  in BeOS.
+- **Where the rows go.** Deskbar merges the roster with the windows
+  (`windowless_teams`): an announced app with no window anywhere gets a
+  row in the panel's ink, in the place it first had in the list
+  (`order`, `place`), so closing Mail's window leaves its row where it
+  was. By default each display's Deskbar lists it with the workspace
+  that display shows. With Preferences ▸ Deskbar ▸ Applications ▸
+  "Applications with no windows under “Running”"
+  (`DeskbarSettings::running_group`), they go under a Running heading
+  after the workspaces (`running_heading`), in the ink of a workspace
+  heading that isn't showing. That option has no note: with one, the
+  panel's left column ran past the smallest screen, and the right one
+  does too when a widget is chosen. A row along the top or the bottom
+  has no room for headings and puts them among the workspace's
+  applications by their place in the list, whatever the setting.
+- **The menu.** A row with no windows has New Window (where the app
+  opens more than one) and Quit: no New Instance, as such an app (Mail,
+  Tracker) runs once, and no Show, Hide, Move or Close, with nothing to
+  show or move. Tracker's row has no Quit (`desktop_shell`): Tracker
+  draws the desktop and belongs to the shell, as Deskbar does, and the
+  session would only start it again. The desktop's Tracker refuses an
+  agent's `QuitApp` too, and logs it; its folder windows close with
+  Close All.
+- **What a click does.** The row hands the app an empty launch
+  (`instance::forward`), as starting it again would, and the app opens
+  a window. Every row's menu ends with Quit, after Close or Close All
+  (`quit_app`). One of Olo's apps with a window runs its own Quit
+  there, as the window menu's Quit does (`commands::invoke_in`), so
+  Mail still asks about a message being written. An app with no window
+  is asked through app_server (`Request::QuitApp`, passed on as
+  `Event::QuitRequested` to the connection it announced on), and the
+  kit runs `olo_kit::on_quit_requested`'s handler on the app's looper.
+  Without one, each window is asked to close as its close box would,
+  and the app quits once none is left
+  (`olo_interface::close_all_and_quit`). A window that says no (the
+  person kept unsaved work) keeps the app running, resident again if it
+  was, so closing that window later leaves the app running. Another
+  program has each of its windows closed. Agents read the row's value
+  "no windows open".
+- **The rule for a listed app.** The default is only for an app whose
+  windows answer at once. A window that asks first ("save changes?",
+  `close_requested` false, then closing itself) counts as a no, so the
+  app would run on with no windows after Deskbar's Quit. A listed app
+  whose windows can ask before closing therefore registers
+  `olo_kit::on_quit_requested` and runs its own Quit, as Mail does. A
+  debug build logs a warning when a window refuses that default.
+- **The desktop's Tracker** decides when asked: while it shows the
+  desktop (`SHOWS_DESKTOP`, set by `open_desktop`, also when D-Bus's
+  file manager is given the desktop later) it logs the request and runs
+  on; with no desktop its folder windows close and it quits.
+- **Moving to another display.** A listed app that moves a window by a
+  copy of itself (`olo_kit::on_move_window`: Tracker) keeps doing so
+  and stays whole, as before. A listed app with no such copy (Mail)
+  moves whole, re-executed there, as any other app.
+- **Close is not Quit.** Mail's Close (⌘W, the close box) closes the
+  window, and Mail runs on in Deskbar with its service; only Quit (⌘Q,
+  the row's Quit) ends it. Closing the main window closes its composers
+  too, as each reports to it.
+
 ### Folded away (the button at its top right)
 
 Ben, 2026-11-18: "add a little icon button to the top right of the
@@ -32614,6 +32706,28 @@ every layout, light and dark.
   Stop or Escape lets go of an answer; the conversation's words are
   kept across an upgrade in place. A conversation at its end stays
   there as its words wrap again when its scroll bar comes (`chat_bar`).
+- **Closing and quitting** (issue #89, `resident.rs`). Closing the
+  main window closes only the window. Mail runs on with none
+  (`stay_resident`), listed in Deskbar, while the service keeps the
+  mail in step. The composers report to the main window, so before it
+  closes each is closed (asked to save its changes) and a reply being
+  sent or a save is waited for, as Quit waits. A launch with no window
+  open (Deskbar's row, Mail chosen again) opens one with the last
+  window's place and selection (`resident::keep`). An upgrade with no
+  window open opens none (`Carried::windowless`). Quit (Mail ▸ Quit, or
+  Deskbar's Quit) writes `quit` in the store's folder. The service
+  watches that folder, sees the file and ends with `SERVICE_NOT_WANTED`,
+  so the session doesn't start it again, at this login or the next.
+  Opening Mail removes the file and asks the session to restart the
+  service (`resident::mail_on`), even one the person stopped in
+  Preferences ▸ Services before quitting, as the Quit is the later
+  choice. Without a Quit, a service stopped there stays stopped until
+  the person starts it there or logs in again. After logging out and
+  in, Mail isn't running and its service is, unless Mail was quit. A
+  launch while the window waits for a send to close keeps it open. An
+  upgrade counts the windows open
+  (`olo_kit::window_count`) to tell whether none was, as a busy window
+  may not answer the upgrade's question in time.
 - **New mail** notifications show the sender, subject and first words.
   The session service (`olo-mail --service`) holds `service.lock`, keeps
   accounts in sync and wakes snoozed conversations. When the service

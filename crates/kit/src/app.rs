@@ -1120,10 +1120,28 @@ pub fn message_handler(app: &mut AppCx, handler: impl FnMut(Box<dyn Any + Send>,
     }
 }
 
-/// Keeps the app running with no windows open (an agent that opens them
-/// when asked: the polkit agent, Notifications).
+/// Keeps the app running with no windows open, and listed in Deskbar
+/// while it has none, as BeOS's Deskbar listed every running application
+/// (Tracker, Mail): a click on its row opens a window, and its Quit asks
+/// the app to quit ([`on_quit_requested`](crate::roster::on_quit_requested)).
+/// An app whose windows can ask before they close (a "save changes?"
+/// first) registers that handler and runs its own Quit: without one, a
+/// window that asks counts as one that said no, and the app runs on once
+/// it closes. A service that opens windows only when asked calls
+/// [`background_app`] instead.
 pub fn stay_resident() {
-    olo_interface::stay_resident()
+    olo_interface::stay_resident();
+    crate::roster::listed();
+}
+
+/// Keeps the app running with no windows open, and off Deskbar's list
+/// of applications, as BeOS's `B_BACKGROUND_APP` kept one off it: a
+/// service that opens windows only when asked (Notifications, the polkit
+/// agent, Passwords, Deskbar itself). Its windows still show in Deskbar
+/// while they are open.
+pub fn background_app() {
+    crate::roster::set_background();
+    olo_interface::stay_resident();
 }
 
 /// Called (on the app's looper) when a display came or went, as the
@@ -1220,6 +1238,11 @@ pub fn run(app_id: &str, build: impl FnOnce(&mut AppCx)) {
         crate::upgrade::init();
         // What other threads send the app, taken on its looper.
         let messenger = olo_interface::app_kit::Messenger::new(app.looper().handle(), |looper, message: Box<dyn Any + Send>| {
+            // Deskbar's Quit, for the app's own quit path.
+            if message.is::<crate::roster::QuitAsked>() {
+                crate::roster::quit_asked(&mut AppCx::on(looper));
+                return;
+            }
             // A launch forwarded from another process is told the app
             // took it, or dropped unanswered (so that process opens a
             // copy of its own) if the app is ending or has nothing to

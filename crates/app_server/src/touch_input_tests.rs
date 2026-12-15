@@ -23,7 +23,10 @@ use wayland_protocols::xdg::toplevel_icon::v1::client::{xdg_toplevel_icon_manage
 use wayland_protocols::xdg::xdg_output::zv1::client::{zxdg_output_manager_v1::ZxdgOutputManagerV1, zxdg_output_v1};
 
 use super::*;
-use crate::{input_thread::{Abs, Dev, Ev, Threaded, TouchAt, TouchOf, test_touch_device}, state::ClientState};
+use crate::{
+    input_thread::{Abs, Dev, Ev, Threaded, TouchAt, TouchOf, test_touch_device},
+    state::ClientState,
+};
 
 use crate::test_panels::{HANG_GUARD, HEIGHT, Rig, WIDTH, isolated, ready};
 
@@ -484,7 +487,8 @@ fn lock_cycle(rig: &mut Rig, start: impl FnOnce(&mut Rig), locked: impl FnOnce(&
     assert!(rig.state.lock.locked());
     client.keys.clear();
     locked(rig);
-    for key in [31, 106, 28] { // S, Right, Return
+    for key in [31, 106, 28] {
+        // S, Right, Return
         rig.state.press_physical(&[key]);
     }
     Window::roundtrip(rig, &connection, &mut queue, &mut client);
@@ -566,10 +570,14 @@ fn screen_lock_keeps_overview_letters_on_the_lock_surface() {
         rig.state.open_overview();
         let info = rig.state.overview_info();
         assert!(info.windows.iter().any(|w| w.id == parked.id() && w.letter.as_deref() == Some("S")));
-        lock_cycle(&mut rig, |r| {
-            r.request_ok(Request::Lock);
-            assert!(r.state.lock.locked());
-        }, |_| {});
+        lock_cycle(
+            &mut rig,
+            |r| {
+                r.request_ok(Request::Lock);
+                assert!(r.state.lock.locked());
+            },
+            |_| {},
+        );
         assert!(amber.take_keys(&mut rig).is_empty() && blue.take_keys(&mut rig).is_empty());
         assert_eq!(rig.state.showing(&rig.panels[1]), 0);
         assert_eq!(rig.state.focused_window(), Some(front));
@@ -587,25 +595,29 @@ fn screen_lock_cancels_an_overview_drag_before_release() {
         let mut rig = Rig::start();
         let _client = Window::framed(&mut rig, 0);
         let window = rig.state.space.elements().next().unwrap().clone();
-        lock_cycle(&mut rig, |r| {
-            let state = &mut r.state;
-            state.open_overview();
-            let info = state.overview_info();
-            let from = info.windows[0].frame;
-            let to = info.panes.iter().find(|p| p.new && p.output == r.panels[1].name()).unwrap().frame;
-            for (frame, press) in [(from, true), (to, false)] {
-                state.warp_pointer(((frame.x + frame.width / 2) as f64, (frame.y + frame.height / 2) as f64).into());
-                state.overview_pointer();
-                if press {
-                    assert!(state.overview_button(BTN_LEFT, true));
+        lock_cycle(
+            &mut rig,
+            |r| {
+                let state = &mut r.state;
+                state.open_overview();
+                let info = state.overview_info();
+                let from = info.windows[0].frame;
+                let to = info.panes.iter().find(|p| p.new && p.output == r.panels[1].name()).unwrap().frame;
+                for (frame, press) in [(from, true), (to, false)] {
+                    state.warp_pointer(((frame.x + frame.width / 2) as f64, (frame.y + frame.height / 2) as f64).into());
+                    state.overview_pointer();
+                    if press {
+                        assert!(state.overview_button(BTN_LEFT, true));
+                    }
                 }
-            }
-            state.lock_screen();
-        }, |r| {
-            r.state.pointer_button(BTN_LEFT, super::wl_pointer::ButtonState::Released, InputTime::now());
-            assert_eq!(r.state.workspace_of(&window), 0);
-            assert_eq!(r.state.display_of(&window).as_ref(), Some(&r.panels[0]));
-        });
+                state.lock_screen();
+            },
+            |r| {
+                r.state.pointer_button(BTN_LEFT, super::wl_pointer::ButtonState::Released, InputTime::now());
+                assert_eq!(r.state.workspace_of(&window), 0);
+                assert_eq!(r.state.display_of(&window).as_ref(), Some(&r.panels[0]));
+            },
+        );
     });
 }
 
@@ -615,21 +627,29 @@ fn screen_lock_cancels_pending_hints_and_honours_the_lock_binding() {
         let mut rig = Rig::start();
         let _windows = [Window::framed(&mut rig, 0), Window::framed(&mut rig, 1)];
         rig.state.settings.keyboard.hints = true;
-        lock_cycle(&mut rig, |r| {
-            r.state.toggle_hints();
-            assert!(r.state.hints.active());
-            r.state.lock_screen();
-            assert!(!r.state.hints.active(), "still fetching hints under the lock");
-        }, |r| assert!(!r.state.hints.active()));
-        lock_cycle(&mut rig, |r| {
-            r.state.toggle_hints();
-            let deadline = Instant::now() + HANG_GUARD;
-            while r.state.hints.showing().is_empty() {
-                r.step();
-                assert!(Instant::now() < deadline, "waiting for the other window's hint");
-            }
-            lock_by_shortcut(r, 16);
-        }, |r| assert!(!r.state.hints.active()));
+        lock_cycle(
+            &mut rig,
+            |r| {
+                r.state.toggle_hints();
+                assert!(r.state.hints.active());
+                r.state.lock_screen();
+                assert!(!r.state.hints.active(), "still fetching hints under the lock");
+            },
+            |r| assert!(!r.state.hints.active()),
+        );
+        lock_cycle(
+            &mut rig,
+            |r| {
+                r.state.toggle_hints();
+                let deadline = Instant::now() + HANG_GUARD;
+                while r.state.hints.showing().is_empty() {
+                    r.step();
+                    assert!(Instant::now() < deadline, "waiting for the other window's hint");
+                }
+                lock_by_shortcut(r, 16);
+            },
+            |r| assert!(!r.state.hints.active()),
+        );
     });
 }
 
@@ -641,11 +661,15 @@ fn screen_lock_shortcut_works_in_overview() {
             if key == 38 {
                 rig.state.keymap.set_bindings(vec![("Ctrl+Cmd+L".parse().unwrap(), olo_protocol::Shortcut::Lock)]);
             }
-            lock_cycle(&mut rig, |r| {
-                r.state.open_overview();
-                assert!(r.state.overview_info().shown);
-                lock_by_shortcut(r, key);
-            }, |r| assert!(r.state.overview.is_none()));
+            lock_cycle(
+                &mut rig,
+                |r| {
+                    r.state.open_overview();
+                    assert!(r.state.overview_info().shown);
+                    lock_by_shortcut(r, key);
+                },
+                |r| assert!(r.state.overview.is_none()),
+            );
         }
     });
 }
@@ -846,6 +870,9 @@ fn native_contacts_on_two_panels_get_distinct_ids_even_without_slots() {
 
 #[path = "lid_tests.rs"]
 mod lid_tests;
+
+#[path = "roster_tests.rs"]
+mod roster_tests;
 
 #[path = "icon_tests.rs"]
 mod icon_tests;

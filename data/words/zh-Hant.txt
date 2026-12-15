@@ -1828,6 +1828,9 @@ Apple {} GPU
 Applications
 應用程式
 
+Applications with no windows under “Running”
+將沒有視窗的應用程式列在「執行中」下
+
 Applied: kept for this computer, and set again at every start.
 已套用。此設定儲存在這台電腦上，每次啟動時都會重新套用。
 
@@ -8362,6 +8365,15 @@ Its harness says it is in this one
 Launch options to remove · {}
 要移除的啟動選項 · {}
 
+Mail closes its window once the message being sent has gone.
+正在傳送的郵件送出後，Mail 會關閉其視窗。
+
+Mail didn’t close: a reply wasn’t sent (its card says why).
+Mail 沒有關閉：有一封回覆未送出（卡片上寫明了原因）。
+
+Mail didn’t quit: a reply wasn’t sent (its card says why).
+Mail 沒有結束：有一封回覆未送出（卡片上寫明了原因）。
+
 Mirror Preview
 鏡像預覽
 
@@ -8508,6 +8520,9 @@ can't reach the sound server
 
 can't record
 無法錄製
+
+no windows open
+沒有開啟的視窗
 
 the camera gave no picture before the video ended
 影片結束前相機沒有給出畫面

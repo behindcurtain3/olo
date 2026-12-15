@@ -515,7 +515,7 @@ fn main() {
         let proxy = olo_kit::proxy();
         let mut rescue = Rescue { session: term::Session::new(proxy.clone()), processes: Vec::new(), outputs: Vec::new(), here: None, windows: HashMap::new() };
         // (No windows until the displays are known: it stays up.)
-        olo_kit::stay_resident();
+        olo_kit::background_app();
         olo_kit::message_handler(app, move |message, _| {
             let message = match message.downcast::<term::Wake>() {
                 Ok(_) => {

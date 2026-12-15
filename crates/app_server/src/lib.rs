@@ -61,6 +61,7 @@ mod power_modes;
 pub mod private;
 pub mod realtime;
 pub mod rescue;
+pub mod roster;
 pub mod saver;
 mod screen_fill;
 pub mod screenshot;

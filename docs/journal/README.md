@@ -4,6 +4,14 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 (images are stored with Git LFS; run `git lfs pull` after cloning).
 `tools/journal_html.py` builds the whole of it as one page to share.
 
+## 2026-12-15
+
+### Deskbar lists applications with no windows
+
+*01:52* — Issue #89, as BeOS's Deskbar did. Closing Mail's window leaves Mail running, its row where it was, in the panel's ink; Tracker keeps its row too. Preferences ▸ Deskbar can put them under a Running heading after the workspaces. Every row's menu ends with Quit; a row with no windows has Quit alone.
+
+![Deskbar lists applications with no windows](2026-12-15/015245-deskbar-lists-applications-with-no-windows.png)
+
 ## 2026-12-14
 
 ### The lock screen shows when to try again

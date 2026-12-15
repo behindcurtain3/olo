@@ -11,11 +11,11 @@ use std::{
 };
 
 use olo_protocol::{Event, EventKind, Reply, Request};
-use smithay::utils::IsAlive;
 use smithay::reexports::calloop::{
     Interest, LoopHandle, Mode, PostAction,
     generic::{Generic, NoIoDrop},
 };
+use smithay::utils::IsAlive;
 use tracing::{debug, info, warn};
 
 use crate::state::{AnvilState, Backend};
@@ -389,6 +389,9 @@ pub struct IpcState {
     /// Keys other programs took (`GrabKeys`, grabs.rs): who, the id they
     /// gave, the chord.
     pub key_grabs: Vec<(Rc<Conn>, String, olo_protocol::shortcuts::Chord)>,
+    /// The applications that announced themselves (`Request::Announce`,
+    /// roster.rs), by connection.
+    pub roster: crate::roster::Roster,
     /// Connections whose synthetic input is their own
     /// (`Request::OwnInput`), each with what of it is down now: let go
     /// when the connection ends (`input_closed`). Empty but while
@@ -430,7 +433,7 @@ impl Subscriber {
         match &self.kinds {
             Some(k) => k.contains(&kind),
             // (Frames only by name: they come as often as frames do.)
-            None => !matches!(kind, EventKind::Painted | EventKind::TouchContacts | EventKind::PowerButton | EventKind::Chord | EventKind::UsableAreas),
+            None => !matches!(kind, EventKind::Painted | EventKind::TouchContacts | EventKind::PowerButton | EventKind::Chord | EventKind::UsableAreas | EventKind::Apps),
         }
     }
 }
@@ -566,6 +569,7 @@ pub fn init<B: Backend + 'static>(handle: &LoopHandle<'static, AnvilState<B>>, w
         _file: file,
         subscribers: Vec::new(),
         key_grabs: Vec::new(),
+        roster: Default::default(),
         owned_input: Vec::new(),
         put_down: PutDown::default(),
         pending_screenshots: Vec::new(),
@@ -684,6 +688,9 @@ impl<B: Backend + 'static> AnvilState<B> {
             Request::Ping
                 | Request::OwnInput
                 | Request::ListWindows
+                | Request::Announce { .. }
+                | Request::ListApps
+                | Request::QuitApp { .. }
                 | Request::Overview { show: None, .. }
                 | Request::PaletteContext
                 | Request::LayerClients
@@ -739,6 +746,9 @@ impl<B: Backend + 'static> AnvilState<B> {
                 Reply::Ok
             }
             Request::ListWindows => Reply::Windows { windows: self.window_infos_with_frames() },
+            Request::Announce { app_id } => self.announce_app(conn, app_id),
+            Request::ListApps => Reply::Apps { apps: self.ipc.roster.list() },
+            Request::QuitApp { pid } => self.quit_app(pid),
             Request::PaletteContext => Reply::PaletteContext { windows: self.window_infos_with_frames(), output: self.active_output().map(|o| o.name()) },
             Request::LayerClients => {
                 use smithay::reexports::wayland_server::Resource;

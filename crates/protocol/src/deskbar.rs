@@ -49,6 +49,15 @@ pub struct DeskbarSettings {
     /// a given display is the one expanded by default"). Its key is the
     /// one the other displays' rows had: a box ticked stays ticked.
     pub others_collapsed: bool,
+    /// The running applications with no windows open (Mail with its
+    /// window closed, Tracker with only the desktop) go under a heading
+    /// of their own, Running, after the workspaces. Off unless turned on:
+    /// by default each display's Deskbar lists them with the workspace
+    /// that display shows, as BeOS's Deskbar listed every running
+    /// application, wherever you were (Ben, 2026-12-14, on issue #89:
+    /// "Make BeOS style the default … and also offer the separate
+    /// "Running" group as an option in Preferences ▸ Deskbar").
+    pub running_group: bool,
     /// Where it is on each display ([`Spot`]); `None` from a client
     /// built before it could move (app_server keeps the place it has),
     /// and read as the top right.
@@ -62,7 +71,7 @@ fn omitted_place() -> Option<Spot> {
 
 impl Default for DeskbarSettings {
     fn default() -> Self {
-        DeskbarSettings { widgets: Vec::new(), unread_dots: true, folded: false, others_collapsed: false, place: Some(Spot::TopRight) }
+        DeskbarSettings { widgets: Vec::new(), unread_dots: true, folded: false, others_collapsed: false, running_group: false, place: Some(Spot::TopRight) }
     }
 }
 

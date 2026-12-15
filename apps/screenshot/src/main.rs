@@ -1223,7 +1223,7 @@ fn main() -> std::process::ExitCode {
         // It stays with no window while the first picture is taken (the
         // window opens after, so it isn't in it) and after saving
         // (holding the clipboard); its window closed otherwise ends it.
-        olo_kit::stay_resident();
+        olo_kit::background_app();
         let restored = olo_kit::restored_state().and_then(|s| serde_json::from_str::<Saved>(&s).ok());
         std::thread::spawn(move || match restored {
             // The picture shown before an in-place reload.

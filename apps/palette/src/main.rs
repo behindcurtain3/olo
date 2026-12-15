@@ -613,10 +613,7 @@ impl Palette {
             let ranker = &*ranker;
             let mut rows: Vec<[f32; model::F]> = Vec::new();
             let by_model = |found: &[(&Item, i32)]| -> Vec<i32> {
-                rows = found
-                    .iter()
-                    .map(|(item, s)| ranker.features(item, *s, words.len(), open(item), &now))
-                    .collect();
+                rows = found.iter().map(|(item, s)| ranker.features(item, *s, words.len(), open(item), &now)).collect();
                 ranker.scores(&rows).iter().map(|v| (v * 100.0).round() as i32).collect()
             };
             let found = match self.scope {
@@ -1364,7 +1361,7 @@ fn main() {
     let shortcuts = args.iter().any(|a| a == "--shortcuts");
     let ask = window_menu::Ask::parse(&args);
     olo_kit::run(APP_ID, move |app| {
-        olo_kit::stay_resident();
+        olo_kit::background_app();
         instance::listen(APP_ID, olo_kit::proxy());
         let proxy = olo_kit::proxy();
         let _ = std::thread::Builder::new().name("palette-fixed".into()).spawn(move || {

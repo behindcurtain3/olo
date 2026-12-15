@@ -1835,6 +1835,9 @@ GPU Apple {}
 Applications
 Aplicaciones
 
+Applications with no windows under “Running”
+Apps sin ventanas en “En marcha”
+
 Applied: kept for this computer, and set again at every start.
 Aplicado: guardado para este ordenador y aplicado de nuevo en cada arranque.
 
@@ -8408,6 +8411,15 @@ Su programa dice que está en esta
 Launch options to remove · {}
 Opciones de inicio que se eliminarán · {}
 
+Mail closes its window once the message being sent has gone.
+Mail cerrará su ventana cuando se haya enviado el mensaje en curso.
+
+Mail didn’t close: a reply wasn’t sent (its card says why).
+Mail no se cerró: no se envió una respuesta (su tarjeta dice por qué).
+
+Mail didn’t quit: a reply wasn’t sent (its card says why).
+No se salió de Mail: no se envió una respuesta (su tarjeta dice por qué).
+
 Mirror Preview
 Reflejar la vista previa
 
@@ -8554,6 +8566,9 @@ no se puede contactar con el servidor de sonido
 
 can't record
 no se puede grabar
+
+no windows open
+sin ventanas abiertas
 
 the camera gave no picture before the video ended
 la cámara no dio ninguna imagen antes de que terminara el vídeo

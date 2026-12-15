@@ -67,6 +67,8 @@ enum Ev {
     Woke(Snooze, Result<String, String>),
     /// A notification's Show (its message's key).
     Show(String),
+    /// Mail was quit (`resident::mail_off`): the service ends.
+    Quit,
 }
 
 /// The accounts' files (`accounts`) and the store's snoozes watched, each
@@ -77,6 +79,7 @@ enum Ev {
 /// reviews).
 fn watch_changes(store: &Store, accounts: Vec<std::path::PathBuf>, tx: mpsc::Sender<Ev>) -> Option<olo_kit::watch::Watch> {
     let snoozes = store.snoozed_path();
+    let quit = crate::resident::quit_path(store.root());
     let mut followed = accounts.clone();
     followed.push(store.root().to_path_buf());
     olo_kit::watch::watch(followed, move |what| {
@@ -86,15 +89,33 @@ fn watch_changes(store: &Store, accounts: Vec<std::path::PathBuf>, tx: mpsc::Sen
         if what.contains(&snoozes) {
             let _ = tx.send(Ev::Snoozes);
         }
+        if what.contains(&quit) {
+            let _ = tx.send(Ev::Quit);
+        }
     })
 }
 
-/// The service, until the session ends it.
+/// The exit that tells the session the service isn't wanted
+/// (`olo_xdg::SERVICE_NOT_WANTED`): it isn't started again.
+fn not_wanted() -> std::process::ExitCode {
+    std::process::ExitCode::from(olo_xdg::SERVICE_NOT_WANTED as u8)
+}
+
+/// The service, until the session ends it, or Mail is quit.
 pub fn run() -> std::process::ExitCode {
+    run_at(Store::open())
+}
+
+fn run_at(store: Store) -> std::process::ExitCode {
     use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
-    let store = Store::open();
     // (This person's only: the folder 0700, the lock 0600.)
     let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(store.root());
+    // Mail was quit: no mail until it is opened again. Said so, the
+    // session doesn't start the service again, at this login or the next.
+    if crate::resident::was_quit(store.root()) {
+        tracing::info!("mail: Mail was quit; the service isn't wanted until Mail is opened again");
+        return not_wanted();
+    }
     let Ok(mut lock) = File::options().create(true).truncate(false).write(true).mode(0o600).open(store.root().join("service.lock")) else { return std::process::ExitCode::FAILURE };
     // (A window asking whether a service runs holds it for a moment: asked
     // again a few times before another service is taken to be running.)
@@ -198,6 +219,11 @@ pub fn run() -> std::process::ExitCode {
             Some(Ev::Told(id, _, Told::Failed(e))) => tracing::info!("mail: {id}: {e}"),
             Some(Ev::Told(..)) | Some(Ev::Snoozes) | None => {}
             Some(Ev::Accounts) => fresh = true,
+            Some(Ev::Quit) if crate::resident::was_quit(store.root()) => {
+                tracing::info!("mail: Mail was quit; the service ends until Mail is opened again");
+                return not_wanted();
+            }
+            Some(Ev::Quit) => {}
             Some(Ev::Woke(s, result)) => {
                 waking.retain(|w| *w != s);
                 match result {
@@ -250,10 +276,7 @@ pub(super) fn arrivals(id: &str, reach: Option<&str>, new: &[(String, olo_mail::
 }
 
 pub(super) fn arrival(id: &str, reach: Option<&str>, key: &str, m: &olo_mail::Summary) -> Note {
-    let note = Note::new(m.from.shown())
-        .body(if m.snippet.is_empty() { m.subject.clone() } else { format!("{}\n{}", m.subject, m.snippet) })
-        .icon("mail")
-        .kind(NoteKind::Important);
+    let note = Note::new(m.from.shown()).body(if m.snippet.is_empty() { m.subject.clone() } else { format!("{}\n{}", m.subject, m.snippet) }).icon("mail").kind(NoteKind::Important);
     with_show(note, id, reach, key)
 }
 
@@ -347,6 +370,9 @@ fn wake(store: &Store, accounts: &[Account], workers: &HashMap<String, Worker>, 
 mod tests {
     use super::*;
 
+    /// Ends a test whose event never came; never a measure of time.
+    const HANG_GUARD: Duration = Duration::from_secs(75);
+
     /// A snooze due as the service starts, its account's mail not read
     /// here yet: kept, told of as not woken (tried again later), counted as
     /// being woken meanwhile; taken for a conversation gone, it was let go
@@ -392,6 +418,27 @@ mod tests {
         drop(lock);
         assert!(next().contains(&path), "the watch missed the service closing its lock");
         check(false, "free");
+    }
+
+    /// Mail quit, the mail stops coming: the running service is told
+    /// through the store's folder, and started again (the next login) it
+    /// ends at once saying it isn't wanted, so the session leaves it
+    /// stopped until Mail is opened again.
+    #[test]
+    fn quitting_mail_stops_the_service_until_mail_opens() {
+        let dir = crate::test_dir::new("mail-quit-");
+        let store = Store::at(dir.path());
+        std::fs::create_dir_all(store.root()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let _watch = watch_changes(&store, Vec::new(), tx).expect("watched");
+        crate::resident::mail_off(store.root());
+        let deadline = Instant::now() + HANG_GUARD;
+        let mut heard = false;
+        while !heard && Instant::now() < deadline {
+            heard = matches!(rx.recv_timeout(deadline.saturating_duration_since(Instant::now())), Ok(Ev::Quit));
+        }
+        assert!(heard, "Mail quit, and the running service not told");
+        assert_eq!(run_at(store.clone()), not_wanted(), "started at the next login, it ran");
     }
 
     /// A snooze made (written by the window) wakes the service at once,

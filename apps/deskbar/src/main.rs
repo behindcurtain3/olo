@@ -189,6 +189,9 @@ impl Power {
 
 enum Msg {
     Windows(Vec<WindowInfo>),
+    /// The applications that run on with no windows, as app_server lists
+    /// them (`Request::Announce`).
+    Apps(Vec<olo_protocol::AppInfo>),
     /// The active display's workspace showing, how many each display
     /// has, and each display's showing.
     Workspace(u32, u32, Vec<DisplayWorkspace>),
@@ -254,6 +257,7 @@ impl Msg {
     fn name(&self) -> &'static str {
         match self {
             Msg::Windows(_) => "windows",
+            Msg::Apps(_) => "apps",
             Msg::Workspace(..) => "workspace",
             Msg::Status(_) => "status",
             Msg::Power(_) => "power",
@@ -363,9 +367,9 @@ fn launch_unless_on_a_screen(what: Chosen) {
     // activation token, even if the running browser is on a screen.
     let routed = match &what {
         Chosen::Ours { bin, .. } => *bin == "olo-chrome",
-        Chosen::Entry(entry) => entry.command().and_then(|command| {
-            command.split_whitespace().next().and_then(|path| std::path::Path::new(path).file_name()).map(|name| name == "olo-chrome")
-        }) == Some(true),
+        Chosen::Entry(entry) => {
+            entry.command().and_then(|command| command.split_whitespace().next().and_then(|path| std::path::Path::new(path).file_name()).map(|name| name == "olo-chrome")) == Some(true)
+        }
     };
     if routed {
         what.another("google-chrome");
@@ -531,6 +535,8 @@ struct Settings {
     /// Every workspace but the one its own display shows begins
     /// collapsed, in each display's Deskbar.
     others_collapsed: bool,
+    /// The applications with no windows under a heading of their own.
+    running_group: bool,
     /// Where it is on each display.
     spot: Spot,
 }
@@ -561,7 +567,17 @@ struct Team {
     key: String,
     name: String,
     icon: Option<String>,
+    /// Its windows; none for an application that runs on with no window
+    /// open (`Model::windowless_teams`).
     windows: Vec<WindowInfo>,
+}
+
+impl Team {
+    /// Its app id: its windows', or, with none, its key (an announced
+    /// app's id).
+    fn app_id(&self) -> &str {
+        self.windows.first().map_or(self.key.as_str(), |w| w.app_id.as_str())
+    }
 }
 
 struct Deskbar {
@@ -573,6 +589,8 @@ struct Deskbar {
     /// Team keys in order of first appearance. One whose windows have
     /// gone keeps its place for a while (`GONE_KEEP`): an app that starts
     /// itself anew (it lost its GPU, or was upgraded) comes back to it.
+    /// One that runs on with no windows (`apps`) keeps it while it runs,
+    /// so closing Mail's window leaves its row where it was.
     order: Vec<String>,
     gone: HashMap<String, Instant>,
     /// The active display's workspace showing, and how many each display
@@ -639,6 +657,13 @@ struct Deskbar {
     /// display's Deskbar alone, until Deskbar starts again).
     others_collapsed: bool,
     others_shown: std::collections::HashSet<String>,
+    /// The applications that run on with no windows (app_server's
+    /// roster), in the order they started; and whether those with no
+    /// window open go under their own heading
+    /// (`DeskbarSettings::running_group`) rather than with the workspace
+    /// each display shows.
+    apps: Vec<olo_protocol::AppInfo>,
+    running_group: bool,
     approval: approve::Status,
     approval_notes: Option<olo_kit::notify::Notifier>,
     /// What Undo and Redo Window Arrangement would do, by name (app_server's).
@@ -964,6 +989,58 @@ impl Deskbar {
         teams
     }
 
+    /// The announced applications with no window open anywhere (Mail
+    /// with its window closed, Tracker with only the desktop), each a
+    /// team of no windows, in the order they started: BeOS's Deskbar
+    /// listed every running application that wasn't a background one,
+    /// with windows or none.
+    fn windowless_teams(&mut self) -> Vec<Team> {
+        let mut ids: Vec<String> = Vec::new();
+        for app in &self.apps {
+            if !ids.contains(&app.app_id) && !self.windows.iter().any(|w| team_key(w) == app.app_id) {
+                ids.push(app.app_id.clone());
+            }
+        }
+        ids.sort_by_key(|id| self.place(id));
+        ids.into_iter()
+            .map(|key| {
+                let (name, icon) = self.app_name(&key);
+                let name = if name.is_empty() { key.clone() } else { name };
+                Team { key, name, icon, windows: Vec::new() }
+            })
+            .collect()
+    }
+
+    /// Where the team `key` comes in the list (`order`): an app with no
+    /// windows among the others, where it first appeared.
+    fn place(&self, key: &str) -> usize {
+        self.order.iter().position(|k| k == key).unwrap_or(usize::MAX)
+    }
+
+    /// The applications that run on with no windows, each given its place
+    /// in the list when it first appears, and kept there while it runs.
+    fn set_apps(&mut self, apps: Vec<olo_protocol::AppInfo>) {
+        for app in &apps {
+            if !self.order.contains(&app.app_id) {
+                self.order.push(app.app_id.clone());
+            }
+            self.gone.remove(&app.app_id);
+        }
+        let now = Instant::now();
+        for old in &self.apps {
+            if !apps.iter().any(|a| a.app_id == old.app_id) && !self.windows.iter().any(|w| team_key(w) == old.app_id) {
+                self.gone.entry(old.app_id.clone()).or_insert(now);
+            }
+        }
+        self.apps = apps;
+    }
+
+    /// The app id of the team `team_key_`: its windows', or an announced
+    /// app's with no windows.
+    fn app_of(&self, team_key_: &str) -> Option<String> {
+        self.windows.iter().find(|w| team_key_ == team_key(w)).map(|w| w.app_id.clone()).or_else(|| self.apps.iter().find(|a| a.app_id == team_key_).map(|a| a.app_id.clone()))
+    }
+
     /// What to call the app `app_id` (or a program's name), and its icon:
     /// ours, its desktop entry's, else the id's last part capitalised.
     fn app_name(&mut self, app_id: &str) -> (String, Option<String>) {
@@ -981,7 +1058,7 @@ impl Deskbar {
         }
         let now = Instant::now();
         for k in &self.order {
-            if windows.iter().any(|w| &team_key(w) == k) {
+            if windows.iter().any(|w| &team_key(w) == k) || self.apps.iter().any(|a| &a.app_id == k) {
                 self.gone.remove(k);
             } else {
                 self.gone.entry(k.clone()).or_insert(now);
@@ -1315,21 +1392,38 @@ impl Deskbar {
                 m = m.window_emoji(emoji.clone());
             }
         }
+        let app = team.app_id().to_owned();
+        let windowless = team.windows.is_empty();
         // An app of ours with several windows opens another, as BeOS's
         // Deskbar offered.
-        if team.windows.first().is_some_and(|w| new_window_app(&w.app_id)) {
-            m = m.separator().item("New Window", "new-window");
+        if new_window_app(&app) {
+            if !windowless {
+                m = m.separator();
+            }
+            m = m.item("New Window", "new-window");
+        }
+        // An application running with no windows: what opens one (the row
+        // itself, clicked, or New Window), and Quit, as BeOS's Deskbar had
+        // Quit Application for it. No copy of its own beside it: one that
+        // runs on with none (Mail, Tracker) runs once.
+        if windowless {
+            if !desktop_shell(&app) {
+                if !m.items.is_empty() {
+                    m = m.separator();
+                }
+                m = m.item("Quit", "quit-app");
+            }
+            return m;
         }
         // And one of Olo's own, a copy of its own beside it (what choosing
         // it from the menu with ⌘ held does, which nothing said was there).
         // Not Chrome's: one program to a profile.
-        if team.windows.first().is_some_and(|w| w.app_id.starts_with("olo.")) {
-            if !team.windows.first().is_some_and(|w| new_window_app(&w.app_id)) {
+        if app.starts_with("olo.") {
+            if !new_window_app(&app) {
                 m = m.separator();
             }
             m = m.item("New Instance", "new-instance");
         }
-        let app = team.windows.first().map(|w| w.app_id.clone()).unwrap_or_default();
         // In the order every menu of Olo's has (HACKING, "Menus in
         // groups"): what's done to them where they are, where they go
         // (Move ▸), how they're kept together, and Close last.
@@ -1384,7 +1478,43 @@ impl Deskbar {
             let (label, cmd) = if grouped { ("Ungroup All Windows", "ungroup-all") } else { ("Group All Windows", "group-all") };
             m = m.item(label, cmd).enabled(!app.is_empty());
         }
-        m.separator().item(if several { "Close All" } else { "Close" }, "close-all")
+        // Close puts its windows away; Quit ends the application (BeOS's
+        // Quit Application), which an app that runs on with no windows
+        // needs, as closing them leaves it running. The desktop has Close
+        // only.
+        m = m.separator().item(if several { "Close All" } else { "Close" }, "close-all");
+        if desktop_shell(&app) { m } else { m.item("Quit", "quit-app") }
+    }
+
+    /// Quit the application `team_key_` (its row's Quit), each of its
+    /// processes the way it can be asked: one of Olo's with a window runs
+    /// its own Quit there, as the window menu's Quit has it do (it may
+    /// ask first: a message being written); one with no window, or none
+    /// that took the command, is asked through app_server
+    /// (`Request::QuitApp`, the app's `on_quit_requested`); another
+    /// program has each of its windows closed as its close box would.
+    fn quit_app(&self, team_key_: &str) {
+        let windows: Vec<WindowInfo> = self.windows.iter().filter(|w| team_key_ == team_key(w)).cloned().collect();
+        let listed: Vec<i32> = self.apps.iter().filter(|a| a.app_id == team_key_).filter_map(|a| a.pid).collect();
+        let _ = std::thread::Builder::new().name("deskbar-quit".into()).spawn(move || {
+            let mut pids: Vec<Option<i32>> = windows.iter().map(|w| w.pid).chain(listed.iter().copied().map(Some)).collect();
+            let mut seen = std::collections::HashSet::new();
+            pids.retain(|p| seen.insert(*p));
+            let Ok(mut c) = Client::connect() else { return };
+            for pid in pids {
+                let own = windows.iter().find(|w| w.pid == pid && w.app_id.starts_with("olo.")).and_then(|w| Some((u32::try_from(w.pid?).ok()?, w.surface?)));
+                if own.is_some_and(|(p, surface)| olo_kit::commands::invoke_in(p, surface, "quit")) {
+                    continue;
+                }
+                if let Some(pid) = pid.filter(|p| listed.contains(p)) {
+                    let _ = c.request(&Request::QuitApp { pid });
+                    continue;
+                }
+                for w in windows.iter().filter(|w| w.pid == pid) {
+                    let _ = c.request(&Request::Close { id: w.id });
+                }
+            }
+        });
     }
 
     /// Whether all of a team's windows are grouped, as they show now:
@@ -1784,7 +1914,7 @@ impl Deskbar {
     /// or waiting in it (a launcher entry's count above none, or its
     /// wish for attention). None with neither.
     fn notes_of(&mut self, team: &Team) -> Option<Dot> {
-        let app_id = team.windows.first().map(|w| w.app_id.clone()).unwrap_or_default();
+        let app_id = team.app_id().to_owned();
         let entry = self.entry(&app_id);
         let badge = self.badge_of(team).filter(|b| b.count.is_some_and(|c| c > 0) || b.urgent).filter(|_| self.unread_dots);
         let (apps, fade) = self.status.notifications.as_ref().map_or((&[][..], None), |n| (n.apps.as_slice(), n.fade_minutes));
@@ -1807,7 +1937,7 @@ impl Deskbar {
     /// `team`'s application's launcher badge, if it sent one: matched by
     /// its desktop entry, as notifications are.
     fn badge_of(&mut self, team: &Team) -> Option<sni::Badge> {
-        let app_id = team.windows.first().map(|w| w.app_id.clone()).unwrap_or_default();
+        let app_id = team.app_id().to_owned();
         let entry = self.entry(&app_id);
         self.badges.iter().find(|b| same_app(&NoteApp { desktop_entry: Some(b.app.clone()), ..Default::default() }, &app_id, entry.as_ref(), &team.name)).cloned()
     }
@@ -1834,6 +1964,18 @@ impl Deskbar {
     /// shown together (minimized ones too), the one it used last in
     /// front; with none here, go to its newest.
     fn bring_forward(&self, team_key_: &str, on: Option<&str>, ws: Option<u32>) {
+        // An application with no window open: a launch handed to it, as
+        // starting it again would hand it one, so it opens its window.
+        if !self.windows.iter().any(|w| team_key_ == team_key(w))
+            && let Some(app) = self.app_of(team_key_)
+        {
+            std::thread::spawn(move || {
+                if !olo_kit::instance::forward(&app, &[]) {
+                    tracing::warn!("{app} didn't take a launch to open a window");
+                }
+            });
+            return;
+        }
         let team: Vec<&WindowInfo> = self.windows_on(on).filter(|w| team_key_ == team_key(w) && ws.is_none_or(|ws| w.workspace == ws)).collect();
         // Under another workspace's heading: its windows there (and so
         // to that workspace).
@@ -1848,7 +1990,7 @@ impl Deskbar {
     /// The application `team_key_` started again as a copy of its own
     /// (⌘-click): from its installed entry.
     fn launch_again(&mut self, team_key_: &str) {
-        let Some(app) = self.windows.iter().find(|w| team_key_ == team_key(w)).map(|w| w.app_id.clone()) else { return };
+        let Some(app) = self.app_of(team_key_) else { return };
         let started = match self.entry(&app) {
             Some(e) => return launch_entry(e, olo_protocol::launch::Mode::NewInstance),
             // One of Olo's own with no entry installed (a test's home):
@@ -1877,18 +2019,22 @@ impl Deskbar {
             return;
         }
         if cmd == "new-window" {
-            if let Some(app) = self.windows.iter().find(|w| team_key_ == team_key(w)).map(|w| w.app_id.clone()) {
+            if let Some(app) = self.app_of(team_key_) {
                 std::thread::spawn(move || olo_kit::instance::forward(&app, &["--new-window".to_owned()]));
             }
             return;
         }
         if cmd == "new-instance" {
-            if let Some(app) = self.windows.iter().find(|w| team_key_ == team_key(w)).map(|w| w.app_id.clone())
+            if let Some(app) = self.app_of(team_key_)
                 && let Some(bin) = app.strip_prefix("olo.").map(|b| format!("olo-{b}"))
                 && let Err(e) = olo_xdg::spawn_detached_app_with(&bin, &app, &[(olo_xdg::NEW_INSTANCE, "1")])
             {
                 tracing::warn!("launch {bin} again: {e}");
             }
+            return;
+        }
+        if cmd == "quit-app" {
+            self.quit_app(team_key_);
             return;
         }
         if cmd == "show-all" {
@@ -1965,6 +2111,7 @@ impl Deskbar {
         let proxy = olo_kit::proxy();
         match m {
             Msg::Windows(w) => self.set_windows(w),
+            Msg::Apps(apps) => self.set_apps(apps),
             Msg::Workspace(cur, count, showing) => {
                 self.workspace = (cur, count);
                 self.showing = showing;
@@ -1998,6 +2145,7 @@ impl Deskbar {
                 self.unread_dots = s.unread_dots;
                 self.folded = s.folded && s.spot.can_fold();
                 self.others_collapsed = s.others_collapsed;
+                self.running_group = s.running_group;
                 self.spot = s.spot;
                 self.glances.set(&s.widgets, &proxy);
                 self.live.set(s.widgets, &proxy);
@@ -2240,6 +2388,13 @@ fn on_a_screen(what: &Chosen) -> Option<(olo_kit::moving::RunningScreen, String,
     None
 }
 
+/// Tracker, which draws the desktop: part of the desktop shell, as
+/// Deskbar is, so its row offers no Quit (Tracker refuses one anyway:
+/// the session would only start it again).
+fn desktop_shell(app_id: &str) -> bool {
+    app_id == "olo.tracker"
+}
+
 fn new_window_app(app_id: &str) -> bool {
     app_id.strip_prefix("olo.").is_some_and(|rest| olo_xdg::apps::NEW_WINDOW.contains(&format!("olo-{rest}").as_str()))
 }
@@ -2305,6 +2460,7 @@ fn settings_msg(settings: olo_protocol::Settings) -> Msg {
         unread_dots: settings.deskbar.unread_dots,
         folded: settings.deskbar.is_folded(),
         others_collapsed: settings.deskbar.others_collapsed,
+        running_group: settings.deskbar.running_group,
         spot: settings.deskbar.spot(),
         widgets: widgets_here(settings.deskbar.widgets),
     })
@@ -3513,7 +3669,13 @@ impl View for BarView {
         // Its size follows what it shows (the compositor sizes a layer
         // surface): its height by its rows, its width by whether it's
         // folded away (anchored at its corner: it folds to that side).
-        let width = if spot.is_row() { bar_w } else if model.read().folded && spot.can_fold() { FOLDED_W } else { WIDTH };
+        let width = if spot.is_row() {
+            bar_w
+        } else if model.read().folded && spot.can_fold() {
+            FOLDED_W
+        } else {
+            WIDTH
+        };
         let need_resize = (height - self.height).abs() > 0.5 || (!spot.is_row() && (width - self.width).abs() > 0.5);
         if need_resize {
             (self.height, self.width) = (height, width);
@@ -3724,10 +3886,7 @@ impl Deskbar {
         {
             let m = model.clone();
             d.paint(move |g| {
-                agent::record(
-                    g,
-                    agent::Node { role: "MenuButton", name: Some("Clock".into()), value: Some(said.clone()), bounds: clock_row, enabled: true, clickable: true, ..Default::default() },
-                )
+                agent::record(g, agent::Node { role: "MenuButton", name: Some("Clock".into()), value: Some(said.clone()), bounds: clock_row, enabled: true, clickable: true, ..Default::default() })
             });
             // The clock's menu, at either button: the day in full, what
             // Calendar says is still to come, Calendar, the settings
@@ -4260,7 +4419,12 @@ impl Deskbar {
         if row {
             let on = display.as_deref();
             let ws = self.showing(on);
-            let teams = self.teams(on, Some(ws));
+            let mut teams = self.teams(on, Some(ws));
+            // (A row has no room for a heading: those with no windows go
+            // among the workspace's by their place in the list, whatever
+            // the setting.)
+            teams.extend(self.windowless_teams());
+            teams.sort_by_key(|t| self.place(&t.key));
             let strip = rect(ROW_TILE_W, 0.0, (f32::from(tray.left()) - ROW_TILE_W).max(0.0), BAR_ROW);
             d.paint(move |g| {
                 let p = theme::palette();
@@ -4292,6 +4456,7 @@ impl Deskbar {
         } else {
             self.widget_rows(&mut d, olo_protocol::deskbar::Place::Top, TILE_H + tray_height(rows), pointer, view, &model)
         };
+        let windowless = self.windowless_teams();
         for on in self.displays_from(display.as_deref()) {
             let on = on.as_deref();
             let current = self.showing(on);
@@ -4299,7 +4464,14 @@ impl Deskbar {
             workspaces.sort();
             workspaces.dedup();
             for ws in workspaces {
-                let teams = self.teams(on, Some(ws));
+                let mut teams = self.teams(on, Some(ws));
+                // Those with no windows, as BeOS's Deskbar had them: with
+                // the workspace this bar's display shows, wherever you are
+                // (else under a heading of their own, after these).
+                if !self.running_group && on == display.as_deref() && ws == current {
+                    teams.extend(windowless.iter().cloned());
+                    teams.sort_by_key(|t| self.place(&t.key));
+                }
                 // Where every workspace but the one its display shows
                 // begins collapsed (Preferences ▸ Deskbar), the others are
                 // their heading, its arrow showing what's under it.
@@ -4323,6 +4495,17 @@ impl Deskbar {
                 if lit {
                     d.paint(move |g| style::lit_edges(g, group, &theme::palette()));
                 }
+            }
+        }
+
+        // Preferences ▸ Deskbar's other way: the applications with no
+        // windows under a heading of their own, after the workspaces.
+        if self.running_group && !windowless.is_empty() {
+            running_heading(&mut d, rect(0.0, y, WIDTH, HEADING_H));
+            y += HEADING_H;
+            for team in &windowless {
+                self.team_row(&mut d, &p, rect(0.0, y, WIDTH, ROW_H), team, display.as_deref(), None, pointer, view, &model, cx);
+                y += ROW_H;
             }
         }
 
@@ -4578,7 +4761,9 @@ impl Deskbar {
         let open = pointer.open(&key);
         let hovered = pointer.hot(&key);
         let focused = team.windows.iter().any(|w| w.focused);
-        let hidden = team.windows.iter().all(|w| w.minimized);
+        // (One with no windows isn't hidden: it is running, its name in
+        // the panel's ink, as BeOS's Deskbar showed it.)
+        let hidden = !team.windows.is_empty() && team.windows.iter().all(|w| w.minimized);
         // Twitcher's choice, while ⌘Tab (or ⌥Tab, ⌘`) is held.
         let chosen = team.windows.iter().any(|w| w.chosen);
         // What agents read of it: its unread count, notifications, progress.
@@ -4590,6 +4775,7 @@ impl Deskbar {
                 (n, true) => olo_kit::tr!("has notifications ({}, the dot {}% full)", n, (fresh * 100.0).round()),
             }),
             badge.as_ref().and_then(|b| b.progress).map(|p| format!("{}% done", (p * 100.0).round())),
+            team.windows.is_empty().then(|| olo_kit::words::tr("no windows open").to_owned()),
         ]
         .into_iter()
         .flatten()
@@ -4644,11 +4830,7 @@ impl Deskbar {
             let dot_room = if dots.notes.is_some() || dots.unread { NOTE_DOT + NOTE_DOT_GAP } else { 0.0 };
             let text_x = f32::from(r.left()) + ICON_INSET + ICON + 8.0;
             let max_w = f32::from(r.right()) - text_x - 6.0 - dot_room;
-            let icon_x = if max_w > 0.0 {
-                f32::from(r.left()) + ICON_INSET
-            } else {
-                (f32::from(r.left()) + ((f32::from(r.size.width) - dot_room - ICON) / 2.0).floor()).max(f32::from(r.left()))
-            };
+            let icon_x = if max_w > 0.0 { f32::from(r.left()) + ICON_INSET } else { (f32::from(r.left()) + ((f32::from(r.size.width) - dot_room - ICON) / 2.0).floor()).max(f32::from(r.left())) };
             let icon_r = rect(icon_x, f32::from(r.center().y) - ICON / 2.0, ICON, ICON);
             let opacity = if hidden { 120.0 / 255.0 } else { 1.0 };
             let drawn = icon.as_deref().is_some_and(|i| icons::paint_faded(g, icon_r, i, opacity));
@@ -5326,6 +5508,20 @@ fn section_bevel(g: &mut Painter, r: Bounds<Pixels>, p: &Palette) {
     style::hline_above(g, r.left(), r.right(), r.bottom(), shade(p, p.panel_background, 1.3));
 }
 
+/// The heading of the applications with no windows, at `r`
+/// (`DeskbarSettings::running_group`): "Running", in a workspace
+/// heading's caption as it is on a workspace that isn't showing. Not a
+/// workspace, so nothing to click.
+fn running_heading(d: &mut Drawing, r: Bounds<Pixels>) {
+    d.paint(move |g| {
+        let p = theme::palette();
+        let ink = c(olo_kit::palette::mix(p.panel_text, p.panel_background, 0.45));
+        let name = olo_kit::words::tr("Running");
+        style::label_fit(g, px(ICON_INSET), r.center().y, Align::Left, name, style::SMALL_SIZE, style::ui_font(FontWeight::BOLD), ink, r.size.width - px(2.0 * ICON_INSET));
+        agent::record(g, agent::Node { role: "Heading", name: Some(name.into()), bounds: r, ..Default::default() });
+    });
+}
+
 fn watch_server(proxy: olo_kit::Proxy) {
     std::thread::Builder::new()
         .name("deskbar-events".into())
@@ -5346,7 +5542,7 @@ fn watch_connection(path: &std::path::Path, mut send: impl FnMut(Msg)) {
     // a display while Deskbar connects. Subscribe before asking for
     // the current state so no change can fall between the two.
     let Ok(watch) = Client::connect_to(path) else { return };
-    let Ok(events) = watch.into_events_of(&[K::Windows, K::Workspace, K::Power, K::Settings, K::Outputs, K::ArrangementUndo, K::PowerButton]) else { return };
+    let Ok(events) = watch.into_events_of(&[K::Windows, K::Workspace, K::Power, K::Settings, K::Outputs, K::ArrangementUndo, K::PowerButton, K::Apps]) else { return };
     let Ok(mut c) = Client::connect_to(path) else { return };
     if let Ok(Reply::Windows { windows }) = c.request(&Request::ListWindows) {
         send(Msg::Windows(windows));
@@ -5366,10 +5562,16 @@ fn watch_connection(path: &std::path::Path, mut send: impl FnMut(Msg)) {
     if let Ok(Reply::Outputs { outputs }) = c.request(&Request::Outputs) {
         send(Msg::Outputs(outputs));
     }
+    // (An app_server from before the roster answers an error: no
+    // application is listed without windows.)
+    if let Ok(Reply::Apps { apps }) = c.request(&Request::ListApps) {
+        send(Msg::Apps(apps));
+    }
     drop(c);
     for e in events.flatten() {
         match e {
             Event::WindowsChanged { windows } => send(Msg::Windows(windows)),
+            Event::AppsChanged { apps } => send(Msg::Apps(apps)),
             Event::WorkspaceChanged { current, count, displays } => send(Msg::Workspace(current, count, displays)),
             Event::PowerChanged { status } => send(Msg::Power(status)),
             Event::ArrangementUndoChanged { undo, redo } => send(Msg::Arrangement(undo, redo)),
@@ -5633,6 +5835,8 @@ fn main() {
             spot: olo_kit::settings::current().map(|s| s.deskbar.spot()).unwrap_or_default(),
             over_tray: HashMap::new(),
             others_collapsed: false,
+            apps: Vec::new(),
+            running_group: false,
             others_shown: Default::default(),
             approval: approve::Status::default(),
             approval_notes: None,
@@ -5668,7 +5872,7 @@ fn main() {
         olo_kit::message_handler(app, move |message, app| hub.message(message, app));
         // Deskbar stays with no bar open (between a display going and
         // another coming).
-        olo_kit::stay_resident();
+        olo_kit::background_app();
         // Its applications' order and any active acknowledged Inbox receipts,
         // for the Deskbar it re-executes as (an upgrade, a lost GPU).
         olo_kit::on_upgrade(move |_| {
@@ -5724,6 +5928,53 @@ mod tests {
             }
         }
         assert_eq!(rx.recv_timeout(HANG_GUARD).unwrap(), Some(42), "Deskbar missed the restored approval");
+    }
+
+    /// Deskbar lists the applications that run with no windows: it asks
+    /// for them as it connects and follows each change (an app announced,
+    /// one gone), so Mail with its window closed has a row, and loses it
+    /// when Mail ends.
+    #[test]
+    fn deskbar_follows_the_running_applications() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::{UnixListener, UnixStream};
+        const HANG_GUARD: Duration = Duration::from_secs(75);
+        fn answer(peer: &mut UnixStream, reply: &Reply) {
+            writeln!(peer, "{}", serde_json::to_string(reply).unwrap()).unwrap();
+        }
+
+        let dir = test_dir::new("roster");
+        let path = dir.path().join("server");
+        let listener = UnixListener::bind(&path).unwrap();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            watch_connection(&path, |msg| {
+                if let Msg::Apps(apps) = msg {
+                    tx.send(apps).unwrap();
+                }
+            });
+        });
+        let mail = olo_protocol::AppInfo { app_id: "olo.mail".into(), pid: Some(7) };
+        // The events' connection: its subscription names the roster.
+        let (mut events, _) = listener.accept().unwrap();
+        events.set_read_timeout(Some(HANG_GUARD)).unwrap();
+        let mut line = String::new();
+        BufReader::new(events.try_clone().unwrap()).read_line(&mut line).unwrap();
+        assert!(matches!(serde_json::from_str(&line).unwrap(), Request::SubscribeTo { events } if events.contains(&olo_protocol::EventKind::Apps)), "{line}");
+        answer(&mut events, &Reply::Ok);
+        // The questions' connection: the roster as it is now.
+        let (mut asked, _) = listener.accept().unwrap();
+        asked.set_read_timeout(Some(HANG_GUARD)).unwrap();
+        for line in BufReader::new(asked.try_clone().unwrap()).lines() {
+            let reply = match serde_json::from_str(&line.unwrap()).unwrap() {
+                Request::ListApps => Reply::Apps { apps: vec![mail.clone()] },
+                _ => Reply::Error { message: "not in this test".into() },
+            };
+            answer(&mut asked, &reply);
+        }
+        assert_eq!(rx.recv_timeout(HANG_GUARD).unwrap(), [mail], "the roster asked for as Deskbar connects");
+        answer(&mut events, &Reply::Event { event: Event::AppsChanged { apps: Vec::new() } });
+        assert_eq!(rx.recv_timeout(HANG_GUARD).unwrap(), [], "Mail gone, and Deskbar not told");
     }
 
     fn note(desktop_entry: Option<&str>, name: &str) -> NoteApp {
@@ -6139,14 +6390,9 @@ mod tests {
             let offered = fold_button_rect(spot, 0.0).is_some();
             assert_eq!(offered, spot == Spot::TopRight, "fold button presence for {spot:?}");
         }
-        for (wire, spot) in [
-            ("top-right", Spot::TopRight),
-            ("top-left", Spot::TopLeft),
-            ("bottom-right", Spot::BottomRight),
-            ("bottom-left", Spot::BottomLeft),
-            ("top", Spot::Top),
-            ("bottom", Spot::Bottom),
-        ] {
+        for (wire, spot) in
+            [("top-right", Spot::TopRight), ("top-left", Spot::TopLeft), ("bottom-right", Spot::BottomRight), ("bottom-left", Spot::BottomLeft), ("top", Spot::Top), ("bottom", Spot::Bottom)]
+        {
             let s: olo_protocol::Settings = serde_json::from_str(&format!(r#"{{"deskbar":{{"place":"{wire}","folded":true}}}}"#)).unwrap();
             let Msg::Settings(msg) = settings_msg(s) else {
                 panic!("expected Msg::Settings");

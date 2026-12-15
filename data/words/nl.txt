@@ -1835,6 +1835,9 @@ Apple {}-GPU
 Applications
 Apps
 
+Applications with no windows under “Running”
+Apps zonder vensters onder “Actief”
+
 Applied: kept for this computer, and set again at every start.
 Toegepast en op deze computer bewaard. Wordt bij elke start opnieuw ingesteld.
 
@@ -8408,6 +8411,15 @@ Het programma zegt dat het in dit gesprek is
 Launch options to remove · {}
 Te verwijderen opstartopties · {}
 
+Mail closes its window once the message being sent has gone.
+Mail sluit het venster zodra het bericht dat wordt verzonden weg is.
+
+Mail didn’t close: a reply wasn’t sent (its card says why).
+Mail is niet gesloten: een antwoord is niet verstuurd (de kaart zegt waarom).
+
+Mail didn’t quit: a reply wasn’t sent (its card says why).
+Mail is niet gestopt: een antwoord is niet verstuurd (de kaart zegt waarom).
+
 Mirror Preview
 Voorvertoning spiegelen
 
@@ -8554,6 +8566,9 @@ de geluidsserver is niet bereikbaar
 
 can't record
 opnemen lukt niet
+
+no windows open
+geen vensters open
 
 the camera gave no picture before the video ended
 de camera gaf geen beeld voordat de video eindigde

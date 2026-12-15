@@ -68,6 +68,7 @@ fn emoji_output(args: &[&str]) -> Option<std::process::Output> {
 pub mod person;
 pub mod pictures;
 pub mod review;
+mod roster;
 pub mod search;
 pub mod spell;
 pub mod spotlight;
@@ -83,13 +84,14 @@ pub mod window_emoji;
 pub mod words;
 
 pub use app::{
-    FIRST_SHOW_WAIT, FirstShowHold, Frame, SMALLEST_SCREEN_HEIGHT, SMALLEST_SCREEN_WIDTH, WindowOptions, app_id, begin_move, display_height, hold_first_show, log_to_stderr, message_handler,
-    on_displays_changed, open_or_raise, open_window, open_window_here, proxy, raise, run, screen_room, screen_room_across, set_content_height, stay_resident, tab_step,
+    FIRST_SHOW_WAIT, FirstShowHold, Frame, SMALLEST_SCREEN_HEIGHT, SMALLEST_SCREEN_WIDTH, WindowOptions, app_id, background_app, begin_move, display_height, hold_first_show, log_to_stderr,
+    message_handler, on_displays_changed, open_or_raise, open_window, open_window_here, proxy, raise, run, screen_room, screen_room_across, set_content_height, stay_resident, tab_step,
 };
 pub use lock::{lock_session, unlock_session};
 pub use menu::{Menu, MenuBar, MenuItem};
 pub use olo_app as app_kit;
 pub use olo_interface::*;
+pub use roster::on_quit_requested;
 // (`clipboard` is the Interface Kit's: what a program with windows copies and
 // pastes through. One with none holds the clipboard itself: `held_clipboard`.)
 pub use olo_kit_base::clipboard as held_clipboard;

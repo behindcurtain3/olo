@@ -147,6 +147,10 @@ impl From<FolderAsk> for ToHub {
     }
 }
 
+/// This Tracker shows the desktop (`Hub::open_desktop`): it doesn't quit
+/// when asked to.
+static SHOWS_DESKTOP: AtomicBool = AtomicBool::new(false);
+
 /// The file operations running (Tracker Status shows them; an upgrade
 /// waits for them).
 static JOBS: Mutex<Vec<Arc<ops::Job>>> = Mutex::new(Vec::new());
@@ -311,6 +315,7 @@ impl Hub {
         static WATCH: std::sync::Once = std::sync::Once::new();
         WATCH.call_once(|| olo_kit::theme::on_free_areas_changed(|| to_hub(ToHub::FreeAreas)));
         olo_kit::stay_resident();
+        SHOWS_DESKTOP.store(true, Ordering::Release);
         let id = self.take_id();
         let window = olo_kit::open_window(desktop::options(), move |cx| Desktop::new(id, selected, cx));
         self.windows.push(Shown { id, win: Win::Desktop(window), path: None });
@@ -1404,6 +1409,21 @@ fn main() {
         if desktop {
             hub.open_desktop(restored.as_ref().map(|s| s.desktop_selected.clone()).unwrap_or_default());
         }
+        // The desktop doesn't quit: Deskbar offers no Quit for it, and an
+        // agent's `QuitApp` leaves it running, logged. Ending it would take
+        // the desktop away for the session to start again; closing its
+        // folder windows instead is Close All, which an agent can ask for
+        // by name. Asked of a Tracker showing no desktop (D-Bus's file
+        // manager), its folder windows close and it quits, as any app's.
+        // (Set here, decided when asked: a file manager is given the
+        // desktop later, by `--desktop`.)
+        olo_kit::on_quit_requested(app, |_| {
+            if SHOWS_DESKTOP.load(Ordering::Acquire) {
+                tracing::info!("tracker: asked to quit; the desktop keeps running");
+            } else {
+                olo_kit::close_all_and_quit();
+            }
+        });
         if file_manager {
             // (Started by D-Bus for the name alone: it stays to answer.)
             olo_kit::stay_resident();

@@ -462,7 +462,7 @@ fn opener() -> std::process::ExitCode {
     std::process::ExitCode::from(status)
 }
 
-use olo_token_pool::replacement::{Program, ACCOUNT_DESKTOP};
+use olo_token_pool::replacement::{ACCOUNT_DESKTOP, Program};
 
 #[used]
 #[unsafe(link_section = ".olo.accounts")]
@@ -647,7 +647,7 @@ fn main() -> std::process::ExitCode {
         let _ = std::fs::remove_file(olo_xdg::state_dir().join("pool").join("agy-notice.json"));
     }
     olo_kit::run(APP_ID, move |app| {
-        olo_kit::stay_resident();
+        olo_kit::background_app();
         let proxy = olo_kit::proxy();
         if !demo {
             instance::listen(APP_ID, proxy.clone());

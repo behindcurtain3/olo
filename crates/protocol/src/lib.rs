@@ -158,6 +158,25 @@ pub enum Request {
         keys: Vec<(String, String)>,
     },
     ListWindows,
+    /// This connection's program is one of Olo's apps that runs on with
+    /// no windows (`olo_kit::stay_resident`), and is listed while the
+    /// connection is open: Deskbar shows it with or without windows, as
+    /// BeOS's Deskbar showed every application that wasn't a background
+    /// one. `app_id` is its id (`olo.mail`). The connection then takes
+    /// [`Event::QuitRequested`] ([`Request::QuitApp`]). When it closes,
+    /// the program leaves the list, however the program ended.
+    Announce {
+        app_id: String,
+    },
+    /// The programs announced and still connected ([`Reply::Apps`]).
+    ListApps,
+    /// Ask the announced program `pid` to quit, as Deskbar's Quit does:
+    /// it is sent [`Event::QuitRequested`] and runs its own quit path,
+    /// which may ask the person first. An error if no announced program
+    /// has that process.
+    QuitApp {
+        pid: i32,
+    },
     /// The windows and active display before the Command Palette takes focus.
     PaletteContext,
     /// Each layer surface's process and namespace ([`Reply::LayerClients`]):
@@ -1094,6 +1113,11 @@ pub enum Reply {
     Windows {
         windows: Vec<WindowInfo>,
     },
+    /// The programs announced ([`Request::ListApps`]), in the order they
+    /// announced.
+    Apps {
+        apps: Vec<AppInfo>,
+    },
     PaletteContext {
         windows: Vec<WindowInfo>,
         output: Option<String>,
@@ -1465,6 +1489,9 @@ pub enum EventKind {
     /// windows that fit what they show), so a program from before it,
     /// subscribed to all, never meets it.
     UsableAreas,
+    /// [`Event::AppsChanged`]: only by name (Deskbar's), so a program
+    /// from before it, subscribed to all, never meets it.
+    Apps,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1522,6 +1549,16 @@ pub enum Event {
     UsableAreasChanged {
         areas: Vec<UsableArea>,
     },
+    /// A program announced itself ([`Request::Announce`]) or its
+    /// connection closed: every announced program now, as
+    /// [`Reply::Apps`]. Only to those who ask for it by name
+    /// ([`EventKind::Apps`]).
+    AppsChanged {
+        apps: Vec<AppInfo>,
+    },
+    /// [`Request::QuitApp`] asked this program to quit (sent only to the
+    /// connection that announced it).
+    QuitRequested,
     /// A key taken with [`Request::GrabKeys`] went down or up (sent only
     /// to the connection that took it).
     KeyGrab {
@@ -1583,7 +1620,8 @@ impl Event {
             Event::PowerButton { .. } => EventKind::PowerButton,
             Event::Chord { .. } => EventKind::Chord,
             Event::UsableAreasChanged { .. } => EventKind::UsableAreas,
-            Event::KeyGrab { .. } => return None,
+            Event::AppsChanged { .. } => EventKind::Apps,
+            Event::KeyGrab { .. } | Event::QuitRequested => return None,
         })
     }
 }
@@ -1641,6 +1679,16 @@ pub struct PowerStatus {
 pub enum ZoomAxis {
     Vertical,
     Horizontal,
+}
+
+/// A program that announced itself ([`Request::Announce`]): one of
+/// Olo's apps that can run with no windows.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AppInfo {
+    /// Its app id, as its windows have it (`olo.mail`).
+    pub app_id: String,
+    /// Its process, where app_server could tell (`SO_PEERCRED`).
+    pub pid: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

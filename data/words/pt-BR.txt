@@ -1835,6 +1835,9 @@ GPU Apple {}
 Applications
 Aplicativos
 
+Applications with no windows under “Running”
+Apps sem janelas em “Em execução”
+
 Applied: kept for this computer, and set again at every start.
 Configuração aplicada e salva neste computador. Será reaplicada a cada inicialização.
 
@@ -8408,6 +8411,15 @@ O programa diz que está nesta
 Launch options to remove · {}
 Opções de inicialização a remover · {}
 
+Mail closes its window once the message being sent has gone.
+O Mail fecha a janela assim que a mensagem em envio sair.
+
+Mail didn’t close: a reply wasn’t sent (its card says why).
+O Mail não fechou: uma resposta não foi enviada (o cartão dela diz por quê).
+
+Mail didn’t quit: a reply wasn’t sent (its card says why).
+O Mail não foi encerrado: uma resposta não foi enviada (o cartão dela diz por quê).
+
 Mirror Preview
 Espelhar pré-visualização
 
@@ -8554,6 +8566,9 @@ não é possível acessar o servidor de som
 
 can't record
 não é possível gravar
+
+no windows open
+nenhuma janela aberta
 
 the camera gave no picture before the video ended
 a câmera não deu nenhuma imagem antes de o vídeo terminar

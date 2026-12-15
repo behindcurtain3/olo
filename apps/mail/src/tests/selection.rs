@@ -12,7 +12,9 @@ fn ask<T: Send + 'static>(window: &WindowHandle<Mail>, f: impl FnOnce(&mut Mail,
     let (tx, rx) = mpsc::channel();
     window.update(move |v, cx| {
         let result = f(v, cx);
-        cx.after_flush(move |_| { let _ = tx.send(result); });
+        cx.after_flush(move |_| {
+            let _ = tx.send(result);
+        });
     });
     rx.recv_timeout(HANG_GUARD).expect("Mail's window stopped answering")
 }
@@ -24,7 +26,8 @@ fn rows(window: &WindowHandle<Mail>) -> Vec<UiNode> {
 fn click(window: &WindowHandle<Mail>, x: f32, y: f32, mods: Modifiers) {
     for down in [true, false] {
         ask(window, move |_, cx| cx.headless_button_with(olo_kit::point(olo_kit::px(x), olo_kit::px(y)), MouseButton::Left, down, mods))
-            .recv_timeout(HANG_GUARD).expect("the display did not deliver the click");
+            .recv_timeout(HANG_GUARD)
+            .expect("the display did not deliver the click");
     }
 }
 
@@ -43,7 +46,7 @@ fn conversation_selection() {
     let Ok(case) = std::env::var(CASE) else {
         let dir = crate::test_dir::new("mail-rows-");
         let mut failed = Vec::new();
-        for name in ["clicks", "move", "escape", "focus", "save", "restore", "joined"] {
+        for name in ["clicks", "move", "escape", "focus", "save", "restore", "joined", "close", "close-failed"] {
             let mut cmd = Command::new(std::env::current_exe().unwrap());
             cmd.args(["--exact", "tests::selection::conversation_selection", "--nocapture"])
                 .env_clear()
@@ -97,10 +100,10 @@ fn conversation_selection() {
             assert_eq!((accepted, jobs), (false, 0), "a folder in one account cannot take another account’s mail");
         }
         "escape" => {
-            let (i, unread) = ask(w, |v, _| {
-                v.rows.iter().enumerate().skip(1).map(|(i, &t)| (i, v.book.threads[t].unread)).find(|(_, count)| *count > 0).unwrap()
-            });
-            for _ in 0..i { key(w, "ctrl-down"); }
+            let (i, unread) = ask(w, |v, _| v.rows.iter().enumerate().skip(1).map(|(i, &t)| (i, v.book.threads[t].unread)).find(|(_, count)| *count > 0).unwrap());
+            for _ in 0..i {
+                key(w, "ctrl-down");
+            }
             key(w, "escape");
             assert_eq!(ask(w, move |v, _| v.book.threads[v.rows[i]].unread), unread);
             assert!(selected(w).is_empty());
@@ -144,6 +147,44 @@ fn conversation_selection() {
             let highlighted: Vec<_> = items.iter().filter(|r| r.selected == Some(true)).map(|r| r.value.clone().unwrap()).collect();
             assert_eq!(targets, highlighted, "a command would act on mail outside the highlight");
             assert_eq!(targets.len(), 1, "one conversation must get one action");
+        }
+        // Mail ▸ Close (⌘W) closes the window and Mail runs on, listed in
+        // Deskbar; only Quit ends it, and its mail with it (issue #89:
+        // Close quit Mail, and the service stopped until Mail opened).
+        "close" => {
+            // (Not `ask`: the window is gone before it would answer.) The
+            // window ends as the task that closes it does; `done` goes
+            // once that task is over (run after it, or dropped with its
+            // looper).
+            let (took_tx, took) = mpsc::channel();
+            let (done_tx, done) = mpsc::channel::<()>();
+            w.update(move |v, cx| {
+                let _ = took_tx.send(v.command("close", cx));
+                cx.looper().defer(move |_| drop(done_tx));
+            });
+            assert_eq!(took.recv_timeout(HANG_GUARD), Ok(true), "Mail took no Close");
+            assert_ne!(done.recv_timeout(HANG_GUARD), Err(mpsc::RecvTimeoutError::Timeout), "Mail's window stopped answering");
+            assert_eq!(olo_kit::window_count(), 0, "Close left Mail's window open");
+            assert!(!olo_kit::is_quitting(), "Close quit Mail");
+            return;
+        }
+        // Close while a reply is going out waits for it; when it fails,
+        // the window stays, its card saying why (it closed with the card
+        // unseen: the lead's review of #89). The reply is marked as going
+        // out as Send marks it, and its end comes as its worker sends it.
+        "close-failed" => {
+            let waiting = ask(w, |v, cx| {
+                v.replying.insert(7);
+                assert!(v.command("close", cx), "Mail took no Close");
+                v.notice.as_ref().map(|(said, _)| said.clone())
+            });
+            assert_eq!(waiting.as_deref(), Some("Mail closes its window once the message being sent has gone."));
+            w.messenger().send(Msg::Proposed(7, Err("the server said no".into())));
+            let (closing, said) = ask(w, |v, _| (v.closing, v.notice.as_ref().map(|(said, _)| said.clone())));
+            assert!(!closing, "Mail still closes once anything else is done");
+            assert_eq!(said.as_deref(), Some("Mail didn’t close: a reply wasn’t sent (its card says why)."));
+            assert_eq!(olo_kit::window_count(), 1, "the window closed with the failed reply unseen");
+            return;
         }
         "restore" => {
             assert_eq!(ask(w, |v, _| v.choice.cursor.clone()), items[3].value, "the keyboard row changed on reload");

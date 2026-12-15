@@ -632,7 +632,7 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
     olo_kit::run(APP_ID, move |app| {
-        olo_kit::stay_resident();
+        olo_kit::background_app();
         let mut agents = Agents { self_test: self_test.is_some(), ..Default::default() };
         olo_kit::message_handler(app, move |m, _| message(&mut agents, m));
         if self_test.is_none() && !keyring_test {
