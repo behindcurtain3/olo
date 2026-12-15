@@ -1835,6 +1835,9 @@ GPU Apple {}
 Applications
 Applicazioni
 
+Applications with no windows under “Running”
+App senza finestre sotto “In esecuzione”
+
 Applied: kept for this computer, and set again at every start.
 Impostazione applicata. Viene conservata su questo computer e riapplicata a ogni avvio.
 
@@ -8411,6 +8414,18 @@ Il suo programma dice di essere in questa
 Launch options to remove · {}
 Opzioni di avvio da rimuovere · {}
 
+Mail closes its window once the message being sent has gone.
+Mail chiuderà la finestra appena il messaggio in invio sarà partito.
+
+Mail didn’t close: a reply wasn’t sent (its card says why).
+Mail non si è chiuso: una risposta non è stata inviata (la sua scheda dice perché).
+
+Mail didn’t quit: a reply wasn’t sent (its card says why).
+Mail non è uscito: una risposta non è stata inviata (la sua scheda dice perché).
+
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail non è uscito: non è stato possibile avvisare il servizio ({}).
+
 Mirror Preview
 Anteprima speculare
 
@@ -8557,6 +8572,9 @@ impossibile raggiungere il server audio
 
 can't record
 impossibile registrare
+
+no windows open
+nessuna finestra aperta
 
 the camera gave no picture before the video ended
 la fotocamera non ha dato nessuna immagine prima della fine del video
@@ -30722,3 +30740,6 @@ Le scorciatoie dei comandi funzionano in tutti i profili di tastiera.
 
 Replace Shortcut
 Sostituisci scorciatoia
+
+another action replaced the quit
+Un’altra azione ha sostituito l’uscita.

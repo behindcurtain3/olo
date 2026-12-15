@@ -158,6 +158,25 @@ pub enum Request {
         keys: Vec<(String, String)>,
     },
     ListWindows,
+    /// This connection's program is one of Olo's apps that runs on with
+    /// no windows (`olo_kit::stay_resident`), and is listed while the
+    /// connection is open: Deskbar shows it with or without windows, as
+    /// BeOS's Deskbar showed every application that wasn't a background
+    /// one. `app_id` is its id (`olo.mail`). The connection then takes
+    /// [`Event::QuitRequested`] ([`Request::QuitApp`]). When it closes,
+    /// the program leaves the list, however the program ended.
+    Announce {
+        app_id: String,
+    },
+    /// The programs announced and still connected ([`Reply::Apps`]).
+    ListApps,
+    /// Ask the announced program `pid` to quit, as Deskbar's Quit does:
+    /// it is sent [`Event::QuitRequested`] and runs its own quit path,
+    /// which may ask the person first. An error if no announced program
+    /// has that process.
+    QuitApp {
+        pid: i32,
+    },
     /// The windows and active display before the Command Palette takes focus.
     PaletteContext,
     /// Each layer surface's process and namespace ([`Reply::LayerClients`]):
@@ -1106,6 +1125,11 @@ pub enum Reply {
     Windows {
         windows: Vec<WindowInfo>,
     },
+    /// The programs announced ([`Request::ListApps`]), in the order they
+    /// announced.
+    Apps {
+        apps: Vec<AppInfo>,
+    },
     PaletteContext {
         windows: Vec<WindowInfo>,
         output: Option<String>,
@@ -1158,7 +1182,9 @@ pub enum Reply {
         settings: Settings,
     },
     /// One row per active key, with its command's name.
-    CommandKeys { keys: Vec<(String, String)> },
+    CommandKeys {
+        keys: Vec<(String, String)>,
+    },
     /// [`Request::Commands`]' answer.
     Commands {
         commands: Vec<shortcuts::CommandShortcut>,
@@ -1486,6 +1512,9 @@ pub enum EventKind {
     /// windows that fit what they show), so a program from before it,
     /// subscribed to all, never meets it.
     UsableAreas,
+    /// [`Event::AppsChanged`]: only by name (Deskbar's), so a program
+    /// from before it, subscribed to all, never meets it.
+    Apps,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1543,6 +1572,16 @@ pub enum Event {
     UsableAreasChanged {
         areas: Vec<UsableArea>,
     },
+    /// A program announced itself ([`Request::Announce`]) or its
+    /// connection closed: every announced program now, as
+    /// [`Reply::Apps`]. Only to those who ask for it by name
+    /// ([`EventKind::Apps`]).
+    AppsChanged {
+        apps: Vec<AppInfo>,
+    },
+    /// [`Request::QuitApp`] asked this program to quit (sent only to the
+    /// connection that announced it).
+    QuitRequested,
     /// A key taken with [`Request::GrabKeys`] went down or up (sent only
     /// to the connection that took it).
     KeyGrab {
@@ -1604,7 +1643,8 @@ impl Event {
             Event::PowerButton { .. } => EventKind::PowerButton,
             Event::Chord { .. } => EventKind::Chord,
             Event::UsableAreasChanged { .. } => EventKind::UsableAreas,
-            Event::KeyGrab { .. } => return None,
+            Event::AppsChanged { .. } => EventKind::Apps,
+            Event::KeyGrab { .. } | Event::QuitRequested => return None,
         })
     }
 }
@@ -1662,6 +1702,16 @@ pub struct PowerStatus {
 pub enum ZoomAxis {
     Vertical,
     Horizontal,
+}
+
+/// A program that announced itself ([`Request::Announce`]): one of
+/// Olo's apps that can run with no windows.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AppInfo {
+    /// Its app id, as its windows have it (`olo.mail`).
+    pub app_id: String,
+    /// Its process, where app_server could tell (`SO_PEERCRED`).
+    pub pid: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -4697,16 +4747,64 @@ impl Client {
     /// ([`EventKind`]). An app_server from before kinds sends them all
     /// (so match on the events wanted, and filter `OwnWindows`' by pid).
     pub fn into_events_of(mut self, kinds: &[EventKind]) -> Result<impl Iterator<Item = Result<Event, ClientError>>, ClientError> {
-        match self.request(&Request::SubscribeTo { events: kinds.to_vec() }) {
-            Ok(Reply::Ok) => {}
-            Err(ClientError::Server(_)) => match self.request(&Request::Subscribe)? {
-                Reply::Ok => {}
-                other => return Err(ClientError::Server(format!("unexpected reply {other:?}"))),
-            },
-            Ok(other) => return Err(ClientError::Server(format!("unexpected reply {other:?}"))),
+        match self.subscribe_to(kinds) {
+            Ok(()) => {}
+            Err(ClientError::Server(_)) => self.subscribe()?,
             Err(e) => return Err(e),
         }
         Ok(self.events())
+    }
+
+    /// Ask for only these kinds of event on this connection, keeping the
+    /// connection for more requests ([`Client::into_subscribed_events`],
+    /// [`Request::Announce`]). An app_server that doesn't know one of the
+    /// kinds answers an error, leaving the connection open for another
+    /// subscription; the error says so.
+    pub fn subscribe_to(&mut self, kinds: &[EventKind]) -> Result<(), ClientError> {
+        match self.request(&Request::SubscribeTo { events: kinds.to_vec() })? {
+            Reply::Ok => Ok(()),
+            other => Err(ClientError::Server(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// Ask for every event (an older app_server's only subscription).
+    pub fn subscribe(&mut self) -> Result<(), ClientError> {
+        match self.request(&Request::Subscribe)? {
+            Reply::Ok => Ok(()),
+            other => Err(ClientError::Server(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// Consume a connection already subscribed (`subscribe_to` or
+    /// `subscribe`) as its events.
+    pub fn into_subscribed_events(self) -> impl Iterator<Item = Result<Event, ClientError>> {
+        self.events()
+    }
+
+    /// Announce this program on the roster ([`Request::Announce`]), and
+    /// read the announcement's reply while keeping any directed events
+    /// that arrived first ([`Event::QuitRequested`]). The subscription is
+    /// set up before the announcement, and events that arrive while the
+    /// reply is read are returned here rather than dropped, so a `QuitApp`
+    /// sent the moment the program is listed is never lost. The
+    /// connection stays open for [`Client::into_subscribed_events`] (or a
+    /// server from before the roster may be waited on for its end).
+    pub fn announce(&mut self, app_id: &str) -> Result<Vec<Event>, ClientError> {
+        match self.subscribe_to(&[]) {
+            Ok(()) => {}
+            Err(ClientError::Server(_)) => self.subscribe()?,
+            Err(e) => return Err(e),
+        }
+        self.send(&Request::Announce { app_id: app_id.to_owned() })?;
+        let mut pending = Vec::new();
+        loop {
+            match self.read()? {
+                Reply::Event { event } => pending.push(event),
+                Reply::Error { message } => return Err(ClientError::Server(message)),
+                Reply::Ok => return Ok(pending),
+                other => return Err(ClientError::Server(format!("unexpected reply {other:?}"))),
+            }
+        }
     }
 
     fn events(mut self) -> impl Iterator<Item = Result<Event, ClientError>> {

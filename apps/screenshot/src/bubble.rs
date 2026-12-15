@@ -382,7 +382,7 @@ mod tests {
         let (ran, running) = mpsc::channel();
         std::thread::spawn(move || {
             olo_kit::run("olo.bubble-click-test", move |_| {
-                olo_kit::stay_resident();
+                olo_kit::background_app();
                 let _ = ran.send(());
             })
         });

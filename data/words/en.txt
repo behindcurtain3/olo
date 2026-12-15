@@ -607,6 +607,7 @@ AppImages
 Appearance
 Apple {} GPU
 Applications
+Applications with no windows under “Running”
 Applied: kept for this computer, and set again at every start.
 Apply
 Apply once to let Olo follow the mode and the power supply: an administrator's password is asked, this once.
@@ -2782,6 +2783,10 @@ Its folder’s MCP servers (.mcp.json): held off, with the account’s
 Its folder’s developer instructions stand; Olo Agent Armada’s rules go with its first message
 Its harness says it is in this one
 Launch options to remove · {}
+Mail closes its window once the message being sent has gone.
+Mail didn’t close: a reply wasn’t sent (its card says why).
+Mail didn’t quit: a reply wasn’t sent (its card says why).
+Mail didn’t quit: the service couldn’t be told ({}).
 Mirror Preview
 Moving the Vault
 New items are shared with this project’s agents.
@@ -2831,6 +2836,7 @@ Video
 Your account can’t read {}.
 can't reach the sound server
 can't record
+no windows open
 the camera gave no picture before the video ended
 the camera stopped before it gave the picture
 the microphone the person agreed to couldn't be opened
@@ -7184,6 +7190,7 @@ and the {n} items in it
 and {n} more
 and {n} more panes
 and {} more
+another action replaced the quit
 another program set the fans’ curves
 answered
 answered by Auto Approve

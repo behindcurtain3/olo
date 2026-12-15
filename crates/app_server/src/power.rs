@@ -1459,7 +1459,9 @@ impl<B: Backend> AnvilState<B> {
                 let output = self.connected_outputs().find(|o| self.power.default_panel(&o.name()));
                 let level = output.map(|o| starting_level(self.settings.display.brightness_for(&crate::desktop::display_key(o), &o.name())));
                 self.power.brightness = level;
-                if let Some(level) = level && !self.power.display_asleep {
+                if let Some(level) = level
+                    && !self.power.display_asleep
+                {
                     self.power.apply_brightness(if self.power.dimmed { level * DIM_TO } else { level });
                 }
             }
@@ -1507,6 +1509,7 @@ impl<B: Backend> AnvilState<B> {
             a.cancel_unlock(conn);
         }
         self.grabs_closed(conn);
+        self.roster_closed(conn);
         self.input_closed(conn);
         self.ipc.put_down.closed(conn);
         let before = self.power.keep_awake.len();
@@ -2245,10 +2248,12 @@ mod tests {
             let Job::FindDisplays(names) = rx.try_recv().unwrap() else { panic!("expected display discovery") };
             let scan = || Displays::backlights(names.clone(), Backlights::read_from(&class, &data));
             let writes = || {
-                rx.try_iter().map(|job| match job {
-                    Job::Brightness(b, raw) => (b.name.clone(), raw),
-                    _ => panic!("unexpected power job"),
-                }).collect::<Vec<_>>()
+                rx.try_iter()
+                    .map(|job| match job {
+                        Job::Brightness(b, raw) => (b.name.clone(), raw),
+                        _ => panic!("unexpected power job"),
+                    })
+                    .collect::<Vec<_>>()
             };
 
             // Only one udev record has arrived. Neither saved level can

@@ -1828,6 +1828,9 @@ Apple {} GPU
 Applications
 응용 프로그램
 
+Applications with no windows under “Running”
+창이 없는 앱을 “실행 중” 아래에 표시
+
 Applied: kept for this computer, and set again at every start.
 적용했습니다. 이 컴퓨터에 저장하고 시작할 때마다 다시 적용합니다.
 
@@ -8365,6 +8368,18 @@ Its harness says it is in this one
 Launch options to remove · {}
 삭제할 실행 옵션 · {}
 
+Mail closes its window once the message being sent has gone.
+보내는 중인 메시지가 전송되면 Mail이 창을 닫습니다.
+
+Mail didn’t close: a reply wasn’t sent (its card says why).
+Mail이 창을 닫지 않았습니다: 답장이 전송되지 않았습니다(이유는 카드에 표시됩니다).
+
+Mail didn’t quit: a reply wasn’t sent (its card says why).
+Mail이 종료되지 않았습니다: 답장이 전송되지 않았습니다(이유는 카드에 표시됩니다).
+
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail이 종료되지 않았습니다: 서비스에 알릴 수 없었습니다({}).
+
 Mirror Preview
 미리보기 좌우 반전
 
@@ -8511,6 +8526,9 @@ can't reach the sound server
 
 can't record
 녹음할 수 없습니다
+
+no windows open
+열린 창 없음
 
 the camera gave no picture before the video ended
 비디오가 끝나기 전에 카메라가 화면을 보내지 않았습니다
@@ -30438,3 +30456,6 @@ Command shortcuts work in every keyboard profile.
 
 Replace Shortcut
 단축키 바꾸기
+
+another action replaced the quit
+다른 작업이 종료를 대체했습니다.

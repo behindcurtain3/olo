@@ -436,7 +436,7 @@ fn freeze(cut: Arc<Mutex<Option<Cut>>>, pick: Option<Arc<Mutex<Option<[u8; 3]>>>
             outputs.push(None);
         }
         // With no window until the pictures are in.
-        olo_kit::stay_resident();
+        olo_kit::background_app();
         let shared = Arc::new(Shared { cut, pick, overlays: Mutex::new(Vec::new()) });
         let mut waiting = outputs.len();
         let mut frozen = Vec::new();

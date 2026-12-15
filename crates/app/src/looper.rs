@@ -55,6 +55,9 @@ struct Shared {
     /// Messages posted and not yet taken, for whoever asks how far
     /// behind a looper is.
     waiting: AtomicU64,
+    /// What to run once the looper has ended (a window's Deskbar Quit
+    /// fallback when its looper goes without taking the message).
+    ended: olo_sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>,
 }
 
 /// A looper as other threads know it: somewhere to post to.
@@ -111,6 +114,33 @@ impl LooperHandle {
     /// How many messages are waiting to be taken.
     pub fn waiting(&self) -> u64 {
         self.shared.waiting.load(Ordering::Relaxed)
+    }
+
+    /// Runs `f` once when the looper has ended (never on its own loop);
+    /// immediately if it has already ended. Never blocks the looper.
+    pub fn on_end(&self, f: impl FnOnce() + Send + 'static) {
+        if self.shared.gone.load(Ordering::Acquire) {
+            f();
+            return;
+        }
+        let mut ended = self.shared.ended.lock().unwrap_or_else(|e| e.into_inner());
+        if self.shared.gone.load(Ordering::Acquire) {
+            drop(ended);
+            f();
+            return;
+        }
+        ended.push(Box::new(f));
+    }
+
+    fn fire_end(&self) {
+        self.shared.gone.store(true, Ordering::Release);
+        let callbacks: Vec<_> = {
+            let mut ended = self.shared.ended.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *ended)
+        };
+        for f in callbacks {
+            f();
+        }
     }
 }
 
@@ -199,7 +229,7 @@ impl Looper {
     /// [`Self::run`] runs it.
     pub fn new(name: impl Into<String>) -> Looper {
         let (tx, rx) = mpsc::channel();
-        let shared = Shared { name: name.into(), tx, thread: thread::current().id(), gone: AtomicBool::new(false), waiting: AtomicU64::new(0) };
+        let shared = Shared { name: name.into(), tx, thread: thread::current().id(), gone: AtomicBool::new(false), waiting: AtomicU64::new(0), ended: olo_sync::Mutex::new(Vec::new()) };
         Looper {
             handle: LooperHandle { shared: Arc::new(shared) },
             rx,
@@ -581,6 +611,6 @@ impl Looper {
 
 impl Drop for Looper {
     fn drop(&mut self) {
-        self.handle.shared.gone.store(true, Ordering::Release);
+        self.handle.fire_end();
     }
 }

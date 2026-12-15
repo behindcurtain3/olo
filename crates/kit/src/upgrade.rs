@@ -177,7 +177,12 @@ pub(crate) fn move_to(to: olo_kit_base::moving::MoveTo, reply: std::sync::mpsc::
     }
     let shell = windows.iter().any(|(_, shell)| *shell);
     let others = windows.iter().filter(|(id, _)| *id != window).count();
-    let stays = shell || olo_interface::is_resident();
+    // A service the desktop runs stays whole, and so does an app that runs
+    // on with no windows and moves a window by a copy of itself (Tracker,
+    // with the desktop or as D-Bus's file manager: FileManager1 stays
+    // here). One with no such copy that Deskbar lists (Mail) moves whole,
+    // as any other app: kept whole, it couldn't move at all.
+    let stays = shell || (olo_interface::is_resident() && (crate::roster::is_background() || move_window.is_some()));
     if let Some(surface) = window
         && (others > 0 || stays)
     {
@@ -477,12 +482,10 @@ impl Binary {
         let check = hooks().lock().unwrap_or_else(|e| e.into_inner()).check.clone();
         let Some(check) = check else { return Ok(Next { path: self.path.clone(), checked: None }) };
         let opened = File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY).open(&self.path);
-        let (file, lock) = opened
-            .and_then(|file| (check.check)(&file).map(|lock| (file, lock)))
-            .inspect_err(|e| {
-                tracing::warn!("keeping the running version: {e}");
-                (check.failed)();
-            })?;
+        let (file, lock) = opened.and_then(|file| (check.check)(&file).map(|lock| (file, lock))).inspect_err(|e| {
+            tracing::warn!("keeping the running version: {e}");
+            (check.failed)();
+        })?;
         // Both exec_self and exec_private resolve this path before
         // close-on-exec closes the file. Neither trusts a second lookup.
         let path = PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));

@@ -11,11 +11,11 @@ use std::{
 };
 
 use olo_protocol::{Event, EventKind, Reply, Request};
-use smithay::utils::IsAlive;
 use smithay::reexports::calloop::{
     Interest, LoopHandle, Mode, PostAction,
     generic::{Generic, NoIoDrop},
 };
+use smithay::utils::IsAlive;
 use tracing::{debug, info, warn};
 
 use crate::state::{AnvilState, Backend};
@@ -28,13 +28,27 @@ pub struct Conn {
     dead: RefCell<bool>,
     tabs: RefCell<Option<Box<crate::shell::bundles::Offer>>>,
     launch: RefCell<Option<crate::state::LaunchReceipt>>,
+    /// A test's stand-in for the peer's process and whether it is Olo's
+    /// own program (`Some(None)`: no pid could be told).
+    #[cfg(test)]
+    peer: std::cell::Cell<Option<Option<i32>>>,
+    #[cfg(test)]
+    ours: std::cell::Cell<Option<bool>>,
 }
 
 impl Conn {
     #[cfg(test)]
     pub(crate) fn test_pair() -> (Rc<Self>, UnixStream) {
         let (stream, peer) = UnixStream::pair().unwrap();
-        (Rc::new(Self { stream, dead: RefCell::new(false), tabs: RefCell::default(), launch: RefCell::default() }), peer)
+        let conn = Rc::new(Self { stream, dead: RefCell::new(false), tabs: RefCell::default(), launch: RefCell::default(), peer: std::cell::Cell::new(None), ours: std::cell::Cell::new(None) });
+        (conn, peer)
+    }
+
+    /// What `peer_pid` and `peer_is_ours` are told in a test.
+    #[cfg(test)]
+    pub(crate) fn test_peer(&self, pid: Option<i32>, ours: bool) {
+        self.peer.set(Some(pid));
+        self.ours.set(Some(ours));
     }
 
     pub fn send(&self, reply: &Reply) {
@@ -80,6 +94,10 @@ impl Conn {
     }
 
     fn peer_is_one_of(&self, names: &[&str]) -> bool {
+        #[cfg(test)]
+        if let Some(ours) = self.ours.get() {
+            return ours;
+        }
         use std::os::fd::AsRawFd;
         // SAFETY: as in `peer`.
         let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
@@ -101,6 +119,10 @@ impl Conn {
 
     /// The process at the other end (`SO_PEERCRED`).
     pub fn peer_pid(&self) -> Option<i32> {
+        #[cfg(test)]
+        if let Some(pid) = self.peer.get() {
+            return pid;
+        }
         use std::os::fd::AsRawFd;
         // SAFETY: an all-zero ucred is valid, and getsockopt writes at
         // most `len` bytes into it.
@@ -108,6 +130,17 @@ impl Conn {
         let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
         let got = unsafe { libc::getsockopt(self.stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len) };
         (got == 0).then_some(cred.pid)
+    }
+
+    /// Whether the peer has already closed its end, though the event loop
+    /// may not have processed that connection's end yet (an app that
+    /// re-executed on the same process id, connecting again at once).
+    pub fn peer_closed(&self) -> bool {
+        use std::os::fd::AsRawFd;
+        let mut byte = 0u8;
+        // SAFETY: a peek at our own socket; the kernel writes nothing.
+        let n = unsafe { libc::recv(self.stream.as_raw_fd(), (&raw mut byte).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
+        n == 0
     }
 }
 
@@ -389,6 +422,9 @@ pub struct IpcState {
     /// Keys other programs took (`GrabKeys`, grabs.rs): who, the id they
     /// gave, the chord.
     pub key_grabs: Vec<(Rc<Conn>, String, olo_protocol::shortcuts::Chord)>,
+    /// The applications that announced themselves (`Request::Announce`,
+    /// roster.rs), by connection.
+    pub roster: crate::roster::Roster,
     /// Connections whose synthetic input is their own
     /// (`Request::OwnInput`), each with what of it is down now: let go
     /// when the connection ends (`input_closed`). Empty but while
@@ -430,7 +466,7 @@ impl Subscriber {
         match &self.kinds {
             Some(k) => k.contains(&kind),
             // (Frames only by name: they come as often as frames do.)
-            None => !matches!(kind, EventKind::Painted | EventKind::TouchContacts | EventKind::PowerButton | EventKind::Chord | EventKind::UsableAreas),
+            None => !matches!(kind, EventKind::Painted | EventKind::TouchContacts | EventKind::PowerButton | EventKind::Chord | EventKind::UsableAreas | EventKind::Apps),
         }
     }
 }
@@ -566,6 +602,7 @@ pub fn init<B: Backend + 'static>(handle: &LoopHandle<'static, AnvilState<B>>, w
         _file: file,
         subscribers: Vec::new(),
         key_grabs: Vec::new(),
+        roster: Default::default(),
         owned_input: Vec::new(),
         put_down: PutDown::default(),
         pending_screenshots: Vec::new(),
@@ -595,7 +632,16 @@ fn accept<B: Backend + 'static>(state: &mut AnvilState<B>, stream: UnixStream) {
         return;
     };
     let _ = read_half.set_nonblocking(true);
-    let conn = Rc::new(Conn { stream, dead: RefCell::new(false), tabs: RefCell::default(), launch: RefCell::default() });
+    let conn = Rc::new(Conn {
+        stream,
+        dead: RefCell::new(false),
+        tabs: RefCell::default(),
+        launch: RefCell::default(),
+        #[cfg(test)]
+        peer: std::cell::Cell::new(None),
+        #[cfg(test)]
+        ours: std::cell::Cell::new(None),
+    });
     let mut buf = Vec::<u8>::new();
     let res = state.handle.insert_source(Generic::new(read_half, Interest::READ, Mode::Level), move |_, stream: &mut NoIoDrop<UnixStream>, state| {
         let mut chunk = [0u8; 4096];
@@ -684,6 +730,9 @@ impl<B: Backend + 'static> AnvilState<B> {
             Request::Ping
                 | Request::OwnInput
                 | Request::ListWindows
+                | Request::Announce { .. }
+                | Request::ListApps
+                | Request::QuitApp { .. }
                 | Request::Overview { show: None, .. }
                 | Request::PaletteContext
                 | Request::LayerClients
@@ -741,6 +790,9 @@ impl<B: Backend + 'static> AnvilState<B> {
                 Reply::Ok
             }
             Request::ListWindows => Reply::Windows { windows: self.window_infos_with_frames() },
+            Request::Announce { app_id } => self.announce_app(conn, app_id),
+            Request::ListApps => Reply::Apps { apps: self.ipc.roster.list() },
+            Request::QuitApp { pid } => self.quit_app(pid),
             Request::PaletteContext => Reply::PaletteContext { windows: self.window_infos_with_frames(), output: self.active_output().map(|o| o.name()) },
             Request::LayerClients => {
                 use smithay::reexports::wayland_server::Resource;
@@ -1425,9 +1477,7 @@ impl<B: Backend + 'static> AnvilState<B> {
                 Err(message) => Reply::Error { message },
             },
             Request::GetSettings => Reply::Settings { settings: self.told_settings() },
-            Request::CommandKeys => Reply::CommandKeys {
-                keys: self.keymap.command_keys().map(|(keys, i)| (self.commands[i].name.clone(), keys.to_string())).collect(),
-            },
+            Request::CommandKeys => Reply::CommandKeys { keys: self.keymap.command_keys().map(|(keys, i)| (self.commands[i].name.clone(), keys.to_string())).collect() },
             Request::Commands => Reply::Commands { commands: self.commands.clone() },
             Request::SetCommands { commands } => match self.set_commands(commands, conn.clone()) {
                 Ok(()) => return None,
@@ -1816,7 +1866,19 @@ mod tests {
         for kinds in [None, Some(vec![EventKind::OwnWindows]), Some(vec![EventKind::Focus]), Some(vec![EventKind::Settings])] {
             let (ours, theirs) = UnixStream::pair().unwrap();
             theirs.set_nonblocking(true).unwrap();
-            ipc.subscribe(&Rc::new(Conn { stream: ours, dead: RefCell::new(false), tabs: RefCell::default(), launch: RefCell::default() }), kinds);
+            ipc.subscribe(
+                &Rc::new(Conn {
+                    stream: ours,
+                    dead: RefCell::new(false),
+                    tabs: RefCell::default(),
+                    launch: RefCell::default(),
+                    #[cfg(test)]
+                    peer: std::cell::Cell::new(None),
+                    #[cfg(test)]
+                    ours: std::cell::Cell::new(None),
+                }),
+                kinds,
+            );
             readers.push(BufReader::new(theirs));
         }
         let mut sent = |ipc: &mut IpcState, windows: Vec<WindowInfo>| -> Vec<Option<Vec<u64>>> {

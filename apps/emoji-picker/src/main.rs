@@ -1227,9 +1227,7 @@ static PICKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 static WINDOW_COLOURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn window_preview(g: &mut Painter, centre: Point<Pixels>, text: &SharedString, side: f32, fill: [u8; 4]) -> bool {
-    WINDOW_COLOURS.load(Ordering::Acquire)
-        && olo_emoji::WindowBackground::has_colours(text)
-        && olo_kit::window_emoji::paint(g, centre, text, side, fill) == olo_kit::window_emoji::Drawn::Painted
+    WINDOW_COLOURS.load(Ordering::Acquire) && olo_emoji::WindowBackground::has_colours(text) && olo_kit::window_emoji::paint(g, centre, text, side, fill) == olo_kit::window_emoji::Drawn::Painted
 }
 
 fn main() {
@@ -1244,7 +1242,7 @@ fn main() {
     let toggle = args.iter().any(|a| a == "--toggle") || pick;
     olo_kit::run(APP_ID, move |app| {
         if !pick {
-            olo_kit::stay_resident();
+            olo_kit::background_app();
             instance::listen(APP_ID, olo_kit::proxy());
         }
         // The emoji, and which the font draws: off the UI thread, once.

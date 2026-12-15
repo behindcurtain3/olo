@@ -1835,6 +1835,9 @@ Apple {} GPU
 Applications
 ऐप्लिकेशन
 
+Applications with no windows under “Running”
+बिना विंडो वाले ऐप “चल रहा है” के नीचे
+
 Applied: kept for this computer, and set again at every start.
 लागू हो गया। इस कंप्यूटर पर सहेजा गया है और हर बार शुरू होने पर लागू होगा।
 
@@ -8411,6 +8414,18 @@ Its harness says it is in this one
 Launch options to remove · {}
 हटाए जाने वाले लॉन्च विकल्प · {}
 
+Mail closes its window once the message being sent has gone.
+भेजा जा रहा संदेश जाने के बाद Mail अपनी विंडो बंद करेगा।
+
+Mail didn’t close: a reply wasn’t sent (its card says why).
+Mail बंद नहीं हुआ: एक जवाब नहीं भेजा गया (उसका कार्ड कारण बताता है)।
+
+Mail didn’t quit: a reply wasn’t sent (its card says why).
+Mail से बाहर नहीं निकला गया: एक जवाब नहीं भेजा गया (उसका कार्ड कारण बताता है)।
+
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail से बाहर नहीं निकला गया: सेवा को सूचित नहीं किया जा सका ({}).
+
 Mirror Preview
 प्रीव्यू उल्टा दिखाएँ
 
@@ -8557,6 +8572,9 @@ can't reach the sound server
 
 can't record
 रिकॉर्ड नहीं किया जा सकता
+
+no windows open
+कोई विंडो खुली नहीं
 
 the camera gave no picture before the video ended
 वीडियो ख़त्म होने से पहले कैमरे ने कोई तस्वीर नहीं दी
@@ -30720,3 +30738,6 @@ Command shortcuts work in every keyboard profile.
 
 Replace Shortcut
 शॉर्टकट बदलें
+
+another action replaced the quit
+किसी अन्य कार्रवाई ने बाहर निकलने को बदल दिया।

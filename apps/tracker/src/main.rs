@@ -147,6 +147,23 @@ impl From<FolderAsk> for ToHub {
     }
 }
 
+/// This Tracker shows the desktop (`Hub::open_desktop`): it doesn't quit
+/// when asked to.
+static SHOWS_DESKTOP: AtomicBool = AtomicBool::new(false);
+
+/// Tracker's one way out, whenever Quit is asked (a folder window's Quit,
+/// Deskbar's Quit, an agent's `QuitApp`). The desktop's Tracker stays:
+/// ending it would take the desktop away until the session started it
+/// again; Close All still closes its folder windows as any window's close
+/// box does.
+fn quit() {
+    if SHOWS_DESKTOP.load(Ordering::Acquire) {
+        tracing::info!("tracker: asked to quit; the desktop keeps running");
+    } else {
+        olo_kit::close_all_and_quit();
+    }
+}
+
 /// The file operations running (Tracker Status shows them; an upgrade
 /// waits for them).
 static JOBS: Mutex<Vec<Arc<ops::Job>>> = Mutex::new(Vec::new());
@@ -258,6 +275,11 @@ struct Saved {
     find: usize,
     #[serde(default)]
     desktop_selected: Vec<PathBuf>,
+    /// A Tracker that shows the desktop keeps that role across an
+    /// upgrade, even when `--desktop` reached it as a forwarded launch
+    /// (its original arguments may say only `--file-manager`).
+    #[serde(default)]
+    desktop: bool,
 }
 
 /// What one window keeps for an upgrade (`View::save_state`).
@@ -311,6 +333,7 @@ impl Hub {
         static WATCH: std::sync::Once = std::sync::Once::new();
         WATCH.call_once(|| olo_kit::theme::on_free_areas_changed(|| to_hub(ToHub::FreeAreas)));
         olo_kit::stay_resident();
+        SHOWS_DESKTOP.store(true, Ordering::Release);
         let id = self.take_id();
         let window = olo_kit::open_window(desktop::options(), move |cx| Desktop::new(id, selected, cx));
         self.windows.push(Shown { id, win: Win::Desktop(window), path: None });
@@ -1188,7 +1211,7 @@ impl Hub {
                     f.messenger().send(FolderMsg::AskEmptyTrash);
                 }
             }
-            ToHub::Asked(FolderAsk::Quit) => olo_kit::quit(),
+            ToHub::Asked(FolderAsk::Quit) => quit(),
         }
     }
 
@@ -1224,7 +1247,7 @@ impl Hub {
 /// as it was; the desktop and the rest stay.
 fn move_window(surface: u32) -> Result<olo_kit::WindowMove, String> {
     let (id, info) = shared().infos.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(_, i)| i.surface == Some(surface)).map(|(id, i)| (*id, i.clone())).ok_or("it has no such window")?;
-    let mut saved = Saved { hidden: hidden(), folders: Vec::new(), find: 0, desktop_selected: Vec::new() };
+    let mut saved = Saved { hidden: hidden(), folders: Vec::new(), find: 0, desktop_selected: Vec::new(), desktop: false };
     match (info.folder, info.find) {
         (Some(f), _) => saved.folders.push(f),
         (None, true) => saved.find = 1,
@@ -1293,6 +1316,7 @@ fn main() {
     olo_folder_view::remote::set(olo_kit_base::tracker::RemoteScheme::Rex, holder::Rex);
     olo_kit::run(APP_ID, move |app| {
         olo_kit::tracker::listen_trash(olo_kit::proxy());
+        olo_kit::menu::on_quit_shortcut(quit);
         instance::listen(APP_ID, olo_kit::proxy());
         // (What an emptying that never finished left hidden in the Trash —
         // Tracker killed, the power gone — is put back as this one starts:
@@ -1313,8 +1337,7 @@ fn main() {
             to_hub(ToHub::Deskbar(s.deskbar.spot()));
             to_hub(ToHub::Settings(s.tracker))
         });
-        let desktop = args.iter().any(|a| a == "--desktop");
-        let file_manager = desktop || args.iter().any(|a| a == FILE_MANAGER_ARG);
+        let desktop_arg = args.iter().any(|a| a == "--desktop");
         // Folders opened at startup can't wait for the watcher's first
         // read: how they show, whether Navigator shows, how wide their columns
         // are, and where Deskbar sits.
@@ -1387,7 +1410,7 @@ fn main() {
         // What each window keeps, as one state: its folder windows as they
         // are, how many Find windows, what's selected on the desktop.
         olo_kit::on_upgrade(|windows| {
-            let mut saved = Saved { hidden: hidden(), folders: Vec::new(), find: 0, desktop_selected: Vec::new() };
+            let mut saved = Saved { hidden: hidden(), folders: Vec::new(), find: 0, desktop_selected: Vec::new(), desktop: SHOWS_DESKTOP.load(Ordering::Acquire) };
             for w in windows.iter().filter_map(|s| serde_json::from_str::<SavedWindow>(s).ok()) {
                 match w {
                     SavedWindow::Folder(f) => saved.folders.push(f),
@@ -1401,9 +1424,23 @@ fn main() {
         // A file operation under way: the new version waits for it.
         olo_kit::upgrade_waits_while(|| !JOBS.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
         let restored = olo_kit::restored_state().and_then(|s| serde_json::from_str::<Saved>(&s).ok());
+        // (A desktop role acquired by a forwarded `--desktop` is kept
+        // across the upgrade, though the re-executed arguments only say
+        // how this Tracker was started.)
+        let desktop = desktop_arg || restored.as_ref().is_some_and(|s| s.desktop);
+        let file_manager = desktop || args.iter().any(|a| a == FILE_MANAGER_ARG);
         if desktop {
             hub.open_desktop(restored.as_ref().map(|s| s.desktop_selected.clone()).unwrap_or_default());
         }
+        // The desktop doesn't quit: Deskbar offers no Quit for it, and an
+        // agent's `QuitApp` leaves it running, logged. Ending it would take
+        // the desktop away for the session to start again; closing its
+        // folder windows instead is Close All, which an agent can ask for
+        // by name. Asked of a Tracker showing no desktop (D-Bus's file
+        // manager), its folder windows close and it quits, as any app's.
+        // (Set here, decided when asked: a file manager is given the
+        // desktop later, by `--desktop`.)
+        olo_kit::on_quit_requested(app, |_| quit());
         if file_manager {
             // (Started by D-Bus for the name alone: it stays to answer.)
             olo_kit::stay_resident();

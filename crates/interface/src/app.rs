@@ -32,6 +32,9 @@ struct Shared {
     windows: AtomicUsize,
     /// Stays running with no windows (a service, Deskbar).
     resident: AtomicBool,
+    /// `close_all_and_quit` asked every window to close, and the program
+    /// was resident before it: one refused, so it stays so.
+    was_resident: AtomicBool,
     quitting: AtomicBool,
     /// Every window's looper, to end with the program.
     loopers: Mutex<Vec<LooperHandle>>,
@@ -137,6 +140,22 @@ pub(crate) fn window_closed() {
     let left = shared.windows.fetch_sub(1, Ordering::AcqRel).saturating_sub(1);
     if left == 0 && !shared.resident.load(Ordering::Acquire) {
         quit();
+    }
+}
+
+/// A window said no to closing (`View::close_requested`): a program
+/// resident before `close_all_and_quit` stays so. (A window that asks
+/// first and closes itself after counts as a no: a program whose windows
+/// do that quits by a handler of its own, `olo_kit::on_quit_requested`,
+/// and a debug build says so when one doesn't.)
+pub(crate) fn close_refused() {
+    if let Some(shared) = shared()
+        && shared.was_resident.swap(false, Ordering::AcqRel)
+    {
+        shared.resident.store(true, Ordering::Release);
+        if cfg!(debug_assertions) {
+            tracing::warn!("{}: a window refused to close when asked to quit, so the app runs on; an app whose windows ask first quits by its own handler (olo_kit::on_quit_requested)", shared.app_id);
+        }
     }
 }
 
@@ -292,6 +311,26 @@ pub fn is_resident() -> bool {
 pub fn stay_resident() {
     if let Some(shared) = shared() {
         shared.resident.store(true, Ordering::Release);
+    }
+}
+
+/// Quits once no window is left, resident or not, and asks every window
+/// it shows to close as its close box does (`View::close_requested`): an
+/// application told to quit from outside (Deskbar's Quit) that has
+/// nothing of its own to say first. A window that stays open (unsaved
+/// work, the person said no) keeps the program running, resident again
+/// if it was: the person chose to keep it, so closing that window later
+/// doesn't end a program that runs on with none. From any thread.
+pub fn close_all_and_quit() {
+    let Some(shared) = shared() else { return };
+    let was = shared.resident.swap(false, Ordering::AcqRel);
+    shared.was_resident.fetch_or(was, Ordering::AcqRel);
+    if shared.windows.load(Ordering::Acquire) == 0 {
+        quit();
+        return;
+    }
+    for looper in shared.loopers.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        looper.post(|looper| crate::window::each(looper, true, |cx| cx.request_close()));
     }
 }
 
@@ -534,8 +573,15 @@ pub fn run(app_id: &str, build: impl FnOnce(&mut AppCx)) {
 fn run_inner(app_id: &str, build: impl FnOnce(&mut AppCx)) {
     crate::display::runs_an_app();
     let mut looper = Looper::new("app");
-    let state =
-        Shared { app_id: app_id.to_owned(), main: looper.handle(), windows: AtomicUsize::new(0), resident: AtomicBool::new(false), quitting: AtomicBool::new(false), loopers: Mutex::new(Vec::new()) };
+    let state = Shared {
+        app_id: app_id.to_owned(),
+        main: looper.handle(),
+        windows: AtomicUsize::new(0),
+        resident: AtomicBool::new(false),
+        was_resident: AtomicBool::new(false),
+        quitting: AtomicBool::new(false),
+        loopers: Mutex::new(Vec::new()),
+    };
     if SHARED.set(state).is_err() {
         panic!("a program runs once");
     }
@@ -579,6 +625,12 @@ fn run_inner(app_id: &str, build: impl FnOnce(&mut AppCx)) {
         }
     }
     display.set_events(None);
+    // The program's looper has ended (its windows couldn't have refused
+    // to close: then it kept running): what is listed for it is withdrawn
+    // before any wait to linger for the clipboard.
+    for f in LOOPER_EXITED.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+        f();
+    }
     // The windows go while the display thread still turns (a window's
     // going is finished by a task of its, and sent as it next flushes),
     // then it stops, and is waited for: a program that carries on with
@@ -604,6 +656,7 @@ fn run_inner(app_id: &str, build: impl FnOnce(&mut AppCx)) {
         if let Some(hook) = hook {
             hook();
         }
+        TEST_LINGERING.store(true, Ordering::Release);
         display.wait_until_ended(None);
     } else {
         display.wait_until_ended(Some(std::time::Duration::from_secs(2)));
@@ -620,6 +673,44 @@ static BEFORE_LINGERING: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(No
 /// (`run` returns only once that's gone).
 pub fn before_lingering(f: impl FnOnce() + Send + 'static) {
     *BEFORE_LINGERING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+}
+
+/// What to do as soon as the program's looper has ended, whether it
+/// lingers for the clipboard after or not (an app's roster announcement
+/// goes then, so it is not listed while nothing answers it).
+static LOOPER_EXITED: Mutex<Vec<Box<dyn FnOnce() + Send>>> = Mutex::new(Vec::new());
+
+/// Has `f` run when the program's looper exits (not when a window
+/// refused to close: then it still runs).
+pub fn on_looper_exit(f: impl FnOnce() + Send + 'static) {
+    LOOPER_EXITED.lock().unwrap_or_else(|e| e.into_inner()).push(Box::new(f));
+}
+
+/// For the kit's tests only: a headless app runs on as if it held the
+/// clipboard after its looper exited (`stop_or_linger`), so the wait
+/// before `run` returns can be tested.
+#[doc(hidden)]
+pub fn linger_for_tests() {
+    TEST_LINGER.store(true, Ordering::Release);
+}
+
+/// For the kit's tests only: ends a test's lingering run.
+#[doc(hidden)]
+pub fn end_linger_for_tests() {
+    display().post(|on| on.stop());
+}
+
+/// For the kit's tests only: whether a test's forced linger has begun.
+#[doc(hidden)]
+pub fn lingering_for_tests() -> bool {
+    TEST_LINGERING.load(Ordering::Acquire)
+}
+
+static TEST_LINGER: AtomicBool = AtomicBool::new(false);
+static TEST_LINGERING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn test_linger() -> bool {
+    TEST_LINGER.load(Ordering::Acquire)
 }
 
 /// The size a window is given when nothing says.

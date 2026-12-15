@@ -1487,6 +1487,8 @@ impl<'a> WindowCx<'a> {
                 };
                 if may {
                     self.close_window();
+                } else {
+                    crate::app::close_refused();
                 }
             }
             WindowEvent::Closed => self.core.closed = true,

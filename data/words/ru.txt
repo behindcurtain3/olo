@@ -1849,6 +1849,9 @@ Apple {} GPU
 Applications
 Приложения
 
+Applications with no windows under “Running”
+Приложения без окон в группе «Работает»
+
 Applied: kept for this computer, and set again at every start.
 Применено. Настройки сохранены для этого компьютера и будут применяться при каждом запуске.
 
@@ -8503,6 +8506,18 @@ Its harness says it is in this one
 Launch options to remove · {}
 Удаляемые параметры запуска · {}
 
+Mail closes its window once the message being sent has gone.
+Mail закроет окно, как только отправляемое письмо уйдёт.
+
+Mail didn’t close: a reply wasn’t sent (its card says why).
+Mail не закрылся: ответ не отправлен (причина указана на его карточке).
+
+Mail didn’t quit: a reply wasn’t sent (its card says why).
+Mail не завершил работу: ответ не отправлен (причина указана на его карточке).
+
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail не завершил работу: не удалось сообщить службе ({}).
+
 Mirror Preview
 Зеркальный просмотр
 
@@ -8649,6 +8664,9 @@ can't reach the sound server
 
 can't record
 запись невозможна
+
+no windows open
+нет открытых окон
 
 the camera gave no picture before the video ended
 камера не дала ни одного кадра до конца видео
@@ -31278,3 +31296,6 @@ Command shortcuts work in every keyboard profile.
 
 Replace Shortcut
 Заменить сочетание
+
+another action replaced the quit
+Другое действие заменило завершение работы.

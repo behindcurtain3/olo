@@ -393,6 +393,29 @@ struct Proxy {
     retired: Vec<i32>,
 }
 
+/// Whether a conditional restart may start this service again: not one
+/// Stopped as the person asked (even while its process is still being
+/// reaped); NotWanted (Mail quit), GaveUp and Running may.
+fn restart_if_wanted_allowed(c: &Child) -> bool {
+    c.held != Some(Held::Stopped)
+}
+
+/// How a restart request applies to the service it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RestartRequest {
+    Unconditional,
+    IfWanted,
+}
+
+/// The service and kind a restart request asks for, if it is one.
+fn restart_request(ask: &olo_protocol::services::Ask) -> Option<(&str, RestartRequest)> {
+    match ask {
+        olo_protocol::services::Ask::Restart { program } => Some((program, RestartRequest::Unconditional)),
+        olo_protocol::services::Ask::RestartIfWanted { program } => Some((program, RestartRequest::IfWanted)),
+        _ => None,
+    }
+}
+
 struct Session {
     links: passwords::Links,
     display: String,
@@ -1043,7 +1066,7 @@ impl Session {
             let done = match &asked {
                 Err(message) => Err(message.clone()),
                 Ok(Ask::List | Ask::Watch) => Ok(()),
-                Ok(Ask::Restart { program }) if program == "olo-app-server" => {
+                Ok(Ask::Restart { program }) | Ok(Ask::RestartIfWanted { program }) if program == "olo-app-server" => {
                     // Reload may exec. Either we or our replacement
                     // owe the caller the new list, never another restart.
                     control.pending.push_front((i, Ok(Ask::List)));
@@ -1051,7 +1074,11 @@ impl Session {
                     self.reload();
                     continue;
                 }
-                Ok(Ask::Restart { program }) => self.restart_service(program),
+                Ok(asked @ (Ask::Restart { .. } | Ask::RestartIfWanted { .. })) => match restart_request(asked) {
+                    Some((program, RestartRequest::Unconditional)) => self.restart_service(program),
+                    Some((program, RestartRequest::IfWanted)) => self.restart_if_wanted(program),
+                    None => unreachable!(),
+                },
                 Ok(Ask::Stop { program }) => self.stop_service(program),
                 Ok(Ask::Start { program }) => self.start_service(program),
             };
@@ -1074,6 +1101,19 @@ impl Session {
     fn service_index(&self, program: &str) -> Result<usize, String> {
         let name = |p: &str| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         self.shell.iter().position(|c| c.argv.first().is_some_and(|p| name(p) == program)).ok_or_else(|| format!("the session runs no service {program}"))
+    }
+
+    /// Restart one unless the person Stopped it in Preferences ▸ Services
+    /// (`Held::Stopped`, even while its process is still being reaped):
+    /// checked here under this single owner, atomically with Stop/Start.
+    /// A service that ended NotWanted (Mail quit) or is running is
+    /// restarted; one Stopped is left alone.
+    fn restart_if_wanted(&mut self, program: &str) -> Result<(), String> {
+        let i = self.service_index(program)?;
+        if !restart_if_wanted_allowed(&self.shell[i]) {
+            return Ok(());
+        }
+        self.restart_service(program)
     }
 
     /// End it and start it again as soon as it has ended (one not
@@ -2142,5 +2182,64 @@ mod retire_tests {
         for p in ["/usr/libexec/xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome", "tabula-deskbar"] {
             assert!(!super::runs(p), "{p}");
         }
+    }
+}
+
+#[cfg(test)]
+mod service_restart_tests {
+    use super::*;
+
+    /// The conditional restart sees Held::Stopped directly: a Stop before
+    /// the child is reaped, a Stop after a List said NotWanted (between
+    /// requests), all leave the service alone; NotWanted and Running (on
+    /// its way out) may restart. Explicit Restart stays unconditional.
+    /// Request-level dispatch: an unconditional Restart and a conditional
+    /// RestartIfWanted parsed as the session receives them pick the
+    /// service they name and the right mode, so a Stopped service is
+    /// restarted only by the explicit request.
+    #[test]
+    fn restart_requests_dispatch_conditionally_and_unconditionally() {
+        use olo_protocol::services::Ask;
+        let unconditional: Ask = serde_json::from_str(r#"{"do":"restart","program":"olo-mail"}"#).unwrap();
+        let conditional: Ask = serde_json::from_str(r#"{"do":"restart_if_wanted","program":"olo-mail"}"#).unwrap();
+        let stopped = {
+            let mut c = Child::started(vec!["olo-mail".into()], 123);
+            c.held = Some(Held::Stopped);
+            c
+        };
+        for (ask, expected) in [(&unconditional, ("olo-mail", RestartRequest::Unconditional, true)), (&conditional, ("olo-mail", RestartRequest::IfWanted, false))] {
+            let (program, kind) = restart_request(ask).expect("a restart request wasn't dispatched");
+            assert_eq!(program, expected.0);
+            assert_eq!(kind, expected.1);
+            let allowed = match kind {
+                RestartRequest::Unconditional => true,
+                RestartRequest::IfWanted => restart_if_wanted_allowed(&stopped),
+            };
+            assert_eq!(allowed, expected.2, "{program}: wrong restart mode for a Stopped service");
+        }
+        let list: Ask = serde_json::from_str(r#"{"do":"list"}"#).unwrap();
+        assert!(restart_request(&list).is_none());
+    }
+
+    #[test]
+    fn conditional_restart_respects_a_stop_as_the_person_asked() {
+        let mut child = Child::started(vec!["olo-mail".into()], 123);
+        child.held = Some(Held::Stopped);
+        assert!(!restart_if_wanted_allowed(&child), "a stopped service still being reaped was restarted");
+        // Stop between requests: a List could have said NotWanted, then
+        // Stop arrives before the conditional restart is checked.
+        child.pid = 0;
+        child.held = Some(Held::NotWanted);
+        assert!(restart_if_wanted_allowed(&child), "a NotWanted service was not recovered");
+        child.held = Some(Held::Stopped);
+        assert!(!restart_if_wanted_allowed(&child), "Stop between List and Restart was lost");
+        // Running (a service still on its way out after Quit) may restart.
+        child.pid = 123;
+        child.held = None;
+        assert!(restart_if_wanted_allowed(&child), "a running service was not restarted");
+        // GaveUp may be started again by Mail after Quit.
+        child.pid = 0;
+        child.held = Some(Held::GaveUp);
+        assert!(restart_if_wanted_allowed(&child));
     }
 }

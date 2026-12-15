@@ -398,7 +398,7 @@ impl View for ArchiveWin {
                 self.cancel.store(true, Ordering::Relaxed);
                 cx.close_window();
             }
-            "quit" => olo_kit::quit(),
+            "quit" => crate::quit(),
             _ => return false,
         }
         cx.invalidate();

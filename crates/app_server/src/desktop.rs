@@ -537,11 +537,8 @@ pub(crate) fn command_problem(command: &CommandShortcut) -> Option<String> {
         use std::os::unix::fs::PermissionsExt;
         p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     };
-    let found = if program.contains('/') {
-        runnable(std::path::Path::new(program))
-    } else {
-        std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| runnable(&dir.join(program))))
-    };
+    let found =
+        if program.contains('/') { runnable(std::path::Path::new(program)) } else { std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| runnable(&dir.join(program)))) };
     (!found).then(|| "its program isn't installed or can't be run.".into())
 }
 
@@ -570,11 +567,35 @@ fn validate_commands(commands: &[CommandShortcut], profile: &olo_protocol::Keybo
 /// own (its log level, its graphics drivers' choices, a test's settings).
 pub(crate) fn session_env(wayland_display: Option<&str>) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
     const KEPT: &[&str] = &[
-        "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LANGUAGE", "TZ", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
-        "XDG_STATE_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS", "XDG_SESSION_ID", "XDG_SESSION_TYPE", "XDG_SESSION_CLASS", "XDG_SEAT", "XDG_VTNR",
-        "XDG_CURRENT_DESKTOP", "DESKTOP_SESSION", "DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "PATH",
+        "LANG",
+        "LANGUAGE",
+        "TZ",
+        "XDG_RUNTIME_DIR",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+        "XDG_CONFIG_DIRS",
+        "XDG_DATA_DIRS",
+        "XDG_SESSION_ID",
+        "XDG_SESSION_TYPE",
+        "XDG_SESSION_CLASS",
+        "XDG_SEAT",
+        "XDG_VTNR",
+        "XDG_CURRENT_DESKTOP",
+        "DESKTOP_SESSION",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "SSH_AUTH_SOCK",
         // Keep an Agent Screen on its own desktop, browser profile and sound route.
-        "OLO_SCREEN", olo_protocol::SOCKET_ENV, "CHROME_CONFIG_HOME", "PULSE_SERVER",
+        "OLO_SCREEN",
+        olo_protocol::SOCKET_ENV,
+        "CHROME_CONFIG_HOME",
+        "PULSE_SERVER",
     ];
     let mut env: Vec<_> = std::env::vars_os().filter(|(k, _)| k.to_str().is_some_and(|k| KEPT.contains(&k) || k.starts_with("LC_"))).collect();
     if let Some(socket) = wayland_display {
@@ -828,6 +849,11 @@ fn keep_omitted_rex_settings(settings: &mut Settings, current: &Settings) {
     // Deskbar's place, from a client built before it could move.
     if settings.deskbar.place.is_none() {
         settings.deskbar.place = Some(current.deskbar.spot());
+    }
+    // Deskbar's Running group, from a client built before it could choose.
+    if settings.deskbar.running_group_omitted.0 {
+        settings.deskbar.running_group = current.deskbar.running_group;
+        settings.deskbar.running_group_omitted.0 = false;
     }
     // Deskbar folds only at TopRight: moving a folded Deskbar elsewhere
     // unfolds it and saved state never keeps `folded = true` off TopRight.
@@ -2046,7 +2072,12 @@ impl<B: Backend + 'static> AnvilState<B> {
             let entries: Vec<_> = ids
                 .iter()
                 .filter_map(|id| self.window_by_id(*id))
-                .map(|w| crate::twitcher::Entry { app_id: w.app_id(), title: (!t.apps).then(|| w.window_label()), mark: if t.apps { Default::default() } else { w.decoration().mark.clone() }, display: t.on.get(&w.id()).copied().unwrap_or(0) })
+                .map(|w| crate::twitcher::Entry {
+                    app_id: w.app_id(),
+                    title: (!t.apps).then(|| w.window_label()),
+                    mark: if t.apps { Default::default() } else { w.decoration().mark.clone() },
+                    display: t.on.get(&w.id()).copied().unwrap_or(0),
+                })
                 .collect();
             if entries.len() != ids.len() {
                 return None;
@@ -2175,16 +2206,20 @@ impl<B: Backend + 'static> AnvilState<B> {
         }
         let rows = self.commands.clone();
         let (tx, rx) = channel::channel::<Vec<bool>>();
-        if self.handle.insert_source(rx, move |event, _, state| {
-            if let channel::Event::Msg(ready) = event
-                && state.runnable_commands.is_empty()
-                && state.commands.len() == ready.len()
-            {
-                state.runnable_commands = ready;
-                state.rebind_keys();
-                state.chords_changed();
-            }
-        }).is_err() {
+        if self
+            .handle
+            .insert_source(rx, move |event, _, state| {
+                if let channel::Event::Msg(ready) = event
+                    && state.runnable_commands.is_empty()
+                    && state.commands.len() == ready.len()
+                {
+                    state.runnable_commands = ready;
+                    state.rebind_keys();
+                    state.chords_changed();
+                }
+            })
+            .is_err()
+        {
             warn!("could not listen for command shortcuts");
             return;
         }
@@ -2224,32 +2259,37 @@ impl<B: Backend + 'static> AnvilState<B> {
         // A successful worker sends a result and then closes. Only the
         // first event can finish this save or release the next writer.
         let mut reply = Some(conn);
-        let listener = self.handle.insert_source(rx, move |event, _, state| {
-            let Some(conn) = reply.take() else { return };
-            state.saving_commands = false;
-            let result = match event {
-                channel::Event::Msg(result) => result,
-                channel::Event::Closed => Err(failed()),
-            };
-            match result {
-                Ok(rows) => {
-                    state.runnable_commands = vec![true; rows.len()];
-                    state.commands = rows;
-                    // Bind against the current profile, even if it changed
-                    // while the file was being written.
-                    state.rebind_keys();
-                    state.chords_changed();
-                    conn.send(&Reply::Ok);
+        let listener = self
+            .handle
+            .insert_source(rx, move |event, _, state| {
+                let Some(conn) = reply.take() else { return };
+                state.saving_commands = false;
+                let result = match event {
+                    channel::Event::Msg(result) => result,
+                    channel::Event::Closed => Err(failed()),
+                };
+                match result {
+                    Ok(rows) => {
+                        state.runnable_commands = vec![true; rows.len()];
+                        state.commands = rows;
+                        // Bind against the current profile, even if it changed
+                        // while the file was being written.
+                        state.rebind_keys();
+                        state.chords_changed();
+                        conn.send(&Reply::Ok);
+                    }
+                    Err(message) => conn.send(&Reply::Error { message }),
                 }
-                Err(message) => conn.send(&Reply::Error { message }),
-            }
-        }).map_err(|_| failed())?;
-        if std::thread::Builder::new().name("save-commands".into()).spawn(move || {
-            let result = validate_commands(&commands, &profile)
-                .and_then(|()| save_commands(&commands).map_err(|_| failed()))
-                .map(|()| commands);
-            let _ = tx.send(result);
-        }).is_err() {
+            })
+            .map_err(|_| failed())?;
+        if std::thread::Builder::new()
+            .name("save-commands".into())
+            .spawn(move || {
+                let result = validate_commands(&commands, &profile).and_then(|()| save_commands(&commands).map_err(|_| failed())).map(|()| commands);
+                let _ = tx.send(result);
+            })
+            .is_err()
+        {
             self.handle.remove(listener);
             return Err(failed());
         }
@@ -2486,8 +2526,7 @@ impl<B: Backend + 'static> AnvilState<B> {
             // So too for a display switched off: it comes back, and a
             // second one going off meanwhile isn't the window's home.
             let returning = w.meta().away.borrow().as_ref().is_some_and(|(home, _)| {
-                self.lid_hidden.iter().chain(self.space.outputs()).any(|o| is_internal(&o.name()) && display_key(o) == *home)
-                    || self.displays_off.iter().any(|o| o != gone && display_key(o) == *home)
+                self.lid_hidden.iter().chain(self.space.outputs()).any(|o| is_internal(&o.name()) && display_key(o) == *home) || self.displays_off.iter().any(|o| o != gone && display_key(o) == *home)
             });
             if w.meta().moved_on_purpose.replace(false) || !returning {
                 *w.meta().away.borrow_mut() = Some((key.clone(), ws));
@@ -3905,7 +3944,10 @@ mod settings_tests {
     #[test]
     fn command_shortcuts_stay_apart_from_the_settings() {
         use crate::test_panels::{Rig, isolated};
-        use olo_protocol::{Reply, Request, shortcuts::{CommandShortcut, Keys}};
+        use olo_protocol::{
+            Reply, Request,
+            shortcuts::{CommandShortcut, Keys},
+        };
 
         isolated("desktop::settings_tests::command_shortcuts_stay_apart_from_the_settings", || {
             let speak = CommandShortcut { name: "Speak".into(), command: "/bin/true --voice 'secret arg'".into(), keys: vec!["Cmd+Q".into()] };
@@ -3995,7 +4037,9 @@ mod settings_tests {
             symlink(&other, &stale).unwrap();
             // SAFETY: only this test runs in the child process. Its private
             // folder remains inaccessible to other users.
-            unsafe { libc::umask(0o022); }
+            unsafe {
+                libc::umask(0o022);
+            }
             save_commands(&[]).unwrap();
             assert_eq!(std::fs::read_to_string(other).unwrap(), "unchanged");
             assert!(stale.is_symlink());
@@ -4180,5 +4224,45 @@ mod settings_tests {
         let mut defaults = Settings::default();
         keep_omitted_rex_settings(&mut defaults, &current);
         assert!(!defaults.rex.notify_minded_subagents);
+    }
+
+    /// An older client's whole-settings save has no `running_group`:
+    /// app_server keeps the choice it has, while a new client's explicit
+    /// false (Preferences' Defaults too) is honored.
+    #[test]
+    fn omitted_deskbar_running_group_is_preserved_on_set_settings() {
+        use olo_protocol::Request;
+        let mut current = Settings::default();
+        current.deskbar.running_group = true;
+        let mut old_wire = serde_json::to_value(&current).unwrap();
+        old_wire["deskbar"].as_object_mut().unwrap().remove("running_group");
+        let Request::SetSettings { settings: mut incoming } = serde_json::from_value(serde_json::json!({ "type": "set_settings", "settings": old_wire })).unwrap() else {
+            panic!("expected SetSettings");
+        };
+        assert!(incoming.deskbar.running_group_omitted.0 && !incoming.deskbar.running_group);
+        keep_omitted_rex_settings(&mut incoming, &current);
+        assert!(incoming.deskbar.running_group, "an older client's save turned the Running group off");
+        assert!(!incoming.deskbar.running_group_omitted.0);
+
+        let mut no_deskbar = serde_json::to_value(&current).unwrap();
+        no_deskbar.as_object_mut().unwrap().remove("deskbar");
+        let Request::SetSettings { settings: mut incoming } = serde_json::from_value(serde_json::json!({ "type": "set_settings", "settings": no_deskbar })).unwrap() else {
+            panic!("expected SetSettings");
+        };
+        keep_omitted_rex_settings(&mut incoming, &current);
+        assert!(incoming.deskbar.running_group, "an older client that sent no deskbar settings turned the Running group off");
+
+        let mut explicit_false = serde_json::to_value(&current).unwrap();
+        explicit_false["deskbar"]["running_group"] = serde_json::json!(false);
+        let Request::SetSettings { settings: mut incoming } = serde_json::from_value(serde_json::json!({ "type": "set_settings", "settings": explicit_false })).unwrap() else {
+            panic!("expected SetSettings");
+        };
+        assert!(!incoming.deskbar.running_group_omitted.0);
+        keep_omitted_rex_settings(&mut incoming, &current);
+        assert!(!incoming.deskbar.running_group, "an explicit false was not honored");
+
+        let mut defaults = Settings::default();
+        keep_omitted_rex_settings(&mut defaults, &current);
+        assert!(!defaults.deskbar.running_group, "Defaults is an explicit false");
     }
 }

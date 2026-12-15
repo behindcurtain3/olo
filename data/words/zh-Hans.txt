@@ -1828,6 +1828,9 @@ Apple {} GPU
 Applications
 应用程序
 
+Applications with no windows under “Running”
+将没有窗口的应用列在“运行中”下
+
 Applied: kept for this computer, and set again at every start.
 已应用。此设置保存在这台电脑上，每次启动时都会重新应用。
 
@@ -8365,6 +8368,18 @@ Its harness says it is in this one
 Launch options to remove · {}
 要移除的启动选项 · {}
 
+Mail closes its window once the message being sent has gone.
+正在发送的邮件发出后，Mail 会关闭其窗口。
+
+Mail didn’t close: a reply wasn’t sent (its card says why).
+Mail 没有关闭：有一封回复未发送（卡片上写明了原因）。
+
+Mail didn’t quit: a reply wasn’t sent (its card says why).
+Mail 没有退出：有一封回复未发送（卡片上写明了原因）。
+
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail 没有退出：无法通知服务（{}）。
+
 Mirror Preview
 镜像预览
 
@@ -8511,6 +8526,9 @@ can't reach the sound server
 
 can't record
 无法录制
+
+no windows open
+没有打开的窗口
 
 the camera gave no picture before the video ended
 视频结束前相机没有给出画面
@@ -30438,3 +30456,6 @@ Command shortcuts work in every keyboard profile.
 
 Replace Shortcut
 替换快捷键
+
+another action replaced the quit
+另一项操作取代了退出。

@@ -3016,7 +3016,7 @@ impl Passwords {
             }
             self.close_store(true);
         }
-        olo_kit::stay_resident();
+        olo_kit::background_app();
         self.leaving = !agent;
         // Closing the windows retires their questions. The SSH
         // agent keeps its open store, connections and existing grants.
@@ -4203,7 +4203,7 @@ fn main() {
                 Ok(()) => {
                     served.extend(Served::now(path));
                     agent = true;
-                    olo_kit::stay_resident();
+                    olo_kit::background_app();
                 }
                 Err(e) => tracing::warn!("ssh agent: {e}"),
             }

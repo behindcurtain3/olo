@@ -1828,6 +1828,9 @@ Apple {} GPU
 Applications
 アプリ
 
+Applications with no windows under “Running”
+ウィンドウのないアプリを「実行中」に表示
+
 Applied: kept for this computer, and set again at every start.
 設定を適用しました。このコンピューターに保存し、起動のたびに適用します。
 
@@ -8365,6 +8368,18 @@ Its harness says it is in this one
 Launch options to remove · {}
 削除する起動オプション · {}
 
+Mail closes its window once the message being sent has gone.
+送信中のメッセージが送られたら、Mailはウィンドウを閉じます。
+
+Mail didn’t close: a reply wasn’t sent (its card says why).
+Mailはウィンドウを閉じませんでした：返信が送信されませんでした（理由はカードに表示されています）。
+
+Mail didn’t quit: a reply wasn’t sent (its card says why).
+Mailは終了しませんでした：返信が送信されませんでした（理由はカードに表示されています）。
+
+Mail didn’t quit: the service couldn’t be told ({}).
+Mailは終了しませんでした：サービスに通知できませんでした（{}）。
+
 Mirror Preview
 プレビューを反転
 
@@ -8511,6 +8526,9 @@ can't reach the sound server
 
 can't record
 録音できません
+
+no windows open
+開いているウィンドウなし
 
 the camera gave no picture before the video ended
 ビデオが終わるまでにカメラから画像が届きませんでした
@@ -30438,3 +30456,6 @@ Command shortcuts work in every keyboard profile.
 
 Replace Shortcut
 ショートカットを置き換える
+
+another action replaced the quit
+別の操作が終了を置き換えました。

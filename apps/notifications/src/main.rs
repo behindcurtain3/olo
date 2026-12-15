@@ -2188,7 +2188,7 @@ fn main() -> std::process::ExitCode {
     }
     olo_preview::audio::set_identity("Notifications", "olo-notifications");
     olo_kit::run(APP_ID, move |app| {
-        olo_kit::stay_resident();
+        olo_kit::background_app();
         // Olo's start-up sound, once a session.
         startup::at_start();
         let proxy = olo_kit::proxy();
@@ -2734,7 +2734,6 @@ mod tests {
         store::flush_writes();
         assert_eq!(rec_h.entries.iter().map(|e| e.id).collect::<Vec<_>>(), vec![10, 11]);
         assert!(rec_a.entries.is_empty(), "interrupted undo duplicate must be swept from archive on load");
-
     }
 
     /// Astra 6: Put Back on A in History followed by receipt Undo puts back

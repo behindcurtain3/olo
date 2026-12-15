@@ -260,6 +260,12 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
             let collapsed = ui.s.deskbar.others_collapsed;
             ui.check("Other workspaces’ applications start collapsed", collapsed, |s, v| s.deskbar.others_collapsed = v);
             ui.note("Each display’s Deskbar keeps the workspace that display shows open; each other one is its heading, with an arrow that shows its applications and puts them away again, in that Deskbar alone.");
+            // (Tracker, and Mail with its window closed: with the workspace
+            // each display shows, as BeOS's Deskbar had them, or under a
+            // heading of their own. No note: with one, the panel ran past
+            // the smallest screen.)
+            let running = ui.s.deskbar.running_group;
+            ui.check("Applications with no windows under “Running”", running, |s, v| s.deskbar.running_group = v);
         });
     });
     let right = ui.collect(|ui| match selected.and_then(|i| widgets.get(i)) {
