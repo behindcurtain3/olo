@@ -4469,8 +4469,9 @@ impl Deskbar {
             let mut teams = self.teams(on, Some(ws));
             // (A row has no room for a heading: those with no windows go
             // among the workspace's by their place in the list, whatever
-            // the setting.)
-            teams.extend(self.windowless_teams());
+            // the setting. Not Tracker with only the desktop: it has no
+            // Quit, so its button would look like an app always open.)
+            teams.extend(self.windowless_teams().into_iter().filter(|t| !desktop_shell(t.app_id())));
             teams.sort_by_key(|t| self.place(&t.key));
             let strip = rect(ROW_TILE_W, 0.0, (f32::from(tray.left()) - ROW_TILE_W).max(0.0), BAR_ROW);
             d.paint(move |g| {

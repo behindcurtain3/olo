@@ -30592,7 +30592,10 @@ the same.
   panel's left column ran past the smallest screen, and the right one
   does too when a widget is chosen. A row along the top or the bottom
   has no room for headings and puts them among the workspace's
-  applications by their place in the list, whatever the setting. An
+  applications by their place in the list, whatever the setting. The
+  row leaves out Tracker while only the desktop is open, because a
+  button that can't be quit looks like an app left open; a folder
+  window brings it back. The vertical bar always lists it. An
   older client's whole-settings save that omits `running_group` keeps
   the server's choice; an explicit false is kept. Deskbar against an
   older app_server asks again with its explicit subscription kinds
