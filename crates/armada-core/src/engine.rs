@@ -32,6 +32,8 @@ mod account_login;
 #[path = "account_mode.rs"]
 #[cfg_attr(not(test), allow(dead_code, reason = "The operator request comes with the provider protocol."))]
 mod account_mode;
+#[path = "provider_accounts.rs"]
+mod provider_accounts;
 #[path = "quota/check.rs"]
 #[cfg_attr(not(test), expect(dead_code, reason = "No managed account selector until Account Pool is available."))]
 pub(crate) mod check;
@@ -3842,6 +3844,7 @@ impl ArmadaEngine {
                 | Request::AgyAuthStatus
                 | Request::AgyLoginPoll { .. }
                 | Request::ProviderList
+                | Request::ProviderAccounts(olo_armada_proto::provider_accounts::Command::List { .. })
                 | Request::VaultList { .. }
                 | Request::VaultRead { .. }
                 | Request::ScreenVaultList { .. }
@@ -5985,6 +5988,7 @@ impl ArmadaEngine {
             | Request::ScreenGuardedPasteSecret { .. }) => self.screen_request(caller, req),
 
             // --- Per-Harness Provider Pool Mode & Direct Sign-In (`claude`, `codex`, `agy`, `pi`) ---
+            Request::ProviderAccounts(command) => self.provider_accounts(caller, command),
             Request::ProviderList => Ok(ResponseData::Providers(self.provider_configs())),
 
             Request::ProviderSetPoolEnabled { cli, enabled } => {
@@ -10355,6 +10359,8 @@ pub(crate) mod tests {
     mod account_holds;
     #[path = "login_tests.rs"]
     mod login_tests;
+    #[path = "provider_accounts.rs"]
+    mod provider_accounts;
     #[path = "codex_wait_tests.rs"]
     mod codex_wait_tests;
     #[path = "codex_filter_handover_tests.rs"]
@@ -18805,7 +18811,7 @@ exec cat"#;
                 let output = child.wait_with_output().unwrap();
                 let log = String::from_utf8_lossy(&output.stdout);
                 if !output.status.success() || !log.contains("1 passed") { failures.push(format!("{host}: {log}")); }
-                if matches!(*host, "private" | "linked" | "switch" | "lost" | "auth" | "early" | "auth-exit" | "exit") {
+                if matches!(*host, "manual" | "operator" | "private" | "linked" | "switch" | "lost" | "auth" | "early" | "auth-exit" | "exit") {
                     proxy.set_nonblocking(true).unwrap();
                     assert!(matches!(proxy.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
                 }
@@ -18835,7 +18841,7 @@ exec cat"#;
         let name = cli.as_str();
         let id = "000000000000000a";
         let mode = std::env::var("OLO_TEST_POOL_HOST").unwrap();
-        let switch = matches!(mode.as_str(),"switch" | "lost" | "auth" | "early" | "auth-exit" | "exit");
+        let switch = matches!(mode.as_str(),"switch" | "lost" | "auth" | "early" | "auth-exit" | "exit" | "manual");
         let mut published = None;
         let next_id = "000000000000000b";
         let next = pool.join("managed").join(name).join(format!("5-{next_id}"));
@@ -18843,7 +18849,8 @@ exec cat"#;
         std::fs::create_dir_all(&managed).unwrap();
         std::fs::write(pool.join("pool.accounts"), b"fixture").unwrap();
         std::thread::spawn(move || {
-            let mut switched = false;
+            let mut lose_save = mode == "manual";
+            let mut switched = mode == "published";
             let mut watches = Vec::new();
             for mut stream in listener.incoming().flatten() {
                 let mut line = String::new();
@@ -18854,6 +18861,19 @@ exec cat"#;
                 let answer = match request["do"].as_str().unwrap() {
                     "watch" => { watches.push(stream); continue }
                     "view" => serde_json::json!({"version":3,"account_pool_revision":1,"account_pool":{"revision":1,"held":{(name):"managed"}}}),
+                    "native_directory" => {
+                        assert_eq!(request["provider"], name);
+                        let mut accounts = vec![serde_json::json!({"id":id,"revision":2,"sign_in":2,"disabled":false})];
+                        if switch || matches!(mode.as_str(), "directory" | "published") {
+                            accounts.push(serde_json::json!({"id":next_id,"revision":3,"sign_in":2,"disabled":mode=="directory"}));
+                        }
+                        if mode == "directory" {
+                            accounts.push(serde_json::json!({"id":"000000000000000c","revision":2,"sign_in":2,"disabled":false}));
+                            accounts.push(serde_json::json!({"id":"000000000000000d","revision":2,"sign_in":2,"disabled":false}));
+                        }
+                        serde_json::json!({"managed":"ok","revision":1,"provider":name,
+                            "generation":if switched {5} else {4}, "active":if switched {next_id} else {id}, "accounts":accounts})
+                    }
                     "native_roster" if switch => serde_json::json!({"managed":"ok",
                         "generation":if switched {5} else {4}, "active":if switched {next_id} else {id},
                         "accounts":[{"id":id,"revision":2,"sign_in":2},{"id":next_id,"revision":3,"sign_in":2}]}),
@@ -18879,12 +18899,14 @@ exec cat"#;
                     "manage" => {
                         let run = request["run"].clone();
                         let saved = saved.clone();
+                        let interrupt = std::mem::take(&mut lose_save);
                         std::thread::spawn(move || {
                             let mut command = [0];
                             let ok = r#"{"managed":"ok"}"#;
                             writeln!(stream, "{ok}").unwrap();
                             while stream.read_exact(&mut command).is_ok() {
                                 assert!(matches!(command[0], b'S' | b'F'));
+                                if interrupt && command == *b"F" { return }
                                 writeln!(stream, "{ok}").unwrap();
                                 if command == *b"F" {
                                     saved.send(run).unwrap();
@@ -18979,7 +19001,7 @@ read -r later
     #[test]
     #[ignore = "live: a managed stand-in and private quota clock"]
     fn a_pause_blocks_starts_but_keeps_reading_until_a_verified_stop() {
-        let Some(dir) = isolated_pool("a_pause_blocks_starts_but_keeps_reading_until_a_verified_stop", &["private", "broken", "unverified", "switch", "lost", "auth", "early", "auth-exit", "exit"]) else { return };
+        let Some(dir) = isolated_pool("a_pause_blocks_starts_but_keeps_reading_until_a_verified_stop", &["private", "broken", "unverified", "switch", "lost", "auth", "early", "auth-exit", "exit", "manual"]) else { return };
         let cli = CliKind::Claude;
         let (eng, managed, saved) = managed_engine(&dir, cli);
         // As in armadad, fork on a thread that outlives every rollout.
@@ -19062,7 +19084,28 @@ done
             orphan.status = olo_armada_proto::JobStatus::Running;
             eng.db.save_job(&orphan).unwrap();
         }
-        reading(5.0);
+        let operator = |params| {
+            let request = serde_json::from_value(serde_json::json!({"method":"provider_accounts","params":params})).unwrap();
+            ask(&eng,&person("ana"),request)
+        };
+        let preview = |params| {
+            let reply = operator(params);
+            let Some(ResponseData::ProviderPreview(p)) = reply.data else { panic!("missing preview: {:?}",reply.error) };
+            p
+        };
+        let confirm = |id:&str| operator(serde_json::json!({"revision":1,"action":"confirm","cli":"claude","consent":true,"operation":id}));
+        let manual = std::env::var("OLO_TEST_POOL_HOST").as_deref() == Ok("manual");
+        let mut operation = None;
+        if manual {
+            let plan = preview(serde_json::json!({"revision":1,"action":"change","cli":"claude","account":"000000000000000b"}));
+            assert_eq!(plan.affected.len(),1);
+            assert!(plan.affected[0].running);
+            assert_eq!(plan.affected[0].jobs,[queued.job_id.clone()]);
+            assert!(confirm(&plan.operation).ok);
+            operation = Some(plan.operation);
+        } else {
+            reading(5.0);
+        }
         assert!(eng.before_restart(&agent).is_err(), "the 5% reading left restart open");
         let notices = || eng.db.list_inbox("t", "kim", false).unwrap().into_iter()
             .filter(|m| m.body == "Please write a handoff in this conversation, run `oa ack-drain`, and pause work.").count();
@@ -19078,7 +19121,7 @@ done
         eng.turn_clock(120_000);
         assert_eq!(eng.account_stop_offer(cli).unwrap().missing, 1);
         let mode = std::env::var("OLO_TEST_POOL_HOST").unwrap();
-        let replacement = matches!(mode.as_str(), "switch" | "lost" | "auth" | "early" | "auth-exit" | "exit");
+        let replacement = matches!(mode.as_str(), "switch" | "lost" | "auth" | "early" | "auth-exit" | "exit" | "manual");
         if replacement {
             eng.start_hold.hold(("t".into(), "kim".into()));
         }
@@ -19095,7 +19138,26 @@ done
             assert!(eng.confirm_account_stop(cli, offer.clone()));
             assert!(!eng.confirm_account_stop(cli, offer));
         } else {
-            reading(1.);
+            if let Some(id) = &operation {
+                let offer = preview(serde_json::json!({"revision":1,"action":"stop_now","cli":"claude"}));
+                assert_eq!(offer.missing,1);
+                assert!(confirm(&offer.operation).ok);
+                assert!(!confirm(&offer.operation).ok);
+                until("the final save lost its reply",30,&|| eng.db.list_events_since("t",0,&[EventKind::StateChanged],100).unwrap()
+                    .iter().any(|e|e.payload["account_stop_blocked"]==true));
+                assert_eq!(eng.pool.roster(cli).unwrap().generation,4);
+                let list = operator(serde_json::json!({"revision":1,"action":"list"}));
+                let Some(ResponseData::ProviderAccounts(accounts)) = list.data else { panic!("no account list") };
+                let row = accounts.programs.iter().find(|row|row.cli==cli).unwrap();
+                assert!(row.fault);
+                assert!(matches!(row.actions.as_slice(), [olo_armada_proto::provider_accounts::Action::Retry]));
+                assert_eq!(row.change_id.as_ref(),Some(id));
+                let again = |token:&str| operator(serde_json::json!({"revision":1,"action":"retry","cli":"claude","operation":token}));
+                assert!(!again(&offer.operation).ok);
+                assert!(again(id).ok, "retry must finish the same save before switching");
+            } else {
+                reading(1.);
+            }
         }
         saved.recv_timeout(Duration::from_secs(75)).unwrap();
         assert!(!pty.is_alive());

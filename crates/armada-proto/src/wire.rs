@@ -2100,6 +2100,7 @@ pub enum Request {
 
     // --- Per-Harness Provider Pool Mode & Direct Sign-In (`claude`, `codex`, `agy`, `pi`) ---
     ProviderList,
+    ProviderAccounts(crate::provider_accounts::Command),
     ProviderSetPoolEnabled {
         cli: CliKind,
         enabled: bool,
@@ -2489,6 +2490,8 @@ pub enum ResponseData {
     AgyAuthStatus(AgyAuthStatus),
     AgyLoginSession(AgyLoginSession),
     Providers(Vec<ProviderConfigInfo>),
+    ProviderAccounts(crate::provider_accounts::Snapshot),
+    ProviderPreview(crate::provider_accounts::Preview),
     VaultPublicKey {
         role: crate::VaultReleaseRole,
         fingerprint: String,

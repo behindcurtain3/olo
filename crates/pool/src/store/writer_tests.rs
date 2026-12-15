@@ -473,6 +473,10 @@ fn adding_or_replacing_does_not_move_a_running_conversation() {
     assert!(!stage(standby.id).exists());
     assert!(standby.active(&pool).is_err());
     assert_eq!(standby.read(&pool).unwrap().revision, 1);
+    let disable = send(json!({"do":"native_availability", "revision":1, "provider":"agy",
+        "generation":3, "account":{"id":standby.id, "sign_in":1, "revision":1}, "enabled":false}));
+    let line = crate::host::read_said(&disable, HANG_GUARD).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["managed"], "ok");
     ana["token"]["refresh_token"] = "fictional replacement".into();
     let mut decline = login("0000000000000008", &ana);
     step(&mut decline, b"C", b'?');
@@ -499,6 +503,9 @@ fn adding_or_replacing_does_not_move_a_running_conversation() {
     end(confirm);
     assert!(standby.read(&pool).unwrap().auth == ana);
     assert_eq!(standby.read(&pool).unwrap().revision, 3);
+    let directory = send(json!({"do":"native_directory", "revision":1, "provider":"agy"}));
+    let line = crate::host::read_said(&directory, HANG_GUARD).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["accounts"][1]["disabled"], true);
     // Kim renewed the same sign-in. Ana confirmed a different one after a renewal.
     assert!(roster() == json!({"managed":"ok","generation":3,"active":KIM.id,"accounts":[
         {"id":KIM.id,"sign_in":1,"revision":2},
@@ -790,4 +797,52 @@ fn only_the_same_change_can_finish_the_private_drain() {
     assert!(ownership::admit(Provider::Codex).is_err());
     assert_ne!(peer("begin", other, 1, 1, "token_pool")["managed"], "ok");
     assert_eq!(saved, request("inspect", first), "a missing proxy sign-in stranded the reverse change");
+}
+
+#[test]
+#[ignore = "live: redacted directory and standby eligibility on a private pool socket"]
+fn a_disabled_standby_cannot_take_over_from_an_older_preview() {
+    if std::env::var_os("POOL_TEST_CASE").is_none() {
+        return isolated("native_tests::writer_tests::a_disabled_standby_cannot_take_over_from_an_older_preview", "socket");
+    }
+    let pool = pool();
+    two_accounts(&pool);
+    let writer = Writer::open(&pool, run(KIM)).unwrap();
+    writer.finish(&pool).unwrap();
+    drop(writer);
+    SAM.save(&pool, "sam", None, codex(), None).unwrap();
+    let (auth, profile) = claude();
+    ANA.save(&pool, "claude-ana", None, auth, Some(profile)).unwrap();
+    let addr = std::env::temp_dir().join("pool.sock");
+    crate::host::serve_at(pool.clone(), addr.clone()).unwrap();
+    let ask = |req: Value| {
+        let mut stream = UnixStream::connect(&addr).unwrap();
+        writeln!(stream, "{req}").unwrap();
+        let line = crate::host::read_said(&stream, HANG_GUARD).unwrap();
+        assert!(!["fictional", "tokens", "refresh_token", "metadata", "workspaceRole"].iter().any(|key| line.contains(key)));
+        serde_json::from_str::<Value>(&line).unwrap()
+    };
+    let list = |provider| ask(json!({"do":"native_directory","provider":provider,"revision":1}));
+    assert_ne!(list("agy")["managed"], "ok");
+    let _daemon = UnixListener::bind(std::env::var_os("OLO_ARMADA_SOCK").unwrap()).unwrap();
+    let original = list("agy");
+    assert_eq!(original["accounts"][1]["label"], "ana@example.invalid");
+    assert_eq!(list("claude")["accounts"][0]["label"], "ana@example.invalid");
+    assert_eq!(list("codex")["accounts"][0]["label"], "sam@example.invalid");
+    let legacy = || ask(json!({"do":"native_roster","provider":"agy"}));
+    let old = legacy();
+    let toggle = |id, generation, sign_in, revision, enabled| ask(json!({"do":"native_availability",
+        "provider":"agy","revision":1,"generation":generation,"enabled":enabled,
+        "account":{"id":id,"sign_in":sign_in,"revision":revision}}));
+    for (id, generation, sign_in, revision) in [(KIM.id,3,1,1),(OTHER.id,4,1,1),(OTHER.id,3,2,1),(OTHER.id,3,1,2)] {
+        assert_ne!(toggle(id, generation, sign_in, revision, false)["managed"], "ok");
+    }
+    assert_eq!(list("agy"), original);
+    assert_eq!(toggle(OTHER.id,3,1,1,false)["managed"], "ok");
+    assert_eq!(list("agy")["accounts"][1]["disabled"], true);
+    assert_eq!(legacy(), old);
+    assert_eq!(ask(switch_request())["managed"], "conflict");
+    assert_eq!(toggle(OTHER.id,3,1,1,true)["managed"], "ok");
+    assert_eq!(list("agy"), original);
+    assert_eq!(ask(switch_request())["managed"], "staged");
 }

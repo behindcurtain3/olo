@@ -17,6 +17,7 @@ pub(super) struct Refresh {
 
 #[derive(Default)]
 pub(super) struct Ownership {
+    pub(super) controls: super::provider_accounts::Controls,
     #[cfg(test)]
     pub(super) fixture: OnceLock<()>,
     pub(super) programs: OnceLock<super::account_admission::account_pool::Programs>,
@@ -118,8 +119,21 @@ impl ArmadaEngine {
         }
     }
 
-    fn refresh_holds(&self, state: &mut Refresh) -> Vec<AccountHold> {
-        let Refresh { told, changed, repairs } = state;
+    // Listing providers must not start a watcher, clear a repair or
+    // tell a project about a transition while reading its status.
+    pub(super) fn provider_holds(&self) -> Vec<AccountHold> {
+        let state = self.ownership.refresh.lock().unwrap();
+        let mut snapshot = Refresh {
+            changed: state.changed.clone(),
+            repairs: state.repairs.clone(),
+            ..Refresh::default()
+        };
+        drop(state);
+        self.read_holds(&mut snapshot)
+    }
+
+    fn read_holds(&self, state: &mut Refresh) -> Vec<AccountHold> {
+        let Refresh { changed, repairs, .. } = state;
         let mut now = self.pool.account_holds(&self.home_dir, changed);
         changed.retain(|cli| now.iter().any(|h| h.programs.contains(cli) && h.reason != AccountReason::Unfinished));
         repairs.retain(|cli, _| now.iter().any(|h| h.programs.contains(cli) && h.reason != AccountReason::Unfinished));
@@ -132,6 +146,12 @@ impl ArmadaEngine {
             }
         }
         now.retain(|h| !h.programs.is_empty());
+        now
+    }
+
+    fn refresh_holds(&self, state: &mut Refresh) -> Vec<AccountHold> {
+        let now = self.read_holds(state);
+        let Refresh { told, .. } = state;
         if !now.is_empty() {
             self.watch_ownership();
         }

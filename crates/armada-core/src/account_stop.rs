@@ -51,6 +51,7 @@ pub(super) struct Drain {
     pub(super) limit: Option<Action>,
     pub(super) busy: bool,
     retried_pause: bool,
+    failed_save: bool,
     pub(super) terminal: Option<(Run, String)>,
     ended: Option<Run>,
     saved: bool,
@@ -203,6 +204,7 @@ impl Drain {
             Event::Saved(spawn, ok) => {
                 if self.ended.as_ref().is_none_or(|r| r.spawn != spawn) { return }
                 self.saved = ok;
+                self.failed_save = !ok;
                 if !ok {
                     self.fault(engine, "Armada could not confirm the final account save. Check the managed folder before retrying.");
                 }
@@ -223,6 +225,29 @@ impl Drain {
             let _ = engine.emit(&run.tree, Some(&run.agent), Some(handle), EventKind::StateChanged,
                 format!("{handle}: {words}"), serde_json::json!({"account_stop_blocked":true}), None);
         }
+    }
+
+    pub(super) fn unsaved(&self) -> Option<u64> {
+        self.ended.as_ref().filter(|_| self.failed_save).map(|run|run.spawn)
+    }
+
+    pub(super) fn retrying_save(&mut self) {
+        self.failed_save = false;
+    }
+
+    pub(super) fn resume(&mut self, engine: &Arc<ArmadaEngine>, source: &Source, pause: &mut Paused<'_>) -> bool {
+        if pause.retry().is_err() { return false }
+        if let Some(run) = self.ended.clone() {
+            if !self.jobs_done {
+                self.retry_work(engine, source, pause, &run);
+                return self.busy;
+            }
+            if !self.saved { return false }
+            self.finish(engine, source, &mut pause.change, &run);
+            return pause.change.settled();
+        }
+        self.drive(engine, source, pause);
+        self.busy
     }
 
     fn retry_work(&mut self, engine: &Arc<ArmadaEngine>, source: &Source, pause: &mut Paused<'_>, run: &Run) {

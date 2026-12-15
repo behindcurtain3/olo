@@ -22,6 +22,8 @@ pub(crate) struct Progress {
     pub stopped: BTreeMap<String,(String,String)>,
     waits: BTreeMap<String, Limit>,
     attempts: Vec<Attempt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested: Option<(Version, String)>,
     pub switch: Option<Switch>,
     publish_retries: u8,
     installed: bool,
@@ -96,8 +98,29 @@ impl Change {
         Ok(at)
     }
 
+    pub(crate) fn manual(owner: Account<'_>, runs: Vec<Run>, now: i64, target: Version, operation: String) -> Result<Self> {
+        let mut change = Self::prepare(owner, runs, vec![], now, Action::Pause)?;
+        change.id.clone_from(&operation);
+        change.progress.get_or_insert_default().requested = Some((target, operation));
+        Ok(change)
+    }
+
+    pub(crate) fn request_target(&mut self, db: &Db, target: Version, operation: String) -> Result<()> {
+        if !self.settled() || self.installed() || self.progress().is_some_and(|p| p.switch.is_some())
+            || self.rejected(&target) || target.id == self.account { return Err(stale()) }
+        let mut next = self.clone();
+        let progress = next.progress.get_or_insert_default();
+        progress.requested = Some((target, operation));
+        progress.wake = None;
+        self.save(db, next)
+    }
+
     pub(crate) fn choose(&mut self, db: &Db, accounts: &[Version], buckets: &[String], clock: Clock) -> Result<Step> {
-        if !self.settled() || buckets.is_empty() || self.progress().is_some_and(|p| p.switch.is_some()) {
+        let target = self.progress().and_then(|p| p.requested.as_ref()).map(|(v, _)| v);
+        if target.is_some_and(|v| !accounts.contains(v) || self.rejected(v) || v.id == self.account) {
+            return Err(stale());
+        }
+        if !self.settled() || (buckets.is_empty() && target.is_none()) || self.progress().is_some_and(|p| p.switch.is_some()) {
             return Err(stale());
         }
         let mut next = self.clone();
@@ -107,7 +130,7 @@ impl Change {
         let mut wake = None;
         for version in accounts {
             let id = &version.id;
-            if self.rejected(version) {
+            if target.is_some_and(|v| v != version) || self.rejected(version) {
                 continue;
             }
             let account = Account { id, sign_in: version.sign_in, ..self.owner() };
@@ -180,6 +203,17 @@ impl Limit {
 
 impl Change {
     pub(crate) fn resume_saved(db: &Db, cli: CliKind) -> Result<Option<Self>> {
+        let saved = Self::snapshot(db, cli)?;
+        if saved.as_ref().is_some_and(|change| !change.settled()) { return Err(stale()) }
+        Ok(saved)
+    }
+
+    pub(crate) fn due_for(&self, account: &Version) -> Option<i64> {
+        let wait = self.progress()?.waits.get(&account.id)?;
+        (wait.sign_in == account.sign_in).then_some(wait.due)
+    }
+
+    pub(crate) fn snapshot(db: &Db, cli: CliKind) -> Result<Option<Self>> {
         use rusqlite::OptionalExtension;
         let c = db.conn.lock().unwrap();
         if unknown(&c)? { return Err(stale()) }
@@ -188,7 +222,7 @@ impl Change {
             [cli.as_str()], |r| r.get(0)).optional()?;
         let Some(row) = row else { return Ok(None) };
         let change: Self = serde_json::from_str(&row)?;
-        if change.program != cli || !change.matches(&c, &row)? || !change.settled() { return Err(stale()) }
+        if change.program != cli || !change.matches(&c, &row)? { return Err(stale()) }
         Ok(Some(change))
     }
 
@@ -230,11 +264,15 @@ impl Change {
             return Err(stale());
         }
         let mut next = self.clone();
-        let operation = new_id().replace('-', "");
+        let operation = match self.progress().and_then(|p| p.requested.as_ref()) {
+            Some((target, operation)) if target == &to => operation.clone(),
+            Some(_) => return Err(stale()),
+            None => new_id().replace('-', "")[16..].to_owned(),
+        };
         let progress = next.progress.get_or_insert_default();
         progress.wake = None;
         progress.stopped = stopped;
-        progress.switch = Some(Switch { operation: operation[16..].to_owned(), from, to });
+        progress.switch = Some(Switch { operation, from, to });
         self.save(db, next)
     }
 }
@@ -577,6 +615,7 @@ impl Change {
         if !p.attempts.iter().any(|a| a.reason==Reason::Rejected && a.version.id==self.account && a.version.sign_in==self.sign_in) {
             return Err(stale())
         }
+        p.requested=None;
         p.installed=false;
         p.switch=None;
         p.publish_retries=0;

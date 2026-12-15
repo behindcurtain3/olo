@@ -86,6 +86,77 @@ impl PoolAt {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Directory {
+    managed: String,
+    revision: u32,
+    provider: String,
+    pub generation: u64,
+    pub active: Option<String>,
+    pub accounts: Vec<Entry>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Entry {
+    pub id: String,
+    pub sign_in: u64,
+    pub revision: u64,
+    pub label: Option<String>,
+    pub disabled: bool,
+}
+
+impl Entry {
+    pub fn version(&self) -> Version {
+        Version { id: self.id.clone(), sign_in: self.sign_in, revision: self.revision }
+    }
+}
+
+impl Directory {
+    pub fn eligible(&self) -> Roster {
+        Roster {
+            managed: self.managed.clone(),
+            generation: self.generation,
+            active: self.active.clone(),
+            accounts: self.accounts.iter().filter(|entry| !entry.disabled).map(Entry::version).collect(),
+        }
+    }
+}
+
+impl PoolAt {
+    // A legacy roster cannot tell us which standby accounts the operator
+    // disabled on this host. Never use it as a fallback for selection.
+    pub(crate) fn directory(&self, cli: CliKind) -> Result<Directory> {
+        if !super::PROGRAMS.contains(&cli) {
+            return Err(Override);
+        }
+        let request = json!({"do":"native_directory","provider":cli.as_str(),"revision":olo_armada_proto::ACCOUNT_POOL_REVISION});
+        let answer = Self::Named(self.host().ok_or(Retry)?).reply(&request).map_err(|_| Retry)?;
+        if answer["managed"] != "ok" {
+            return Err(refusal(&answer));
+        }
+        let directory: Directory = serde_json::from_value(answer).map_err(|_| Conflict)?;
+        if directory.revision != olo_armada_proto::ACCOUNT_POOL_REVISION || directory.provider != cli.as_str() || directory.generation == 0
+            || directory.active.as_ref().map_or(!directory.accounts.is_empty(), |id| {
+                !directory.accounts.iter().any(|a| &a.id == id && !a.disabled)
+            })
+        {
+            return Err(Conflict);
+        }
+        let mut ids = std::collections::HashSet::new();
+        for a in &directory.accounts {
+            if !valid_id(&a.id) || !(1..=a.revision).contains(&a.sign_in) || !ids.insert(&a.id)
+                || a.label.as_ref().is_some_and(|s| s.len() > 254 || !s.contains('@')
+                    || s.chars().any(|c| c.is_control() || c.is_whitespace()))
+            {
+                return Err(Conflict);
+            }
+        }
+        Ok(directory)
+    }
+}
+
 fn valid_id(id: &str) -> bool {
     id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -116,6 +187,30 @@ impl Selection<'_> {
             _ => {}
         }
         result.map(|lease| lease.stream)
+    }
+
+    // A lost final reply leaves the pool as the only authority on
+    // whether this generation still has a writer to finish.
+    pub(crate) fn finish_pending(&self, pool: &PoolAt, home: &Path) -> Result<()> {
+        let stop = Cancel::new().map_err(|_| Retry)?;
+        let candidates = || {
+            #[cfg(test)]
+            { Ok(Vec::new()) }
+            #[cfg(not(test))]
+            {
+                let stream = UnixStream::connect(pool.host().ok_or(Retry)?).map_err(|_| Retry)?;
+                let (host, _) = crate::endpoints::peer_cred(&stream).ok_or(Uncertain)?;
+                let mut pids = processes(&[])?;
+                pids.retain(|&pid| pid != host as i32);
+                Ok(pids)
+            }
+        };
+        let lease = self.acquire(pool, home, &stop, &candidates, false)?;
+        wait_for_writers(&lease.root, self.cli, &stop, &candidates, &|_| {})?;
+        lease.finish()?;
+        let roster = pool.roster(self.cli)?;
+        if roster.generation != self.generation || roster.active()?.id != self.id { return Err(Conflict) }
+        Ok(())
     }
 
     fn acquire(&self, pool: &PoolAt, home: &Path, stop: &Cancel, candidates: &impl Fn() -> Result<Vec<i32>>, check: bool) -> Result<CheckLease> {
@@ -797,4 +892,45 @@ pub(crate) fn can_move(m: &olo_armada_proto::AgentManifest) -> bool {
     let args = crate::harness::build_spawn_argv(m, None);
     !m.env.keys().chain(&m.env_strip).any(|k| override_key(k) || k.eq_ignore_ascii_case("HOME"))
         && check_flags(m.cli, &args, None).is_ok() && check_settings(m.cli, &args, None).is_ok()
+}
+
+// Linux hides exe for processes that disallow dumps. Only the first
+// argument names the program. Its other arguments may name any client.
+fn matches_client(dir: &Path, cli: CliKind, program: &fs::Metadata, executable: io::Result<fs::Metadata>) -> io::Result<bool> {
+    match executable {
+        Ok(exe) => Ok((program.dev(), program.ino()) == (exe.dev(), exe.ino())),
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            let mut name = Vec::new();
+            BufReader::new(fs::File::open(dir.join("cmdline"))?).read_until(0, &mut name)?;
+            let first = name.strip_suffix(&[0]).unwrap_or(&name);
+            Ok(first.rsplit(|b| *b == b'/').next() == Some(cli.as_str().as_bytes()))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+// A personal client can be between requests when the proxy is drained.
+// Wait on its process descriptor even when the pool reports no traffic.
+#[cfg(not(test))]
+pub(crate) fn other_clients(bin: &Path, cli: CliKind, owned: &std::collections::HashSet<i32>) -> Result<Vec<i32>> {
+    let mut clients = Vec::new();
+    let program = fs::metadata(bin).map_err(|_| Incomplete)?;
+    // SAFETY: geteuid has no preconditions.
+    let user = unsafe { libc::geteuid() };
+    for pid in processes(&[])? {
+        if owned.contains(&pid) || pid == std::process::id() as i32 { continue }
+        let dir = PathBuf::from(format!("/proc/{pid}"));
+        let inspect = || -> io::Result<bool> {
+            if dir.metadata()?.uid() != user { return Ok(false) }
+            if fs::read_to_string(dir.join("comm"))?.trim() == cli.as_str() { return Ok(true) }
+            matches_client(&dir, cli, &program, fs::metadata(dir.join("exe")))
+        };
+        match inspect() {
+            Ok(true) => clients.push(pid),
+            Ok(false) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ESRCH) => {}
+            Err(_) => return Err(Uncertain),
+        }
+    }
+    Ok(clients)
 }

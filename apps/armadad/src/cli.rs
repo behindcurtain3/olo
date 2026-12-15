@@ -26,8 +26,11 @@ const SCREEN_STOP_HELP: &str = "  oa screen stop SCREEN...
         (screen_id in JSON). The title can differ.
         If one stop fails, oa tries the rest. With -h or --help anywhere in the list, oa stops nothing.";
 
+#[path = "provider_cmd.rs"]
+mod provider_cmd;
+
 fn help() -> String {
-    HELP.replace("{RUNS_DAYS}", &olo_armada_core::temp::RUNS_DAYS.to_string()).replace("{SCREEN_STOP}", SCREEN_STOP_HELP)
+    HELP.replace("{RUNS_DAYS}", &olo_armada_core::temp::RUNS_DAYS.to_string()).replace("{SCREEN_STOP}", SCREEN_STOP_HELP).replace("{PROVIDERS}", provider_cmd::HELP)
 }
 
 const HELP: &str = "\
@@ -444,7 +447,7 @@ A PROJECT'S VAULT (AGENTS CAN USE SHARED ITEMS):
   oa vault rm TREE ITEM_ID                       Remove an item: a person, or the agent that added it
 
 PROVIDERS, SKILLS, TOKEN POOL & DIRECT ACCOUNT SIGN-IN:
-  oa provider list                               Show all 4 harnesses (Token Pool on/off, direct sign-in, Olo's skills)
+{PROVIDERS}
   oa provider pool <claude|codex|pi> on|off      Toggle Token Pool for a harness (auto-restarts & resumes live agents)
   oa provider login <claude|codex|agy>           Interactive direct sign-in / switch account (auto-restarts & resumes)
   oa provider skills <claude|codex|agy|pi>       Install Olo's skills where it reads them, as the Providers tab does
@@ -484,6 +487,11 @@ fn verb_help(args: &[String]) -> Option<String> {
     let words: Vec<_> = args.collect();
     let verb = match words.as_slice() {
         [] => return None,
+        ["provider", ..] => {
+            let usage = help();
+            let lines: Vec<_> = usage.lines().skip_while(|line| !line.starts_with("  oa provider ")).take_while(|line| line.starts_with("  ")).collect();
+            return Some(format!("Usage\n{}\n", lines.join("\n")));
+        }
         ["agent", "upsert"] => &["agent", "add"][..],
         words if words.contains(&"--") => return None,
         words => words,
@@ -631,6 +639,9 @@ pub fn run_from_args(args: Vec<String>) -> i32 {
 
     if clean[0] == "agy" && clean.get(1).map(String::as_str) == Some("login") && clean.len() == 2 && !json_out {
         return run_interactive_provider_login(CliKind::Antigravity);
+    }
+    if clean[0] == "provider" && clean.get(1).is_some_and(|v| matches!(v.as_str(), "list" | "account" | "confirm" | "mode")) {
+        return provider_cmd::run(&clean[1..], json_out);
     }
     if clean[0] == "provider" && clean.get(1).map(String::as_str) == Some("login") && clean.len() == 3 && !json_out {
         let Some(cli) = CliKind::parse(&clean[2]) else {

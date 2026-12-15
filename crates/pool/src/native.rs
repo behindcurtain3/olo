@@ -5,7 +5,7 @@ use super::{Document, LOCAL, Mode};
 use crate::{gateway::Shared, model::Provider, store::Store, upstream::jwt_claims};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Debug, PartialEq)]
@@ -31,6 +31,8 @@ pub(super) struct Accounts {
     #[serde(default)]
     order: Vec<String>,
     records: BTreeMap<String, Record>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    disabled: BTreeSet<String>,
 }
 
 #[derive(Serialize, Deserialize, PartialEq)]
@@ -182,6 +184,20 @@ impl Record {
         }
     }
 
+    fn label(&self, p: Provider) -> Option<String> {
+        let claims;
+        let value = match p {
+            Provider::Codex => {
+                claims = jwt_claims(self.auth["tokens"]["id_token"].as_str()?)?;
+                &claims["email"]
+            }
+            Provider::Claude => &self.metadata.as_ref()?["oauthAccount"]["emailAddress"],
+            Provider::Antigravity => &self.auth["id_token_email"],
+        };
+        value.as_str().filter(|s| s.len() <= 254 && s.contains('@')
+            && !s.chars().any(|c| c.is_control() || c.is_whitespace())).map(str::to_owned)
+    }
+
     fn refresh(&self, p: Provider) -> Result<&str> {
         text(match p {
             Provider::Codex => &self.auth["tokens"]["refresh_token"],
@@ -199,7 +215,8 @@ impl Accounts {
     pub(super) fn decode(p: Provider, value: Value) -> Result<Self> {
         let legacy = value.get("order").is_none();
         let mut saved: Self = serde_json::from_value(value).map_err(|_| Invalid)?;
-        require(saved.records.contains_key(&saved.active))?;
+        require(saved.records.contains_key(&saved.active) && !saved.disabled.contains(&saved.active)
+            && saved.disabled.iter().all(|id| saved.records.contains_key(id)))?;
         if legacy {
             // The previous format kept only the map's key order.
             saved.order = saved.records.keys().cloned().collect();
@@ -228,6 +245,13 @@ pub(crate) struct Account<'a> {
     pub provider: Provider,
     pub generation: u64,
     pub id: &'a str,
+}
+
+fn write_error(error: std::io::Error) -> Failure {
+    match error.kind() {
+        std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => Failure::Temporary,
+        _ => Failure::Store,
+    }
 }
 
 fn store_error(message: String) -> Failure {
@@ -263,6 +287,15 @@ impl Account<'_> {
 
     // Only the verified local daemon receives these opaque references.
     pub(crate) fn roster(pool: &Shared, provider: Provider) -> Result<Value> {
+        Self::listing(pool, provider, false)
+    }
+
+    // Only a versioned private request may include account labels.
+    pub(super) fn directory(pool: &Shared, provider: Provider) -> Result<Value> {
+        Self::listing(pool, provider, true)
+    }
+
+    fn listing(pool: &Shared, provider: Provider, directory: bool) -> Result<Value> {
         let generation = Self::login_generation(provider)?;
         let read = |store: &Store| {
             let (_, native) = Self::open(store, provider, generation, false)?;
@@ -272,12 +305,52 @@ impl Account<'_> {
                 active = Some(saved.active);
                 for id in saved.order {
                     let record = &saved.records[&id];
-                    accounts.push(json!({"id":id, "sign_in":record.sign_in, "revision":record.revision}));
+                    let mut entry = json!({"id":id, "sign_in":record.sign_in, "revision":record.revision});
+                    if directory {
+                        entry["label"] = json!(record.label(provider));
+                        entry["disabled"] = json!(saved.disabled.contains(&id));
+                    }
+                    accounts.push(entry);
                 }
             }
-            Ok(json!({"managed":"ok", "generation":generation, "active":active, "accounts":accounts}))
+            let mut result = json!({"managed":"ok", "generation":generation, "active":active, "accounts":accounts});
+            if directory {
+                result["revision"] = json!(super::REVISION);
+                result["provider"] = json!(provider);
+            }
+            Ok(result)
         };
         pool.ownership_step(false, |_| Ok(()), |store, ()| Ok(read(store))).map_err(store_error)?
+    }
+
+    pub(super) fn availability(&self, pool: &Shared, version: &Version, enabled: bool) -> Result<()> {
+        let _folder = super::Change::lock_change().map_err(store_error)?;
+        self.with_store(pool, |store, mut doc, saved| {
+            let mut saved = saved.ok_or(Stale)?;
+            if self.id != version.id || saved.active == self.id
+                || !saved.records.get(self.id).is_some_and(|r| version.matches(r)) {
+                return Err(Stale);
+            }
+            let changed = if enabled {
+                saved.disabled.remove(self.id)
+            } else {
+                saved.disabled.insert(self.id.to_owned())
+            };
+            if changed {
+                let native = &mut doc.programs.get_mut(&self.provider).ok_or(Stale)?["native"];
+                if saved.disabled.is_empty() {
+                    native.as_object_mut().ok_or(Invalid)?.remove("disabled");
+                } else {
+                    native["disabled"] = json!(saved.disabled);
+                }
+                let bytes = Zeroizing::new(serde_json::to_vec(&doc).map_err(|_| Invalid)?);
+                store.write_ownership_io(&bytes).map_err(write_error)?;
+            } else {
+                // A retry can follow a successful rename and failed directory sync.
+                std::fs::File::open(olo_xdg::config_dir()).and_then(|dir| dir.sync_all()).map_err(|_| Failure::Store)?;
+            }
+            Ok(())
+        })
     }
 
     pub fn active(&self, pool: &Shared) -> Result<Record> {
@@ -323,7 +396,7 @@ impl Account<'_> {
             if let Some(prior) = previous {
                 require(prior.identity(self.provider)? == identity)?;
             }
-            let mut accounts = Accounts { active: self.id.to_owned(), order: Vec::new(), records: BTreeMap::new() };
+            let mut accounts = Accounts { active: self.id.to_owned(), order: Vec::new(), records: BTreeMap::new(), disabled: BTreeSet::new() };
             for (&provider, value) in &doc.programs {
                 let Some(native) = value.get("native") else { continue };
                 let saved = if provider == self.provider { current_program.take().ok_or(Invalid)? } else { Accounts::decode(provider, native.clone())? };
@@ -359,15 +432,13 @@ impl Account<'_> {
             if current.is_none() {
                 accounts.order.push(self.id.to_owned());
             }
+            // Replacing a sign-in preserves the host's choice to disable this ID.
             accounts.records.insert(self.id.to_owned(), new);
             let native = &mut doc.programs.get_mut(&self.provider).ok_or(Stale)?["native"];
             wipe(native);
             *native = serde_json::to_value(accounts).map_err(|_| Invalid)?;
             let bytes = Zeroizing::new(serde_json::to_vec(&doc).map_err(|_| Invalid)?);
-            store.write_ownership_io(&bytes).map_err(|e| match e.kind() {
-                std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => Failure::Temporary,
-                _ => Failure::Store,
-            })?;
+            store.write_ownership_io(&bytes).map_err(write_error)?;
             Ok(revision)
         })
     }
@@ -418,7 +489,7 @@ impl Account<'_> {
 // cannot distinguish those files from a later renewal.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Version {
+pub(crate) struct Version {
     pub id: String,
     sign_in: u64,
     revision: u64,
@@ -463,7 +534,7 @@ impl Switch {
             }
             let outgoing = accounts.records.get(&self.from.id).ok_or(Stale)?;
             let incoming = accounts.records.get(&self.to.id).ok_or(Stale)?;
-            if !self.from.matches(outgoing) || !self.to.matches(incoming) {
+            if accounts.disabled.contains(&self.to.id) || !self.from.matches(outgoing) || !self.to.matches(incoming) {
                 return Err(Stale);
             }
             let previous = row.selection.clone();

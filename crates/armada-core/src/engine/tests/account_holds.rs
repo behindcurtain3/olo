@@ -236,7 +236,7 @@ fn stop_wakes_a_managed_start() {
 fn mode_changes_verify_each_project_and_reopen_the_committed_generation() {
     use super::super::account_mode::{Mode, Problem};
     use crate::pool::managed::Cancel;
-    let Some(root) = isolated_pool("account_holds::mode_changes_verify_each_project_and_reopen_the_committed_generation", &["private", "ack", "codex", "legacy"]) else { return };
+    let Some(root) = isolated_pool("account_holds::mode_changes_verify_each_project_and_reopen_the_committed_generation", &["private", "ack", "codex", "legacy", "operator"]) else { return };
     let (state, home, run) = (root.join("state"), root.join("home"), root.join("run"));
     std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700).create(&run).unwrap();
     let socket = root.join("pool.sock");
@@ -312,7 +312,19 @@ fn mode_changes_verify_each_project_and_reopen_the_committed_generation() {
     let pins = preview();
     assert_eq!(pins.affected.len(), 2);
     assert!(apply(&pins, true).is_err());
-    eng.clear_mode_pin(&pins, "site", "api").unwrap();
+    let action = |params| {
+        let req = serde_json::from_value(json!({"method":"provider_accounts","params":params})).unwrap();
+        ask(&eng, &person("ana"), req)
+    };
+    let shown = action(json!({"action":"mode","revision":1,"cli":cli,"target":"account_pool"}));
+    assert!(shown.ok, "{:?}", shown.error);
+    let shown = serde_json::to_value(shown.data).unwrap();
+    assert!(!shown.to_string().contains("old-site"));
+    assert_eq!(shown["data"]["affected"].as_array().unwrap().len(),2);
+    let clear = || action(json!({"action":"clear_pin","revision":1,"cli":cli,
+        "operation":shown["data"]["operation"],"tree":"site","handle":"api"}));
+    assert!(clear().ok);
+    assert!(!clear().ok);
     assert_eq!(eng.db.get_agent("studio", "api").unwrap().manifest.provider_account.as_deref(), Some("old-studio"));
     assert!(eng.clear_mode_pin(&pins, "site", "api").is_err());
     eng.clear_mode_pin(&preview(), "studio", "api").unwrap();
@@ -369,57 +381,101 @@ fn mode_changes_verify_each_project_and_reopen_the_committed_generation() {
         std::fs::write(path.with_file_name(format!("{old}.jsonl")), format!("{line}\n")).unwrap();
         eng.db.update_agent("studio", "api", |a| a.manifest.conversation_id = Some(old)).unwrap();
     }
-    let plan = preview();
-    assert_eq!(apply(&plan,true), Err(crate::pool::managed::State::Waiting));
-    assert!(eng.admit_program(cli).is_err());
-    assert!(received.try_recv().is_err());
-    assert!(!toggle(cli));
-    assert!(toggle(if cli == CliKind::Claude { CliKind::Codex } else { CliKind::Claude }));
-    if case == "private" {
-        assert!(eng.choose_account(cli).is_none(), "an outstanding handoff must prevent automatic selection");
-    }
-    if case == "ack" || case == "codex" {
-        let notice = eng.db.list_inbox("site","api", false).unwrap().into_iter().find(|i| i.id.starts_with("account-mode-")).unwrap();
-        let principal = eng.endpoints.get("site","api").unwrap().principal();
-        if notice.delivered_at.is_none() {
-            eng.db.take_kept("site","api", olo_armada_proto::DeliveryRoad::Typed, |_| true).unwrap();
-            eng.account_ack("site","api",&principal);
-            assert_eq!(apply(&plan,true), Err(crate::pool::managed::State::Waiting));
-        }
-        eng.db.confirm_given(std::slice::from_ref(&notice.id)).unwrap();
-        eng.account_ack("site","api",&principal);
-        if cli == CliKind::Codex {
-            assert_eq!(apply(&plan,true), Err(crate::pool::managed::State::Waiting));
-            let request = format!("[Olo Agent Armada; id {}]\n{}", notice.id, notice.body);
-            let answer = "Handoff\nWork so far: I painted the gate.\nNext steps: Check the latch.";
-            let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
-            writeln!(file, "{}", json!({"type":"response_item","payload":{"type":"message",
-                "role":"user","content":[{"type":"input_text","text":"Paint the gate."}]}})).unwrap();
-            for payload in [
-                json!({"type":"task_started","turn_id":"one"}),
-                json!({"type":"item_completed","turn_id":"one","thread_id":id,
-                    "item":{"type":"UserMessage","content":[{"type":"text","text":request}]}}),
-                json!({"type":"item_completed","turn_id":"one","thread_id":id,
-                    "item":{"type":"AgentMessage","id":"msg-one","content":[{"type":"Text","text":answer}]}}),
-                json!({"type":"task_complete","turn_id":"one","last_agent_message":answer}),
-            ] { writeln!(file, "{}", json!({"type":"event_msg","payload":payload})).unwrap(); }
-        }
-    } else {
+    if case == "operator" {
+        let preview = action(json!({"action":"mode","revision":1,"cli":cli,"target":"account_pool"}));
+        let Some(ResponseData::ProviderPreview(plan)) = preview.data else { panic!("no mode preview") };
+        let confirm = |operation:&str| action(json!({"action":"confirm","revision":1,"cli":cli,"operation":operation,"consent":true}));
+        assert!(confirm(&plan.operation).ok);
+        assert!(!confirm(&plan.operation).ok);
+        let transitions = |tree| eng.db.list_events_since(tree,0,&[EventKind::DaemonNotice],1000).unwrap().into_iter()
+            .filter(|e| e.payload["account_operation"] == plan.operation).count();
+        until("delivery before the deadline", 15, &|| transitions("site") == 1);
+        let stop = || action(json!({"action":"stop_now","revision":1,"cli":cli}));
         eng.turn_clock(119_999);
-        assert!(eng.mode_stop_offer(&plan).unwrap().is_none());
+        assert!(!stop().ok);
         eng.turn_clock(1);
-        let offer = eng.mode_stop_offer(&plan).unwrap().unwrap();
+        let Some(ResponseData::ProviderPreview(offer)) = stop().data else { panic!("no timed offer") };
+        assert_eq!(offer.missing,1);
         assert!(pty.is_alive());
-        assert_eq!(offer.missing.len(), 1);
-        eng.confirm_mode_stop(&plan,&offer).unwrap();
-        assert!(eng.confirm_mode_stop(&plan,&offer).is_err());
+        assert!(confirm(&offer.operation).ok);
+        assert!(!confirm(&offer.operation).ok);
+        until("first reply lost",15,&|| transitions("site") == 2);
+        assert!(!pty.is_alive());
+        let retry = |id:&str| action(json!({"action":"retry","revision":1,"cli":cli,"operation":id}));
+        assert!(!retry(&offer.operation).ok);
+        assert!(retry(&plan.operation).ok);
+        until("the reopened owner releases both projects",15,&|| transitions("site") == 3 && transitions("studio") == 3);
+        assert!(!retry(&plan.operation).ok);
+        let request = Request::ActivityList { tree_id: "site".into(), kinds: vec![], archived: false, before_seq: None, limit: 0, news_after: None, sort: None, skip: 0 };
+        let Some(ResponseData::Activity(page)) = ask(&eng,&person("ana"),request).data else { panic!("no Activity") };
+        let lines:Vec<_> = page.items.iter().filter(|i|i.line.contains("provider mode")).collect();
+        assert_eq!(lines.len(),1);
+        assert!(!serde_json::to_string(&lines).unwrap().contains(&id));
+    } else {
+        let plan = preview();
+        assert_eq!(apply(&plan,true), Err(crate::pool::managed::State::Waiting));
+        assert!(eng.admit_program(cli).is_err());
+        assert!(received.try_recv().is_err());
+        assert!(!toggle(cli));
+        assert!(toggle(if cli == CliKind::Claude { CliKind::Codex } else { CliKind::Claude }));
+        if case == "private" {
+            assert!(eng.choose_account(cli).is_none(), "an outstanding handoff must prevent automatic selection");
+        }
+        if case == "ack" || case == "codex" {
+            let notice = eng.db.list_inbox("site","api", false).unwrap().into_iter().find(|i| i.id.starts_with("account-mode-")).unwrap();
+            let principal = eng.endpoints.get("site","api").unwrap().principal();
+            if notice.delivered_at.is_none() {
+                eng.db.take_kept("site","api", olo_armada_proto::DeliveryRoad::Typed, |_| true).unwrap();
+                eng.account_ack("site","api",&principal);
+                assert_eq!(apply(&plan,true), Err(crate::pool::managed::State::Waiting));
+            }
+            eng.db.confirm_given(std::slice::from_ref(&notice.id)).unwrap();
+            eng.account_ack("site","api",&principal);
+            if cli == CliKind::Codex {
+                assert_eq!(apply(&plan,true), Err(crate::pool::managed::State::Waiting));
+                let request = format!("[Olo Agent Armada; id {}]\n{}", notice.id, notice.body);
+                let answer = "Handoff\nWork so far: I painted the gate.\nNext steps: Check the latch.";
+                let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+                writeln!(file, "{}", json!({"type":"response_item","payload":{"type":"message",
+                    "role":"user","content":[{"type":"input_text","text":"Paint the gate."}]}})).unwrap();
+                for payload in [
+                    json!({"type":"task_started","turn_id":"one"}),
+                    json!({"type":"item_completed","turn_id":"one","thread_id":id,
+                        "item":{"type":"UserMessage","content":[{"type":"text","text":request}]}}),
+                    json!({"type":"item_completed","turn_id":"one","thread_id":id,
+                        "item":{"type":"AgentMessage","id":"msg-one","content":[{"type":"Text","text":answer}]}}),
+                    json!({"type":"task_complete","turn_id":"one","last_agent_message":answer}),
+                ] { writeln!(file, "{}", json!({"type":"event_msg","payload":payload})).unwrap(); }
+            }
+        } else {
+            eng.turn_clock(119_999);
+            assert!(eng.mode_stop_offer(&plan).unwrap().is_none());
+            eng.turn_clock(1);
+            let offer = eng.mode_stop_offer(&plan).unwrap().unwrap();
+            assert!(pty.is_alive());
+            assert_eq!(offer.missing.len(), 1);
+            eng.confirm_mode_stop(&plan,&offer).unwrap();
+            assert!(eng.confirm_mode_stop(&plan,&offer).is_err());
+        }
+        if case == "private" {
+            // The copy and its first message survive a missing progress write.
+            let sql = rusqlite::Connection::open(eng.db.path()).unwrap();
+            sql.execute_batch("CREATE TRIGGER lose_progress BEFORE UPDATE ON daemon_meta
+                WHEN NEW.key = 'account-mode-claude' AND json_extract(NEW.value, '$.stopped') = 1
+                BEGIN SELECT RAISE(ABORT, 'lost progress'); END;").unwrap();
+            assert_eq!(apply(&preview(),true), Err(crate::pool::managed::State::Uncertain));
+            assert!(!pty.is_alive());
+            assert!(received.try_recv().is_err());
+            assert!(eng.admit_program(cli).is_err());
+            sql.execute_batch("DROP TRIGGER lose_progress").unwrap();
+        }
+        // The first begin changed the owner and lost its reply. The next
+        // preview must name that exact operation and reuse the handover.
+        assert_eq!(apply(&preview(),true), Err(crate::pool::managed::State::Retry), "only the begin reply was lost");
+        assert!(!pty.is_alive());
+        assert!(eng.admit_program(cli).is_err());
+        apply(&preview(),true).unwrap();
     }
-    // The first begin changed the owner and lost its reply. The next
-    // preview must name that exact operation and reuse the handover.
-    assert_eq!(apply(&preview(),true), Err(crate::pool::managed::State::Retry), "only the begin reply was lost");
-    assert!(!pty.is_alive());
-    assert!(eng.admit_program(cli).is_err());
-    apply(&preview(),true).unwrap();
     let inbox = eng.db.list_inbox("site","api", false).unwrap();
     assert_eq!(inbox.iter().filter(|i| i.kind == olo_armada_proto::InboxKind::HarnessHandover).count(), 1);
     assert_eq!(inbox.iter().filter(|i| i.id.starts_with("account-mode-")).count(), 1);

@@ -868,6 +868,46 @@ fn a_retired_check_cannot_retry_with_the_replacement_program() {
 }
 
 #[test]
+fn a_legacy_or_mismatched_directory_cannot_nominate_a_standby() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pool.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let pool = PoolAt::Named(path);
+    let id = "0000000000000001";
+    let spare = "0000000000000002";
+    let server = thread::spawn(move || {
+        let legacy = json!({"managed":"ok","generation":3,"active":id,"accounts":[
+            {"id":id,"sign_in":1,"revision":2}, {"id":spare,"sign_in":2,"revision":4}
+        ]});
+        let mut saved = legacy.clone();
+        saved["provider"] = "codex".into();
+        saved["revision"] = 1.into();
+        saved["accounts"][0]["disabled"] = false.into();
+        saved["accounts"][1]["disabled"] = true.into();
+        let mut wrong = saved.clone();
+        wrong["provider"] = "agy".into();
+        let mut future = saved.clone();
+        future["revision"] = 2.into();
+        let mut disabled = saved.clone();
+        disabled["active"] = spare.into();
+        for reply in [legacy, wrong, future, disabled, saved] {
+            let (mut peer, _) = listener.accept().unwrap();
+            peer.set_read_timeout(Some(HANG_GUARD)).unwrap();
+            assert_eq!(read_reply(&peer).unwrap(), json!({"do":"native_directory","provider":"codex","revision":1}));
+            writeln!(peer, "{reply}").unwrap();
+        }
+    });
+    for _ in 0..4 {
+        assert!(matches!(pool.directory(CliKind::Codex), Err(Conflict)));
+    }
+    let directory = pool.directory(CliKind::Codex).unwrap();
+    server.join().unwrap();
+    let roster = directory.eligible();
+    assert_eq!(roster.accounts.len(), 1);
+    assert_eq!(roster.active().unwrap().id, id);
+}
+
+#[test]
 fn only_an_unambiguous_roster_can_select_a_writer() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pool.sock");
@@ -1145,4 +1185,20 @@ fn a_switch_needs_preflight_and_an_exact_reopened_roster() {
         assert_eq!(result, [Err(State::SettingsChanged), Err(Retry), Err(Conflict), Ok(())][attempt]);
     }
     manager.join().unwrap();
+}
+
+#[test]
+fn an_unrelated_private_process_does_not_block_a_mode_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cmdline");
+    let program = fs::metadata(dir.path()).unwrap();
+    let check = |kind: io::ErrorKind| matches_client(dir.path(), CliKind::Codex, &program, Err(kind.into()));
+    fs::write(&path, b"/usr/bin/private-agent\0codex\0").unwrap();
+    assert!(!check(io::ErrorKind::PermissionDenied).unwrap());
+    fs::write(&path, b"/fictional/bin/codex\0--version\0").unwrap();
+    assert!(check(io::ErrorKind::PermissionDenied).unwrap());
+    assert_eq!(check(io::ErrorKind::InvalidData).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(check(io::ErrorKind::PermissionDenied).is_err());
 }

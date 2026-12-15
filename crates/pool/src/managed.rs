@@ -776,6 +776,8 @@ pub(crate) enum Request {
     Check { run: Run },
     Login { provider: Provider, operation: String },
     NativeRoster { provider: Provider },
+    NativeDirectory { revision: u32, provider: Provider },
+    NativeAvailability { revision: u32, provider: Provider, generation: u64, account: super::native::Version, enabled: bool },
     NativeSwitch { change: Switch },
 }
 
@@ -826,7 +828,8 @@ pub(crate) fn serve(pool: &Shared, mut stream: UnixStream, request: Request) -> 
         }
         Request::NativeSwitch { change } => change.provider,
         Request::Manage { run } | Request::Check { run } => run.provider,
-        Request::Login { provider, .. } | Request::NativeRoster { provider } => *provider,
+        Request::Login { provider, .. } | Request::NativeRoster { provider }
+        | Request::NativeDirectory { provider, .. } | Request::NativeAvailability { provider, .. } => *provider,
     };
     if !super::holds().contains(&(provider, super::Hold::Managed)) {
         return reply(&mut stream, Err(Invalid));
@@ -837,6 +840,18 @@ pub(crate) fn serve(pool: &Shared, mut stream: UnixStream, request: Request) -> 
         Request::Manage { run } => (run, false),
         Request::Check { run } => (run, true),
         Request::Login { provider, operation } => return login::serve(pool, stream, provider, operation),
+        Request::NativeDirectory { revision, provider } => {
+            if revision != super::REVISION { return reply(&mut stream, Err(Invalid)) }
+            return match Account::directory(pool, provider) {
+                Ok(rows) => writeln!(stream, "{rows}"),
+                Err(error) => reply(&mut stream, Err(error)),
+            };
+        }
+        Request::NativeAvailability { revision, provider, generation, account, enabled } => {
+            if revision != super::REVISION { return reply(&mut stream, Err(Invalid)) }
+            let target = Account { provider, generation, id: &account.id };
+            return reply(&mut stream, target.availability(pool, &account, enabled));
+        }
         Request::NativeRoster { provider } => {
             return match Account::roster(pool, provider) {
                 Ok(roster) => writeln!(stream, "{roster}"),

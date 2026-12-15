@@ -235,3 +235,24 @@ fn a_damaged_copy_holds_only_its_project_after_the_other_returns() {
     assert!(!reserve("first",owner));
     assert!(!reserve("first",Account{program:CliKind::Claude,..owner}));
 }
+
+#[test]
+fn a_confirmed_choice_survives_recovery_without_following_a_replaced_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path().join("state")).unwrap();
+    let required = ["account".into()];
+    let mut change = Change::begin(&db, OWNER, vec![], vec![], NOW, Action::Stop).unwrap();
+    let mut versions = roster();
+    let target = versions[2].clone();
+    record(&db, SAM, NOW, [(80., None), (90., None)]);
+    record(&db, ANA, NOW, [(30., None), (40., None)]);
+    change.request_target(&db, target.clone(), "1234567890abcdef".into()).unwrap();
+    let mut change = Change::adopt(&db, OWNER, &[], &[]).unwrap();
+    versions[2].sign_in += 1;
+    assert!(change.choose(&db, &versions, &required, clock(NOW)).is_err());
+    assert!(change.choose(&db, &versions[..2], &required, clock(NOW)).is_err());
+    assert_eq!(change.choose(&db, &roster(), &required, clock(NOW)).unwrap(), Step::Try(ANA.into()));
+    assert!(change.stage(&db, versions[0].clone(), versions[1].clone()).is_err());
+    change.stage(&db, versions[0].clone(), target).unwrap();
+    assert_eq!(change.progress().unwrap().switch.as_ref().unwrap().operation,"1234567890abcdef");
+}

@@ -696,6 +696,7 @@ pub fn activity_of(kind: crate::EventKind, handle: Option<&str>, payload: &serde
         }
         // (Host piece sync: held, failed, or missing helper asks the person; a completed
         // upgrade is one quiet item naming every piece that moved.)
+        K::DaemonNotice if payload["account_operation"].is_string() => Some((act::AGENT, "account_operation".into())),
         K::DaemonNotice if payload.get("account_hold").is_some() => Some((act::AGENT, "account_hold".into())),
         K::DaemonNotice if matches!(text("host_update").as_deref(), Some("held" | "failed" | "needs_helper")) => {
             let kind = text("host_update")?;
