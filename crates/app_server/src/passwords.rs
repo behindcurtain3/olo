@@ -4,7 +4,7 @@
 //! comes back.
 use std::{io, os::fd::AsFd, sync::Mutex};
 
-use olo_protocol::passwords_link::{Link, Message, Policy, Role};
+use olo_protocol::passwords_link::{Link, Message, Policy, Role, SYNC};
 use smithay::reexports::calloop::{Interest, Mode, PostAction, RegistrationToken, generic::Generic};
 
 use crate::state::{AnvilState, Backend};
@@ -18,12 +18,24 @@ pub fn from_session(link: Link) {
     *SESSION.lock().unwrap() = Some(link);
 }
 
+// Both versions announce Ready. The first check tells us whether
+// Passwords can confirm that the vault accepted the interval.
+#[derive(Debug, Default, PartialEq, Eq)]
+enum Handshake {
+    #[default]
+    Waiting,
+    Ready,
+    Legacy,
+    Confirming,
+}
+
 #[derive(Default)]
 pub(crate) struct Passwords {
     parent: Option<Link>,
     pending: Option<reload::Pending>,
     direct: Option<(Link, RegistrationToken)>,
-    pub(crate) ready: bool,
+    handshake: Handshake,
+    pub(crate) applying: Option<crate::approve::Applying>,
     manual: bool,
     cycle: u64,
     locker: Option<Link>,
@@ -31,9 +43,24 @@ pub(crate) struct Passwords {
     pub(crate) interval: u64,
 }
 
+impl Passwords {
+    pub(crate) fn ready(&self) -> bool {
+        self.handshake != Handshake::Waiting
+    }
+
+    pub(crate) fn legacy(&self) -> bool {
+        self.handshake == Handshake::Legacy
+    }
+
+    pub(crate) fn binding(&self) -> Option<(u64, u64)> {
+        let (link, _) = self.direct.as_ref()?;
+        (self.handshake == Handshake::Confirming).then_some((link.connection(), self.cycle))
+    }
+}
+
 impl std::fmt::Debug for Passwords {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Passwords").field("ready", &self.ready).finish_non_exhaustive()
+        f.debug_struct("Passwords").field("handshake", &self.handshake).finish_non_exhaustive()
     }
 }
 
@@ -83,7 +110,7 @@ impl<B: Backend + 'static> AnvilState<B> {
 
     fn retire_direct(&mut self) -> Option<Link> {
         self.cancel_proof();
-        self.passwords.ready = false;
+        self.passwords.handshake = Handshake::Waiting;
         let (link, token) = self.passwords.direct.take()?;
         self.handle.remove(token);
         Some(link)
@@ -96,18 +123,18 @@ impl<B: Backend + 'static> AnvilState<B> {
     }
 
     pub(crate) fn tell_passwords(&mut self, message: Message) {
-        if self.passwords.ready && self.passwords.direct.as_ref().is_some_and(|(link, _)| link.send(message).is_err()) {
+        if self.passwords.ready() && self.passwords.direct.as_ref().is_some_and(|(link, _)| link.send(message).is_err()) {
             self.disconnect_passwords();
         }
     }
 
     fn passwords_request(&mut self, message: Message) {
         match message {
-            Message::Ready if !self.passwords.ready => {
-                self.passwords.ready = true;
+            Message::Ready if !self.passwords.ready() => {
+                self.passwords.handshake = Handshake::Ready;
                 self.passwords_changed();
             }
-            _ if !self.passwords.ready => self.disconnect_passwords(),
+            _ if !self.passwords.ready() => self.disconnect_passwords(),
             Message::FileLock => {
                 self.passwords.manual = true;
                 self.end_auto_approve("File Lock");
@@ -117,9 +144,24 @@ impl<B: Backend + 'static> AnvilState<B> {
                 if cycle == self.passwords.cycle && !self.lock.locked() && self.passwords.manual {
                     self.passwords.manual = false;
                     self.passwords_changed();
+                } else if cycle != self.passwords.cycle || self.lock.locked() {
+                    self.tell_passwords(Message::State(self.passwords.cycle, self.passwords_policy()));
                 }
             }
-            Message::Check(request) => {
+            Message::Check(SYNC) if self.passwords.handshake == Handshake::Ready => {
+                self.passwords.handshake = Handshake::Confirming;
+                self.auto_approve_tick();
+                let policy = self.passwords_policy();
+                let until = if policy.olo && !policy.locked && !policy.manual { self.resume_until().or_else(|| self.auto_approve_until()).unwrap_or(0) } else { 0 };
+                self.tell_passwords(Message::Sync { interval: self.passwords.interval, until });
+            }
+            Message::Applied { interval, cycle, opened } if self.passwords.handshake == Handshake::Confirming => self.delivered(interval, cycle, opened),
+            Message::Check(request) if request != SYNC => {
+                if request == 0 && self.passwords.handshake == Handshake::Ready {
+                    self.passwords.handshake = Handshake::Legacy;
+                    // Older Passwords cannot confirm a transferred interval.
+                    self.cancel_delivery(crate::approve::UPDATE);
+                }
                 self.auto_approve_tick();
                 let policy = self.passwords_policy();
                 let until = if policy.olo && !policy.locked && !policy.manual { self.auto_approve_until().unwrap_or(0) } else { 0 };
@@ -151,7 +193,7 @@ impl<B: Backend + 'static> AnvilState<B> {
     pub(crate) fn locker_started(&mut self, link: Link) {
         self.cancel_proof();
         let policy = self.passwords_policy();
-        if self.passwords.ready && policy.locked && policy.olo && policy.unlock_with_screen && !policy.manual && link.send(Message::State(self.passwords.cycle, policy)).is_ok() {
+        if self.passwords.ready() && policy.locked && policy.olo && policy.unlock_with_screen && !policy.manual && link.send(Message::State(self.passwords.cycle, policy)).is_ok() {
             self.passwords.locker = Some(link);
         }
     }

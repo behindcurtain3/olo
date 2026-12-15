@@ -8624,6 +8624,9 @@ Supprimer un téléchargement endommagé ?
 {} is damaged ({}), so the update stopped before changing anything. If it’s deleted, the next update downloads it again.
 {} est endommagé ({}), la mise à jour s’est donc arrêtée avant de rien changer. S’il est supprimé, la prochaine mise à jour le télécharge de nouveau.
 
+Update Passwords and try again.
+Mettez à jour Passwords et réessayez.
+
 Update without these packages?
 Mettre à jour sans ces paquets ?
 
@@ -13267,6 +13270,9 @@ Passwords est verrouillé
 Passwords is locked.
 Passwords est verrouillé.
 
+Passwords isn’t connected. Reopen Passwords and try again.
+Passwords n’est pas connecté. Rouvrez Passwords et réessayez.
+
 Passwords isn’t running.
 Passwords n’est pas lancé.
 
@@ -13287,6 +13293,9 @@ Passwords garde vos éléments sur cet ordinateur, chiffrés, et peut les tenir 
 
 Passwords keeps your items on this computer, encrypted, and can keep them in step with your 1Password accounts both ways. To sync, turn on Settings ▸ Developer ▸ Integrate with other apps in 1Password, then name the accounts.
 Passwords garde vos éléments sur cet ordinateur, chiffrés, et peut les tenir à jour avec vos comptes 1Password dans les deux sens. Pour synchroniser, activez Réglages ▸ Développeur ▸ Intégrer avec d’autres apps dans 1Password, puis nommez les comptes.
+
+Passwords lost its connection. Olo will ask for approval again.
+Passwords a perdu la connexion. Olo vous demandera de nouveau votre accord.
 
 Passwords on this screen has no SSH keys shared with it.
 Passwords sur cet écran n’a aucune clé SSH partagée avec lui.
@@ -19797,6 +19806,9 @@ Sauf avis de l’app ; reste sous le pointeur.
 
 Unlock Olo Passwords, or add a key to it that root on {} accepts.
 Déverrouillez Olo Passwords, ou ajoutez-y une clé acceptée par root sur {}.
+
+Unlock Passwords and try again.
+Déverrouillez Passwords et réessayez.
 
 Unlock Terminal
 Déverrouiller le terminal

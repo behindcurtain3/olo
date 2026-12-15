@@ -9,10 +9,12 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-// The session checks for this reader in the installed program.
-const VERSION: &[u8] = b"olo-app-server/passwords-reload/1";
+// Older sessions look for the v1 reader in the installed program.
+const V1: &[u8] = b"olo-app-server/passwords-reload/1";
+const V2: &[u8] = b"olo-app-server/passwords-reload/2";
 
 struct Saved {
+    awake: bool,
     manual: bool,
     olo: bool,
     approval: Option<(u64, SystemTime, Zeroizing<String>)>,
@@ -38,9 +40,9 @@ fn invalid() -> io::Error {
 impl Saved {
     fn record(&self, exchange: Exchange) -> io::Result<OwnedFd> {
         let len = self.approval.as_ref().map_or(0, |(_, _, text)| text.len() + 20);
-        let mut body = Zeroizing::new(Vec::with_capacity(VERSION.len() + 2 + len));
-        body.extend_from_slice(VERSION);
-        body.extend_from_slice(&[self.manual as u8, self.olo as u8]);
+        let mut body = Zeroizing::new(Vec::with_capacity(V2.len() + 3 + len));
+        body.extend_from_slice(V2);
+        body.extend_from_slice(&[self.awake as u8, self.manual as u8, self.olo as u8]);
         if let Some((interval, until, secret)) = &self.approval {
             let at = until.duration_since(SystemTime::UNIX_EPOCH).map_err(|_| invalid())?;
             body.extend_from_slice(&interval.to_le_bytes());
@@ -53,7 +55,14 @@ impl Saved {
 
     fn read(exchange: Exchange, fd: OwnedFd) -> io::Result<Self> {
         let (body, _) = exchange.open(Role::Server, fd)?;
-        let Some(&[manual @ 0..=1, olo @ 0..=1, ref bytes @ ..]) = body.strip_prefix(VERSION) else { return Err(invalid()) };
+        let (awake, fields) = if let Some(&[awake @ 0..=1, ref fields @ ..]) = body.strip_prefix(V2) {
+            (awake != 0, fields)
+        } else {
+            // A v1 record cannot rule out an open Passwords window.
+            // Require confirmation even when the SSH agent is off.
+            (true, body.strip_prefix(std::hint::black_box(V1)).ok_or_else(invalid)?)
+        };
+        let &[manual @ 0..=1, olo @ 0..=1, ref bytes @ ..] = fields else { return Err(invalid()) };
         let approval = if bytes.is_empty() {
             None
         } else {
@@ -70,7 +79,7 @@ impl Saved {
             let secret = std::str::from_utf8(&bytes[20..]).map_err(|_| invalid())?;
             Some((interval, until, Zeroizing::new(secret.to_owned())))
         };
-        Ok(Self { manual: manual != 0, olo: olo != 0, approval })
+        Ok(Self { awake, manual: manual != 0, olo: olo != 0, approval })
     }
 }
 
@@ -115,10 +124,10 @@ impl<B: Backend + 'static> AnvilState<B> {
             self.end_auto_approve("locked before reload");
         }
         self.auto_approve_tick();
-        let ready = self.passwords.ready;
+        let ready = self.passwords.ready();
         let old = self.retire_direct().filter(|_| ready);
         let approval = self.auto_approve.take().map(|a| (self.passwords.interval, a.until, a.suspend()));
-        let saved = Saved { manual: policy.manual, olo: policy.olo, approval };
+        let saved = Saved { awake: ready, manual: policy.manual, olo: policy.olo, approval };
         let interval = saved.approval.as_ref().map(|a| a.0);
         self.passwords.pending = Some(Pending { exchange: x, phase: Phase::Prepared, saved: None, pair: None, old, interval });
         let record = if x.replacing == Role::Server {
@@ -164,8 +173,15 @@ impl<B: Backend + 'static> AnvilState<B> {
         {
             self.passwords.pending = None;
             self.passwords.interval = interval;
-            self.auto_approve = Some(AutoApprove::resume(until, secret));
-            self.power_changed();
+            let approval = AutoApprove::resume(until, secret);
+            // The replacement socket still awaits Ready. Only the outgoing
+            // server knows whether Passwords was open before the reload.
+            if self.needs_passwords(saved.awake) {
+                self.await_delivery(approval, None);
+            } else {
+                self.auto_approve = Some(approval);
+                self.power_changed();
+            }
         } else {
             self.discard_passwords_reload("approval expired or policy changed during reload");
         }
@@ -188,6 +204,11 @@ impl<B: Backend + 'static> AnvilState<B> {
                     let x = p.exchange;
                     self.parent()?.change(Role::Server, x, Phase::Joined, None)
                 } else {
+                    // Only Commit can carry an interval. An older server
+                    // could have started one while the agent was absent.
+                    if self.passwords_policy().olo && self.passwords.direct.is_none() {
+                        self.end_auto_approve("fresh Passwords connection");
+                    }
                     let number = link.connection();
                     self.attach_passwords(link);
                     if self.passwords.direct.is_none() {

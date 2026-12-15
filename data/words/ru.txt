@@ -8716,6 +8716,9 @@ Delete a damaged download?
 {} is damaged ({}), so the update stopped before changing anything. If it’s deleted, the next update downloads it again.
 {} повреждён ({}), поэтому обновление остановилось, ничего не изменив. Если удалить его, следующее обновление загрузит его снова.
 
+Update Passwords and try again.
+Обновите Passwords и повторите попытку.
+
 Update without these packages?
 Обновить без этих пакетов?
 
@@ -13363,6 +13366,9 @@ Passwords заблокирован
 Passwords is locked.
 Passwords заблокирован.
 
+Passwords isn’t connected. Reopen Passwords and try again.
+Нет подключения к Passwords. Снова откройте Passwords и повторите попытку.
+
 Passwords isn’t running.
 Passwords не запущен.
 
@@ -13383,6 +13389,9 @@ Passwords хранит записи на этом компьютере в заш
 
 Passwords keeps your items on this computer, encrypted, and can keep them in step with your 1Password accounts both ways. To sync, turn on Settings ▸ Developer ▸ Integrate with other apps in 1Password, then name the accounts.
 Passwords хранит записи на этом компьютере в зашифрованном виде и может синхронизировать их с аккаунтами 1Password в обе стороны. Включите в 1Password «Настройки ▸ Разработчик ▸ Интеграция с другими приложениями», затем укажите имена аккаунтов.
+
+Passwords lost its connection. Olo will ask for approval again.
+Passwords потерял соединение. Olo снова будет запрашивать подтверждение.
 
 Passwords on this screen has no SSH keys shared with it.
 У Passwords на этом экране нет общих с ним ключей SSH.
@@ -19953,6 +19962,9 @@ Unless the app says; kept while the pointer is over it.
 
 Unlock Olo Passwords, or add a key to it that root on {} accepts.
 Разблокируйте Olo Passwords или добавьте туда ключ, который принимает root на {}.
+
+Unlock Passwords and try again.
+Разблокируйте Passwords и повторите попытку.
 
 Unlock Terminal
 Разблокировать терминал

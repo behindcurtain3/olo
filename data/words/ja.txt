@@ -8578,6 +8578,9 @@ Delete a damaged download?
 {} is damaged ({}), so the update stopped before changing anything. If it’s deleted, the next update downloads it again.
 {} は破損しているため ({})、更新は何も変更せずに停止しました。削除すると、次の更新で再びダウンロードされます。
 
+Update Passwords and try again.
+Passwordsを更新して、もう一度お試しください。
+
 Update without these packages?
 これらのパッケージなしで更新しますか?
 
@@ -13219,6 +13222,9 @@ Passwordsがロックされています
 Passwords is locked.
 Passwordsはロックされています。
 
+Passwords isn’t connected. Reopen Passwords and try again.
+Passwordsが接続されていません。Passwordsを開き直して、もう一度お試しください。
+
 Passwords isn’t running.
 Passwordsは起動していません。
 
@@ -13239,6 +13245,9 @@ Passwordsは項目を暗号化してこのコンピューターに保存しま�
 
 Passwords keeps your items on this computer, encrypted, and can keep them in step with your 1Password accounts both ways. To sync, turn on Settings ▸ Developer ▸ Integrate with other apps in 1Password, then name the accounts.
 Passwordsは項目を暗号化してこのコンピューターに保存します。1Passwordとの双方向同期も可能です。1Passwordの「設定」▸「開発者」で他のアプリとの連携を有効にしてから、同期するアカウント名を指定してください。
+
+Passwords lost its connection. Olo will ask for approval again.
+Passwordsの接続が切れました。今後は Olo が再び承認を求めます。
 
 Passwords on this screen has no SSH keys shared with it.
 この画面のPasswordsには、共有されたSSH鍵がありません。
@@ -19719,6 +19728,9 @@ Unless the app says; kept while the pointer is over it.
 
 Unlock Olo Passwords, or add a key to it that root on {} accepts.
 Olo Passwordsのロックを解除するか、{}のrootが受け入れる鍵を追加してください。
+
+Unlock Passwords and try again.
+Passwordsのロックを解除して、もう一度お試しください。
 
 Unlock Terminal
 ターミナルのロックを解除

@@ -8578,6 +8578,9 @@ Delete a damaged download?
 {} is damaged ({}), so the update stopped before changing anything. If it’s deleted, the next update downloads it again.
 {} 已损坏（{}），因此更新在做出任何更改前已停止。删除后，下次更新会重新下载它。
 
+Update Passwords and try again.
+请更新 Passwords 后重试。
+
 Update without these packages?
 不带这些软件包更新吗？
 
@@ -13219,6 +13222,9 @@ Passwords 已锁定
 Passwords is locked.
 Passwords 已锁定。
 
+Passwords isn’t connected. Reopen Passwords and try again.
+Passwords 未连接。请重新打开 Passwords 后重试。
+
 Passwords isn’t running.
 Passwords 未运行。
 
@@ -13239,6 +13245,9 @@ Passwords 会在本机加密保存项目，也可以与 1Password 账户双向�
 
 Passwords keeps your items on this computer, encrypted, and can keep them in step with your 1Password accounts both ways. To sync, turn on Settings ▸ Developer ▸ Integrate with other apps in 1Password, then name the accounts.
 Passwords 会在本机加密保存项目，也可以与 1Password 账户双向同步。要启用同步，请在 1Password 的“设置 ▸ 开发者”中开启“与其他应用集成”，然后输入账户名称。
+
+Passwords lost its connection. Olo will ask for approval again.
+Passwords 已断开连接。Olo 将重新请求你的批准。
 
 Passwords on this screen has no SSH keys shared with it.
 此屏幕上的 Passwords 没有与其共享的 SSH 密钥。
@@ -19719,6 +19728,9 @@ Unless the app says; kept while the pointer is over it.
 
 Unlock Olo Passwords, or add a key to it that root on {} accepts.
 请解锁 Olo Passwords，或在其中添加 {} 的 root 接受的密钥。
+
+Unlock Passwords and try again.
+请解锁 Passwords 后重试。
 
 Unlock Terminal
 解锁终端

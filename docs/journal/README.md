@@ -6,6 +6,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-15
 
+### SSH approval after an in-place update
+
+*10:54* — The gold key and the quiet SSH notice show that Passwords received the approval. If an update broke the connection, enter your account password once in Deskbar to turn approval back on without signing out.
+
+![SSH approval after an in-place update](2026-12-15/105402-ssh-approval-after-an-in-place-update.png)
+
 ### Limit charging on both batteries
 
 *08:36* — A dash in Power means only some batteries have a charge limit. Click the box to turn it on for all of them. If a battery refuses the change, Power tells you what happened.

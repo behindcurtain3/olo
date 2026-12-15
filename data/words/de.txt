@@ -8624,6 +8624,9 @@ Beschädigten Download löschen?
 {} is damaged ({}), so the update stopped before changing anything. If it’s deleted, the next update downloads it again.
 {} ist beschädigt ({}), daher wurde das Update angehalten, bevor etwas geändert wurde. Wird die Datei gelöscht, lädt das nächste Update sie erneut herunter.
 
+Update Passwords and try again.
+Aktualisieren Sie Passwords und versuchen Sie es erneut.
+
 Update without these packages?
 Ohne diese Pakete aktualisieren?
 
@@ -13267,6 +13270,9 @@ Passwords ist gesperrt
 Passwords is locked.
 Passwords ist gesperrt.
 
+Passwords isn’t connected. Reopen Passwords and try again.
+Passwords ist nicht verbunden. Öffnen Sie Passwords erneut und versuchen Sie es noch einmal.
+
 Passwords isn’t running.
 Passwords läuft nicht.
 
@@ -13287,6 +13293,9 @@ Passwords bewahrt Ihre Einträge verschlüsselt auf diesem Computer auf und kann
 
 Passwords keeps your items on this computer, encrypted, and can keep them in step with your 1Password accounts both ways. To sync, turn on Settings ▸ Developer ▸ Integrate with other apps in 1Password, then name the accounts.
 Passwords bewahrt Ihre Einträge verschlüsselt auf diesem Computer auf und kann sie in beide Richtungen mit Ihren 1Password-Konten abgleichen. Zum Synchronisieren aktivieren Sie in 1Password „Einstellungen ▸ Entwickler ▸ Mit anderen Apps integrieren“ und nennen dann die Konten.
+
+Passwords lost its connection. Olo will ask for approval again.
+Passwords hat die Verbindung verloren. Olo fragt wieder nach Ihrer Zustimmung.
 
 Passwords on this screen has no SSH keys shared with it.
 Passwords auf diesem Bildschirm hat keine SSH-Schlüssel, die mit ihm geteilt sind.
@@ -19797,6 +19806,9 @@ Wenn die App nichts sagt; bleibt unter dem Zeiger.
 
 Unlock Olo Passwords, or add a key to it that root on {} accepts.
 Entsperren Sie Olo Passwords oder fügen Sie dort einen Schlüssel hinzu, den root auf {} akzeptiert.
+
+Unlock Passwords and try again.
+Entsperren Sie Passwords und versuchen Sie es erneut.
 
 Unlock Terminal
 Terminal entsperren

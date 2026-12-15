@@ -653,6 +653,7 @@ pub struct Passwords {
     questions: Questions,
     clients: Clients,
     screen_locked: bool,
+    private_screen: bool,
     receiver: receiver::Receiver,
     /// The main window, while it's open.
     main: Option<WindowHandle<MainView>>,
@@ -3829,6 +3830,7 @@ impl Passwords {
             Err(m) => m,
         };
         let msg = match msg.downcast::<ScreenLocked>() {
+            Ok(_) if self.private_screen => return,
             Ok(status) => return self.screen_changed(status.0),
             Err(m) => m,
         };
@@ -4150,7 +4152,11 @@ fn main() {
         let parent = retained::connect().ok()?;
         retained::introduced(&parent).then_some(reload::Launch { parent, record: None })
     });
-    let supervised = session.is_some();
+    // An older supervisor may have already spent its offer, or nudged
+    // this agent before exec. Only the original child can rejoin. Neither
+    // a window file nor a failed inherited record proves anything.
+    let repairing = !inherited && session.is_none() && args == [AGENT_FLAG] && !on_screen() && olo_xdg::session::real() && olo_protocol::passwords_link::retained::repair_path().is_ok();
+    let supervised = session.is_some() || repairing;
     let sleeping = agent_only && supervised && std::env::var_os("OLO_RESTORE").is_none() && receiver::dormant();
     let (listener, agent_only) = if sleeping {
         let Some((listener, agent)) = receiver::listen_for_launch(|| {}) else {
@@ -4170,7 +4176,7 @@ fn main() {
         olo_kit::menu::on_quit_shortcut(|| olo_kit::proxy().send(Tell::Quit));
         // A disabled agent exits without leaving a keychain socket behind.
         let mut security = olo_kit::settings::current().map(|s| s.security.passwords).unwrap_or_default();
-        if agent_only && !security.ssh_agent && session.is_none() {
+        if agent_only && !security.ssh_agent && !supervised {
             std::process::exit(olo_xdg::SERVICE_NOT_WANTED);
         }
         // Logins for Chrome's pages, the palette's search and op.
@@ -4210,12 +4216,14 @@ fn main() {
             olo_kit::settings::update(move |s| s.security.passwords = carried);
         }
         let resuming = session.as_ref().is_some_and(|s| s.record.is_some());
-        let private = session.map(|launch| receiver::start(launch, proxy.clone()));
+        let watch_lock = session.is_none() && !on_screen();
+        let private = supervised.then(|| receiver::start(session, proxy.clone()));
         {
             let settings = proxy.clone();
             olo_kit::settings::watch(move |s| settings.send(s.security.passwords));
-            if private.is_none() && !on_screen() {
-                // In a standalone copy, screen status can only lock.
+            if watch_lock {
+                // Keep the standalone lock check while waiting for Session.
+                // The first private policy supersedes these reports for good.
                 let proxy = proxy.clone();
                 let was = AtomicBool::new(false);
                 olo_kit::settings::watch_power(move |status| {
@@ -4296,6 +4304,7 @@ fn main() {
             questions: Questions::default(),
             clients,
             screen_locked: false,
+            private_screen: false,
             receiver: receiver::Receiver::default(),
             notifier,
             warned_weak_ssh_keys: HashSet::new(),
@@ -4320,7 +4329,7 @@ fn main() {
         };
         // There is no authenticated record of File ▸ Lock in a legacy
         // upgrade. Keep the vault locked until the person unlocks it.
-        if retained && supervised && locked {
+        if (retained || repairing) && supervised && locked {
             app.receiver.file_lock();
         }
         // Started for the SSH agent, no window: unless it's coming back

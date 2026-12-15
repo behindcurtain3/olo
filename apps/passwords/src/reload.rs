@@ -194,7 +194,7 @@ pub(crate) struct Bridge {
 }
 
 struct State {
-    parent: Link,
+    parent: Option<Link>,
     connection: u64,
     prepared: Option<Exchange>,
     replacing: bool,
@@ -209,30 +209,51 @@ pub(crate) struct Capture {
     pub last_use: Instant,
 }
 
+impl State {
+    fn parent(&self) -> io::Result<&Link> {
+        self.parent.as_ref().ok_or_else(invalid)
+    }
+}
+
 impl Bridge {
-    pub fn new(parent: Link) -> Arc<Self> {
+    pub fn new(parent: Option<Link>) -> Arc<Self> {
         Arc::new(Self { state: Mutex::new(State { parent, connection: 0, prepared: None, replacing: false, failed: false }), changed: Condvar::new() })
     }
 
     pub fn fd(&self) -> i32 {
-        self.state.lock().unwrap().parent.as_fd().as_raw_fd()
+        self.state.lock().unwrap().parent.as_ref().map_or(-1, |link| link.as_fd().as_raw_fd())
+    }
+
+    pub fn reconnect(&self, link: Link) {
+        let mut state = self.state.lock().unwrap();
+        state.parent = Some(link);
+        state.connection = 0;
+        state.failed = false;
+        state.replacing = false;
     }
 
     pub fn control(&self) -> io::Result<Control> {
-        self.state.lock().unwrap().parent.control(Role::Passwords)
+        self.state.lock().unwrap().parent()?.control(Role::Passwords)
     }
 
     pub fn online(&self, number: u64, joined: bool) -> io::Result<()> {
         let mut state = self.state.lock().unwrap();
         state.connection = number;
-        if number != 0 && !joined {
-            state.parent.online(Role::Passwords, number)?;
+        if !joined {
+            state.parent()?.online(Role::Passwords, number)?;
         }
         Ok(())
     }
 
+    pub fn lost(&self, number: u64) -> io::Result<()> {
+        let mut state = self.state.lock().unwrap();
+        state.connection = 0;
+        self.changed.notify_all();
+        state.parent()?.lost(number)
+    }
+
     pub fn joined(&self, x: Exchange) -> io::Result<()> {
-        self.state.lock().unwrap().parent.change(Role::Passwords, x, Phase::Joined, None)
+        self.state.lock().unwrap().parent()?.change(Role::Passwords, x, Phase::Joined, None)
     }
 
     fn next(&self) -> io::Result<Control> {
@@ -259,7 +280,7 @@ impl Bridge {
                 return Err(invalid());
             }
             state.prepared = Some(x);
-            state.parent.change(Role::Passwords, x, Phase::Prepared, None)?;
+            state.parent()?.change(Role::Passwords, x, Phase::Prepared, None)?;
         }
         if self.outcome(x, Phase::Replace)? {
             let mut state = self.state.lock().unwrap();
@@ -269,7 +290,7 @@ impl Bridge {
             // the candidate pair and take the next ordinary introduction.
             let (mut state, _) = self.changed.wait_timeout_while(state, HANDOFF_LIMIT, |s| s.replacing).unwrap();
             state.replacing = false;
-            state.parent.change(Role::Passwords, x, Phase::Abort, None)?;
+            state.parent()?.change(Role::Passwords, x, Phase::Abort, None)?;
             drop(state);
             match self.next()? {
                 Control::Change(y, Phase::Abort, None) if y == x => (),
@@ -290,7 +311,7 @@ impl Bridge {
     }
 
     pub fn cancel(&self, x: Exchange) -> io::Result<()> {
-        self.state.lock().unwrap().parent.change(Role::Passwords, x, Phase::Abort, None)?;
+        self.state.lock().unwrap().parent()?.change(Role::Passwords, x, Phase::Abort, None)?;
         if !matches!(self.next()?, Control::Change(y, Phase::Abort, None) if y == x) {
             return Err(invalid());
         }
@@ -305,14 +326,13 @@ impl Bridge {
     pub fn abort(&self) {
         let mut state = self.state.lock().unwrap();
         state.failed = true;
-        if let Some(x) = state.prepared.take() {
-            let _ = state.parent.change(Role::Passwords, x, Phase::Abort, None);
-        }
-        // The kit may retain the hook even after the reader has stopped.
-        // Release the session immediately if the control has failed.
-        // SAFETY: the state owns this connected socket.
-        unsafe {
-            libc::shutdown(state.parent.as_fd().as_raw_fd(), libc::SHUT_RDWR);
+        if let Some(parent) = state.parent.take() {
+            if let Some(x) = state.prepared.take() {
+                let _ = parent.change(Role::Passwords, x, Phase::Abort, None);
+            }
+            // Release Session even if an exec still holds a copy.
+            // SAFETY: parent owns this connected socket.
+            unsafe { libc::shutdown(parent.as_fd().as_raw_fd(), libc::SHUT_RDWR) };
         }
         self.changed.notify_all();
     }
@@ -323,7 +343,7 @@ impl Bridge {
             return Err(invalid());
         }
         if binary && state.prepared.is_none() {
-            state.parent.request_upgrade(state.connection)?;
+            state.parent()?.request_upgrade(state.connection)?;
         }
         let number = state.connection;
         let (state, _) = self.changed.wait_timeout_while(state, HANDOFF_LIMIT, |s| !s.failed && s.connection == number && !s.replacing).unwrap();
@@ -345,7 +365,7 @@ impl Bridge {
         if state.failed || !state.replacing || state.prepared != Some(x) {
             return Err(invalid());
         }
-        writer.save_control(Role::Passwords, &state.parent)?;
+        writer.save_control(Role::Passwords, state.parent()?)?;
         reader.as_fd().try_clone_to_owned()
     }
 }

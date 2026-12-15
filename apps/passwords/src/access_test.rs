@@ -430,7 +430,7 @@ fn private(a: &mut Passwords, rx: mpsc::Receiver<Box<dyn std::any::Any + Send>>)
     let (passwords, p) = Link::local_pair().unwrap();
     Link::introduce(&server, &passwords, 7).unwrap();
     let peer = s.accept(Role::Server).unwrap();
-    let _bridge = receiver::start(reload::Launch { parent: p, record: None }, a.proxy.clone());
+    let _bridge = receiver::start(Some(reload::Launch { parent: p, record: None }), a.proxy.clone());
     let event = || loop {
         if let Ok(packet) = rx.recv().unwrap().downcast::<receiver::Event>() {
             return *packet;
@@ -445,7 +445,7 @@ fn private(a: &mut Passwords, rx: mpsc::Receiver<Box<dyn std::any::Any + Send>>)
     };
     a.private_event(event());
     assert!(matches!(next(), Message::Ready));
-    assert!(matches!(next(), Message::Check(0)));
+    assert!(matches!(next(), Message::Check(olo_protocol::passwords_link::SYNC)));
     let deliver = |a: &mut Passwords, msg| {
         peer.send(msg).unwrap();
         a.private_event(event());
@@ -466,6 +466,7 @@ fn private(a: &mut Passwords, rx: mpsc::Receiver<Box<dyn std::any::Any + Send>>)
     };
 
     deliver(a, Message::State(1, state));
+    deliver(a, Message::Sync { interval: 0, until: 0 });
     state.locked = false;
     deliver(a, Message::State(1, state));
     let generation = olo_keychain::socket_path().with_extension("unlock");
@@ -532,10 +533,12 @@ fn private(a: &mut Passwords, rx: mpsc::Receiver<Box<dyn std::any::Any + Send>>)
     peer.send(screen(5)).unwrap();
     a.test_screen(event(), true);
     assert!(a.lock.locked && !a.lock.cached && !a.loading);
-    deliver(a, Message::Approval(1, key));
+    deliver(a, Message::Approval(1, key.clone()));
     open(a);
     assert!(matches!(next(), Message::ExplicitUnlock(5)));
+    assert!(matches!(peer.receive(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock), "confirmed before the server cleared File Lock");
     deliver(a, Message::State(6, state));
+    assert!(matches!(next(), Message::Applied { interval: 1, cycle: 6, opened: true }));
 
     let caller = |a: &mut Passwords| {
         let (ask, socket) = request(Request::Cli { query: CliQuery::Signin });
@@ -570,6 +573,21 @@ fn private(a: &mut Passwords, rx: mpsc::Receiver<Box<dyn std::any::Any + Send>>)
     assert!(matches!(read_reply(&socket), Some(Response::SshSignature { ref signature }) if !signature.is_empty()));
     assert!(a.notifier.sync(GUARD));
     assert_eq!(notes.try_iter().collect::<Vec<_>>(), [("Auto approved".into(), "“Sample Editor” can sign in with your SSH keys.".into(), true)]);
+    // The reader sees the unchanged policy before the UI has handled the
+    // decision. A new check must still belong to this same SSH request.
+    let (id, socket) = sign(a);
+    peer.send(yes(id)).unwrap();
+    peer.send(Message::State(7, state)).unwrap();
+    let decision = event();
+    let refresh = event();
+    a.private_event(decision);
+    a.private_event(refresh);
+    let Ok(Message::Check(retry)) = peer.receive() else { panic!("a policy refresh sent SSH to the dialog") };
+    assert_ne!(id, retry);
+    deliver(a, yes(retry));
+    assert!(a.asking.is_empty() && a.allow_shown.is_empty());
+    assert!(matches!(read_reply(&socket), Some(Response::SshSignature { .. })));
+    assert!(a.notifier.sync(GUARD) && notes.try_iter().count() == 1);
     let (id, socket) = sign(a);
     deliver(a, Message::Decision { request: id, interval: 1, until: 0 });
     loop {
@@ -624,9 +642,46 @@ fn private(a: &mut Passwords, rx: mpsc::Receiver<Box<dyn std::any::Any + Send>>)
     deliver(a, Message::Decision { request: idle, interval: 1, until: 0 });
     assert!(a.lock.locked && a.lock.cached, "the original idle deadline was lost");
     assert!(read_reply(&two).is_none(), "an expired decision reached another caller");
+
+    a.security.manager = olo_protocol::PasswordManager::OnePassword;
+    deliver(a, Message::Approval(2, key.clone()));
+    assert!(matches!(next(), Message::Applied { interval: 2, opened: false, .. }));
+    assert!(a.lock.locked && !a.loading);
+    a.security.manager = olo_protocol::PasswordManager::Olo;
+    deliver(a, Message::Approval(3, key));
+    open(a);
+    assert!(matches!(next(), Message::ExplicitUnlock(7)));
+    assert!(matches!(next(), Message::Applied { interval: 3, cycle: 7, opened: true }));
     drop(peer);
     a.private_event(event());
     assert!(a.lock.locked && !a.lock.cached);
+    assert!(a.notifier.sync(GUARD));
+    assert_eq!(notes.try_iter().collect::<Vec<_>>(), [("Passwords".into(), "Passwords lost its connection. Olo will ask for approval again.".into(), true)]);
+
+    // Session can replace only the direct socket. The new connection
+    // cannot use the deadline, key or caller from its predecessor.
+    Link::introduce(&server, &passwords, 8).unwrap();
+    let fresh = s.accept(Role::Server).unwrap();
+    a.private_event(event());
+    assert!(matches!(fresh.receive(), Ok(Message::Ready)));
+    assert!(matches!(fresh.receive(), Ok(Message::Check(olo_protocol::passwords_link::SYNC))));
+    for msg in [Message::State(1, state), Message::Sync { interval: 0, until: 0 }, yes(id)] {
+        fresh.send(msg).unwrap();
+        a.private_event(event());
+    }
+    assert!(a.lock.locked && !a.lock.cached && !a.loading);
+    assert!(a.notifier.sync(GUARD) && notes.try_recv().is_err());
+
+    // Even a category template, which needs no vault, is refused while
+    // the screen is locked. Only the new private pair may lift that lock.
+    fresh.send(Message::State(2, Policy { locked: true, ..state })).unwrap();
+    a.private_event(event());
+    drop(fresh);
+    a.private_event(event());
+    a.message(Box::new(ScreenLocked(false)));
+    let (ask, reply) = request(Request::Cli { query: CliQuery::Template { category: None } });
+    a.keychain(ask);
+    assert!(matches!(read_reply(&reply), Some(Response::Locked)), "losing a private socket cleared the screen lock");
 }
 
 /// Drive both images of the private receiver. The old one stops reading
@@ -639,7 +694,7 @@ fn reload_open(a: &mut Passwords, rx: mpsc::Receiver<Box<dyn std::any::Any + Sen
     use std::os::fd::{AsFd, AsRawFd};
     let (server, s) = Link::local_pair().unwrap();
     let (passwords, p) = Link::local_pair().unwrap();
-    let old = receiver::start(reload::Launch { parent: p, record: None }, a.proxy.clone());
+    let old = receiver::start(Some(reload::Launch { parent: p, record: None }), a.proxy.clone());
     let next = |link: &Link| {
         let mut fd = libc::pollfd { fd: link.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
         // SAFETY: the child has a hang guard and the descriptor belongs to link.
@@ -659,9 +714,14 @@ fn reload_open(a: &mut Passwords, rx: mpsc::Receiver<Box<dyn std::any::Any + Sen
         next(link);
         assert!(matches!(link.receive(), Ok(Message::Ready)));
         next(link);
-        assert!(matches!(link.receive(), Ok(Message::Check(0))));
+        assert!(matches!(link.receive(), Ok(Message::Check(olo_protocol::passwords_link::SYNC))));
         link.send(Message::State(1, Policy { locked, ..policy })).unwrap();
-        link.send(Message::Decision { request: 0, interval: 5, until: if idle { 0 } else { i64::MAX as u64 } }).unwrap();
+        if link.connection() == 8 {
+            link.send(Message::Sync { interval: 5, until: if idle || locked { 0 } else { i64::MAX as u64 } }).unwrap();
+        } else {
+            // Old servers answer the first Check like any other.
+            link.send(Message::Decision { request: olo_protocol::passwords_link::SYNC, interval: 5, until: 0 }).unwrap();
+        }
         for _ in 0..3 {
             event(a, true);
         }
@@ -719,7 +779,7 @@ fn reload_open(a: &mut Passwords, rx: mpsc::Receiver<Box<dyn std::any::Any + Sen
     a.store = Store::new(a.proxy.clone());
     a.receiver = Default::default();
     a.lock.cached = false;
-    let _new = receiver::start(launch, a.proxy.clone());
+    let _new = receiver::start(Some(launch), a.proxy.clone());
     next(&passwords);
     assert!(matches!(passwords.control(Role::Passwords), Ok(Control::Change(y, Phase::Joined, None)) if y == x));
     assert!(matches!(fresh.receive(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
@@ -742,6 +802,8 @@ fn reload_open(a: &mut Passwords, rx: mpsc::Receiver<Box<dyn std::any::Any + Sen
     }
     assert!(a.unlocked && a.main.is_none(), "the replacement lost the hidden open vault");
     if !locked && !idle {
+        next(&fresh);
+        assert!(matches!(fresh.receive(), Ok(Message::Applied { interval: 5, cycle: 1, opened: true })));
         assert!(a.last_use <= last, "the update reset the idle interval");
     }
     drop(passwords);

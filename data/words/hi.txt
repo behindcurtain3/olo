@@ -8624,6 +8624,9 @@ Delete a damaged download?
 {} is damaged ({}), so the update stopped before changing anything. If it’s deleted, the next update downloads it again.
 {} खराब है ({}), इसलिए अपडेट कुछ भी बदलने से पहले रुक गया। अगर इसे मिटाया जाता है, तो अगला अपडेट इसे फिर से डाउनलोड करता है।
 
+Update Passwords and try again.
+Passwords अपडेट करें और फिर कोशिश करें।
+
 Update without these packages?
 इन पैकेजों के बिना अपडेट करें?
 
@@ -13267,6 +13270,9 @@ Passwords लॉक है
 Passwords is locked.
 Passwords लॉक है।
 
+Passwords isn’t connected. Reopen Passwords and try again.
+Passwords जुड़ा नहीं है। Passwords दोबारा खोलें और फिर कोशिश करें।
+
 Passwords isn’t running.
 Passwords नहीं चल रहा।
 
@@ -13287,6 +13293,9 @@ Passwords आपके आइटम इस कंप्यूटर पर ए�
 
 Passwords keeps your items on this computer, encrypted, and can keep them in step with your 1Password accounts both ways. To sync, turn on Settings ▸ Developer ▸ Integrate with other apps in 1Password, then name the accounts.
 Passwords आपके आइटम इस कंप्यूटर पर एन्क्रिप्ट करके रखता है और उन्हें आपके 1Password खातों से दोनों दिशाओं में सिंक कर सकता है। इसके लिए 1Password में सेटिंग ▸ डेवलपर ▸ दूसरे ऐप से एकीकरण चालू करें, फिर खातों के नाम दें।
+
+Passwords lost its connection. Olo will ask for approval again.
+Passwords का कनेक्शन टूट गया। Olo अब फिर से आपकी मंज़ूरी माँगेगा।
 
 Passwords on this screen has no SSH keys shared with it.
 इस स्क्रीन के Passwords में इसके साथ साझा की गई कोई SSH कुंजी नहीं है।
@@ -19797,6 +19806,9 @@ Unless the app says; kept while the pointer is over it.
 
 Unlock Olo Passwords, or add a key to it that root on {} accepts.
 Olo Passwords खोलें, या उसमें ऐसी कुंजी जोड़ें जिसे {} पर root स्वीकार करे।
+
+Unlock Passwords and try again.
+Passwords अनलॉक करें और फिर कोशिश करें।
 
 Unlock Terminal
 टर्मिनल अनलॉक करें

@@ -8578,6 +8578,9 @@ Delete a damaged download?
 {} is damaged ({}), so the update stopped before changing anything. If it’s deleted, the next update downloads it again.
 {}이(가) 손상되어({}) 업데이트가 아무것도 바꾸기 전에 멈췄습니다. 삭제하면 다음 업데이트에서 다시 다운로드합니다.
 
+Update Passwords and try again.
+Passwords를 업데이트하고 다시 시도하세요.
+
 Update without these packages?
 이 패키지 없이 업데이트할까요?
 
@@ -13219,6 +13222,9 @@ Passwords가 잠겨 있습니다
 Passwords is locked.
 Passwords가 잠겨 있습니다.
 
+Passwords isn’t connected. Reopen Passwords and try again.
+Passwords가 연결되지 않았습니다. Passwords를 다시 열고 다시 시도하세요.
+
 Passwords isn’t running.
 Passwords가 실행 중이지 않습니다.
 
@@ -13239,6 +13245,9 @@ Passwords는 이 컴퓨터에 항목을 암호화해 보관하며 1Password 계�
 
 Passwords keeps your items on this computer, encrypted, and can keep them in step with your 1Password accounts both ways. To sync, turn on Settings ▸ Developer ▸ Integrate with other apps in 1Password, then name the accounts.
 Passwords는 이 컴퓨터에 항목을 암호화해 보관하며 1Password 계정과 양방향으로 동기화할 수 있습니다. 1Password에서 설정 ▸ 개발자 ▸ 다른 앱과 통합을 켠 뒤 계정 이름을 지정하세요.
+
+Passwords lost its connection. Olo will ask for approval again.
+Passwords 연결이 끊어졌습니다. 이제 Olo가 다시 승인을 요청합니다.
 
 Passwords on this screen has no SSH keys shared with it.
 이 화면의 Passwords에는 공유된 SSH 키가 없습니다.
@@ -19719,6 +19728,9 @@ Unless the app says; kept while the pointer is over it.
 
 Unlock Olo Passwords, or add a key to it that root on {} accepts.
 Olo Passwords의 잠금을 해제하거나 {}의 root가 허용하는 키를 추가하세요.
+
+Unlock Passwords and try again.
+Passwords의 잠금을 해제하고 다시 시도하세요.
 
 Unlock Terminal
 터미널 잠금 해제

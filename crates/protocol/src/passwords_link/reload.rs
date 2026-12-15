@@ -9,6 +9,8 @@ const SAVED: u8 = 16;
 const ONLINE: u8 = 17;
 const UPGRADE: u8 = 18;
 const LOCAL: u8 = 19;
+const LOST: u8 = 22;
+const REPAIR: &[u8] = b"olo-session/passwords-repair/1";
 const LOCAL_LIMIT: usize = 512;
 const SIZE: usize = 54;
 const LIMIT: usize = 16 * 1024;
@@ -38,6 +40,7 @@ pub enum Phase {
 pub enum Control {
     Pair(Link),
     Online(u64),
+    Lost(u64),
     Upgrade(u64),
     Change(Exchange, Phase, Option<OwnedFd>),
 }
@@ -150,6 +153,19 @@ impl Link {
         self.write(ONLINE, connection, &[MAGIC.as_slice(), &[code(role)]].concat(), None)
     }
 
+    /// Only the Passwords reader reports a broken direct pair. Both ends
+    /// see the break. A supervisor from before repair rejects unknown tags.
+    pub fn lost(&self, connection: u64) -> io::Result<()> {
+        if self.connection != 0 || connection == 0 {
+            return Err(invalid());
+        }
+        let program = std::path::PathBuf::from(format!("/proc/{}/exe", self.peer.as_raw_nonzero()));
+        if olo_xdg::supports_reader(&program, REPAIR) {
+            self.write(LOST, connection, REPAIR, None)?;
+        }
+        Ok(())
+    }
+
     pub fn request_upgrade(&self, connection: u64) -> io::Result<()> {
         if self.connection != 0 || connection == 0 {
             return Err(invalid());
@@ -195,6 +211,10 @@ impl Link {
         if id != 0 && fd.is_none() {
             if kind == ONLINE && body.strip_prefix(MAGIC) == Some(&[code(role)]) {
                 return Ok(Control::Online(id));
+            }
+            // Keep the marker intact in the session binary for lost().
+            if kind == LOST && role == Role::Passwords && body == std::hint::black_box(REPAIR) {
+                return Ok(Control::Lost(id));
             }
             if kind == UPGRADE && role == Role::Passwords && body == MAGIC {
                 return Ok(Control::Upgrade(id));

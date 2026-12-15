@@ -8624,6 +8624,9 @@ Apagar um download danificado?
 {} is damaged ({}), so the update stopped before changing anything. If it’s deleted, the next update downloads it again.
 {} está danificado ({}), então a atualização parou antes de mudar qualquer coisa. Se ele for apagado, a próxima atualização o baixa de novo.
 
+Update Passwords and try again.
+Atualize o Passwords e tente novamente.
+
 Update without these packages?
 Atualizar sem estes pacotes?
 
@@ -13267,6 +13270,9 @@ O Passwords está bloqueado
 Passwords is locked.
 O Passwords está bloqueado.
 
+Passwords isn’t connected. Reopen Passwords and try again.
+O Passwords não está conectado. Abra o Passwords de novo e tente novamente.
+
 Passwords isn’t running.
 O Passwords não está em execução.
 
@@ -13287,6 +13293,9 @@ O Passwords guarda seus itens criptografados neste computador e pode sincronizá
 
 Passwords keeps your items on this computer, encrypted, and can keep them in step with your 1Password accounts both ways. To sync, turn on Settings ▸ Developer ▸ Integrate with other apps in 1Password, then name the accounts.
 O Passwords guarda seus itens criptografados neste computador e pode sincronizá-los nos dois sentidos com suas contas do 1Password. No 1Password, ative Configurações ▸ Desenvolvedor ▸ Integrar com outros apps e depois informe as contas.
+
+Passwords lost its connection. Olo will ask for approval again.
+O Passwords perdeu a conexão. Olo voltará a pedir sua aprovação.
 
 Passwords on this screen has no SSH keys shared with it.
 O Passwords nesta tela não tem chaves SSH compartilhadas com ela.
@@ -19797,6 +19806,9 @@ O app pode mudar a duração. Sob o ponteiro, o banner fica.
 
 Unlock Olo Passwords, or add a key to it that root on {} accepts.
 Desbloqueie o Olo Passwords ou adicione a ele uma chave aceita pelo root em {}.
+
+Unlock Passwords and try again.
+Desbloqueie o Passwords e tente novamente.
 
 Unlock Terminal
 Desbloquear terminal

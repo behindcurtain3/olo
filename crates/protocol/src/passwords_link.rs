@@ -29,6 +29,10 @@ const MAX_BODY: usize = 49;
 
 pub type Key = Zeroizing<[u8; 49]>;
 
+/// The first Check asks for the current interval and offers confirmation.
+/// Old servers echo this number in a Decision. Only a Sync invites Applied.
+pub const SYNC: u64 = u64::MAX;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Server,
@@ -56,6 +60,8 @@ pub enum Message {
     End(u64),
     FileLock,
     ExplicitUnlock(u64),
+    Sync { interval: u64, until: u64 },
+    Applied { interval: u64, cycle: u64, opened: bool },
 }
 
 pub enum Method {
@@ -209,6 +215,13 @@ impl Link {
             End(id) => self.write(11, id, &[], None),
             FileLock => self.write(12, 0, &[], None),
             ExplicitUnlock(cycle) => self.write(13, cycle, &[], None),
+            Sync { interval, until } => self.write(20, interval, &until.to_le_bytes(), None),
+            Applied { interval, cycle, opened } => {
+                let mut body = [0; 9];
+                body[..8].copy_from_slice(&cycle.to_le_bytes());
+                body[8] = u8::from(opened);
+                self.write(21, interval, &body, None)
+            }
         }
     }
 
@@ -242,6 +255,8 @@ impl Link {
             (11, _, []) => Ok(End(id)),
             (12, 0, []) => Ok(FileLock),
             (13, _, []) => Ok(ExplicitUnlock(id)),
+            (20, _, _) if bytes.len() == 8 && (id != 0 || number(bytes) == 0) => Ok(Sync { interval: id, until: number(bytes) }),
+            (21, 1.., [cycle @ .., opened @ 0..=1]) if cycle.len() == 8 => Ok(Applied { interval: id, cycle: number(cycle), opened: *opened == 1 }),
             _ => Err(invalid()),
         }
     }
@@ -412,5 +427,12 @@ mod tests {
         let (peer, link) = Link::local_pair().unwrap();
         peer.write(3, 0, &[], Some(peer.as_fd())).unwrap();
         assert!(link.receive().is_err());
+        // A deadline requires an interval. A confirmation carries a
+        // cycle, one boolean and no descriptor.
+        for (tag, interval, body) in [(20, 0, &[1; 8][..]), (20, 7, &[1; 9]), (21, 0, &[1; 9]), (21, 7, &[1; 8]), (21, 7, &[2; 9])] {
+            let (peer, link) = Link::local_pair().unwrap();
+            peer.write(tag, interval, body, None).unwrap();
+            assert!(link.receive().is_err());
+        }
     }
 }

@@ -9,6 +9,10 @@ use olo_kit::{
     widgets::{self, AlertFrame, Button, Conversation, ConversationField, MenuField, TextControl, TextField, TextFieldEvent, button_row, paragraph, text_field},
 };
 use olo_protocol::{ClientError, ClockSettings, Request};
+use std::{
+    os::unix::net::UnixStream,
+    sync::{Arc, OnceLock},
+};
 use zeroize::Zeroize;
 
 use crate::status;
@@ -102,8 +106,22 @@ pub enum Msg {
     Submit,
 }
 
+// The window owns this request until the server answers. Closing
+// it withdraws the request even if the password check is still running.
+#[derive(Default)]
+struct Pending(OnceLock<UnixStream>);
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if let Some(socket) = self.0.get() {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
 /// The window turning it on.
 pub struct Ask {
+    pending: Option<Arc<Pending>>,
     length: usize,
     conv: Conversation,
     field: Child<TextField>,
@@ -130,7 +148,7 @@ impl Ask {
         let mut conv = Conversation::default();
         conv.ask("Password".into(), false);
         let length = LENGTHS.iter().position(|l| l.2 == minutes).unwrap_or(1);
-        Self { length, conv, field, focus: FocusHandle::new() }
+        Self { pending: None, length, conv, field, focus: FocusHandle::new() }
     }
 
     fn can_submit(&self, cx: &Cx<Self>) -> bool {
@@ -140,6 +158,10 @@ impl Ask {
     /// To app_server, which checks the password (on a thread here: that
     /// takes PAM a moment).
     fn submit(&mut self, cx: &mut Cx<Self>) {
+        self.submit_with(cx, olo_protocol::Client::connect)
+    }
+
+    fn submit_with(&mut self, cx: &mut Cx<Self>, connect: impl FnOnce() -> Result<olo_protocol::Client, ClientError> + Send + 'static) {
         if !self.can_submit(cx) {
             return;
         }
@@ -151,12 +173,23 @@ impl Ask {
         self.conv.sent();
         let minutes = LENGTHS[self.length].2;
         let me = cx.messenger();
+        let request = Arc::new(Pending::default());
+        let waiting = Arc::downgrade(&request);
+        self.pending = Some(request);
         std::thread::spawn(move || {
             let mut req = Request::SetAutoApprove { minutes: Some(minutes), password: Some(password) };
-            let answer = olo_protocol::Client::connect().and_then(|mut c| c.request(&req)).map(|_| ()).map_err(|e| match e {
-                ClientError::Server(message) => message,
-                e => e.to_string(),
-            });
+            let answer = connect()
+                .and_then(|mut c| {
+                    // Hold a strong reference only to register the socket.
+                    // The window can disappear even before connect returns.
+                    waiting.upgrade().ok_or(ClientError::Closed)?.0.set(c.closer()?).map_err(|_| ClientError::Closed)?;
+                    c.request(&req)
+                })
+                .map(|_| ())
+                .map_err(|e| match e {
+                    ClientError::Server(message) => message,
+                    e => e.to_string(),
+                });
             if let Request::SetAutoApprove { password: Some(p), .. } = &mut req {
                 p.zeroize();
             }
@@ -168,6 +201,7 @@ impl Ask {
     /// app_server answered: on (the window goes), or not (why, and the
     /// password asked for again).
     fn answer(&mut self, answer: Answer, cx: &mut Cx<Self>) {
+        self.pending = None;
         match answer.0 {
             Ok(()) => self.close(cx),
             Err(mut e) => {
@@ -176,6 +210,13 @@ impl Ask {
                 const REFUSAL: &str = "That password isn’t right.";
                 if e.split('\n').next() == Some(REFUSAL) {
                     e.replace_range(..REFUSAL.len(), olo_kit::words::tr(REFUSAL));
+                }
+                if e == "Passwords isn’t connected. Reopen Passwords and try again." {
+                    e = olo_kit::words::tr("Passwords isn’t connected. Reopen Passwords and try again.").into();
+                } else if e == "Update Passwords and try again." {
+                    e = olo_kit::words::tr("Update Passwords and try again.").into();
+                } else if e == "Unlock Passwords and try again." {
+                    e = olo_kit::words::tr("Unlock Passwords and try again.").into();
                 }
                 self.conv.error = e;
                 self.conv.ask("Password".into(), false);
@@ -188,6 +229,7 @@ impl Ask {
 
     /// Closes the window (cancelled, or on): what was typed goes with it.
     fn close(&mut self, cx: &mut Cx<Self>) {
+        self.pending = None;
         self.field.update(cx, |f, cx| f.clear_secret(cx));
         cx.close_window();
     }
@@ -217,6 +259,7 @@ impl View for Ask {
 
     /// The window is going: what was typed goes with it.
     fn window_closing(&mut self, cx: &mut Cx<Self>) {
+        self.pending = None;
         self.field.update(cx, |f, cx| f.clear_secret(cx));
     }
 
@@ -289,6 +332,43 @@ mod tests {
                 let nodes = lint.tree_after(&approval_window(), |cx| Ask::new(15, cx), move |ask, cx| ask.answer(Answer(Err(reply.into())), cx));
                 assert!(nodes.iter().any(|n| n.name.as_deref() == Some(shown)), "missing {shown:?}");
             }
+        });
+    }
+
+    #[test]
+    fn closing_deskbar_while_the_password_is_checked_withdraws_the_request() {
+        use std::io::{BufRead, BufReader, Read};
+        use std::os::{fd::AsRawFd, unix::net::UnixListener};
+
+        const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(75);
+
+        crate::test_language::in_language("en", || {
+            let dir = crate::test_dir::new("approve.");
+            let path = dir.path().join("server");
+            let listener = UnixListener::bind(&path).unwrap();
+            let (done, closed) = std::sync::mpsc::channel();
+            let mut lint = Lint::new();
+            lint.tree_after(
+                &approval_window(),
+                |cx| Ask::new(15, cx),
+                move |ask, cx| {
+                    ask.field.update(cx, |field, cx| field.set_text("sample", cx));
+                    ask.submit_with(cx, move || olo_protocol::Client::connect_to(&path));
+                    let mut read = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+                    // SAFETY: listener owns the descriptor for the whole wait.
+                    assert_eq!(unsafe { libc::poll(&mut read, 1, HANG_GUARD.as_millis() as i32) }, 1, "waiting for Deskbar to connect");
+                    let (socket, _) = listener.accept().unwrap();
+                    socket.set_read_timeout(Some(HANG_GUARD)).unwrap();
+                    let mut reader = BufReader::new(socket);
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    assert!(matches!(serde_json::from_str::<Request>(&line), Ok(Request::SetAutoApprove { minutes: Some(15), .. })));
+                    ask.window_closing(cx);
+                    reader.get_ref().set_nonblocking(true).unwrap();
+                    done.send(matches!(reader.read(&mut [0]), Ok(0))).unwrap();
+                },
+            );
+            assert!(closed.recv().unwrap(), "Deskbar left the approval request open after Cancel");
         });
     }
 

@@ -28,6 +28,10 @@ pub(super) struct Links {
     passwords_online: bool,
     replacing: bool,
     offer: Option<Offer>,
+    damaged: bool,
+    lost_server: bool,
+    upgrade: Option<u64>,
+    retry: bool,
 }
 
 fn invalid() -> io::Error {
@@ -41,18 +45,17 @@ pub(super) fn offer(child: i32) -> Option<Offer> {
 }
 
 impl Links {
-    /// An old login has either no controls or just the control of the
-    /// server replaced in its first upgrade. A damaged record or a pair
-    /// that has ever been introduced must take the ordinary reload path.
+    /// The original offer is only for a login predating private controls.
+    /// Later logins can start a separate, locked repair after resume.
     pub fn resume(reader: Reader, server: i32, child: i32, legacy: bool) -> (Self, Option<i32>) {
         let links = match reader {
             Ok(None) => Self::default(),
             Ok(Some(reader)) => match Self::restore(reader, server, child) {
                 Ok(links) if links.server.is_some() => links,
                 Ok(links) => return (links, None),
-                Err(_) => return (Self::default(), None),
+                Err(_) => return (Self { damaged: true, ..Self::default() }, None),
             },
-            Err(()) => return (Self::default(), None),
+            Err(()) => return (Self { damaged: true, ..Self::default() }, None),
         };
         let retained = (legacy
             && server > 1
@@ -77,11 +80,34 @@ impl Links {
         }
     }
 
+    pub fn needs_server(&self) -> bool {
+        !self.damaged && self.server.is_none()
+    }
+
+    pub fn lost_server(&mut self) -> bool {
+        std::mem::take(&mut self.lost_server) && self.needs_server()
+    }
+
+    pub fn repair(&mut self, child: i32) {
+        if self.damaged || self.replacing || self.server.is_none() || self.passwords.is_some() || self.offer.is_some() {
+            return;
+        }
+        // A new control for a known child. Keep the connection counter
+        // even when a previous introduction never made it to Ready.
+        if let Ok(offer) = Offer::repair(child)
+            && super::services::signalled(offer.as_fd().as_raw_fd())
+        {
+            self.offer = Some(offer);
+            self.collect(Instant::now);
+        }
+    }
+
     pub fn collect(&mut self, now: impl FnOnce() -> Instant) {
         let Some(offer) = self.offer.take() else { return };
         if self.server.is_none() || self.passwords.is_some() {
             return;
         }
+        let legacy = offer.legacy_child();
         match offer.accept(now()) {
             Ok(link) if super::services::signalled(link.as_fd().as_raw_fd()) => {
                 self.passwords = Some(link);
@@ -91,6 +117,11 @@ impl Links {
             }
             Err(pending) => self.offer = pending,
             _ => (),
+        }
+        // The kit may have exec'd before the legacy socket existed.
+        // Give the waiting child the cold path after that offer ends.
+        if let Some(child) = legacy {
+            self.repair(child);
         }
     }
 
@@ -105,6 +136,9 @@ impl Links {
             _ => return cmd.spawn(),
         };
         self.offer = None;
+        if name == "olo-passwords" {
+            self.damaged = false;
+        }
         *end = None;
         let (child, link) = Link::spawn(cmd)?;
         super::services::signalled(link.as_fd().as_raw_fd());
@@ -159,26 +193,37 @@ impl Links {
             passwords: (bytes[34] == 1).then(|| reader.take_control(Role::Passwords, passwords)).transpose()?,
             server_online: bytes[35] == 1,
             passwords_online: bytes[36] == 1,
-            replacing: false,
-            offer: None,
+            ..Self::default()
         })
     }
 
     // SIGIO wakes the session. The two controls share its existing
     // signal loop with service requests. Neither needs an idle timer.
     pub fn requests(&mut self) -> bool {
-        let mut requested = false;
+        let mut lost = false;
         for (role, slot, ready) in [(Role::Server, &mut self.server, &mut self.server_online), (Role::Passwords, &mut self.passwords, &mut self.passwords_online)] {
             let Some(link) = slot else { continue };
             loop {
                 match link.control(role) {
-                    Ok(Control::Online(n)) if n <= self.connection => *ready = n == self.connection,
-                    Ok(Control::Upgrade(n)) => requested |= *ready && n == self.connection,
+                    Ok(Control::Online(n)) if n < self.connection => (),
+                    Ok(Control::Online(n)) if n == self.connection => {
+                        *ready = true;
+                        if role == Role::Passwords {
+                            self.retry = false;
+                        }
+                    }
+                    Ok(Control::Lost(n)) if n <= self.connection => lost |= n == self.connection,
+                    Ok(Control::Upgrade(n)) if n <= self.connection => {
+                        if *ready && n == self.connection {
+                            self.upgrade = Some(n);
+                        }
+                    }
                     // A reply can cross Abort. It belongs to the retired
                     // pair and cannot act on the new one.
                     Ok(Control::Change(x, Phase::Prepared | Phase::Joined | Phase::Abort, _)) if x.login == self.login && x.serial == self.serial && x.new < self.connection => (),
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     _ => {
+                        self.lost_server |= role == Role::Server && *ready;
                         *ready = false;
                         *slot = None;
                         break;
@@ -186,13 +231,22 @@ impl Links {
                 }
             }
         }
-        requested && self.passwords_online
+        if lost && !self.retry {
+            self.retry = true;
+            if let Err(e) = self.introduce() {
+                super::log(format!("could not replace the broken Passwords pair: {e}"));
+            }
+        }
+        self.server_online && self.passwords_online && self.upgrade == Some(self.connection)
     }
 
     pub fn prepare(&mut self, program: Role, server_pid: i32) -> Option<Transfer> {
         if !self.server_online || self.passwords.is_none() || program == Role::Passwords && !self.passwords_online {
             return None;
         }
+        // A server reload also replaces Passwords. A simultaneous binary
+        // request is covered by that exchange, including its Abort.
+        self.upgrade = None;
         let (name, marker) = match program {
             Role::Server => ("olo-app-server", SERVER),
             Role::Passwords => ("olo-passwords", PASSWORDS),
@@ -387,6 +441,27 @@ mod tests {
         passwords.request_upgrade(4).unwrap();
         assert!(links.requests());
         (links, server, passwords)
+    }
+
+    #[test]
+    fn a_broken_pair_gets_one_replacement_and_late_reports_cannot_retire_it() {
+        let (mut links, server, passwords) = pair();
+        passwords.lost(4).unwrap();
+        passwords.lost(4).unwrap();
+        assert!(!links.requests());
+        let fresh = server.accept(Role::Server).unwrap();
+        let client = passwords.accept(Role::Passwords).unwrap();
+        let number = client.connection();
+        assert!(number > 4);
+        passwords.online(Role::Passwords, number).unwrap();
+        passwords.lost(4).unwrap();
+        passwords.request_upgrade(number).unwrap();
+        assert!(!links.requests(), "the replacement server has yet to answer");
+        server.online(Role::Server, number).unwrap();
+        assert!(links.requests(), "lost the queued upgrade");
+        client.send(Message::Check(11)).unwrap();
+        assert!(matches!(fresh.receive(), Ok(Message::Check(11))));
+        assert!(matches!(server.control(Role::Server), Err(e) if e.kind() == io::ErrorKind::WouldBlock));
     }
 
     #[test]

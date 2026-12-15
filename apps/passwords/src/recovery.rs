@@ -65,6 +65,7 @@ impl Passwords {
     }
 
     pub(super) fn clear_open(&mut self) {
+        self.receiver.finish_delivery(false);
         self.opening = None;
         self.recovery = Panel::Login;
         self.lock.opening = false;
@@ -98,6 +99,7 @@ impl Passwords {
             return;
         }
         self.loading = false;
+        self.receiver.finish_delivery(false);
         if source == OpenSource::Reload {
             self.clear_open();
             self.lock.cached = false;
@@ -153,6 +155,7 @@ impl Passwords {
         self.lock.cached = true;
         self.cleanup = opened.pending.into();
         self.now_unlocked();
+        self.receiver.opened();
         if opened.source == OpenSource::Reload
             && let Some(at) = self.receiver.previous_use.take()
         {

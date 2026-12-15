@@ -15496,19 +15496,29 @@ every state.
 
 ## Approving without asking (app_server approve.rs, Deskbar approve.rs)
 
-Deskbar's key turns on automatic approval for 5 minutes to a day.
-Terminal can then answer sudo, Passwords can unlock and allow `op`
-access, and the session agent can approve the 1Password unlock action
-(see "The polkit agent"). Click the key for 15 minutes
-(`approve::USUAL`), or choose a duration with a right-click or from
-Olo ▸ Approve Without Asking. Enter the account password in the window
-that opens. The key turns gold and its tip says when approval ends.
-Click it again or choose Ask Again to stop.
+Click the key in Deskbar or choose Olo ▸ Approve Without Asking.
+Choose a duration from 5 minutes to a day and enter the account
+password. The key turns gold and its tip says when approval ends.
+Choose Ask Again to stop early.
+
+Terminal can then answer sudo. Olo Passwords can unlock, sign SSH
+requests and allow `op` access. The session agent can approve the
+1Password unlock action (see "The polkit agent").
 
 For `Request::SetAutoApprove { minutes, password }`, app_server checks
 the password through PAM on a worker. While approval is on, only the
 session's Deskbar can change the duration without another password
-check. Send `minutes: None` to turn it off.
+check. Send `minutes: None` to turn it off. Closing the window cancels
+a pending request.
+
+If Olo Passwords is the selected manager and is open or serving SSH,
+the key stays plain until Passwords confirms the vault is open. After
+PAM answers, app_server rechecks the connection and lock cycle. It
+sends the vault key over the private socket and waits for `Applied`
+with the same interval and cycle. If Passwords cannot confirm, Deskbar
+says what to do. A dormant agent learns the interval when it wakes.
+Other managers never receive the key.
+
 app_server drops the password (`Zeroizing`) when approval expires,
 the user turns it off, the screen locks or polkit rejects the stored
 password. Sleep ends approval even if the screen stays unlocked. It
@@ -15522,6 +15532,8 @@ the connection closes.
 Terminal asks for `Request::AutoApproveSecret` before showing the sudo
 window. The server answers only Olo's olo-terminal (`Conn::peer_is_ours`).
 Passwords checks each request over its private connection to the server.
+If a settings update overtakes the answer, Passwords discards it.
+It asks once more only if the policy and approval interval still match.
 Terminal and Passwords give a quiet notification for each approval.
 Passwords says “Auto approved” with the caller and action only after
 a positive decision for that request. It opens no Allow alert and starts
@@ -33581,8 +33593,12 @@ Only a replacement that knows the reader format inherits the one-use
 socket at exec. `OLO_UPGRADE_FD` holds its descriptor number. The new
 program checks the sender and the exchange before using a record.
 The server keeps File ▸ Lock and checks the screen, manager and original
-approval deadline again at Commit. An abort ends suspended approval
-and tells Deskbar.
+approval deadline again at Commit. Its version 2 record says whether
+Passwords was awake. For a version 1 record the new server assumes it
+was awake, even with SSH off. After Ready, Passwords sends `Check(SYNC)`
+to learn the interval and confirms the reopen with `Applied`. An older
+agent sends `Check(0)`. Deskbar asks the user to update it before
+turning on approval. An abort ends suspended approval.
 
 Passwords queues Close after any local saves. A sync already sending
 finishes its receipt before the worker hands over the cached password
@@ -33599,18 +33615,20 @@ locked and explains why at the next password prompt. A crash leaves
 the committed vault and any completed sync receipt on disk. An unsaved
 edit held only in memory cannot survive a crash.
 
-A login that predates the private controls may have neither socket,
-or only the server socket after an earlier update. When an upgrade
-replaces the session and the server, the session offers the missing
-control once to the original Passwords agent. It checks the retained
-child and the installed program. Passwords checks its parent. The
-session introduces the pair only after it has started the new server.
-This works whichever child starts first. The offer carries no vault
-state. Unlock Passwords again, since the old session cannot prove
-whether File ▸ Lock was in effect. The window file cannot answer that
-question. A failed offer leaves ordinary prompts in place. If the
-update kept the old server and the key is gold but Passwords still
-asks, signing out and back in starts both children with their controls.
+A login that predates private controls may have neither socket or
+only the server socket. Session still offers the original agent a
+control during the first upgrade. A later update can also lose a
+socket if Passwords restarts before Session replaces it. Session
+checks for a missing control when it resumes, even if the update
+kept the same server. It can repair the link without signing out.
+
+Only a real login can reconnect its own live `olo-passwords --agent`
+child. Passwords watches for the offer in the private runtime folder.
+Both ends check the socket credentials and the installed executable
+before Session introduces a new pair. Session leaves standalone copies
+alone. A repair carries no vault key or approval. File ▸ Lock still
+applies, even after a screen unlock. To resume approval, enter the
+account password again in Deskbar.
 
 Run `tools/dev/security-reload IMAGE BUILD PROGRAMS REPORT` on the Fedora
 build machine to check this handover. Use one disposable `armada-vm`

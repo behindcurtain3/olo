@@ -1,6 +1,6 @@
-//! A login from before the private controls can still have its original
-//! Passwords child. Only during that upgrade can it collect its missing
-//! control. No request or approval travels through the listener.
+//! Session can replace a missing control for its original Passwords child.
+//! A legacy offer lasts for one upgrade. A repair is tied to the lifetime
+//! of the supervised child. Neither carries a vault key or approval.
 use super::*;
 use std::{
     env, fs,
@@ -55,7 +55,7 @@ pub struct Offer {
     bound: (u64, u64),
     child: Pid,
     installed: fs::File,
-    until: Instant,
+    until: Option<Instant>,
 }
 
 impl AsFd for Offer {
@@ -74,24 +74,46 @@ impl Drop for Offer {
 
 impl Offer {
     pub fn new(child: i32) -> io::Result<Self> {
+        Self::bind(child, false)
+    }
+
+    pub fn repair(child: i32) -> io::Result<Self> {
+        Self::bind(child, true)
+    }
+
+    fn bind(child: i32, repair: bool) -> io::Result<Self> {
         if child <= 1 || !live_child(child) || !sibling(child, &["olo-passwords"]) {
             return Err(invalid());
         }
         let child = Pid::from_raw(child).ok_or_else(invalid)?;
         let path = path(rustix::process::getpid(), child)?;
+        let path = if repair { path.with_extension("new") } else { path };
         let installed = fs::File::open(env::current_exe()?.with_file_name("olo-passwords"))?;
         let socket = socket()?;
         net::bind(&socket, &net::SocketAddrUnix::new(&path)?)?;
         let bound = identity(&path)?;
-        let offer = Self { socket, path, bound, child, installed, until: Instant::now() + LIMIT };
+        let until = (!repair).then(|| Instant::now() + LIMIT);
+        let mut offer = Self { socket, path, bound, child, installed, until };
         net::listen(&offer, 1)?;
+        if repair {
+            // The child watches for this name. Publish only once listen
+            // has succeeded and never replace a file we did not bind.
+            let published = offer.path.with_extension("join");
+            fs::hard_link(&offer.path, &published)?;
+            fs::remove_file(&offer.path)?;
+            offer.path = published;
+        }
         Ok(offer)
+    }
+
+    pub fn legacy_child(&self) -> Option<i32> {
+        self.until.map(|_| self.child.as_raw_nonzero().get())
     }
 
     /// Only WouldBlock leaves the offer open. Even a refused connection
     /// spends it. The supervisor never waits for a packet from the child.
     pub fn accept(self, now: Instant) -> Result<Link, Option<Self>> {
-        if now >= self.until {
+        if self.until.is_some_and(|until| now >= until) {
             return Err(None);
         }
         let fd = loop {
@@ -130,6 +152,22 @@ pub fn connect() -> io::Result<Link> {
     }
     let fd = socket()?;
     net::connect(&fd, &net::SocketAddrUnix::new(&path(parent, pid)?)?)?;
+    from_session(fd)
+}
+
+/// A repair starts with both ends locked. Only the live parent can
+/// introduce the next pair. No saved window state is needed here.
+pub fn repair_path() -> io::Result<PathBuf> {
+    let parent = getppid().ok_or_else(invalid)?;
+    if !sibling(parent.as_raw_nonzero().get(), &["olo-session"]) {
+        return Err(invalid());
+    }
+    Ok(path(parent, rustix::process::getpid())?.with_extension("join"))
+}
+
+pub fn reconnect() -> io::Result<Link> {
+    let fd = socket()?;
+    net::connect(&fd, &net::SocketAddrUnix::new(&repair_path()?)?)?;
     from_session(fd)
 }
 

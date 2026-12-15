@@ -69,7 +69,10 @@ fn program(role: &str) {
         }
         return;
     }
-    if role == "server" {
+    if role == "server" || role == "same-server" {
+        if role == "same-server" {
+            io::stderr().write_all(b"Y").unwrap();
+        }
         // Hold startup before even taking the inherited descriptor.
         let mut start = UnixStream::connect("start").unwrap();
         let mut run = [0];
@@ -86,17 +89,37 @@ fn program(role: &str) {
         return;
     }
     if role == "old" {
-        let name = if take() == b'X' { "olo-passwords" } else { "other" };
+        let command = take();
+        if matches!(command, b'C' | b'F') {
+            // A cold start cannot use the window file or collect a spent
+            // legacy offer. The new supervisor might not be running yet.
+            let err = child(if command == b'C' { "olo-passwords" } else { "other" }, "repair").exec();
+            panic!("upgrade exec failed: {err}");
+        }
+        let name = if command == b'X' { "olo-passwords" } else { "other" };
         let file = olo_xdg::runtime_dir().join(format!("olo-restore-{}.json", std::process::id()));
         fs::write(&file, r#"{"window":false,"search":"","unlocked":true}"#).unwrap();
         let err = child(name, "retained").env("OLO_RESTORE", file).exec();
         panic!("upgrade exec failed: {err}");
     }
-    let control = retained::connect().ok();
+    let control = if role == "repair" {
+        // The old image's buffered stdin must not take a command
+        // intended for the new image.
+        io::stderr().write_all(b"Y").unwrap();
+        if take() == b'E' {
+            assert!(retained::reconnect().is_err());
+            io::stderr().write_all(b"Y").unwrap();
+            take();
+        }
+        retained::reconnect().ok()
+    } else {
+        retained::connect().ok()
+    };
     io::stderr().write_all(if control.is_some() { b"Y" } else { b"N" }).unwrap();
     let Some(control) = control else { return };
     let joined = retained::introduced(&control);
-    assert!(retained::connect().is_err(), "the offer could be used twice");
+    let again = if role == "repair" { retained::reconnect() } else { retained::connect() };
+    assert!(again.is_err(), "the offer could be used twice");
     io::stderr().write_all(if joined { b"Y" } else { b"N" }).unwrap();
     if joined {
         let peer = control.accept(Role::Passwords).unwrap();
@@ -112,13 +135,24 @@ fn supervised(case: &str) {
     unsafe { libc::signal(libc::SIGIO, libc::SIG_IGN) };
     let start = UnixListener::bind("start").unwrap();
     let mut app = child("olo-passwords", "old").stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    let mut stage = child("olo-app-server", "old-server");
+    let unchanged = case == "unchanged-server";
+    let mut stage = child("olo-app-server", if unchanged { "same-server" } else { "old-server" });
     stage.stdin(Stdio::piped()).stderr(Stdio::piped());
     let mut links = Links::default();
-    let mut old = if case == "server-only" { links.start("olo-app-server", stage).unwrap() } else { stage.spawn().unwrap() };
+    let stranded = matches!(case, "stranded" | "wrong-binary") || unchanged;
+    let mut old = if case == "server-only" || stranded { links.start("olo-app-server", stage).unwrap() } else { stage.spawn().unwrap() };
     assert!(offered(&mut old));
     let record = match case {
         "server-only" => Ok(Some(links.save().unwrap())),
+        "stranded" | "unchanged-server" | "wrong-binary" => {
+            // The 12.14.2 supervisor has introduced a pair in this login
+            // and has since lost just the agent's control.
+            links.connection = 9;
+            links.serial = 3;
+            links.login = [7; 16];
+            links.server_online = true;
+            Ok(Some(links.save().unwrap()))
+        }
         "invalid" => Err(()),
         _ => Ok(None),
     };
@@ -135,20 +169,24 @@ fn supervised(case: &str) {
         "backend": ["--exact", TEST, "--nocapture", "--", "--tty-udev"],
         "reloading": true
     });
-    if case == "spent" {
+    if case == "spent" || stranded {
         state["private_launch"] = true.into();
     }
-    if case == "unchanged-server" {
-        // With only the apps nudged, Passwords can exec before the
-        // supervisor. The saved session has no reload to finish.
+    if unchanged {
         state["reloading"] = false.into();
-        signal(&mut app, b'X');
-        assert!(!offered(&mut app));
-        let session = crate::Session::resume(serde_json::from_value(state).unwrap(), record);
-        assert!(session.links.passwords.is_none() && session.links.server.is_none());
-        signal(&mut old, 0);
+        signal(&mut app, b'C');
+        assert!(offered(&mut app), "agent did not exec");
+        signal(&mut app, b'E');
+        assert!(offered(&mut app));
+        let mut session = crate::Session::resume(serde_json::from_value(state).unwrap(), record);
+        assert_eq!(session.server.pid, old.id() as i32);
+        signal(&mut app, b'R');
+        assert!(offered(&mut app), "no fresh control after the apps upgraded first");
+        session.links.collect(Instant::now);
+        assert!(offered(&mut app));
+        let (mut release, _) = start.accept().unwrap();
+        release.write_all(&[1]).unwrap();
         assert!(old.wait().unwrap().success() && app.wait().unwrap().success());
-        eprintln!("unchanged server, app updated before the session, no offer");
         return;
     }
     if case == "permissions" {
@@ -181,7 +219,13 @@ fn supervised(case: &str) {
         session.links.collect(|| Instant::now() + Duration::from_secs(60));
     }
     let connected = connected.unwrap_or_else(|| {
-        signal(&mut app, if case == "refused" { b'R' } else { b'X' });
+        if stranded {
+            signal(&mut app, if case == "wrong-binary" { b'F' } else { b'C' });
+            assert!(offered(&mut app), "agent did not exec");
+            signal(&mut app, b'R');
+        } else {
+            signal(&mut app, if case == "refused" { b'R' } else { b'X' });
+        }
         offered(&mut app)
     });
     session.links.collect(Instant::now);
@@ -193,11 +237,12 @@ fn supervised(case: &str) {
     }
     let pid = app.id();
     let output = app.wait_with_output().unwrap();
+    session.links.retire_offer();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(!fs::read_dir(".").unwrap().any(|e| e.unwrap().file_name().as_encoded_bytes().starts_with(b"op-")));
     eprintln!("{case} retained pid {pid}, connected {connected}, check answered {joined}");
-    assert_eq!(joined, matches!(case, "neither" | "server-only" | "app-first"));
-    assert_eq!(connected, joined || matches!(case, "refused" | "failed-stop" | "failed-pair"));
+    assert_eq!(joined, matches!(case, "neither" | "server-only" | "app-first" | "stranded"));
+    assert_eq!(connected, joined || matches!(case, "refused" | "wrong-binary" | "failed-stop" | "failed-pair"));
 }
 
 #[test]
@@ -210,7 +255,7 @@ fn a_retained_passwords_can_check_again_after_upgrade() {
         });
         if env::var_os("OLO_WAYLAND_FD").is_some() {
             program("server");
-        } else if matches!(role.as_str(), "old-server" | "old" | "retained") {
+        } else if matches!(role.as_str(), "old-server" | "old" | "retained" | "repair" | "same-server") {
             program(&role);
         } else {
             supervised(&role);
@@ -223,7 +268,7 @@ fn a_retained_passwords_can_check_again_after_upgrade() {
     for name in ["olo-app-server", "olo-passwords", "other"] {
         fs::hard_link(&installed, dir.path().join(name)).unwrap();
     }
-    for case in ["neither", "server-only", "app-first", "unchanged-server", "permissions", "spent", "invalid", "refused", "late", "failed-stop", "failed-pair"] {
+    for case in ["stranded", "wrong-binary", "neither", "server-only", "app-first", "unchanged-server", "permissions", "spent", "invalid", "refused", "late", "failed-stop", "failed-pair"] {
         let home = dir.path().join(case);
         fs::create_dir(&home).unwrap();
         fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();

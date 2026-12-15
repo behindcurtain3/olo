@@ -757,8 +757,16 @@ impl Session {
         if exe().file_name().is_some_and(|n| n == "tabula-session") {
             s.bridge();
         }
+        // The outgoing session may have nudged the apps before this
+        // exec, without changing app_server. Reconcile the controls even
+        // when that session already used its legacy offer.
         if r.reloading {
             s.reload_retaining(retained);
+        } else {
+            s.passwords_requests();
+            if s.links.needs_server() && s.passwords_agent().is_some() {
+                s.reload();
+            }
         }
         if r.nudge
             && let Some(w) = &s.upgrades
@@ -967,17 +975,14 @@ impl Session {
             match wait_signal(Duration::from_secs(2)) {
                 Some(libc::SIGHUP | libc::SIGUSR1) => self.reload(),
                 Some(libc::SIGUSR2) => self.upgrade(),
-                Some(libc::SIGIO) => {
-                    if self.links.requests()
-                        && let Some(transfer) = self.links.prepare(olo_protocol::passwords_link::Role::Passwords, self.server.pid)
-                    {
-                        self.links.finish(transfer);
-                    }
-                }
+                Some(libc::SIGIO) => self.passwords_requests(),
                 Some(libc::SIGTERM | libc::SIGINT) => self.shutdown(0),
                 _ => {}
             }
             self.reap();
+            if !self.stopping && self.links.lost_server() && self.passwords_agent().is_some() {
+                self.reload();
+            }
             self.links.collect(Instant::now);
             if !self.stopping {
                 self.watchdog.check(self.server.pid);
@@ -1149,6 +1154,10 @@ impl Session {
         }
         let Some(w) = &self.upgrades else { return };
         let restarts = done.iter().any(|p| p == "olo-app-server");
+        if done.iter().any(|p| p == "olo-passwords") {
+            // An outstanding repair pins the previous installed binary.
+            self.links.retire_offer();
+        }
         if restarts {
             // Our apps re-execute as it restarts (the kit does, as it
             // reconnects), into their new versions: what is still on an
@@ -1173,6 +1182,7 @@ impl Session {
         }
         // (A new session does this as it resumes.)
         self.renew_proxy_if_upgraded();
+        self.repair_passwords();
     }
 
     /// A screen (a headless session of the installed programs) installs
@@ -1408,6 +1418,30 @@ impl Session {
         }
     }
 
+    fn passwords_agent(&self) -> Option<i32> {
+        if !self.real || self.stopping {
+            return None;
+        }
+        let mut agents = self.shell.iter().filter(|c| c.argv.first().is_some_and(|name| name == "olo-passwords"));
+        let child = agents.next()?;
+        (agents.next().is_none() && child.argv == ["olo-passwords", "--agent"] && child.pid > 1 && child.held.is_none() && !child.restart_asked).then_some(child.pid)
+    }
+
+    fn passwords_requests(&mut self) {
+        if self.links.requests()
+            && let Some(transfer) = self.links.prepare(olo_protocol::passwords_link::Role::Passwords, self.server.pid)
+        {
+            self.links.finish(transfer);
+        }
+        self.repair_passwords();
+    }
+
+    fn repair_passwords(&mut self) {
+        if let Some(child) = self.passwords_agent() {
+            self.links.repair(child);
+        }
+    }
+
     /// Restart app_server in place (clients reconnect on their own).
     fn reload(&mut self) {
         self.reload_retaining(None);
@@ -1455,6 +1489,7 @@ impl Session {
         } else if let Some(offer) = offer {
             self.links.after_reload(offer);
         }
+        self.repair_passwords();
     }
 
     /// Become the upgraded olo-session, keeping children and sockets
@@ -1587,6 +1622,7 @@ impl Session {
                 }
                 self.server.restarts += 1;
                 self.start_server();
+                self.repair_passwords();
             } else if let Some(i) = self.retired.iter().position(|&p| p == pid) {
                 self.retired.remove(i);
                 log(format!("the old olo-wlproxy (pid {pid}) is done: its programs have all closed"));

@@ -6,7 +6,7 @@
 
 use std::{
     rc::Rc,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 use olo_protocol::{
@@ -79,7 +79,21 @@ type Checked = Result<(Zeroizing<String>, Option<Key>), String>;
 pub(crate) struct Check {
     pub(crate) conn: Rc<Conn>,
     until: SystemTime,
+    pair: Option<(u64, u64)>,
 }
+
+/// The deadline stays private until Passwords has applied this interval.
+/// Only a transfer has no caller waiting for a reply.
+pub(crate) struct Applying {
+    approval: AutoApprove,
+    caller: Option<Rc<Conn>>,
+    expires: Instant,
+}
+
+const DISCONNECTED: &str = "Passwords isn’t connected. Reopen Passwords and try again.";
+const LOCKED: &str = "Unlock Passwords and try again.";
+
+pub(crate) const UPDATE: &str = "Update Passwords and try again.";
 
 impl std::fmt::Debug for Check {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -134,6 +148,10 @@ impl AutoApprove {
 }
 
 impl<B: Backend + 'static> AnvilState<B> {
+    fn unavailable(&self) -> Reply {
+        Reply::Error { message: if self.passwords.legacy() { UPDATE } else { DISCONNECTED }.into() }
+    }
+
     /// `Request::SetAutoApprove`: the reply, or None when it comes later
     /// (once the password is checked).
     pub fn set_auto_approve(&mut self, minutes: Option<u32>, password: Option<String>, conn: Rc<Conn>) -> Option<Reply> {
@@ -168,7 +186,10 @@ impl<B: Backend + 'static> AnvilState<B> {
         let Some(user) = olo_system::auth::current_user() else {
             return Some(Reply::Error { message: "Can't tell who you are.".into() });
         };
-        let derive = self.passwords_policy().olo && self.passwords.ready;
+        let derive = self.needs_passwords(self.passwords.ready());
+        if derive && self.passwords.binding().is_none() {
+            return Some(self.unavailable());
+        }
         let (tx, rx) = channel::channel();
         let worker = std::thread::Builder::new().name("approve check".into()).spawn(move || {
             let checked = olo_system::auth::check_password(&user, &password)
@@ -206,12 +227,13 @@ impl<B: Backend + 'static> AnvilState<B> {
 
     fn begin_check(&mut self, conn: Rc<Conn>, until: SystemTime) -> Rc<Check> {
         self.cancel_check();
-        let check = Rc::new(Check { conn, until });
+        let check = Rc::new(Check { conn, until, pair: self.passwords.binding() });
         self.approving = Some(check.clone());
         check
     }
 
     pub(crate) fn cancel_check(&mut self) {
+        self.cancel_delivery(DISCONNECTED);
         if let Some(check) = self.approving.take()
             && check.conn.still_waiting()
         {
@@ -228,21 +250,80 @@ impl<B: Backend + 'static> AnvilState<B> {
             return;
         }
         let until = check.until;
+        let needs = self.needs_passwords(self.passwords.ready());
         check.conn.send(&match result {
             Ok(_) if self.lock.locked() || now >= until => ask(),
+            Ok((_, ref key)) if needs && (key.is_none() || check.pair.is_none() || check.pair != self.passwords.binding()) => self.unavailable(),
             Ok((secret, key)) => {
-                info!(by = %check.conn.peer(), "approving without asking");
-                self.stop_approval("new password check");
-                self.auto_approve = Some(AutoApprove { until, secret, unlocks: Vec::new() });
-                self.passwords.interval += 1;
-                if let Some(key) = key {
-                    self.tell_passwords(Message::Approval(self.passwords.interval, key));
+                if let Some(status) = self.stop_approval("new password check")
+                    && needs
+                {
+                    self.send_power_change(status);
                 }
+                let approval = AutoApprove::resume(until, secret);
+                self.passwords.interval += 1;
+                if needs {
+                    let Some(key) = key else { return check.conn.send(&self.unavailable()) };
+                    self.await_delivery(approval, Some(check.conn.clone()));
+                    self.tell_passwords(Message::Approval(self.passwords.interval, key));
+                    return;
+                }
+                self.auto_approve = Some(approval);
                 self.power_changed();
-                if self.auto_approve.is_some() { Reply::Ok } else { ask() }
+                Reply::Ok
             }
             Err(message) => Reply::Error { message },
         });
+    }
+
+    /// A dormant agent has no open vault. It will ask for the interval
+    /// when someone opens Passwords. Other managers never receive a key.
+    pub(crate) fn needs_passwords(&self, awake: bool) -> bool {
+        self.passwords_policy().olo && (self.settings.security.passwords.ssh_agent || awake)
+    }
+
+    pub(crate) fn await_delivery(&mut self, approval: AutoApprove, caller: Option<Rc<Conn>>) {
+        let expires = Instant::now() + Duration::from_secs(15);
+        self.passwords.applying = Some(Applying { approval, caller, expires });
+    }
+
+    pub(crate) fn resume_until(&self) -> Option<u64> {
+        let pending = self.passwords.applying.as_ref()?;
+        if pending.caller.is_some() {
+            return None;
+        }
+        Some(pending.approval.until.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs())
+    }
+
+    pub(crate) fn cancel_delivery(&mut self, reason: &str) {
+        let Some(pending) = self.passwords.applying.take() else { return };
+        self.tell_passwords(Message::End(self.passwords.interval));
+        if let Some(caller) = pending.caller {
+            if caller.still_waiting() {
+                caller.send(&Reply::Error { message: reason.into() });
+            }
+        } else {
+            self.power_changed();
+        }
+    }
+
+    pub(crate) fn delivered(&mut self, interval: u64, cycle: u64, opened: bool) {
+        if interval != self.passwords.interval {
+            return;
+        }
+        self.auto_approve_tick();
+        let policy = self.passwords_policy();
+        if !opened || policy.manual || policy.locked || !policy.olo || self.passwords.binding().is_none_or(|(_, current)| cycle != current) {
+            self.cancel_delivery(LOCKED);
+            return;
+        }
+        let Some(pending) = self.passwords.applying.take() else { return };
+        self.auto_approve = Some(pending.approval);
+        self.power_changed();
+        if let Some(caller) = pending.caller {
+            info!(by = %caller.peer(), "approving without asking");
+            caller.send(&Reply::Ok);
+        }
     }
 
     /// Drop the password and stop any helpers still waiting.
@@ -263,6 +344,9 @@ impl<B: Backend + 'static> AnvilState<B> {
 
     /// Every power tick: its time is up.
     pub fn auto_approve_tick(&mut self) {
+        if self.passwords.applying.as_ref().is_some_and(|p| Instant::now() >= p.expires || SystemTime::now() >= p.approval.until || p.caller.as_ref().is_some_and(|c| !c.still_waiting())) {
+            self.cancel_delivery(DISCONNECTED);
+        }
         if self.auto_approve.as_ref().is_some_and(|a| SystemTime::now() >= a.until) {
             self.end_auto_approve("time's up");
         }
@@ -556,9 +640,62 @@ mod tests {
             let expired = state.begin_check(first.clone(), until);
             state.checked(&expired, success(), until);
             assert!(state.auto_approve_until().is_none(), "the deadline passed during the check");
+            // With SSH off a deliberately dormant Passwords needs no key.
+            state.settings.security.passwords.ssh_agent = false;
             let live = state.begin_check(first, until);
             state.checked(&live, success(), now);
             assert!(state.auto_approve_until().is_some(), "a fresh check did not start approval");
+        });
+    }
+
+    #[test]
+    fn deskbar_cannot_start_an_interval_that_passwords_has_never_seen() {
+        use crate::passwords::next;
+        use olo_protocol::passwords_link::Link;
+
+        isolated("approve::tests::deskbar_cannot_start_an_interval_that_passwords_has_never_seen", || {
+            let mut rig = Rig::start();
+            let (server, peer) = Link::local_pair().unwrap();
+            rig.state.attach_passwords(server);
+            rig.state.settings.security.passwords.ssh_agent = true;
+            let (owner, mut reply) = Conn::test_pair();
+            let check = rig.state.begin_check(owner, SystemTime::UNIX_EPOCH + Duration::from_secs(i64::MAX as u64));
+            // The worker started before Ready. Passwords has since learned
+            // the current interval and will reject a decision for any other.
+            peer.send(Message::Ready).unwrap();
+            peer.send(Message::Check(olo_protocol::passwords_link::SYNC)).unwrap();
+            assert!(matches!(next(&mut rig, &peer), Message::State(..)));
+            assert!(matches!(next(&mut rig, &peer), Message::Sync { interval: 0, until: 0 }));
+            rig.state.checked(&check, Ok((Zeroizing::new("sample".into()), None)), SystemTime::UNIX_EPOCH);
+            assert!(rig.state.power_status().auto_approve_until.is_none(), "Deskbar advertised an unsent interval");
+            reply.set_nonblocking(true).unwrap();
+            let mut buf = [0; 512];
+            let n = reply.read(&mut buf).unwrap();
+            assert!(matches!(serde_json::from_slice::<Reply>(&buf[..n]).unwrap(), Reply::Error { .. }));
+            // A peer that sends Ready and the previous release's Check
+            // can still use screen proofs, but cannot confirm a new key.
+            drop(peer);
+            while rig.state.passwords.ready() {
+                rig.step();
+            }
+            for connected in [false, true] {
+                let (server, peer) = Link::local_pair().unwrap();
+                if connected {
+                    rig.state.attach_passwords(server);
+                    peer.send(Message::Ready).unwrap();
+                    peer.send(Message::Check(0)).unwrap();
+                    assert!(matches!(next(&mut rig, &peer), Message::State(..)));
+                    assert!(matches!(next(&mut rig, &peer), Message::Decision { request: 0, until: 0, .. }));
+                }
+                let (owner, mut reply) = Conn::test_pair();
+                let check = rig.state.begin_check(owner, SystemTime::UNIX_EPOCH + Duration::from_secs(i64::MAX as u64));
+                rig.state.checked(&check, Ok((Zeroizing::new("sample".into()), Some(Zeroizing::new([1; 49])))), SystemTime::UNIX_EPOCH);
+                reply.set_nonblocking(true).unwrap();
+                let n = reply.read(&mut buf).unwrap();
+                let Reply::Error { message } = serde_json::from_slice::<Reply>(&buf[..n]).unwrap() else { panic!("advertised an unconfirmed interval") };
+                assert_eq!(message, if connected { UPDATE } else { DISCONNECTED });
+                assert!(rig.state.power_status().auto_approve_until.is_none());
+            }
         });
     }
 
@@ -600,7 +737,9 @@ mod tests {
             let (server, peer) = Link::local_pair().unwrap();
             rig.state.attach_passwords(server);
             peer.send(Message::Ready).unwrap();
-            assert!(matches!(next(&mut rig, &peer), Message::State(_, p) if !p.manual));
+            let Message::State(initial, _) = next(&mut rig, &peer) else { panic!("missing policy") };
+            peer.send(Message::Check(olo_protocol::passwords_link::SYNC)).unwrap();
+            assert!(matches!(next(&mut rig, &peer), Message::Sync { interval: 0, until: 0 }));
             let start = |rig: &mut Rig| {
                 let (owner, _waiting) = Conn::test_pair();
                 let until = SystemTime::UNIX_EPOCH + Duration::from_secs(i64::MAX as u64);
@@ -609,9 +748,11 @@ mod tests {
                 rig.state.checked(&check, Ok((Zeroizing::new("sample".into()), Some(key))), SystemTime::UNIX_EPOCH);
                 let Message::Approval(interval, key) = next(rig, &peer) else { panic!("missing approval") };
                 assert!(*key == [1; 49]);
-                interval
+                assert!(rig.state.auto_approve_until().is_none());
+                (interval, _waiting)
             };
-            let first = start(&mut rig);
+            let (first, _first) = start(&mut rig);
+            peer.send(Message::Applied { interval: first, cycle: initial, opened: true }).unwrap();
             peer.send(Message::Check(1)).unwrap();
             assert!(matches!(next(&mut rig, &peer), Message::Decision { request: 1, interval, until } if interval == first && until > 0));
             peer.send(Message::FileLock).unwrap();
@@ -619,20 +760,36 @@ mod tests {
             let Message::State(cycle, policy) = next(&mut rig, &peer) else { panic!("missing File Lock") };
             assert!(policy.manual, "File Lock did not keep the vault locked");
             peer.send(Message::ExplicitUnlock(cycle - 1)).unwrap();
+            assert!(matches!(next(&mut rig, &peer), Message::State(c, p) if p.manual && c == cycle));
             peer.send(Message::Check(3)).unwrap();
             assert!(matches!(next(&mut rig, &peer), Message::Decision { request: 3, until: 0, .. }));
             assert!(rig.state.auto_approve_until().is_none());
-            let second = start(&mut rig);
+            let (second, _second) = start(&mut rig);
             assert_ne!(first, second);
             peer.send(Message::ExplicitUnlock(cycle)).unwrap();
-            assert!(matches!(next(&mut rig, &peer), Message::State(_, p) if !p.manual));
+            let Message::State(current, p) = next(&mut rig, &peer) else { panic!("missing unlock") };
+            assert!(!p.manual);
+            peer.send(Message::Applied { interval: second, cycle: current, opened: true }).unwrap();
+            peer.send(Message::Check(4)).unwrap();
+            assert!(matches!(next(&mut rig, &peer), Message::Decision { request: 4, interval, until } if interval == second && until > 0));
             rig.state.auto_approve.as_mut().unwrap().until = SystemTime::UNIX_EPOCH;
             peer.send(Message::Check(2)).unwrap();
             assert!(matches!(next(&mut rig, &peer), Message::End(id) if id == second));
             assert!(matches!(next(&mut rig, &peer), Message::Decision { request: 2, until: 0, .. }));
-            start(&mut rig);
+            for how in ["refused", "wrong cycle", "Ask Again", "caller left"] {
+                let (interval, client) = start(&mut rig);
+                if how == "Ask Again" {
+                    rig.state.end_auto_approve("Ask Again");
+                }
+                let _waiting = (how != "caller left").then_some(client);
+                peer.send(Message::Applied { interval, cycle: if how == "wrong cycle" { current - 1 } else { current }, opened: how != "refused" }).unwrap();
+                peer.send(Message::Check(5)).unwrap();
+                assert!(matches!(next(&mut rig, &peer), Message::End(id) if id == interval), "{how}");
+                assert!(matches!(next(&mut rig, &peer), Message::Decision { request: 5, until: 0, .. }), "{how}");
+            }
+            let _last = start(&mut rig);
             drop(peer);
-            while rig.state.passwords.ready {
+            while rig.state.passwords.ready() {
                 rig.step();
             }
             assert!(rig.state.auto_approve_until().is_none(), "approval survived a broken connection");
@@ -657,7 +814,10 @@ mod tests {
         };
         use std::os::fd::AsFd;
         isolated("approve::tests::a_replacement_keeps_the_original_approval_deadline_and_file_lock", || {
-            for (manual, expired) in [(false, false), (true, false), (false, true)] {
+            for case in ["window", "failed reopen", "12.14.2", "dormant", "ssh", "manual", "expired"] {
+                let manual = case == "manual";
+                let expired = case == "expired";
+                let ssh = matches!(case, "ssh" | "manual" | "expired");
                 let (parent, server) = Link::local_pair().unwrap();
                 let (other, passwords) = Link::local_pair().unwrap();
                 from_session(server);
@@ -666,11 +826,17 @@ mod tests {
                 if expired {
                     rig.state.auto_approve.as_mut().unwrap().until = SystemTime::UNIX_EPOCH;
                 }
+                rig.state.settings.security.passwords.ssh_agent = ssh;
                 let original = rig.state.auto_approve.as_ref().unwrap().until;
                 Link::introduce(&parent, &other, 4).unwrap();
                 let direct = passwords.accept(Role::Passwords).unwrap();
-                direct.send(Message::Ready).unwrap();
-                assert!(matches!(next(&mut rig, &direct), Message::State(..)));
+                assert!(matches!(control(&mut rig, &parent), Control::Online(4)));
+                if case != "dormant" {
+                    direct.send(Message::Ready).unwrap();
+                    assert!(matches!(next(&mut rig, &direct), Message::State(..)));
+                }
+                assert!(rig.state.auto_approve.is_none(), "the cold pair inherited an interval");
+                rig.state.auto_approve = Some(AutoApprove::resume(original, Zeroizing::new("sample".to_owned())));
                 if manual {
                     direct.send(Message::FileLock).unwrap();
                     assert!(matches!(next(&mut rig, &direct), Message::End(7)));
@@ -679,13 +845,25 @@ mod tests {
                 let x = Exchange { login: [3; 16], serial: 1, old: 4, new: 5, server: std::process::id() as i32, replacing: Role::Server };
                 parent.change(Role::Server, x, Phase::Begin, None).unwrap();
                 let packet = control(&mut rig, &parent);
-                let packet = if matches!(packet, Control::Online(4)) { control(&mut rig, &parent) } else { packet };
                 let Control::Change(y, Phase::Prepared, Some(record)) = packet else { panic!("no private record") };
                 assert!(x == y && rig.state.auto_approve.is_none());
                 drop(rig);
                 let (parent, server) = Link::local_pair().unwrap();
                 from_session(server);
                 let mut rig = Rig::start();
+                rig.state.settings.security.passwords.ssh_agent = ssh;
+                let record = if case == "12.14.2" {
+                    // The last release saved only File Lock and the manager
+                    // before the interval, deadline and password.
+                    let mut body = b"olo-app-server/passwords-reload/1\x00\x01".to_vec();
+                    body.extend_from_slice(&7u64.to_le_bytes());
+                    body.extend_from_slice(&i64::MAX.to_le_bytes());
+                    body.extend_from_slice(&0u32.to_le_bytes());
+                    body.extend_from_slice(b"sample");
+                    x.record(Role::Server, &body, None).unwrap()
+                } else {
+                    record
+                };
                 parent.change(Role::Server, x, Phase::Replace, Some(record.as_fd())).unwrap();
                 Link::introduce(&parent, &other, 5).unwrap();
                 let fresh = passwords.accept(Role::Passwords).unwrap();
@@ -693,17 +871,33 @@ mod tests {
                 assert!(rig.state.auto_approve.is_none(), "approval began before Commit");
                 parent.change(Role::Server, x, Phase::Commit, None).unwrap();
                 fresh.send(Message::Ready).unwrap();
-                assert!(matches!(next(&mut rig, &fresh), Message::State(_, p) if p.manual == manual));
-                let restored = rig.state.auto_approve.as_ref();
+                let Message::State(cycle, p) = next(&mut rig, &fresh) else { panic!("missing replacement policy") };
+                assert_eq!(p.manual, manual);
+                if case == "dormant" {
+                    assert_eq!(rig.state.auto_approve_until(), Some(i64::MAX as u64), "waited for a sleeping agent");
+                    continue;
+                }
+                assert!(rig.state.auto_approve_until().is_none(), "{case} published the deadline before Passwords learned the interval");
+                fresh.send(Message::Check(olo_protocol::passwords_link::SYNC)).unwrap();
+                let Message::Sync { interval, until } = next(&mut rig, &fresh) else { panic!("missing interval") };
                 if manual || expired {
-                    assert!(restored.is_none());
-                    fresh.send(Message::Check(2)).unwrap();
-                    assert!(matches!(next(&mut rig, &fresh), Message::Decision { request: 2, until: 0, .. }));
+                    assert_eq!(until, 0);
                 } else {
-                    let a = restored.unwrap();
+                    assert_eq!((interval, until), (7, i64::MAX as u64));
+                    assert!(rig.state.auto_approve_until().is_none(), "{case} published the deadline before the vault opened");
+                    fresh.send(Message::Applied { interval, cycle, opened: case != "failed reopen" }).unwrap();
+                    if case == "failed reopen" {
+                        assert!(matches!(next(&mut rig, &fresh), Message::End(n) if n == interval));
+                    }
+                }
+                let until = if case == "failed reopen" { 0 } else { until };
+                fresh.send(Message::Check(2)).unwrap();
+                assert!(matches!(next(&mut rig, &fresh), Message::Decision { request: 2, until: limit, interval: n } if limit == until && n == interval));
+                if until == 0 {
+                    assert!(rig.state.auto_approve.is_none());
+                } else {
+                    let a = rig.state.auto_approve.as_ref().unwrap();
                     assert!(a.until == original && a.secret.as_str() == "sample" && a.unlocks.is_empty());
-                    fresh.send(Message::Check(2)).unwrap();
-                    assert!(matches!(next(&mut rig, &fresh), Message::Decision { request: 2, interval: 7, until } if until == i64::MAX as u64));
                 }
             }
         });
@@ -723,13 +917,14 @@ mod tests {
                 let (parent, server) = Link::local_pair().unwrap();
                 let (other, passwords) = Link::local_pair().unwrap();
                 from_session(server);
-                let mut rig = approving();
+                let mut rig = Rig::start();
                 rig.state.passwords.interval = 9;
                 Link::introduce(&parent, &other, 1).unwrap();
                 let direct = passwords.accept(Role::Passwords).unwrap();
                 direct.send(Message::Ready).unwrap();
                 assert!(matches!(next(&mut rig, &direct), Message::State(..)));
                 assert!(matches!(control(&mut rig, &parent), Control::Online(1)));
+                rig.state.auto_approve = Some(AutoApprove::resume(SystemTime::UNIX_EPOCH + Duration::from_secs(i64::MAX as u64), Zeroizing::new("sample".to_owned())));
                 let x = Exchange { login: [4; 16], serial: 2, old: 1, new: 2, server: std::process::id() as i32, replacing: Role::Passwords };
                 let (watcher, watch) = Conn::test_pair();
                 watch.set_nonblocking(true).unwrap();

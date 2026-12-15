@@ -2853,6 +2853,7 @@ Remove {}?
 Don’t Remove
 Delete a damaged download?
 {} is damaged ({}), so the update stopped before changing anything. If it’s deleted, the next update downloads it again.
+Update Passwords and try again.
 Update without these packages?
 These packages need something that can’t be found: {}. The rest can be updated without them, which Arch calls a partial upgrade.
 Don’t Update
@@ -4400,6 +4401,7 @@ Passwords has no login for a Google account: add the account’s login there fir
 Passwords has no “{}” item: give the key again in File ▸ Data Provider…
 Passwords is locked
 Passwords is locked.
+Passwords isn’t connected. Reopen Passwords and try again.
 Passwords isn’t running.
 Passwords isn’t set up
 Passwords isn’t set up yet.
@@ -4407,6 +4409,7 @@ Passwords isn’t set up yet: open it to set it up, then try again.
 Passwords keeps no password for it (an item “{}”).
 Passwords keeps your items on this computer, encrypted, and can keep them in step with your 1Password accounts both ways. To sync, turn on Settings ▸ Developer ▸ Integrate with other apps in 1Password, then choose the accounts.
 Passwords keeps your items on this computer, encrypted, and can keep them in step with your 1Password accounts both ways. To sync, turn on Settings ▸ Developer ▸ Integrate with other apps in 1Password, then name the accounts.
+Passwords lost its connection. Olo will ask for approval again.
 Passwords on this screen has no SSH keys shared with it.
 Passwords unlocked without asking
 Passwords: Clipboard
@@ -6567,6 +6570,7 @@ Unknown Senders
 Unknown caller
 Unless the app says; kept while the pointer is over it.
 Unlock Olo Passwords, or add a key to it that root on {} accepts.
+Unlock Passwords and try again.
 Unlock Terminal
 Unlock Terminal…
 Unlock {}’s terminal?

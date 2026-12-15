@@ -8624,6 +8624,9 @@ Beschadigde download verwijderen?
 {} is damaged ({}), so the update stopped before changing anything. If it’s deleted, the next update downloads it again.
 {} is beschadigd ({}), dus de update is gestopt voordat er iets veranderde. Als het wordt verwijderd, downloadt de volgende update het opnieuw.
 
+Update Passwords and try again.
+Werk Passwords bij en probeer het opnieuw.
+
 Update without these packages?
 Bijwerken zonder deze pakketten?
 
@@ -13267,6 +13270,9 @@ Passwords is vergrendeld
 Passwords is locked.
 Passwords is vergrendeld.
 
+Passwords isn’t connected. Reopen Passwords and try again.
+Passwords is niet verbonden. Open Passwords opnieuw en probeer het nog eens.
+
 Passwords isn’t running.
 Passwords is niet actief.
 
@@ -13287,6 +13293,9 @@ Passwords bewaart uw onderdelen versleuteld op deze computer en kan wijzigingen 
 
 Passwords keeps your items on this computer, encrypted, and can keep them in step with your 1Password accounts both ways. To sync, turn on Settings ▸ Developer ▸ Integrate with other apps in 1Password, then name the accounts.
 Passwords bewaart uw onderdelen versleuteld op deze computer en kan wijzigingen in beide richtingen synchroniseren met uw 1Password-accounts. Zet in 1Password Instellingen ▸ Ontwikkelaar ▸ Integratie met andere apps aan en geef daarna de accounts op.
+
+Passwords lost its connection. Olo will ask for approval again.
+Passwords heeft de verbinding verloren. Olo vraagt weer om toestemming.
 
 Passwords on this screen has no SSH keys shared with it.
 Passwords op dit scherm heeft geen SSH-sleutels die ermee gedeeld zijn.
@@ -19797,6 +19806,9 @@ De app kan afwijken. Onder de aanwijzer blijft de banner staan.
 
 Unlock Olo Passwords, or add a key to it that root on {} accepts.
 Ontgrendel Olo Passwords of voeg een sleutel toe die root op {} accepteert.
+
+Unlock Passwords and try again.
+Ontgrendel Passwords en probeer het opnieuw.
 
 Unlock Terminal
 Terminal ontgrendelen
