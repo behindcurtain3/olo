@@ -578,17 +578,21 @@ fn lock_cycle(rig: &mut Rig, start: impl FnOnce(&mut Rig), locked: impl FnOnce(&
 }
 
 /// Locked, with a lock window on every display, as olo-lock covers them:
-/// the keyboard goes to the one on the first display that can be seen,
-/// where the password box is. The built-in panel turned down to dark
-/// passes it to the next, and brightened takes it back (typing went to
+/// the keyboard goes to the window with the password box. olo-lock puts
+/// the box on the first display `olo_protocol::password_displays` lists,
+/// which is the main display, or the first that can be seen while the
+/// main one is dark. The built-in panel turned down to dark passes the
+/// keyboard to the next, and brightened takes it back (typing went to
 /// the dark panel while the box was on the monitor: found on a laptop
-/// with a monitor, 2026-12-14).
+/// with a monitor, 2026-12-14). A monitor made the main display takes
+/// the box and the keyboard (both stayed on the first display, whichever
+/// was main).
 #[test]
 fn the_keyboard_goes_to_the_lock_on_a_display_that_can_be_seen() {
     isolated("input_handler::touch_input_tests::the_keyboard_goes_to_the_lock_on_a_display_that_can_be_seen", || {
         let mut rig = Rig::start();
         rig.state.displays_changed();
-        rig.attach("DP-1");
+        let monitor = rig.attach("DP-1");
         let (server, peer) = UnixStream::pair().unwrap();
         let locker = rig.state.display_handle.insert_client(server, std::sync::Arc::new(ClientState::default())).unwrap();
         rig.state.lock.use_test_locker(locker.id());
@@ -617,12 +621,20 @@ fn the_keyboard_goes_to_the_lock_on_a_display_that_can_be_seen() {
             let Some(crate::focus::KeyboardFocusTarget::Surface(s)) = focus else { return None };
             rig.state.space.outputs().find(|o| rig.state.lock.surface_for(o) == Some(&s)).map(|o| o.name())
         };
+        // Where olo-lock puts the password box, from what it is told.
+        let box_on = |rig: &Rig| olo_protocol::password_displays(&rig.state.output_infos()).into_iter().next();
         assert_eq!(typed_on(&rig).as_deref(), Some("DSI-1"));
+        assert_eq!(box_on(&rig).as_deref(), Some("DSI-1"));
         rig.state.set_brightness(0.0);
         let now = typed_on(&rig);
         assert!(now.is_some() && now.as_deref() != Some("DSI-1"), "the dark panel kept the keyboard: {now:?}");
+        assert_eq!(now, box_on(&rig), "the keyboard isn't where the box is");
         rig.state.set_brightness(0.6);
         assert_eq!(typed_on(&rig).as_deref(), Some("DSI-1"));
+        rig.state.settings.display.main = Some(crate::desktop::display_key(&monitor));
+        rig.state.press_physical(&[30]);
+        assert_eq!(box_on(&rig).as_deref(), Some("DP-1"), "the box isn't on the main display");
+        assert_eq!(typed_on(&rig).as_deref(), Some("DP-1"), "the keyboard isn't on the main display");
         drop(covers);
         lock.unlock_and_destroy();
         Window::roundtrip(&mut rig, &connection, &mut queue, &mut client);

@@ -334,28 +334,32 @@ impl<B: Backend + 'static> AnvilState<B> {
             return;
         }
         let keyboard: KeyboardHandle<Self> = self.seat.get_keyboard().unwrap();
-        let wanted = self.lock_target(self.pointer.current_location());
+        let wanted = self.lock_target();
         let ok = keyboard.current_focus().is_some_and(|f| match &f {
             KeyboardFocusTarget::Surface(s) => self.lock.surfaces().any(|l| l == s) && wanted.as_ref().is_none_or(|w| w == s),
             _ => false,
         });
         if !ok {
-            let target = self.lock_target(self.pointer.current_location());
-            keyboard.set_focus(self, target.map(KeyboardFocusTarget::Surface), SERIAL_COUNTER.next_serial());
+            keyboard.set_focus(self, wanted.map(KeyboardFocusTarget::Surface), SERIAL_COUNTER.next_serial());
         }
     }
 
-    /// The lock surface that takes the keyboard: the one on the first
-    /// display that can be seen, where the lock screen puts its password
-    /// box (olo-lock takes the first of `output_infos` in the desktop and
-    /// not `dark`). A built-in panel turned down to dark had the keyboard
-    /// while the box was on the monitor (found on a laptop with a
-    /// monitor, 2026-12-14). With none to be seen: the one on the output
-    /// under `pos`, or any.
-    pub fn lock_target(&self, pos: Point<f64, Logical>) -> Option<WlSurface> {
-        let seen = self.space.outputs().filter(|o| !self.dark_anyway(o)).find_map(|o| self.lock.surface_for(o));
-        let output = self.space.output_under(pos).next().cloned();
-        seen.or_else(|| output.as_ref().and_then(|o| self.lock.surface_for(o))).or_else(|| self.space.outputs().find_map(|o| self.lock.surface_for(o))).cloned()
+    /// The lock surface that takes the keyboard: the one the lock screen
+    /// puts its password box on, in `olo_protocol::password_displays`'
+    /// order (the main display as clients are told it, then the rest in
+    /// `output_infos`' order, every display that can be seen before any
+    /// that is dark). A built-in panel turned down to dark had the
+    /// keyboard while the box was on the monitor (found on a laptop with
+    /// a monitor, 2026-12-14). None until a display has a lock surface.
+    pub fn lock_target(&self) -> Option<WlSurface> {
+        let main = self.told_main_output();
+        // (`min_by_key` keeps the first of equals: the space's order.)
+        self.space
+            .outputs()
+            .filter(|o| self.lock.surface_for(o).is_some())
+            .min_by_key(|o| (self.dark_anyway(o), main.as_ref() != Some(*o)))
+            .and_then(|o| self.lock.surface_for(o))
+            .cloned()
     }
 
     /// The lock surface under `pos`, for the pointer.

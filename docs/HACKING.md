@@ -31103,8 +31103,15 @@ outputs changed, `Finished` if refused, each with those windows) and
 returns; then quit). The lock itself (who is asked, what was answered)
 is kept on the app's looper, apart from any window: each screen is told
 what to show (`ScreenMsg::Shown`) and says what was typed through
-`olo_kit::proxy()`; the first open window has the panel, and the next
-one takes it if that window goes with its display. The Interface Kit
+`olo_kit::proxy()`. The panel with the password box goes on the main
+display (`OutputInfo::main`, set with Make Main in Display settings).
+While the main display is dark, the panel goes on the first display
+that can be seen. When the panel's display is unplugged, the next
+display in that order takes it. `olo_protocol::password_displays` puts
+the outputs app_server lists in that order, and app_server's
+`lock_target` gives the keyboard to the lock surface on the same
+display by the same order. In Rescue both use the person's own main
+display, as `Outputs` reports it. The Interface Kit
 takes app_server's `WAYLAND_SOCKET` as a Wayland connection, and a lock
 surface makes no commit before its first configure and checks the password with `olo_system::auth` (PAM via
 libpam, on a thread) while listening for Touch ID with
