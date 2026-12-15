@@ -1630,7 +1630,7 @@ impl<B: Backend + 'static> AnvilState<B> {
         self.restore_visible_tab(window);
     }
 
-    /// The overview picks the visible frame. If it shows a bundle,
+    /// Overview and Deskbar pick the visible frame. If it shows a bundle,
     /// leave the keyboard on its panel and the client behind it.
     pub(crate) fn restore_visible_tab(&mut self, window: &WindowElement) {
         self.overview_interrupted();
@@ -1680,7 +1680,23 @@ impl<B: Backend + 'static> AnvilState<B> {
                 self.space.raise_element(w, false);
             }
         }
-        self.restore(&front);
+        // In a mixed group this app can be inside the bundle while
+        // another app has an exposed tab in front. Open the panel before
+        // giving it the keyboard. A hidden group must first rejoin.
+        if let Some(bundle) = self.bundles.of(front.id())
+            && bundle.contains(front.id())
+            && matches!(bundle.target(), crate::shell::bundles::Target::Window(_))
+        {
+            self.overview_interrupted();
+            if self.parked.0.borrow().contains(&front) {
+                self.unpark(&front);
+            }
+            if !self.groups.has(&front) {
+                self.sync_groups();
+            }
+            return self.open_bundle(&front).is_ok();
+        }
+        self.restore_visible_tab(&front);
         true
     }
 

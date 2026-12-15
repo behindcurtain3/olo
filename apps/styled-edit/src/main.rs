@@ -2082,8 +2082,8 @@ impl Hub {
         if !opened && args.iter().any(|a| a == "--new-window") {
             self.new_doc();
         } else if !opened {
-            // A document there is, else a new one.
             match self.docs.first() {
+                Some(d) if args.is_empty() => olo_kit::raise_app(&d.window),
                 Some(d) => {
                     olo_kit::raise(Some(&d.window));
                 }
