@@ -32950,8 +32950,15 @@ every layout, light and dark.
   never removes the newer Quit marker and never asks Session after a
   newer Quit is decided; the check just before `ask_session` is the
   Open's linearization point against a newer Quit. Marker filesystem
-  work is serialized by `MARKER_IO`, which only the workers take, and a
-  failed restart restores the marker only if its Open is still current.
+  work is serialized by `MARKER_IO`, which only the workers take, and
+  Restart asks are serialized between Open workers by `ASK_IO`; neither
+  is ever held by the looper or the decision lock. A cancelled Quit
+  starts an Open worker for the new Open generation: removing a marker
+  sets `restart_owed`, which survives a Quit/cancel, so a reconciliation
+  still asks Session once when the marker is already gone (removed by an
+  obsolete Open) and a failed restart restores the marker and clears the
+  debt only while its Open is still current. A failed Quit worker
+  respawns an Open reconciliation if that debt is still owed.
   `resident::was_quit` reports a missing marker as not
   quit, and a marker that is there but isn't a regular file, or can't
   be looked at, as an error rather than absent. `mail_off` makes the

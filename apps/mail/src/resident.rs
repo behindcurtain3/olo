@@ -18,6 +18,9 @@ use std::{
 use olo_protocol::services::Ask;
 use olo_sync::Mutex;
 
+#[cfg(test)]
+use std::sync::Arc;
+
 /// The file in the store's folder that says Mail was quit: while it is
 /// there, the service ends at once, saying it isn't wanted.
 const QUIT_FILE: &str = "quit";
@@ -42,9 +45,13 @@ struct Decisions {
     want: Option<Want>,
     /// A Quit worker has been started for the current Quit intent.
     quit_worker: bool,
+    /// A service Restart is owed to the current Open: a marker was
+    /// removed (or an Open was interrupted before asking Session), so
+    /// the Open decision must ask Session or restore the marker on failure.
+    restart_owed: bool,
 }
 
-static DECISIONS: Mutex<Decisions> = Mutex::new(Decisions { generation: 0, want: None, quit_worker: false });
+static DECISIONS: Mutex<Decisions> = Mutex::new(Decisions { generation: 0, want: None, quit_worker: false, restart_owed: false });
 
 /// Read without any lock by the app's looper (launch gating, Compose,
 /// sends, upgrade waits); written under the short DECISIONS lock.
@@ -53,6 +60,10 @@ static QUIT_PENDING: AtomicBool = AtomicBool::new(false);
 /// Serializes the filesystem marker writes (never held by the looper,
 /// and never the decision lock: the lock-free pending flag stays free).
 static MARKER_IO: Mutex<()> = Mutex::new(());
+
+/// Serializes Session Restart asks between Open workers (never held by
+/// the looper, never the decision lock).
+static ASK_IO: Mutex<()> = Mutex::new(());
 
 fn begin(want: Want) -> u64 {
     let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
@@ -92,18 +103,24 @@ pub(crate) fn request_quit() {
 }
 
 /// Clears a Quit that was only requested (its worker not started yet),
-/// as a composer's save prompt or a failed send cancels it. Returns
-/// whether the pending intent was cleared.
-pub(crate) fn cancel_quit() -> bool {
-    let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-    if d.quit_worker {
-        return false;
-    }
-    if !QUIT_PENDING.swap(false, Ordering::AcqRel) {
-        return false;
-    }
-    d.generation += 1;
-    d.want = Some(Want::Open);
+/// as a composer's save prompt or a failed send cancels it, and starts an
+/// Open worker for the new Open generation so a marker still left or a
+/// Restart owed by an interrupted Open is reconciled. Returns whether the
+/// pending intent was cleared.
+pub(crate) fn cancel_quit(store: &Path) -> bool {
+    let generation = {
+        let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+        if d.quit_worker {
+            return false;
+        }
+        if !QUIT_PENDING.swap(false, Ordering::AcqRel) {
+            return false;
+        }
+        d.generation += 1;
+        d.want = Some(Want::Open);
+        d.generation
+    };
+    spawn_open_worker(store.to_path_buf(), generation);
     true
 }
 
@@ -114,6 +131,8 @@ static OPEN_BEFORE_ASK_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::ne
 #[cfg(test)]
 static OPEN_WORKER_DONE: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 #[cfg(test)]
+static OPEN_WORKER_DONE_EACH: Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = Mutex::new(None);
+#[cfg(test)]
 static QUIT_WORKER_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 #[cfg(test)]
 static MARKER_WRITE_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
@@ -121,6 +140,19 @@ static MARKER_WRITE_HOOK: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(N
 #[cfg(test)]
 pub(crate) fn set_open_worker_hook(hook: impl FnOnce() + Send + 'static) {
     *OPEN_WORKER_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
+}
+
+#[cfg(test)]
+pub(crate) fn set_open_worker_done_each_hook(hook: impl Fn() + Send + Sync + 'static) {
+    *OPEN_WORKER_DONE_EACH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(hook));
+}
+
+#[cfg(test)]
+fn run_done_each() {
+    let hook = OPEN_WORKER_DONE_EACH.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(hook) = hook {
+        hook();
+    }
 }
 
 #[cfg(test)]
@@ -234,13 +266,22 @@ pub fn mail_off(store: &Path) -> io::Result<()> {
 /// to restart.
 pub fn mail_on(store: &Path) {
     let generation = begin(Want::Open);
-    let store = store.to_path_buf();
+    spawn_open_worker(store.to_path_buf(), generation);
+}
+
+/// Runs an Open worker for `generation`: it reconciles the marker and
+/// Session for this Open (removing a marker or finishing a Restart owed
+/// by an interrupted Open). On an older progress log entry that can't
+/// spawn, the decision stays Open (a later open can try).
+fn spawn_open_worker(store: PathBuf, generation: u64) {
     let started = std::thread::Builder::new().name("mail-service-on".into()).spawn(move || {
         #[cfg(test)]
         run_hook(&OPEN_WORKER_HOOK);
         reopen_ticket(&store, generation);
         #[cfg(test)]
         run_hook(&OPEN_WORKER_DONE);
+        #[cfg(test)]
+        run_done_each();
     });
     if let Err(e) = started {
         tracing::warn!("mail: the service's restart worker couldn't start ({e}); the next open will try again");
@@ -258,7 +299,8 @@ pub(crate) fn reopen(store: &Path) {
 /// the Open decision `generation`, keeping the marker if the session
 /// couldn't be asked (and a newer decision hasn't replaced this one). The
 /// decision lock is only taken for short checks; the marker filesystem
-/// work is under MARKER_IO, and no lock is held across ask_session.
+/// work is under MARKER_IO, Session asks are serialized under ASK_IO, and
+/// neither lock is DECISIONS.
 fn reopen_ticket(store: &Path, generation: u64) {
     {
         let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
@@ -270,8 +312,13 @@ fn reopen_ticket(store: &Path, generation: u64) {
             return;
         }
         match std::fs::remove_file(quit_path(store)) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+            Ok(()) => {
+                // (The marker said the service was off: the Open owes a
+                // Restart now, even if a newer Quit replaces this Open.)
+                let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+                d.restart_owed = true;
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => {
                 tracing::warn!("mail: the quit marker couldn't be cleared ({e}); the service stays off until Mail can be opened cleanly");
                 return;
@@ -280,36 +327,41 @@ fn reopen_ticket(store: &Path, generation: u64) {
     }
     #[cfg(test)]
     run_hook(&OPEN_BEFORE_ASK_HOOK);
-    // (The check below is this Open's linearization point against a newer
-    // Quit: an Open whose decision is no longer current, such as one held
-    // here across a newer Quit, never asks Session; an Open that passes
-    // was in flight before the Quit, and the Quit's marker then wins.)
-    let still_open = {
+    // (Serializes Restart asks: only one Open worker asks at a time, and
+    // a newer Open checks the debt again after getting the turn.)
+    let _ask = ASK_IO.lock().unwrap_or_else(|e| e.into_inner());
+    let ask = {
         let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-        current(&d, generation, Want::Open)
+        current(&d, generation, Want::Open) && d.restart_owed
     };
-    if !still_open {
+    if !ask {
         return;
     }
     if let Err(e) = ask_session(Ask::Restart { program: "olo-mail".into() }) {
         tracing::info!("mail: the session couldn't start the service ({e}); the window keeps the mail in step itself");
         // Restore the marker only while this Open is still current; a
-        // newer Quit's marker must not be overwritten or a newer Open's
-        // removal undone.
+        // newer Quit's marker must not be overwritten, a newer Open keeps
+        // the debt, and a newer Open's removal isn't undone.
+        let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
         let restore = {
             let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
             current(&d, generation, Want::Open)
         };
         if restore {
-            let _marker = MARKER_IO.lock().unwrap_or_else(|e| e.into_inner());
-            let restore = {
-                let d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
-                current(&d, generation, Want::Open)
-            };
-            if restore && let Err(put) = mail_off(store) {
-                tracing::warn!("mail: the quit marker couldn't be kept for the next open ({put})");
+            match mail_off(store) {
+                Ok(()) => {
+                    let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+                    if current(&d, generation, Want::Open) {
+                        d.restart_owed = false;
+                    }
+                }
+                Err(put) => tracing::warn!("mail: the quit marker couldn't be kept for the next open ({put})"),
             }
         }
+    } else {
+        let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
+        // (The service has been told to come back; no Restart is owed.)
+        d.restart_owed = false;
     }
 }
 
@@ -353,15 +405,20 @@ pub(crate) fn start_quit(store: &Path, after: impl FnOnce(Result<(), String>) + 
                 Err(olo_kit::words::tr("another action replaced the quit").to_owned())
             }
         };
-        let result = {
+        let owed = {
             let mut d = DECISIONS.lock().unwrap_or_else(|e| e.into_inner());
             if d.generation == generation && result.is_err() {
                 d.quit_worker = false;
                 d.want = Some(Want::Open);
                 QUIT_PENDING.store(false, Ordering::Release);
+                d.restart_owed.then_some(d.generation)
+            } else {
+                None
             }
-            result
         };
+        if let Some(generation) = owed {
+            spawn_open_worker(store.clone(), generation);
+        }
         after(result)
     });
     match started {

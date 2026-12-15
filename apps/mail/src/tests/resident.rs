@@ -92,6 +92,45 @@ pub(crate) fn run_bounded(cmd: &mut Command) -> Output {
     Output { status, stdout: out_bytes, stderr: err_bytes }
 }
 
+/// A session services listener that counts and accepts every Restart
+/// ask, answering Services: sends on the channel for each.
+fn counting_session(
+    runtime: &std::path::Path,
+) -> (std::sync::mpsc::Receiver<()>, std::sync::Arc<std::sync::atomic::AtomicUsize>, std::sync::Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>) {
+    use std::{
+        os::fd::AsRawFd as _,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+        },
+    };
+    let listener = UnixListener::bind(olo_protocol::services::socket_path(runtime, &olo_xdg::display_name())).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let asks = Arc::new(AtomicUsize::new(0));
+    let (ask_tx, ask_rx) = std::sync::mpsc::channel();
+    let (stop_server, asks_server) = (stop.clone(), asks.clone());
+    let server = std::thread::spawn(move || {
+        while !stop_server.load(Ordering::Acquire) {
+            let mut p = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let ready = unsafe { libc::poll(&raw mut p, 1, 10) };
+            if ready <= 0 {
+                continue;
+            }
+            let Ok((mut stream, _)) = listener.accept() else { continue };
+            stream.set_read_timeout(Some(HANG_GUARD)).unwrap();
+            let mut line = String::new();
+            let _ = BufReader::new(stream.try_clone().unwrap()).read_line(&mut line);
+            if matches!(serde_json::from_str(line.trim()), Ok(olo_protocol::services::Ask::Restart { .. })) {
+                asks_server.fetch_add(1, Ordering::AcqRel);
+                let _ = ask_tx.send(());
+            }
+            let _ = stream.write_all(b"{\"type\":\"services\",\"services\":[]}\n");
+        }
+    });
+    (ask_rx, asks, stop, server)
+}
+
 /// Wait for a connection to `listener` at most `HANG_GUARD`, then take it.
 fn accept_within(listener: &UnixListener) -> std::os::unix::net::UnixStream {
     use std::os::fd::AsRawFd;
@@ -506,5 +545,163 @@ fn an_open_worker_held_before_asking_session_yields_to_a_newer_quit() {
     assert!(crate::resident::was_quit(&store).unwrap(), "the held open worker removed the newer Quit marker");
     assert_eq!(asks.load(Ordering::Acquire), 0, "the obsolete open worker asked Session after the newer Quit");
     stop.store(true, Ordering::Release);
+    server.join().unwrap();
+}
+
+/// An Open worker held before its work, then a Quit requested and
+/// cancelled: the cancellation starts an Open worker for the new
+/// generation that clears the marker and asks Session to Restart once,
+/// even when the old worker is released afterwards.
+#[test]
+fn a_cancelled_quit_reconciles_an_open_held_before_its_worker() {
+    const CASE: &str = "OLO_MAIL_CANCEL_OPEN_HELD_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::new("mail-cancel-open-held-");
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::a_cancelled_quit_reconciles_an_open_held_before_its_worker", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "a cancelled Quit left the Open unreconciled: {}", String::from_utf8_lossy(&out.stderr));
+        return;
+    };
+    let runtime = std::path::PathBuf::from(runtime);
+    let store = runtime.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    crate::resident::mail_off(&store).expect("the prior quit marker could not be written");
+    let (asks_rx, asks, stop, server) = counting_session(&runtime);
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    crate::resident::set_open_worker_hook(move || {
+        let _ = entered_tx.send(());
+        let _ = release_rx.recv_timeout(HANG_GUARD);
+    });
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    crate::resident::set_open_worker_done_each_hook(move || {
+        let _ = done_tx.send(());
+    });
+    crate::resident::mail_on(&store);
+    entered_rx.recv_timeout(HANG_GUARD).expect("the first open worker never started");
+
+    crate::resident::request_quit();
+    assert!(crate::resident::cancel_quit(&store), "cancelling the requested Quit didn't reconcile");
+    asks_rx.recv_timeout(HANG_GUARD).expect("the cancelled Quit's Open didn't ask Session to restart");
+    // (The replacement open worker is the only one not held: it finishes
+    // first; then release the old worker and wait for it too.)
+    done_rx.recv_timeout(HANG_GUARD).expect("the replacement open worker never finished");
+    release_tx.send(()).unwrap();
+    done_rx.recv_timeout(HANG_GUARD).expect("the held old open worker never finished");
+    assert!(!crate::resident::was_quit(&store).unwrap(), "the cancelled Quit's marker stayed");
+    assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1, "Session was not asked to Restart exactly once for the current Open");
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    server.join().unwrap();
+}
+
+/// An Open worker held after it removed the old marker, then a Quit
+/// requested and cancelled: the cancellation still asks Session to
+/// Restart once (the marker is gone but a Restart is owed), and the old
+/// worker's release changes nothing.
+#[test]
+fn a_cancelled_quit_after_the_marker_was_removed_still_asks_session() {
+    const CASE: &str = "OLO_MAIL_CANCEL_AFTER_REMOVE_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::new("mail-cancel-after-remove-");
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::a_cancelled_quit_after_the_marker_was_removed_still_asks_session", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "a cancelled Quit after marker removal never asked Session: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    };
+    let runtime = std::path::PathBuf::from(runtime);
+    let store = runtime.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    crate::resident::mail_off(&store).expect("the prior quit marker could not be written");
+    let (asks_rx, asks, stop, server) = counting_session(&runtime);
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    crate::resident::set_open_before_ask_hook(move || {
+        let _ = entered_tx.send(());
+        let _ = release_rx.recv_timeout(HANG_GUARD);
+    });
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    crate::resident::set_open_worker_done_each_hook(move || {
+        let _ = done_tx.send(());
+    });
+    crate::resident::mail_on(&store);
+    entered_rx.recv_timeout(HANG_GUARD).expect("the open worker never reached its point after removing the marker");
+    assert!(!crate::resident::was_quit(&store).unwrap(), "the held open worker didn't remove the old marker");
+
+    crate::resident::request_quit();
+    assert!(crate::resident::cancel_quit(&store), "cancelling the requested Quit didn't reconcile");
+    asks_rx.recv_timeout(HANG_GUARD).expect("the cancelled Quit's Open didn't ask Session to restart");
+    done_rx.recv_timeout(HANG_GUARD).expect("the replacement open worker never finished");
+    release_tx.send(()).unwrap();
+    done_rx.recv_timeout(HANG_GUARD).expect("the held old open worker never finished");
+    assert!(!crate::resident::was_quit(&store).unwrap(), "a marker came back after the cancelled Quit");
+    assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1, "Session was not asked to Restart exactly once for the current Open");
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    server.join().unwrap();
+}
+
+/// A cancelled Quit whose reconciliation Restart fails restores the
+/// marker for the current Open, and a later Open with the session there
+/// asks Restart and clears it.
+#[test]
+fn a_failed_cancel_reconciliation_restores_the_marker_for_a_later_open() {
+    const CASE: &str = "OLO_MAIL_CANCEL_FAIL_RESTORE_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::new("mail-cancel-fail-");
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::a_failed_cancel_reconciliation_restores_the_marker_for_a_later_open", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "a failed cancellation reconciliation didn't restore the marker: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    };
+    let runtime = std::path::PathBuf::from(runtime);
+    let store = runtime.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    crate::resident::mail_off(&store).expect("the prior quit marker could not be written");
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    crate::resident::set_open_worker_done_each_hook(move || {
+        let _ = done_tx.send(());
+    });
+    crate::resident::request_quit();
+    assert!(crate::resident::cancel_quit(&store));
+    done_rx.recv_timeout(HANG_GUARD).expect("the reconciliation open worker never finished");
+    assert!(crate::resident::was_quit(&store).unwrap(), "a failed cancellation Restart didn't restore the marker");
+
+    let (asks_rx, asks, stop, server) = counting_session(&runtime);
+    let opener = std::thread::spawn({
+        let store = store.clone();
+        move || crate::resident::reopen(&store)
+    });
+    asks_rx.recv_timeout(HANG_GUARD).expect("the later open didn't ask Session to restart");
+    opener.join().unwrap();
+    assert!(!crate::resident::was_quit(&store).unwrap(), "the later open kept the marker");
+    assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1, "the later open asked Session more than once");
+    stop.store(true, std::sync::atomic::Ordering::Release);
     server.join().unwrap();
 }

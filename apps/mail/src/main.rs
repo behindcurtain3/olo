@@ -2302,7 +2302,9 @@ impl Mail {
             self.open_composers.clear();
         }
         self.quitting = true;
-        resident::request_quit();
+        if !demo() {
+            resident::request_quit();
+        }
         if self.may_quit() {
             self.quit_now(cx);
             return;
@@ -3208,7 +3210,9 @@ impl View for Mail {
             Msg::QuitCancelled => {
                 self.quitting = false;
                 self.closing = false;
-                resident::cancel_quit();
+                if !demo() {
+                    resident::cancel_quit(&olo_mail::store::root());
+                }
             }
             Msg::Stay => {
                 self.closing = false;
@@ -3305,7 +3309,9 @@ impl View for Mail {
                 if failed && self.quitting {
                     self.quitting = false;
                     self.closing = false;
-                    resident::cancel_quit();
+                    if !demo() {
+                        resident::cancel_quit(&olo_mail::store::root());
+                    }
                     self.say(olo_kit::words::tr("Mail didn’t quit: a reply wasn’t sent (its card says why)."), cx);
                 } else if failed && self.closing {
                     self.closing = false;
