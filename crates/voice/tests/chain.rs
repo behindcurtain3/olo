@@ -347,3 +347,60 @@ fn talking_over_the_other_person_keeps_the_voice_and_drops_theirs() {
         }
     }
 }
+
+/// The speakers get louder as the microphone stops hearing them.
+/// Subtracting the old prediction would play the speakers into silence.
+#[test]
+fn a_lost_echo_path_does_not_put_sound_into_a_silent_microphone() {
+    let mut rng = Lcg(3);
+    let speakers: Vec<_> = (0..3 * RATE).map(|i| rng.uniform() * if i < 2 * RATE { 0.08 } else { 0.95 }).collect();
+    let mut mic = vec![0.0; speakers.len()];
+    for i in 1200..2 * RATE {
+        mic[i] = 4.0 * speakers[i - 1200];
+    }
+    let settings = Settings { noise: Noise::Off, normalize: false, ..Settings::default() };
+    let (out, _) = run(settings, &mic, Some(&speakers));
+    let peak = out[2 * RATE + FRAME..].iter().map(|x| x.abs()).fold(0.0, f32::max);
+    assert!(peak < 1e-5, "silent microphone gave {peak}");
+}
+
+/// Float capture can exceed full scale. Neither the suppressor nor the
+/// recorder should receive those peaks, even with normalization off.
+#[test]
+fn loud_speech_fits_the_model_and_the_output() {
+    let mic = speech("slt", 3.743);
+    for model in Model::ALL {
+        let trial = olo_voice::trial(noise_only(model), 1.0, &mic).unwrap();
+        let peak = trial.out.iter().map(|x| x.abs()).fold(0.0, f32::max);
+        eprintln!("{model:?} peak into the model {}, out {peak}", trial.measured.noise.peak_in);
+        assert!(trial.measured.noise.peak_in <= 0.9999);
+        assert!(trial.out.iter().all(|x| x.abs() <= 1.0));
+        assert!(peak > 0.5, "loud speech lost with {model:?}");
+    }
+}
+
+/// After a route change the old residual gain can silence a quiet first
+/// word even when the linear filter has stopped subtracting the speakers.
+#[test]
+fn a_quiet_word_survives_a_lost_echo_path_and_the_filter_learns_again() {
+    let mut rng = Lcg(11);
+    let speakers: Vec<_> = (0..6 * RATE).map(|i| rng.uniform() * if i < 2 * RATE { 0.32 } else { 0.8 }).collect();
+    let mut mic = room_noise(speakers.len(), 0.00001, 7);
+    let word = speech("slt", 0.001);
+    for i in 1200..mic.len() {
+        mic[i] += if i < 2 * RATE {
+            0.5 * speakers[i - 1200]
+        } else if i < 3 * RATE {
+            word[i - 2 * RATE + RATE / 2]
+        } else {
+            0.2 * speakers[i - 960]
+        };
+    }
+    let settings = Settings { noise: Noise::Off, normalize: false, ..Settings::default() };
+    let (out, _) = run(settings, &mic, Some(&speakers));
+    let first = 2 * RATE + FRAME..2 * RATE + RATE / 4;
+    let kept = sdr(&mic[first.clone()], &out[first]);
+    let learned = db(rms(&mic[5 * RATE..out.len()])) - db(rms(&out[5 * RATE..]));
+    eprintln!("first word {kept:.1} dB SDR, new echo {learned:.1} dB down");
+    assert!(kept > 20.0 && learned > 30.0);
+}

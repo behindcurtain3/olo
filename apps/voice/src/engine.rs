@@ -230,6 +230,7 @@ impl Processing {
     }
 
     fn reset(&mut self) {
+        self.voice.reset_peak_limits();
         self.mic.clear();
         self.far.clear();
         self.out.clear();
@@ -356,11 +357,7 @@ fn capture(
                         // Measured as it comes; then brought up, if it's
                         // a quiet one, before anything else.
                         p.speech.add(f);
-                        if p.gain == 1.0 {
-                            p.voice.capture(f, &mut out);
-                        } else {
-                            p.voice.capture(&olo_voice::boosted(f, p.gain), &mut out);
-                        }
+                        p.voice.capture_with_gain(f, p.gain, &mut out);
                         stats.frame_ns.fetch_add(started.elapsed().as_nanos() as u64, Relaxed);
                         stats.frames.fetch_add(1, Relaxed);
                         p.out.extend(out);
@@ -613,6 +610,7 @@ fn run(config: Config, rx: pw::channel::Receiver<Message>, stats: Arc<Stats>, ch
                     p.gain = gain(config.boost_db);
                     // Another microphone: heard afresh.
                     if p.tag != tag(&config.microphone) {
+                        p.voice.reset_peak_limits();
                         p.speech = SpeechLevel::default();
                         p.tag = tag(&config.microphone);
                     }

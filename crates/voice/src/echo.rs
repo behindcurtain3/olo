@@ -153,6 +153,7 @@ pub struct EchoCanceller {
     error: Split,
     error_power: Vec<f32>,
     gains: [f32; BINS],
+    trust: f32,
     /// Frames since the speakers last played anything.
     quiet: usize,
     // Scratch.
@@ -211,6 +212,7 @@ impl EchoCanceller {
             error: Split::zeros(BINS),
             error_power: vec![0.0; BINS],
             gains: [1.0; BINS],
+            trust: 1.0,
             quiet: usize::MAX / 2,
             time: vec![0.0; 2 * FRAME],
             spectrum: vec![Complex32::default(); BINS],
@@ -342,6 +344,25 @@ impl EchoCanceller {
             }
         }
 
+        // When the speaker route changes, subtracting the old prediction
+        // can add the speakers to a quiet or even silent microphone. Back
+        // out of that subtraction as the error rises from twice to four
+        // times the microphone power. Keep learning, but require the
+        // prediction to remove energy before trusting it again.
+        let power = lanes_sum(mic, |x| x * x);
+        let error = lanes_sum(out, |x| x * x);
+        if error > 2.0 * power {
+            self.trust = self.trust.min((4.0 * power / error - 1.0).max(0.0));
+        } else if error < 0.8 * power {
+            self.trust = self.trust.max(2.0 * (1.0 - error / power)).min(1.0);
+        }
+        if self.trust < 1.0 {
+            for ((o, p), m) in out.iter_mut().zip(&mut predicted).zip(mic) {
+                *p *= self.trust;
+                *o = m - *p;
+            }
+        }
+
         // The background's error spectrum (what it adapts on), the output's
         // power (what residual suppression judges), and the prediction's;
         // zero-padded in front.
@@ -391,7 +412,9 @@ impl EchoCanceller {
         let raw = &self.raw;
         for (k, gain) in self.gains.iter_mut().enumerate() {
             let g = (raw[k.saturating_sub(1)] + 2.0 * raw[k] + raw[(k + 1).min(BINS - 1)]) * 0.25;
-            *gain = if g < *gain { g } else { *gain + 0.3 * (g - *gain) };
+            // A stale path can also mask the first words on the new one.
+            let g = g + (1.0 - self.trust) * (1.0 - g);
+            *gain = if self.trust == 0.0 || g < *gain { g } else { *gain + 0.3 * (g - *gain) };
         }
     }
 

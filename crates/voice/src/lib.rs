@@ -7,15 +7,11 @@
 //!    own. (WebRTC's AEC3, measured here first, cancels linearly only
 //!    below 8 kHz, takes ~10 s to converge on speech, adds 9 ms, and its
 //!    suppressor chops the near voice when both talk.)
-//! 2. **Noise suppression**: DeepFilterNet3 (vendored libDF, run by tract
-//!    with NEON or AVX), with its two frames of look-ahead: 30 ms. (Its
-//!    low-latency model, 10 ms, was measured and left out: when another
-//!    voice was heard first, even 40 dB quieter, it turns the next voice
-//!    down 5 dB and chops a third of it; upstream's build does the same. A
-//!    television, a colleague, the far end's echo: calls have that all
-//!    the time.) Residual echo suppression's gains are applied in its
-//!    spectrum after the network (it never sees them), so the two share one
-//!    STFT and its 10 ms.
+//! 2. **Noise suppression** runs DeepFilterNet3 with two frames of
+//!    look-ahead (30 ms total) or its low-delay model without look-ahead
+//!    (10 ms). Both apply the residual echo gains to the input spectrum.
+//!    Voice limits peaks before analysis and again after synthesis.
+//!    Neither limiter adds a frame of delay.
 //! 3. **Level normalization**: WebRTC's AGC2 (Sonora): an adaptive
 //!    digital gain steered by its neural voice detector, then a limiter.
 //!
@@ -50,6 +46,8 @@ pub struct Voice {
     /// The model's look-ahead, in frames.
     lookahead: usize,
     level: Option<sonora::AudioProcessing>,
+    input: PeakLimiter,
+    synthesis: PeakLimiter,
     scratch: [f32; FRAME],
     /// What each stage does, counted when asked ([`Voice::measure`]).
     measured: Option<Box<Measured>>,
@@ -62,6 +60,8 @@ pub struct Stage {
     pub frames: u64,
     pub ns: u64,
     pub worst_ns: u64,
+    /// Largest absolute sample entering this stage.
+    pub peak_in: f32,
     pub energy_in: f64,
     pub energy_out: f64,
 }
@@ -77,12 +77,13 @@ impl Stage {
         Duration::from_nanos(self.ns / self.frames.max(1))
     }
 
-    fn count(&mut self, t: Instant, before: f64, after: &[f32; FRAME]) {
+    fn count(&mut self, t: Instant, before: &[f32; FRAME], after: &[f32; FRAME]) {
         let ns = t.elapsed().as_nanos() as u64;
         self.frames += 1;
         self.ns += ns;
         self.worst_ns = self.worst_ns.max(ns);
-        self.energy_in += before;
+        self.energy_in += energy(before);
+        self.peak_in = before.iter().map(|x| x.abs()).fold(self.peak_in, f32::max);
         self.energy_out += energy(after);
     }
 }
@@ -173,7 +174,7 @@ impl Default for SpeechLevel {
 impl SpeechLevel {
     /// One 10 ms frame (`FRAME` samples) as it came from the microphone.
     pub fn add(&mut self, frame: &[f32]) {
-        let power = frame.iter().map(|x| x * x).sum::<f32>() / frame.len().max(1) as f32;
+        let power = frame.iter().map(|&x| sample(x).powi(2)).sum::<f32>() / frame.len().max(1) as f32;
         let db = 10.0 * power.max(1e-12).log10();
         let floor = match self.floor {
             Some(f) if db >= f => f + 0.01,
@@ -201,10 +202,74 @@ impl SpeechLevel {
     }
 }
 
-/// `frame` brought up by `gain` (a quiet microphone's boost), kept
-/// within full scale.
-pub fn boosted(frame: &[f32; FRAME], gain: f32) -> [f32; FRAME] {
-    frame.map(|x| (x * gain).clamp(-1.0, 1.0))
+/// Reject corrupt float samples before they can enter the FFT or the echo
+/// history. Leave ample headroom for a hot source and 30 dB of boost. The
+/// echo filter multiplies spectral powers, so finite f32 alone isn't enough.
+fn sample(x: f32) -> f32 {
+    if x.abs() <= 65_536.0 { x } else { 0.0 }
+}
+
+/// Limit peaks within the frame already in hand and recover gradually
+/// across frames. Each stage remembers its own gain.
+struct PeakLimiter {
+    gain: f32,
+    hold: u8,
+}
+
+impl PeakLimiter {
+    const UNITY: Self = Self { gain: 1.0, hold: 0 };
+
+    fn apply(&mut self, frame: &mut [f32; FRAME]) {
+        // Bend the peak gently towards full scale. Use one target gain
+        // for the crest so neighbouring samples keep their proportions.
+        const KNEE: f32 = 0.99;
+        const ROOM: f32 = 0.999 - KNEE;
+        let peak = frame.iter().map(|x| x.abs()).fold(0.0, f32::max);
+        let before = self.gain;
+        if peak <= KNEE && before == 1.0 {
+            return;
+        }
+        let excess = (peak - KNEE).max(0.0);
+        let ceiling = KNEE + ROOM * excess / (ROOM + excess);
+        let target = ceiling / peak.max(KNEE);
+        if target <= before {
+            self.gain = target;
+            self.hold = 2;
+            if target < before {
+                Self::attack(frame, before, target, ceiling);
+                return;
+            }
+        } else if self.hold > 0 {
+            self.hold -= 1;
+        } else {
+            // At most half a dB per 10 ms, and never above the requested gain.
+            self.gain = (before * 1.059254).min(target);
+        }
+        let step = (self.gain - before) / FRAME as f32;
+        for (i, x) in frame.iter_mut().enumerate() {
+            *x *= before + step * (i + 1) as f32;
+        }
+    }
+
+    fn attack(frame: &mut [f32; FRAME], before: f32, target: f32, ceiling: f32) {
+        // Reach the new gain before the first loud sample. If it
+        // comes in the first millisecond, a jump straight to the
+        // frame's peak reduction can cut a rising syllable in two.
+        // Ramp the divisor up as slowly as every sample allows.
+        const ATTACK: usize = FRAME / 10;
+        let first = frame.iter().position(|x| x.abs() * before >= ceiling).unwrap_or(FRAME);
+        let start = before.recip();
+        let end = target.recip();
+        let mut step = (end - start) / first.max(ATTACK) as f32;
+        if first < ATTACK {
+            for (i, x) in frame[..ATTACK].iter().enumerate() {
+                step = step.max((x.abs() / ceiling - start) / (i + 1) as f32);
+            }
+        }
+        for (i, x) in frame.iter_mut().enumerate() {
+            *x /= (start + step * (i + 1) as f32).min(end);
+        }
+    }
 }
 
 /// The level in each of `bands` bands from [`SPECTRUM_LOW`] to
@@ -285,11 +350,7 @@ pub fn trial(settings: Settings, gain: f32, input: &[f32]) -> Result<Trial, Stri
         frame.fill(0.0);
         frame[..to - from].copy_from_slice(&input[from..to]);
         let t = Instant::now();
-        if gain == 1.0 {
-            voice.capture(&frame, &mut processed);
-        } else {
-            voice.capture(&boosted(&frame, gain), &mut processed);
-        }
+        voice.capture_with_gain(&frame, gain, &mut processed);
         times.push(t.elapsed());
         out.extend_from_slice(&processed);
     }
@@ -361,15 +422,15 @@ impl Voice {
             sonora::AudioProcessing::builder().config(config).capture_config(stream()).render_config(stream()).build()
         });
         let spectral = (echo.is_some() && noise.is_none()).then(|| Box::new(Spectral::new()));
-        Ok(Voice { settings, echo, noise, spectral, lookahead, level, scratch: [0.0; FRAME], measured: None })
+        Ok(Voice { settings, echo, noise, spectral, lookahead, level, input: PeakLimiter::UNITY, synthesis: PeakLimiter::UNITY, scratch: [0.0; FRAME], measured: None })
     }
 
     pub fn settings(&self) -> Settings {
         self.settings
     }
 
-    /// Count what each stage does from now (its time, the energy in and
-    /// out): for trying settings out ([`trial`]); the live path doesn't.
+    /// Count what each stage does from now (time, peak input and energy
+    /// in and out): for trying settings out ([`trial`]); the live path doesn't.
     pub fn measure(&mut self) {
         self.measured = Some(Box::default());
     }
@@ -392,25 +453,41 @@ impl Voice {
     /// What the speakers are playing (for echo cancellation), a frame.
     pub fn render(&mut self, frame: &[f32; FRAME]) {
         if let Some(e) = &mut self.echo {
-            e.render(frame);
+            e.render(&frame.map(sample));
         }
+    }
+
+    /// Start a recording or change microphones without carrying over
+    /// the gain reduction from an earlier peak.
+    pub fn reset_peak_limits(&mut self) {
+        self.input = PeakLimiter::UNITY;
+        self.synthesis = PeakLimiter::UNITY;
     }
 
     /// The microphone's frame, processed into `out`.
     pub fn capture(&mut self, frame: &[f32; FRAME], out: &mut [f32; FRAME]) {
+        self.capture_with_gain(frame, 1.0, out);
+    }
+
+    /// Apply the microphone's boost in float. Keep the echo canceller
+    /// linear, even when the microphone or the prediction exceeds full scale.
+    pub fn capture_with_gain(&mut self, frame: &[f32; FRAME], gain: f32, out: &mut [f32; FRAME]) {
         // (Counted only when asked: a branch a stage otherwise.)
         let counting = self.measured.is_some();
-        let start = |x: &[f32; FRAME]| counting.then(|| (Instant::now(), energy(x)));
-        out.copy_from_slice(frame);
+        let start = || counting.then(Instant::now);
+        let mic = frame.map(|x| sample(x * gain));
         if let Some(e) = &mut self.echo {
-            let t = start(out);
-            e.cancel(frame, out);
-            if let (Some((t, before)), Some(m)) = (t, &mut self.measured) {
-                m.echo.count(t, before, out);
+            let t = start();
+            e.cancel(&mic, out);
+            if let (Some(t), Some(m)) = (t, &mut self.measured) {
+                m.echo.count(t, &mic, out);
             }
+        } else {
+            out.copy_from_slice(&mic);
         }
+        self.input.apply(out);
         let gains = self.echo.as_ref().map(|e| &e.gains()[..]);
-        let t = start(out);
+        let t = start();
         let denoised = self.noise.is_some();
         if let Some(d) = &mut self.noise {
             self.scratch.copy_from_slice(out);
@@ -423,17 +500,22 @@ impl Voice {
             self.scratch.copy_from_slice(out);
             s.apply(&self.scratch, g, out);
         }
-        if denoised && let (Some((t, before)), Some(m)) = (t, &mut self.measured) {
-            m.noise.count(t, before, out);
+        if denoised && let (Some(t), Some(m)) = (t, &mut self.measured) {
+            m.noise.count(t, &self.scratch, out);
+        }
+        // Synthesis can overshoot. Sonora clips on input, before its
+        // own limiter. With normalization off the recorder gets this directly.
+        if denoised || self.spectral.is_some() {
+            self.synthesis.apply(out);
         }
         if let Some(l) = &mut self.level {
-            let t = start(out);
+            let t = start();
             self.scratch.copy_from_slice(out);
             if l.process_capture_f32(&[&self.scratch], &mut [&mut out[..]]).is_err() {
                 out.copy_from_slice(&self.scratch);
             }
-            if let (Some((t, before)), Some(m)) = (t, &mut self.measured) {
-                m.level.count(t, before, out);
+            if let (Some(t), Some(m)) = (t, &mut self.measured) {
+                m.level.count(t, &self.scratch, out);
             }
         }
     }
@@ -532,24 +614,75 @@ mod tests {
         let measure = t.elapsed().as_nanos() as f64 / 100_000.0;
         let t = Instant::now();
         let mut sum = 0.0f32;
+        let mut voice = Voice::new(Settings { echo_cancellation: false, normalize: false, noise: Noise::Off, ..Settings::default() }).unwrap();
+        let mut out = [0.0; FRAME];
         for _ in 0..100 {
             for f in &frames {
-                sum += boosted(std::hint::black_box(f), 7.94)[17];
+                voice.capture_with_gain(std::hint::black_box(f), 7.94, &mut out);
+                sum += out[17];
             }
         }
         let boost = t.elapsed().as_nanos() as f64 / 100_000.0;
         eprintln!("a 10 ms frame: {measure:.0} ns measured and its level said, {boost:.0} ns boosted ({said} {sum})");
     }
 
-    /// A boost brings a frame up by its gain (20 dB here), never past full
-    /// scale.
+    /// A loud syllable crosses a frame boundary on a quiet microphone.
+    /// Keep both sides of the crest in proportion, then recover between
+    /// syllables without a step at each new frame.
     #[test]
-    fn a_boost_stays_within_full_scale() {
-        let mut f = [0.01f32; FRAME];
-        f[0] = 0.5;
-        let b = boosted(&f, 10f32.powf(20.0 / 20.0));
-        assert!((b[1] - 0.1).abs() < 1e-6);
-        assert_eq!(b[0], 1.0);
+    fn a_boost_keeps_the_shape_of_a_loud_crest() {
+        let settings = Settings { noise: Noise::Off, normalize: false, ..Settings::default() };
+        let mut quiet = vec![0.01; 60 * FRAME];
+        let edge = 2 * FRAME;
+        quiet[edge - 2..edge + 2].copy_from_slice(&[0.25, 0.5, -0.5, -0.25]);
+        let out = trial(settings, 10.0, &quiet).unwrap().out;
+        assert_eq!(out[0], quiet[0] * 10.0);
+        let peak = out[edge - 1];
+        assert!((0.95..1.0).contains(&peak), "{peak}");
+        for (x, y) in quiet[edge - 2..edge + 2].iter().zip(&out[edge - 2..edge + 2]) {
+            assert!((y - x * peak / 0.5).abs() < 1e-5, "{y} for {x} at peak {peak}");
+        }
+        let recovery = &out[edge + 2..];
+        assert!(recovery.windows(2).all(|w| (0.0..0.0001).contains(&(w[1] - w[0]))));
+        assert_eq!(*out.last().unwrap(), quiet[0] * 10.0);
+    }
+
+    /// A syllable starts at the end of a frame. The next frame starts
+    /// at full scale and reaches its peak a millisecond later.
+    #[test]
+    fn a_rising_voice_does_not_step_down_at_the_frame_boundary() {
+        let settings = Settings { noise: Noise::Off, normalize: false, ..Settings::default() };
+        let mut mic = [0.0; 2 * FRAME];
+        for (i, x) in mic[FRAME - 16..FRAME + 48].iter_mut().enumerate() {
+            *x = i as f32 / 160.0;
+        }
+        let out = trial(settings, 10.0, &mic).unwrap().out;
+        let rise = &out[FRAME - 16..FRAME + 48];
+        let step = rise.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        eprintln!("largest step in the rise {step}");
+        assert!(step <= 1.0 / 16.0 + 1e-5);
+        assert!(rise.iter().all(|v| (0.0..1.0).contains(v)));
+    }
+
+    /// A broken sample on either stream must not poison the echo filter.
+    #[test]
+    fn bad_samples_do_not_spoil_the_next_words() {
+        let settings = Settings { noise: Noise::Off, normalize: false, ..Settings::default() };
+        for speakers in [false, true] {
+            let mut voice = Voice::new(settings).unwrap();
+            let mut out = [0.0; FRAME];
+            let mut broken = [0.0; FRAME];
+            broken[..4].copy_from_slice(&[f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX]);
+            if speakers {
+                voice.render(&broken);
+            }
+            voice.capture(if speakers { &[0.0; FRAME] } else { &broken }, &mut out);
+            for _ in 0..3 {
+                voice.capture(&[0.1; FRAME], &mut out);
+                assert!(out.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+            }
+            assert!((out[FRAME / 2] - 0.1).abs() < 1e-4);
+        }
     }
 
     /// A voice-like tone that comes and goes, in steady noise.

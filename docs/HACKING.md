@@ -22315,8 +22315,8 @@ Open "owe".
 `olo_voice::Voice` processes one microphone, a 10 ms frame (480 samples
 at 48 kHz) at a time: `render` takes what the speakers play, `capture` a
 microphone frame and gives it back processed; `latency_samples` says what
-it adds (30 ms with noise suppression, 10 ms with echo cancellation
-alone, 0 with neither). `Settings` (mode, echo cancellation, noise level,
+it adds (30 ms with DeepFilterNet3, 10 ms with its low-delay model
+or echo cancellation alone, 0 with neither). `Settings` (mode, echo cancellation, noise level,
 normalization) choose the chain; build a `Voice` off the real-time thread
 (loading the model takes a moment). In order:
 
@@ -22328,6 +22328,12 @@ normalization) choose the chain; build a `Voice` off the real-time thread
    suppression: a Wiener gain per frequency from the filter's own
    uncertainty, applied to the noise model's input spectrum (so it never
    hears the other person's voice, which would make it turn yours down).
+   When the microphone stops hearing the speakers, subtracting an old
+   prediction can put their sound into silence. Voice backs off both the
+   subtraction and the residual suppression as the error power rises
+   from twice to four times the microphone power. The background filter
+   keeps learning. Voice trusts the prediction again once subtracting it
+   reduces the microphone power by at least a fifth.
    No delay of its own. About 30 µs a frame.
 2. **Noise suppression**: DeepFilterNet3, one of two models
    (`Settings::model`, Preferences ▸ Sound ▸ Noise model): DeepFilterNet3
@@ -22369,6 +22375,24 @@ normalization) choose the chain; build a `Voice` off the real-time thread
    voice detector, then a limiter), allowed to turn loud talkers down as
    well as quiet ones up: speech lands within half a dB of -24 dBFS rms
    from anywhere between -40 and -1 dBFS peaks.
+
+PipeWire supplies the microphone and speaker reference as separate
+mono streams of 48 kHz floats. Any device rate conversion happens
+before capture. A float can exceed full scale, as can a boosted sample
+or the difference between the microphone and a predicted echo.
+DeepFilterNet checks the peak **before** applying the residual echo
+gains. Voice leaves the boost linear through echo cancellation and
+limits that difference before the model. Synthesis can overshoot too,
+so Voice checks the reconstructed frame before passing it to AGC2
+(which clips on input) or straight to the recording.
+
+Each limiter uses the 480 samples already in hand. Above a peak of
+0.99 it reduces gain to keep the crest below 0.999. If the rise crosses
+a frame boundary, the first millisecond of samples sets how quickly
+the gain has to fall. The limiter holds that gain for two more frames
+and recovers by at most 0.5 dB per frame. Neither limiter adds delay
+or raises the level above the requested gain. Voice cannot repair a
+signal already clipped at the microphone.
 
 `Mode` (Calls, Recording) doesn't change the processing, only the
 buffering around it. The FFTs are rustfft's (NEON, AVX, SSE at run
@@ -22486,7 +22510,7 @@ one are always told apart:
   (`olo_protocol::voice::Boosts`, `voice-boost.json` beside the
   settings, by its node's name: AirPods' boost isn't the laptop
   microphone's), in 3 dB steps up to 30, a gain on each frame before
-  the chain (`olo_voice::boosted`, kept within full scale): evening out
+  echo cancellation (`Voice::capture_with_gain`, also used by Try It): evening out
   the level alone doesn't do it, as that stage raises its gain only
   while it's sure it hears speech, which a quiet microphone is where
   it's least sure. **Suggested from what's heard**: while something
