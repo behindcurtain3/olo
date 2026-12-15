@@ -11,9 +11,9 @@
 //!    mtime) and run `<helper> screen install --tag <X> [--repo <R>] --no-chrome --wait-for-network`
 //!    (never `--under-screens`, never `latest`). `R` is the repository that publishes the
 //!    daemon's release (`OLO_RELEASE_REPO`): the same tag from another repository is behind
-//!    too, and for a repository other than the official one only a helper whose protocol
-//!    says `install-repo` is run (an older one ignores `--repo` and installs the official
-//!    release).
+//!    too, and with `R` only a helper whose protocol says `install-repo` is run (an older one
+//!    ignores `--repo`). An install is a success only once the screens it leaves match the
+//!    release; a helper that ends well and leaves them behind is a failure.
 //!    - While any screen runs, the install exits `4` / `"held"`: record `Held { screens }`,
 //!      emit one Activity item for the person, park on a condvar (zero timers), and retry
 //!      automatically only when the last holding screen stops (`notify_screen_stopped`).
@@ -330,7 +330,16 @@ impl HostSync {
             rebuild_pending(&mut status, &release, engine.screens.stale_installed().as_deref());
             self.publish_status(&engine, status);
 
-            let outcome = self.run_screens_install(&engine, &helper_path, &target_spec, release.repo.as_deref());
+            let outcome = match self.run_screens_install(&engine, &helper_path, &target_spec, release.repo.as_deref()) {
+                // (What the helper says is checked against what it left: one that skips an
+                // install it takes for done, or ignores `--repo`, ends well too.)
+                InstallOutcome::Installed => {
+                    engine.screens.invalidate_caches();
+                    let (_, _, still_behind, _) = self.inspect_release(&engine, &release, skills_err.as_deref());
+                    if still_behind { InstallOutcome::Failed(self.still_behind_reason(&engine, &release, &target_display)) } else { InstallOutcome::Installed }
+                }
+                other => other,
+            };
             if self.stop.load(Ordering::SeqCst) {
                 return;
             }
@@ -626,12 +635,27 @@ impl HostSync {
         (status, matching_helper, screens_behind, screens_from)
     }
 
+    /// Why an install the helper said it made left Agent Screens behind `release`: what is
+    /// there now, and from which repository where the release names one.
+    fn still_behind_reason(&self, engine: &ArmadaEngine, release: &DaemonRelease, target: &str) -> String {
+        let (tag, version, repo) = engine.screens.installed_meta();
+        let here = format_release_name(tag.as_deref(), version.as_deref()).unwrap_or_else(|| "an unknown release".into());
+        match release.repo.as_deref() {
+            Some(to) => {
+                let from = repo.as_deref().unwrap_or(olo_armada_proto::release::OFFICIAL_RELEASE_REPO);
+                format!("the helper ended without installing {target} from {to}: Agent Screens here are still {here} from {from}")
+            }
+            None => format!("the helper ended without installing {target}: Agent Screens here are still {here}"),
+        }
+    }
+
     /// Inspect `~/.local/share/olo/rex-link` for a helper whose `screen --protocol` matches `X`
-    /// and, where another repository than the official one publishes `X`, says it takes
-    /// `--repo`: a helper from before `--repo` ignores it and installs the official release of
-    /// the same tag. Never picks a helper by file modification time.
+    /// and, where the daemon's release names its repository, says it takes `--repo`: a helper
+    /// from before `--repo` ignores it, and installs the official release, or skips an install
+    /// of the same tag and version from another repository as done. Never picks a helper by
+    /// file modification time.
     fn find_helper(&self, home: &Path, release: &DaemonRelease) -> (Option<PathBuf>, bool, Option<String>) {
-        let needs_repo = release.repo.as_deref().is_some_and(|r| !olo_armada_proto::release::same_publisher(None, Some(r)));
+        let needs_repo = release.repo.is_some();
         let dir = home.join(".local/share/olo/rex-link");
         let suffix = format!("-{}", std::env::consts::ARCH);
         let Ok(entries) = std::fs::read_dir(&dir) else { return (None, false, None) };

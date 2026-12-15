@@ -393,8 +393,10 @@ fn output_within(mut command: Command, guard: Duration) -> Output {
     use std::io::Read as _;
     let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     // (Each pipe is read on a thread of its own, which says so once the
-    // pipe ends, as it does when the program does. The test keeps the
-    // child itself, to kill and to reap.)
+    // pipe ends, and a third says when the program has ended, leaving it
+    // to be reaped (`WNOWAIT`): its pid stays the child's until the test
+    // reaps it. All three come within `guard`, else the test kills the
+    // child itself and reaps it.)
     let (said, heard) = std::sync::mpsc::channel::<(usize, Vec<u8>)>();
     let pipes: [Box<dyn std::io::Read + Send>; 2] = [Box::new(child.stdout.take().unwrap()), Box::new(child.stderr.take().unwrap())];
     for (which, mut pipe) in pipes.into_iter().enumerate() {
@@ -405,8 +407,17 @@ fn output_within(mut command: Command, guard: Duration) -> Output {
             let _ = said.send((which, bytes));
         });
     }
+    let pid = child.id() as libc::id_t;
+    std::thread::spawn(move || {
+        // SAFETY: siginfo_t is plain data, valid when zeroed.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` is valid for waitid to fill; WNOWAIT leaves the
+        // child unreaped.
+        let _ = unsafe { libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT) };
+        let _ = said.send((2, Vec::new()));
+    });
     let until = Instant::now() + guard;
-    let mut got = [Vec::new(), Vec::new()];
+    let mut got = [Vec::new(), Vec::new(), Vec::new()];
     let mut ended = 0;
     while ended < got.len() {
         let Ok((which, bytes)) = heard.recv_timeout(until.saturating_duration_since(Instant::now())) else { break };
@@ -418,7 +429,7 @@ fn output_within(mut command: Command, guard: Duration) -> Output {
         let _ = child.wait();
         panic!("{command:?} hadn't ended after {guard:?}: {}\n{}", String::from_utf8_lossy(&got[0]), String::from_utf8_lossy(&got[1]));
     }
-    let [stdout, stderr] = got;
+    let [stdout, stderr, _] = got;
     Output { status: child.wait().unwrap(), stdout, stderr }
 }
 
@@ -536,11 +547,12 @@ fn request_path(stream: &mut std::net::TcpStream) -> Option<String> {
     let mut buf = [0u8; 4096];
     while !head.windows(4).any(|w| w == b"\r\n\r\n") {
         let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() || head.len() > MOST_REQUEST_HEAD {
+        let room = (MOST_REQUEST_HEAD - head.len()).min(buf.len());
+        if left.is_zero() || room == 0 {
             return None;
         }
         stream.set_read_timeout(Some(left)).ok()?;
-        let n = stream.read(&mut buf).ok().filter(|&n| n > 0)?;
+        let n = stream.read(&mut buf[..room]).ok().filter(|&n| n > 0)?;
         head.extend_from_slice(&buf[..n]);
     }
     let line = String::from_utf8_lossy(&head).lines().next()?.to_owned();

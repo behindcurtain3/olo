@@ -1448,14 +1448,16 @@ pub(crate) fn plan_setup_for_release(
 
     // 5b. Keep Olo's host helper (`~/.local/share/olo/rex-link`) in step with this build when
     //     Agent Screens or an older helper is installed on the host. Never replace a newer
-    //     release helper with an older one.
+    //     release helper with an older one. Update Agent Screens (5d) runs the helper this
+    //     build carries, so where that step is planned the helper is put too, whatever else
+    //     is there: each helper is a file of its own name, and a newer one stays as it is.
     let target_label = olo_armada_proto::release::format_release_name(target_tag, target_ver);
     let helper_is_newer = match (probe.helper_release.as_deref(), target_label.as_deref()) {
         (Some(h), Some(t)) => olo_armada_proto::release::compare_release_tags(h, t) == std::cmp::Ordering::Greater,
         _ => false,
     };
     let need_screens = probe.agent_screens_desktop.needs_update(target_tag, target_ver, target_repo);
-    let need_helper = !helper_is_newer && !probe.carried_helper_present && (probe.any_helper_present || probe.agent_screens_desktop.is_installed() || need_screens);
+    let need_helper = !probe.carried_helper_present && (need_screens || (!helper_is_newer && (probe.any_helper_present || probe.agent_screens_desktop.is_installed())));
     if need_helper {
         let action = StepAction::UpdateHelper {
             target_user: target_user.clone(),
@@ -6494,6 +6496,19 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
             );
             assert!(probe_newer.older_daemon_warning(&newer_steps, Some("v2026.12.11")).is_none());
             assert!(probe_newer.older_daemon_warning(&newer_steps, Some("v2026.12.12")).is_none());
+
+            // A newer helper is there, but not the one this build carries, which Update Agent
+            // Screens runs: that one is put beside it before the step.
+            let mut probe_mixed = sample_probe(false);
+            probe_mixed.agent_screens_desktop =
+                AgentScreensDesktop::Installed { isolates: true, tag: Some("v2026.12.10.3".into()), version: Some("2026.12.10-aaaaaaaa".into()), repo: Some("benmyles/olo".into()) };
+            probe_mixed.carried_helper_present = false;
+            probe_mixed.any_helper_present = true;
+            probe_mixed.helper_release = Some("v2026.12.11".into());
+            let mixed = plan_setup_for_release(&probe_mixed, &sample_req(remote(), mode), Some("v2026.12.10.3"), Some("2026.12.10-12345678"), Some("dana/olo"), true).unwrap();
+            let helper_at = mixed.iter().position(|s| s.id == "update-helper").expect("the helper Update Agent Screens runs is put");
+            let screens_at = mixed.iter().position(|s| s.id == "update-agent-screens").expect("the fork's release replaces the official one of its tag");
+            assert!(helper_at < screens_at, "the helper must be there before Update Agent Screens runs it");
         }
 
         // daemon_is_behind_for boundaries: app older, same, newer, and dev builds.
