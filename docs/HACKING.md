@@ -2036,7 +2036,10 @@ the Book: a worker with progress, a child view, a drawing, a menu.)
   `Exclusive` (every key while it is up: pickers such as Screenshot's
   region overlay; app_server gives it the keyboard on the commit it
   first shows with, and the clipboard's offer with it, so it can paste
-  or read the clipboard at once). A click on a top or overlay layer that is `None`
+  or read the clipboard at once). A layer already shown that is made
+  `Exclusive` (`WindowCx::set_layer_keyboard`) has the keyboard from
+  that commit too, as the login screen's window does when its panel
+  moves there. A click on a top or overlay layer that is `None`
   (Deskbar) leaves the keyboard where it was, never going through to
   what is under it; a menu of its closing hands the keyboard back to
   what had it as the menu opened.

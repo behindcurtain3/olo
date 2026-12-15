@@ -38,7 +38,7 @@ fn the_password_box_and_the_keyboard_go_to_the_main_display() {
         return;
     }
     let deadline = Instant::now() + HANG;
-    let dir = tempfile::Builder::new().prefix("gr").tempdir_in("/var/tmp").unwrap();
+    let dir = tempfile::Builder::new().prefix("gr").tempdir().unwrap();
     let (runtime, home) = (dir.path().join("run"), dir.path().join("home"));
     // The second display is main: not the one plugged in first.
     let desktop = Desktop::start(&app_server, &runtime, &home, SECOND.0, deadline);

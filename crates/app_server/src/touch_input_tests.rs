@@ -642,6 +642,75 @@ fn the_keyboard_goes_to_the_lock_on_a_display_that_can_be_seen() {
     });
 }
 
+/// The login screen has a window on every display, as olo-greeter opens
+/// them. The window with the password box asks for the keyboard and the
+/// others don't. When the box moves to another display (one made main),
+/// that display's window, already shown, asks for the keyboard and has
+/// it from then on, before any key is pressed. It used to stay with the
+/// window the box had left until a key came (found in review of the
+/// greeter's change, 2026-12-15).
+#[test]
+fn the_keyboard_follows_the_login_screens_password_box_to_another_display() {
+    isolated("input_handler::touch_input_tests::the_keyboard_follows_the_login_screens_password_box_to_another_display", || {
+        use zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity as Keyboard};
+        // (The rig's two panels, DSI-1 and DSI-2.)
+        let mut rig = Rig::start();
+        let (server, peer) = UnixStream::pair().unwrap();
+        rig.state.display_handle.insert_client(server, std::sync::Arc::new(ClientState::default())).unwrap();
+        let connection = Connection::from_socket(peer).unwrap();
+        let mut queue = connection.new_event_queue();
+        let qh = queue.handle();
+        let mut client = Client::default();
+        let _registry = connection.display().get_registry(&qh, ());
+        Window::roundtrip(&mut rig, &connection, &mut queue, &mut client);
+        Window::roundtrip(&mut rig, &connection, &mut queue, &mut client);
+        let screens: std::collections::HashMap<String, _> = client
+            .outputs
+            .values()
+            .map(|output| {
+                let surface = client.compositor.as_ref().unwrap().create_surface(&qh, ());
+                let layer = client.layers.as_ref().unwrap().get_layer_surface(&surface, Some(&output.wl), zwlr_layer_shell_v1::Layer::Overlay, crate::power::LOGIN_LAYER.into(), &qh, surface.clone());
+                layer.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
+                layer.set_keyboard_interactivity(if output.name == "DSI-1" { Keyboard::Exclusive } else { Keyboard::None });
+                surface.commit();
+                (output.name.clone(), (surface, layer))
+            })
+            .collect();
+        assert_eq!(screens.len(), 2);
+        // Each window shows once it has drawn the size it was asked to be.
+        let drawn = |rig: &Rig| {
+            rig.state.space.outputs().all(|o| {
+                layer_map_for_output(o).layers().any(|l| {
+                    l.namespace() == crate::power::LOGIN_LAYER
+                        && smithay::wayland::compositor::with_states(l.wl_surface(), |s| s.data_map.get::<smithay::backend::renderer::utils::RendererSurfaceStateUserData>().is_some_and(|d| d.lock().unwrap().buffer().is_some()))
+                })
+            })
+        };
+        let deadline = Instant::now() + HANG_GUARD;
+        while !drawn(&rig) {
+            Window::roundtrip(&mut rig, &connection, &mut queue, &mut client);
+            assert!(Instant::now() < deadline, "hit the hang guard waiting for the login screen's windows to show");
+        }
+        // Which display's login window has the keyboard.
+        let typed_on = |rig: &Rig| {
+            let focus = rig.state.seat.get_keyboard().unwrap().current_focus();
+            let Some(crate::focus::KeyboardFocusTarget::LayerSurface(s)) = focus else { return None };
+            rig.state.space.outputs().find(|o| layer_map_for_output(o).layers().any(|l| l.wl_surface() == s.wl_surface())).map(|o| o.name())
+        };
+        assert_eq!(typed_on(&rig).as_deref(), Some("DSI-1"));
+
+        // The box moves to DSI-2: DSI-1's window lets the keyboard go and
+        // DSI-2's asks for it, each with a commit and nothing drawn anew.
+        for (name, keyboard) in [("DSI-1", Keyboard::None), ("DSI-2", Keyboard::Exclusive)] {
+            let (surface, layer) = &screens[name];
+            layer.set_keyboard_interactivity(keyboard);
+            surface.commit();
+        }
+        Window::roundtrip(&mut rig, &connection, &mut queue, &mut client);
+        assert_eq!(typed_on(&rig).as_deref(), Some("DSI-2"), "the keyboard stayed behind when the password box moved");
+    });
+}
+
 fn lock_by_shortcut(rig: &mut Rig, key: u32) {
     rig.state.press_physical(&[29, 125, key]);
     assert!(rig.state.lock.locked(), "the overlay took the Lock shortcut");
