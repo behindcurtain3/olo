@@ -130,7 +130,7 @@ impl OnDisplay {
     pub(crate) fn stop_or_linger(&mut self) -> bool {
         let lingers = match &*self.client {
             Client::Wayland(c) => LinuxClient::linger_for_clipboard(c),
-            Client::Headless(_) => false,
+            Client::Headless(_) => crate::app::test_linger(),
         };
         if !lingers {
             self.stop();

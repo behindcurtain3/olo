@@ -1416,9 +1416,10 @@ impl Deskbar {
             return m;
         }
         // And one of Olo's own, a copy of its own beside it (what choosing
-        // it from the menu with ⌘ held does, which nothing said was there).
-        // Not Chrome's: one program to a profile.
-        if app.starts_with("olo.") {
+        // it from the menu with ⌘ held does, which nothing said was there),
+        // where it can run beside one: not Mail's, not Tracker's, not
+        // Chrome's.
+        if app.starts_with("olo.") && !runs_once(&app) {
             if !new_window_app(&app) {
                 m = m.separator();
             }
@@ -1692,8 +1693,8 @@ impl Deskbar {
                 }
             }
             // One of Olo's apps (with ⌘ held, a copy of its own beside one
-            // running).
-            Some(("run", bin)) if CHOSEN_WITH_COMMAND.with(|c| c.get()) => {
+            // running, where it can run beside one).
+            Some(("run", bin)) if CHOSEN_WITH_COMMAND.with(|c| c.get()) && !runs_once_bin(bin) => {
                 let app = bin.split_whitespace().next().and_then(|b| b.strip_prefix("olo-")).map(|b| format!("olo.{b}")).unwrap_or_default();
                 if let Err(e) = olo_xdg::spawn_detached_app_with(bin, &app, &[(olo_xdg::NEW_INSTANCE, "1")]) {
                     tracing::warn!("launch {bin} again: {e}");
@@ -2026,6 +2027,7 @@ impl Deskbar {
         }
         if cmd == "new-instance" {
             if let Some(app) = self.app_of(team_key_)
+                && !runs_once(&app)
                 && let Some(bin) = app.strip_prefix("olo.").map(|b| format!("olo-{b}"))
                 && let Err(e) = olo_xdg::spawn_detached_app_with(&bin, &app, &[(olo_xdg::NEW_INSTANCE, "1")])
             {
@@ -2393,6 +2395,21 @@ fn on_a_screen(what: &Chosen) -> Option<(olo_kit::moving::RunningScreen, String,
 /// the session would only start it again).
 fn desktop_shell(app_id: &str) -> bool {
     app_id == "olo.tracker"
+}
+
+/// Apps of Olo's that run once, so nothing starts a second copy of them
+/// beside themselves: Mail, whose Quit marker is shared and whose service
+/// one copy's Quit would stop under another; Tracker, whose desktop role
+/// is one process's; Chrome, one program to a profile. A launch of one
+/// goes to the copy running (opens its window) as any click does.
+fn runs_once(app_id: &str) -> bool {
+    matches!(app_id, "olo.mail" | "olo.tracker" | "olo.chrome")
+}
+
+/// `runs_once` for a launcher command line (`olo-mail …`): its program's
+/// Olo app id.
+fn runs_once_bin(bin: &str) -> bool {
+    bin.split_whitespace().next().and_then(|b| b.strip_prefix("olo-")).is_some_and(|b| runs_once(&format!("olo.{b}")))
 }
 
 fn new_window_app(app_id: &str) -> bool {
@@ -4928,9 +4945,10 @@ impl Deskbar {
         let mut row = hit(view, &key, r, None)
             .on_any_button(move |e, cx| match button(e) {
                 // A click brings the application forward, every window of
-                // it (with ⌘ held, starts a copy of it of its own); the
-                // right button opens the menu of them, to choose one.
-                MouseButton::Left if command_held() => m.update(|d| d.launch_again(&team_key_)),
+                // it (with ⌘ held, starts a copy of it of its own, where
+                // the app can run beside one); the right button opens the
+                // menu of them, to choose one.
+                MouseButton::Left if command_held() && !runs_once(&team_key_) => m.update(|d| d.launch_again(&team_key_)),
                 MouseButton::Left => m.read().bring_forward(&team_key_, dsp.as_deref(), ws),
                 MouseButton::Right => {
                     let menu = m.read().team_menu(&menu_team);
@@ -5541,8 +5559,15 @@ fn watch_connection(path: &std::path::Path, mut send: impl FnMut(Msg)) {
     // During reload, the new server can restore approval or bring up
     // a display while Deskbar connects. Subscribe before asking for
     // the current state so no change can fall between the two.
-    let Ok(watch) = Client::connect_to(path) else { return };
-    let Ok(events) = watch.into_events_of(&[K::Windows, K::Workspace, K::Power, K::Settings, K::Outputs, K::ArrangementUndo, K::PowerButton, K::Apps]) else { return };
+    let Ok(mut watch) = Client::connect_to(path) else { return };
+    let explicit = [K::Windows, K::Workspace, K::Power, K::Settings, K::Outputs, K::ArrangementUndo, K::PowerButton];
+    // A server from before the roster refuses `Apps`; ask again with the
+    // explicit kinds it does know (never the generic Subscribe, which
+    // leaves out the opt-in PowerButton events).
+    if watch.subscribe_to(&[explicit.as_slice(), &[K::Apps]].concat()).is_err() && watch.subscribe_to(&explicit).is_err() {
+        return;
+    }
+    let events = watch.into_subscribed_events();
     let Ok(mut c) = Client::connect_to(path) else { return };
     if let Ok(Reply::Windows { windows }) = c.request(&Request::ListWindows) {
         send(Msg::Windows(windows));
@@ -5563,9 +5588,11 @@ fn watch_connection(path: &std::path::Path, mut send: impl FnMut(Msg)) {
         send(Msg::Outputs(outputs));
     }
     // (An app_server from before the roster answers an error: no
-    // application is listed without windows.)
-    if let Ok(Reply::Apps { apps }) = c.request(&Request::ListApps) {
-        send(Msg::Apps(apps));
+    // application is listed without windows, and a cached list must go.)
+    match c.request(&Request::ListApps) {
+        Ok(Reply::Apps { apps }) => send(Msg::Apps(apps)),
+        Ok(_) | Err(olo_protocol::ClientError::Server(_)) => send(Msg::Apps(Vec::new())),
+        Err(_) => {}
     }
     drop(c);
     for e in events.flatten() {
@@ -5886,6 +5913,17 @@ fn main() {
 mod tests {
     use super::*;
 
+    /// A connection to the test server within `guard` (never an unbounded
+    /// accept: a Deskbar that never connects fails the test, not hangs it).
+    fn accept_within(listener: &std::os::unix::net::UnixListener, guard: Duration) -> std::os::unix::net::UnixStream {
+        use std::os::fd::AsRawFd;
+        let mut p = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let ms = guard.as_millis().min(i32::MAX as u128) as i32;
+        let ready = unsafe { libc::poll(&raw mut p, 1, ms) };
+        assert_eq!(ready, 1, "the test server was not connected within {guard:?}");
+        listener.accept().unwrap().0
+    }
+
     #[test]
     fn approval_restored_while_deskbar_subscribes_reaches_the_tray() {
         use std::io::{BufRead, BufReader, Write};
@@ -5909,7 +5947,7 @@ mod tests {
         // Deskbar. Only a current status query can see the approval.
         let mut status = olo_protocol::PowerStatus::default();
         for _ in 0..2 {
-            let (mut peer, _) = listener.accept().unwrap();
+            let mut peer = accept_within(&listener, HANG_GUARD);
             peer.set_read_timeout(Some(HANG_GUARD)).unwrap();
             for line in BufReader::new(peer.try_clone().unwrap()).lines() {
                 let request: Request = serde_json::from_str(&line.unwrap()).unwrap();
@@ -5947,7 +5985,7 @@ mod tests {
         let path = dir.path().join("server");
         let listener = UnixListener::bind(&path).unwrap();
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
+        let watched = std::thread::spawn(move || {
             watch_connection(&path, |msg| {
                 if let Msg::Apps(apps) = msg {
                     tx.send(apps).unwrap();
@@ -5956,14 +5994,14 @@ mod tests {
         });
         let mail = olo_protocol::AppInfo { app_id: "olo.mail".into(), pid: Some(7) };
         // The events' connection: its subscription names the roster.
-        let (mut events, _) = listener.accept().unwrap();
+        let mut events = accept_within(&listener, HANG_GUARD);
         events.set_read_timeout(Some(HANG_GUARD)).unwrap();
         let mut line = String::new();
         BufReader::new(events.try_clone().unwrap()).read_line(&mut line).unwrap();
         assert!(matches!(serde_json::from_str(&line).unwrap(), Request::SubscribeTo { events } if events.contains(&olo_protocol::EventKind::Apps)), "{line}");
         answer(&mut events, &Reply::Ok);
         // The questions' connection: the roster as it is now.
-        let (mut asked, _) = listener.accept().unwrap();
+        let mut asked = accept_within(&listener, HANG_GUARD);
         asked.set_read_timeout(Some(HANG_GUARD)).unwrap();
         for line in BufReader::new(asked.try_clone().unwrap()).lines() {
             let reply = match serde_json::from_str(&line.unwrap()).unwrap() {
@@ -5975,6 +6013,64 @@ mod tests {
         assert_eq!(rx.recv_timeout(HANG_GUARD).unwrap(), [mail], "the roster asked for as Deskbar connects");
         answer(&mut events, &Reply::Event { event: Event::AppsChanged { apps: Vec::new() } });
         assert_eq!(rx.recv_timeout(HANG_GUARD).unwrap(), [], "Mail gone, and Deskbar not told");
+        drop(events);
+        drop(asked);
+        watched.join().unwrap();
+    }
+
+    /// A mixed-version deskbar: a server from before the roster rejects
+    /// `Apps`, and Deskbar asks again for the explicit kinds it does know
+    /// (PowerButton among them, which the old generic Subscribe omits),
+    /// and clears its cached roster when `ListApps` is refused.
+    #[test]
+    fn an_old_server_gets_the_old_subscription_and_clears_the_roster() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        const HANG_GUARD: Duration = Duration::from_secs(75);
+        fn answer(peer: &mut std::os::unix::net::UnixStream, reply: &Reply) {
+            writeln!(peer, "{}", serde_json::to_string(reply).unwrap()).unwrap();
+        }
+
+        let dir = test_dir::new("old-roster");
+        let path = dir.path().join("server");
+        let listener = UnixListener::bind(&path).unwrap();
+        let (apps_tx, apps) = mpsc::channel();
+        let watched = std::thread::spawn(move || {
+            watch_connection(&path, |msg| {
+                if let Msg::Apps(list) = msg {
+                    let _ = apps_tx.send(list);
+                }
+            });
+        });
+        let mut events = accept_within(&listener, HANG_GUARD);
+        events.set_read_timeout(Some(HANG_GUARD)).unwrap();
+        let mut reader = BufReader::new(events.try_clone().unwrap());
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let Request::SubscribeTo { events: kinds } = serde_json::from_str(&line).unwrap() else { panic!("expected SubscribeTo") };
+        assert!(kinds.contains(&olo_protocol::EventKind::Apps), "{kinds:?}");
+        answer(&mut events, &Reply::Error { message: "bad request: unknown variant `apps`".into() });
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        let Request::SubscribeTo { events: kinds } = serde_json::from_str(&line).unwrap() else { panic!("expected the retried SubscribeTo") };
+        assert!(kinds.contains(&olo_protocol::EventKind::PowerButton) && !kinds.contains(&olo_protocol::EventKind::Apps), "retried with {kinds:?}");
+        answer(&mut events, &Reply::Ok);
+        let mut asked = accept_within(&listener, HANG_GUARD);
+        asked.set_read_timeout(Some(HANG_GUARD)).unwrap();
+        let questions = BufReader::new(asked.try_clone().unwrap());
+        for line in questions.lines() {
+            let request: Request = serde_json::from_str(&line.unwrap()).unwrap();
+            let reply = match request {
+                Request::ListApps => Reply::Error { message: "bad request: unknown variant `list_apps`".into() },
+                _ => Reply::Error { message: "not in this test".into() },
+            };
+            answer(&mut asked, &reply);
+        }
+        assert_eq!(apps.recv_timeout(HANG_GUARD).unwrap(), [], "the roster a server without one has isn't empty");
+        drop(asked);
+        drop(reader);
+        drop(events);
+        watched.join().unwrap();
     }
 
     fn note(desktop_entry: Option<&str>, name: &str) -> NoteApp {

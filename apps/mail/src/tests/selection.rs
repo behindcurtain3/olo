@@ -46,7 +46,7 @@ fn conversation_selection() {
     let Ok(case) = std::env::var(CASE) else {
         let dir = crate::test_dir::new("mail-rows-");
         let mut failed = Vec::new();
-        for name in ["clicks", "move", "escape", "focus", "save", "restore", "joined", "close", "close-failed"] {
+        for name in ["clicks", "move", "escape", "focus", "save", "restore", "joined", "close", "close-failed", "quit-failed"] {
             let mut cmd = Command::new(std::env::current_exe().unwrap());
             cmd.args(["--exact", "tests::selection::conversation_selection", "--nocapture"])
                 .env_clear()
@@ -54,8 +54,14 @@ fn conversation_selection() {
                 .env("TMPDIR", dir.path())
                 .env("XDG_RUNTIME_DIR", dir.path())
                 .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
-                .env("OLO_MAIL_DEMO", "1")
                 .env(CASE, name);
+            if name == "quit-failed" {
+                let store = dir.path().join("quit-store");
+                std::fs::create_dir_all(store.join("quit")).unwrap();
+                cmd.env("OLO_MAIL_STORE", &store);
+            } else {
+                cmd.env("OLO_MAIL_DEMO", "1");
+            }
             if matches!(name, "restore" | "joined") {
                 cmd.env("OLO_RESTORE", dir.path().join(name));
             }
@@ -67,10 +73,28 @@ fn conversation_selection() {
         assert!(failed.is_empty(), "{}", failed.join("\n"));
         return;
     };
-    assert!(demo());
     let _lint = olo_kit::lint::Lint::new();
     let window = olo_kit::open_window(WindowOptions::new("Mail", 1180.0, 740.0), Mail::new);
     let w = &window;
+    if case == "quit-failed" {
+        let taken = ask(w, |v, cx| v.command("quit", cx));
+        assert!(taken, "Mail took no Quit");
+        let deadline = Instant::now() + HANG_GUARD;
+        loop {
+            let (leaving, said, quitting) = ask(w, |v, _| (v.leaving, v.notice.as_ref().map(|(said, _)| said.clone()), v.quitting));
+            if !leaving {
+                assert!(!quitting, "Mail still says it is quitting after the service couldn't be told");
+                assert!(said.as_deref().is_some_and(|s| s.starts_with("Mail didn’t quit: the service couldn’t be told (")), "Mail didn't say why it stayed: {said:?}");
+                break;
+            }
+            assert!(Instant::now() < deadline, "Mail's Quit worker never finished");
+        }
+        assert!(!olo_kit::is_quitting(), "Mail quit though the service couldn't be told");
+        assert_eq!(olo_kit::window_count(), 1, "Mail's window closed though the service couldn't be told");
+        window.close();
+        return;
+    }
+    assert!(demo());
     let until = Instant::now() + HANG_GUARD;
     while !ask(w, |v, _| !v.loading && v.rows.len() >= 5) {
         assert!(Instant::now() < until, "the inbox never loaded");

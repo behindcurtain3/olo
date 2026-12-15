@@ -8420,6 +8420,9 @@ Mail is niet gesloten: een antwoord is niet verstuurd (de kaart zegt waarom).
 Mail didn’t quit: a reply wasn’t sent (its card says why).
 Mail is niet gestopt: een antwoord is niet verstuurd (de kaart zegt waarom).
 
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail is niet gestopt: de service kon niet worden verwittigd ({}).
+
 Mirror Preview
 Voorvertoning spiegelen
 

@@ -433,6 +433,9 @@ pub enum Msg {
     /// Something Mail waited on to quit is done (what's left of filing a
     /// message sent).
     Released,
+    /// The worker that told the service Mail quit has finished, with why
+    /// if it couldn't: Ok ends Mail, an error leaves it running and says so.
+    QuitResult(Result<(), String>),
     /// The answer to "delete for good?" (Delete).
     Asked(Option<usize>),
     /// Something to say for a moment in the status line.
@@ -559,6 +562,9 @@ pub struct Mail {
     /// closed); drafts to open again after an upgrade.
     open_composers: Vec<String>,
     quitting: bool,
+    /// The service is being told Mail quit on a worker; its result ends
+    /// Mail, or says why it stays.
+    leaving: bool,
     /// Closing the window (once the composers have closed and nothing is
     /// being sent): Mail runs on with no window.
     closing: bool,
@@ -831,6 +837,7 @@ impl Mail {
             proposals: 100,
             open_composers: Vec::new(),
             quitting: false,
+            leaving: false,
             closing: false,
             restore_composers,
             carried,
@@ -2290,7 +2297,7 @@ impl Mail {
         }
         self.quitting = true;
         if self.may_quit() {
-            leave();
+            self.quit_now(cx);
             return;
         }
         // (A message being sent (an approved reply's, a composer's, what's
@@ -2321,9 +2328,33 @@ impl Mail {
             return;
         }
         if self.quitting {
-            leave();
+            self.quit_now(cx);
         } else if self.closing {
             self.close_now(cx);
+        }
+    }
+
+    /// Tells the service Mail quit on a worker (blocking work stays off
+    /// the looper), then ends Mail when it says so; if it couldn't, Mail
+    /// stays open and says why. `demo()` has no service to tell.
+    fn quit_now(&mut self, cx: &mut Cx<Self>) {
+        if self.leaving {
+            return;
+        }
+        if demo() {
+            olo_kit::quit();
+            return;
+        }
+        self.leaving = true;
+        let messenger = cx.messenger();
+        let started = std::thread::Builder::new().name("mail-quit".into()).spawn(move || {
+            let result = resident::mail_off(&olo_mail::store::root()).map_err(|e| e.to_string());
+            let _ = messenger.send(Msg::QuitResult(result));
+        });
+        if let Err(e) = started {
+            self.leaving = false;
+            self.quitting = false;
+            self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
         }
     }
 
@@ -3263,6 +3294,12 @@ impl View for Mail {
                 self.load(cx);
             }
             Msg::Released => self.released(cx),
+            Msg::QuitResult(Ok(())) => olo_kit::quit(),
+            Msg::QuitResult(Err(e)) => {
+                self.quitting = false;
+                self.leaving = false;
+                self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
+            }
             Msg::Asked(choice) => {
                 if let (Some((keys, doomed)), Some(1)) = (self.deleting.take(), choice) {
                     self.delete_for_good(&keys, doomed, cx);
@@ -3620,11 +3657,14 @@ fn main() -> std::process::ExitCode {
     if let Some(state) = restored {
         resident::keep(state);
     }
-    // Opened: the mail comes again, if Quit had stopped it.
-    if !demo() {
-        resident::mail_on(&olo_mail::store::root());
-    }
     olo_kit::run(APP_ID, |app| {
+        // Opened: the mail comes again, if Quit had stopped it. (Spawned
+        // here, inside the kit's startup, after its environment changes,
+        // so the worker never reads the environment beside kit's unsafe
+        // mutations.)
+        if !demo() {
+            resident::mail_on(&olo_mail::store::root());
+        }
         // Closing the window leaves Mail running, listed in Deskbar.
         olo_kit::stay_resident();
         // (On the app's looper alone, as both of these are.)
@@ -3656,7 +3696,7 @@ fn main() -> std::process::ExitCode {
         // or with no window, Mail ends and the mail stops coming.
         olo_kit::on_quit_requested(app, move |_| match window.borrow().as_ref().filter(|w| w.is_open()) {
             Some(w) => drop(w.messenger().send(Msg::Quit)),
-            None => leave(),
+            None => leave_without_window(),
         });
     });
     std::process::ExitCode::SUCCESS
@@ -3667,13 +3707,26 @@ fn open_main() -> WindowHandle<Mail> {
     olo_kit::open_window(WindowOptions::new("Mail", 1180.0, 740.0).min_size(view::MIN_WIDTH, view::MIN_HEIGHT).keep_size("main"), Mail::new)
 }
 
-/// Mail quits: the mail stops coming until Mail is opened again (the
-/// service told through the store's folder), and the program ends.
-fn leave() {
-    if !demo() {
-        resident::mail_off(&olo_mail::store::root());
+/// Mail quits with no window open (Deskbar's Quit): the mail stops
+/// coming until Mail is opened again (the service told through the
+/// store's folder), then the program ends. The marker is written off the
+/// app's looper; if it couldn't be written Mail stays resident (so the
+/// service keeps in step with a Mail that didn't end).
+fn leave_without_window() {
+    if demo() {
+        olo_kit::quit();
+        return;
     }
-    olo_kit::quit();
+    let started = std::thread::Builder::new().name("mail-quit".into()).spawn(|| {
+        let root = olo_mail::store::root();
+        match resident::mail_off(&root) {
+            Ok(()) => olo_kit::quit(),
+            Err(e) => tracing::warn!("mail: didn’t quit: the service couldn’t be told ({e})"),
+        }
+    });
+    if let Err(e) = started {
+        tracing::warn!("mail: didn’t quit: the quit worker couldn’t start ({e})");
+    }
 }
 
 #[cfg(test)]

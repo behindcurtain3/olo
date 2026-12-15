@@ -8420,6 +8420,9 @@ Mail wurde nicht geschlossen: Eine Antwort wurde nicht gesendet (ihre Karte nenn
 Mail didn’t quit: a reply wasn’t sent (its card says why).
 Mail wurde nicht beendet: Eine Antwort wurde nicht gesendet (ihre Karte nennt den Grund).
 
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail wurde nicht beendet: Der Dienst konnte nicht benachrichtigt werden ({}).
+
 Mirror Preview
 Vorschau spiegeln
 

@@ -32,9 +32,9 @@ fn an_announced_app_is_listed_until_its_connection_closes() {
     isolated("input_handler::touch_input_tests::roster_tests::an_announced_app_is_listed_until_its_connection_closes", || {
         let mut rig = Rig::start();
         let mut deskbar = rig.request_ok(Request::SubscribeTo { events: vec![EventKind::Apps] });
-        let mut mail = rig.request_ok(Request::Announce { app_id: "olo.mail".into() });
+        let mut mail = rig.request_ok(Request::Announce { app_id: "example.mail".into() });
         let pid = std::process::id() as i32;
-        let listed = vec![AppInfo { app_id: "olo.mail".into(), pid: Some(pid) }];
+        let listed = vec![AppInfo { app_id: "example.mail".into(), pid: Some(pid) }];
         assert_eq!(rig.read_reply(&mut deskbar), Reply::Event { event: Event::AppsChanged { apps: listed.clone() } });
 
         let mut agent = connect();
@@ -46,5 +46,6 @@ fn an_announced_app_is_listed_until_its_connection_closes() {
         assert_eq!(rig.read_reply(&mut deskbar), Reply::Event { event: Event::AppsChanged { apps: Vec::new() } });
         assert_eq!(ask(&mut rig, &mut agent, Request::ListApps), Reply::Apps { apps: Vec::new() });
         assert!(matches!(ask(&mut rig, &mut agent, Request::QuitApp { pid }), Reply::Error { .. }), "nothing left to quit");
+        assert!(matches!(ask(&mut rig, &mut agent, Request::Announce { app_id: "olo.tracker".into() }), Reply::Error { .. }), "an unverified program took Tracker's id");
     });
 }

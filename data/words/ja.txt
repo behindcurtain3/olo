@@ -8374,6 +8374,9 @@ Mailはウィンドウを閉じませんでした：返信が送信されませ�
 Mail didn’t quit: a reply wasn’t sent (its card says why).
 Mailは終了しませんでした：返信が送信されませんでした（理由はカードに表示されています）。
 
+Mail didn’t quit: the service couldn’t be told ({}).
+Mailは終了しませんでした：サービスに通知できませんでした（{}）。
+
 Mirror Preview
 プレビューを反転
 

@@ -8420,6 +8420,9 @@ Mail non si è chiuso: una risposta non è stata inviata (la sua scheda dice per
 Mail didn’t quit: a reply wasn’t sent (its card says why).
 Mail non è uscito: una risposta non è stata inviata (la sua scheda dice perché).
 
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail non è uscito: non è stato possibile avvisare il servizio ({}).
+
 Mirror Preview
 Anteprima speculare
 

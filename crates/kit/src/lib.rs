@@ -91,7 +91,7 @@ pub use lock::{lock_session, unlock_session};
 pub use menu::{Menu, MenuBar, MenuItem};
 pub use olo_app as app_kit;
 pub use olo_interface::*;
-pub use roster::on_quit_requested;
+pub use roster::{on_quit_requested, running_for_tests as roster_running_for_tests};
 // (`clipboard` is the Interface Kit's: what a program with windows copies and
 // pastes through. One with none holds the clipboard itself: `held_clipboard`.)
 pub use olo_kit_base::clipboard as held_clipboard;

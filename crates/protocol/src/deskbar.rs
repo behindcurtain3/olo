@@ -12,13 +12,15 @@
 use olo_theme::Hue;
 use serde::{Deserialize, Serialize};
 
+use crate::OmittedFlag;
+
 /// The fastest and slowest a widget is read.
 pub const MIN_EVERY_MS: u32 = 250;
 pub const MAX_EVERY_MS: u32 = 60_000;
 /// The longest a graph looks back, in seconds.
 pub const MAX_SPAN_S: u32 = 3600;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(default)]
 pub struct DeskbarSettings {
     /// Its widgets, in order: each place shows its own in this order.
@@ -58,20 +60,53 @@ pub struct DeskbarSettings {
     /// "Make BeOS style the default … and also offer the separate
     /// "Running" group as an option in Preferences ▸ Deskbar").
     pub running_group: bool,
+    /// True when a client that predates `running_group` sent the whole
+    /// settings without it: app_server keeps its current choice then,
+    /// while an explicit false is kept.
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub running_group_omitted: OmittedFlag,
     /// Where it is on each display ([`Spot`]); `None` from a client
     /// built before it could move (app_server keeps the place it has),
     /// and read as the top right.
-    #[serde(default = "omitted_place", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<Spot>,
-}
-
-fn omitted_place() -> Option<Spot> {
-    None
 }
 
 impl Default for DeskbarSettings {
     fn default() -> Self {
-        DeskbarSettings { widgets: Vec::new(), unread_dots: true, folded: false, others_collapsed: false, running_group: false, place: Some(Spot::TopRight) }
+        DeskbarSettings { widgets: Vec::new(), unread_dots: true, folded: false, others_collapsed: false, running_group: false, running_group_omitted: OmittedFlag(false), place: Some(Spot::TopRight) }
+    }
+}
+
+impl<'de> Deserialize<'de> for DeskbarSettings {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(default)]
+        struct Wire {
+            widgets: Vec<Widget>,
+            unread_dots: bool,
+            folded: bool,
+            others_collapsed: bool,
+            running_group: Option<bool>,
+            place: Option<Spot>,
+        }
+        impl Default for Wire {
+            fn default() -> Self {
+                let s = DeskbarSettings::default();
+                Self { widgets: s.widgets, unread_dots: s.unread_dots, folded: s.folded, others_collapsed: s.others_collapsed, running_group: None, place: None }
+            }
+        }
+        let w = Wire::deserialize(d)?;
+        Ok(DeskbarSettings {
+            widgets: w.widgets,
+            unread_dots: w.unread_dots,
+            folded: w.folded,
+            others_collapsed: w.others_collapsed,
+            running_group: w.running_group.unwrap_or(false),
+            running_group_omitted: OmittedFlag(w.running_group.is_none()),
+            place: w.place,
+        })
     }
 }
 
@@ -149,7 +184,7 @@ impl DeskbarSettings {
     /// altogether leaves `place` as `None` so app_server preserves its current
     /// placement.
     pub(crate) fn deserialized_omitted() -> Self {
-        Self { place: None, ..Self::default() }
+        Self { place: None, running_group_omitted: OmittedFlag(true), ..Self::default() }
     }
 
     /// Where it is: [`Self::place`], the top right if unsaid.

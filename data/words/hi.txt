@@ -8420,6 +8420,9 @@ Mail बंद नहीं हुआ: एक जवाब नहीं भे�
 Mail didn’t quit: a reply wasn’t sent (its card says why).
 Mail से बाहर नहीं निकला गया: एक जवाब नहीं भेजा गया (उसका कार्ड कारण बताता है)।
 
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail से बाहर नहीं निकला गया: सेवा को सूचित नहीं किया जा सका ({}).
+
 Mirror Preview
 प्रीव्यू उल्टा दिखाएँ
 

@@ -30181,15 +30181,31 @@ the same.
 
 - **The roster.** A kit app that calls `olo_kit::stay_resident()`
   announces itself to app_server (`Request::Announce { app_id }`) on a
-  connection the kit's `roster` thread keeps open, asleep in a read.
-  app_server keeps the roster by connection (crates/app_server
-  `roster.rs`, as `grabs.rs` keeps keys), so an app leaves it when its
-  connection closes, however the app ended. Only a change sends
-  `Event::AppsChanged`, and only to those who ask for it by name
-  (`EventKind::Apps`); agents ask with `Request::ListApps`. When
-  app_server restarts in place, the thread announces the app to the new
-  one. An app_server from before the roster refuses the announcement,
-  and the thread ends.
+  connection the kit's `roster` thread keeps open. The connection
+  subscribes before it announces, and `Client::announce` keeps events
+  that arrive while the Announce reply is read, so a `QuitApp` sent the
+  moment the app is listed reaches it. app_server keeps the roster by
+  connection (crates/app_server `roster.rs`, as `grabs.rs` keeps keys),
+  so an app leaves it when its connection closes, however the app
+  ended. An announcement needs a known peer process id, one bounded
+  single-component app id (letters, digits, dots, dashes, underscores)
+  and one connection per process; another connection of the same
+  process is refused, so each process has one row and one Quit path.
+  Reserved Olo ids (`olo.` and `olo`, so `olo.tracker` especially) are
+  accepted only from the matching Olo program beside app_server
+  (`olo-tracker` for `olo.tracker`), checked with `SO_PEERCRED` and
+  `/proc/pid/exe`; any other program claiming one is refused. Only a
+  change sends `Event::AppsChanged`, and only to those who ask for it
+  by name (`EventKind::Apps`); agents ask with `Request::ListApps`.
+  When app_server restarts in place, the thread announces the app to
+  the new one. An app_server from before the roster refuses the
+  announcement; the thread keeps that connection until that server is
+  replaced (the connection ends), then announces itself to the new one.
+  When the program's looper exits, the Interface Kit calls the kit's
+  withdrawal before any wait to linger for the clipboard
+  (`on_looper_exit`): the connection closes, the thread stops and does
+  not announce again to a restarted app_server. A window that refused
+  to close kept the looper running, so the app stays listed.
 - **Off the list.** A service that opens windows only when asked calls
   `olo_kit::background_app()`, as `B_BACKGROUND_APP` kept an
   application off BeOS's list: Deskbar itself, Notifications, the
@@ -30210,12 +30226,23 @@ the same.
   panel's left column ran past the smallest screen, and the right one
   does too when a widget is chosen. A row along the top or the bottom
   has no room for headings and puts them among the workspace's
-  applications by their place in the list, whatever the setting.
+  applications by their place in the list, whatever the setting. An
+  older client's whole-settings save that omits `running_group` keeps
+  the server's choice; an explicit false is kept. Deskbar against an
+  older app_server asks again with its explicit subscription kinds
+  without `Apps` (not the generic Subscribe, which leaves out
+  `PowerButton`), and clears its cached roster when `ListApps` is
+  refused.
 - **The menu.** A row with no windows has New Window (where the app
   opens more than one) and Quit: no New Instance, as such an app (Mail,
   Tracker) runs once, and no Show, Hide, Move or Close, with nothing to
-  show or move. Tracker's row has no Quit (`desktop_shell`): Tracker
-  draws the desktop and belongs to the shell, as Deskbar does, and the
+  show or move. The apps that run once (`runs_once`: Mail, Tracker,
+  Chrome) have no New Instance item with a window either, and a
+  Command-click (or the palette's Command-Return) on one goes as a
+  normal launch instead of `NewInstance`, so Mail never runs two copies
+  beside one shared Quit marker and the desktop role stays one
+  Tracker's. Tracker's row has no Quit (`desktop_shell`): Tracker draws
+  the desktop and belongs to the shell, as Deskbar does, and the
   session would only start it again. The desktop's Tracker refuses an
   agent's `QuitApp` too, and logs it; its folder windows close with
   Close All.
@@ -30242,10 +30269,15 @@ the same.
   whose windows can ask before closing therefore registers
   `olo_kit::on_quit_requested` and runs its own Quit, as Mail does. A
   debug build logs a warning when a window refuses that default.
-- **The desktop's Tracker** decides when asked: while it shows the
+- **The desktop's Tracker** decides at its one exit path (`quit` in
+  apps/tracker): every Quit (a folder window's, Deskbar's, an agent's
+  `QuitApp`, an archive window's) goes through it. While it shows the
   desktop (`SHOWS_DESKTOP`, set by `open_desktop`, also when D-Bus's
-  file manager is given the desktop later) it logs the request and runs
-  on; with no desktop its folder windows close and it quits.
+  file manager is given the desktop by a forwarded `--desktop`) it logs
+  the request and runs on; with no desktop its folder windows close and
+  it quits. Close All still closes its folder windows. The desktop role
+  is kept in `Saved::desktop` across an in-place upgrade, even when the
+  re-executed arguments only say `--file-manager`.
 - **Moving to another display.** A listed app that moves a window by a
   copy of itself (`olo_kit::on_move_window`: Tracker) keeps doing so
   and stays whole, as before. A listed app with no such copy (Mail)
@@ -32879,17 +32911,32 @@ every layout, light and dark.
   open (Deskbar's row, Mail chosen again) opens one with the last
   window's place and selection (`resident::keep`). An upgrade with no
   window open opens none (`Carried::windowless`). Quit (Mail ▸ Quit, or
-  Deskbar's Quit) writes `quit` in the store's folder. The service
-  watches that folder, sees the file and ends with `SERVICE_NOT_WANTED`,
-  so the session doesn't start it again, at this login or the next.
-  Opening Mail removes the file and asks the session to restart the
-  service (`resident::mail_on`), even one the person stopped in
-  Preferences ▸ Services before quitting, as the Quit is the later
-  choice. Without a Quit, a service stopped there stays stopped until
-  the person starts it there or logs in again. After logging out and
-  in, Mail isn't running and its service is, unless Mail was quit. A
-  launch while the window waits for a send to close keeps it open. An
-  upgrade counts the windows open
+  Deskbar's Quit) publishes `quit` in the store's folder on a worker
+  (blocking work stays off the looper): a private regular file (0600)
+  created without following a link, synced, and put in place
+  atomically by rename, so a link planted at the name is replaced, not
+  written through. If that write fails Mail stays open and says why
+  (`Mail didn’t quit: the service couldn’t be told (…)`), and with no
+  window stays resident, so the service keeps in step with a Mail that
+  didn't end. `resident::was_quit` reports a missing marker as not
+  quit, and a marker that is there but isn't a regular file, or can't
+  be looked at, as an error rather than absent. The service watches the
+  store's folder, armed before any account is opened, with the marker
+  checked again after the watch is armed (a Quit written between the
+  first check and the watch is still caught); it ends with
+  `SERVICE_NOT_WANTED`, so the session doesn't start it again, at this
+  login or the next, and if the watch can't be armed it refuses to run
+  instead of syncing blind. Opening Mail removes the file and asks the
+  session to restart the service (`resident::mail_on`, its worker
+  started inside the kit's run after kit's startup environment
+  changes), even one the person stopped in Preferences ▸ Services
+  before quitting, as the Quit is the later choice. If that worker
+  can't start, or the session can't be asked, the quit marker is kept
+  or put back for the next open. Without a Quit, a service stopped
+  there stays stopped until the person starts it there or logs in
+  again. After logging out and in, Mail isn't running and its service
+  is, unless Mail was quit. A launch while the window waits for a send
+  to close keeps it open. An upgrade counts the windows open
   (`olo_kit::window_count`) to tell whether none was, as a busy window
   may not answer the upgrade's question in time.
 - **New mail** notifications show the sender, subject and first words.

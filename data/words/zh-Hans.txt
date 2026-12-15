@@ -8374,6 +8374,9 @@ Mail 没有关闭：有一封回复未发送（卡片上写明了原因）。
 Mail didn’t quit: a reply wasn’t sent (its card says why).
 Mail 没有退出：有一封回复未发送（卡片上写明了原因）。
 
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail 没有退出：无法通知服务（{}）。
+
 Mirror Preview
 镜像预览
 

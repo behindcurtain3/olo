@@ -8,16 +8,22 @@
 //! (`Event::QuitRequested`) and runs on the app's looper as
 //! [`on_quit_requested`] says. The thread sleeps in a read, so an idle
 //! app costs nothing.
+//!
+//! When the app's looper ends (even if the process runs on to hold the
+//! clipboard) the announcement is withdrawn and the thread stops; an
+//! app whose window refused to close has not quit, so it stays listed.
 
 use std::{
+    net::Shutdown,
     sync::{
-        Once,
+        Arc, Condvar, Mutex, Once,
         atomic::{AtomicBool, Ordering},
     },
+    thread::JoinHandle,
     time::Duration,
 };
 
-use olo_protocol::{Client, ClientError, Event, Request};
+use olo_protocol::{Client, ClientError, Event};
 
 use crate::AppCx;
 
@@ -29,6 +35,18 @@ pub(crate) struct QuitAsked;
 
 /// What the app does when asked to quit from outside, on its looper.
 struct QuitHandler(Box<dyn FnMut(&mut AppCx)>);
+
+/// The roster thread, and the way another thread ends it.
+struct Control {
+    stop: AtomicBool,
+    wake: (Mutex<()>, Condvar),
+    /// The connected client's socket, shut down to end a blocked read.
+    closer: Mutex<Option<std::os::unix::net::UnixStream>>,
+    /// The thread, joined when the app withdraws its announcement.
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+static CONTROL: Mutex<Option<Arc<Control>>> = Mutex::new(None);
 
 pub(crate) fn set_background() {
     BACKGROUND.store(true, Ordering::Release);
@@ -50,34 +68,119 @@ pub(crate) fn listed() {
         return;
     }
     ANNOUNCED.call_once(|| {
+        let control = Arc::new(Control { stop: AtomicBool::new(false), wake: (Mutex::new(()), Condvar::new()), closer: Mutex::new(None), thread: Mutex::new(None) });
         let app_id = app_id.to_owned();
-        let _ = std::thread::Builder::new().name("roster".into()).spawn(move || announce(&app_id));
+        let for_thread = control.clone();
+        match std::thread::Builder::new().name("roster".into()).spawn(move || announce(&app_id, &for_thread)) {
+            Ok(thread) => *control.thread.lock().unwrap_or_else(|e| e.into_inner()) = Some(thread),
+            Err(e) => tracing::warn!("the roster announcement thread couldn't start: {e}"),
+        }
+        *CONTROL.lock().unwrap_or_else(|e| e.into_inner()) = Some(control);
     });
+}
+
+/// Whether the roster thread is still announcing, for a test that has to
+/// tell a stopped announcement from one that would reconnect.
+#[doc(hidden)]
+pub fn running_for_tests() -> bool {
+    CONTROL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| !c.stop.load(Ordering::Acquire))
+}
+
+/// Withdraws the app from Deskbar's list and stops announcing it: its
+/// looper has ended, so nothing could answer a Quit, even if the process
+/// lingers for the clipboard. Called from the Interface Kit when the
+/// looper exits, before that wait.
+pub(crate) fn withdraw() {
+    let control = CONTROL.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let Some(control) = control else { return };
+    control.stop.store(true, Ordering::Release);
+    control.wake.1.notify_all();
+    shutdown(&control);
+    if let Some(thread) = control.thread.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = thread.join();
+    }
+}
+
+fn shutdown(control: &Control) {
+    if let Some(closer) = control.closer.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = closer.shutdown(Shutdown::Both);
+    }
+}
+
+/// Sleeps until the stop is asked, or `pause` ends.
+fn pause(control: &Control, pause: Duration) -> bool {
+    if control.stop.load(Ordering::Acquire) {
+        return false;
+    }
+    let guard = control.wake.0.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = control.wake.1.wait_timeout_while(guard, pause, |_| !control.stop.load(Ordering::Acquire));
+    !control.stop.load(Ordering::Acquire)
 }
 
 /// Announced, and waiting for a request to quit. When app_server
 /// restarts in place, the connection ends and the app announces itself
 /// to the new one. An app_server from before the roster refuses the
-/// announcement, and the app stays off a list that isn't there.
-fn announce(app_id: &str) {
+/// announcement; its connection is kept until that server is replaced
+/// (the connection ends), then the app announces itself to the new one.
+fn announce(app_id: &str, control: &Control) {
     loop {
-        if let Ok(mut client) = Client::connect() {
-            match client.request(&Request::Announce { app_id: app_id.to_owned() }) {
-                Err(ClientError::Server(_)) => return,
-                Ok(_) => {
-                    if let Ok(events) = client.into_events_of(&[]) {
-                        for event in events {
-                            if let Ok(Event::QuitRequested) = event {
-                                crate::proxy().send(QuitAsked);
-                            }
-                        }
+        if control.stop.load(Ordering::Acquire) {
+            return;
+        }
+        let Ok(mut client) = Client::connect() else {
+            if !pause(control, Duration::from_millis(500)) {
+                return;
+            }
+            continue;
+        };
+        if let Ok(closer) = client.closer() {
+            *control.closer.lock().unwrap_or_else(|e| e.into_inner()) = Some(closer);
+            if control.stop.load(Ordering::Acquire) {
+                shutdown(control);
+                return;
+            }
+        }
+        match client.announce(app_id) {
+            Ok(pending) => {
+                let first = pending.into_iter().map(Ok);
+                for event in first.chain(client.into_subscribed_events()) {
+                    match event {
+                        Ok(Event::QuitRequested) => crate::proxy().send(QuitAsked),
+                        Ok(_) => {}
+                        Err(ClientError::Server(message)) if message.starts_with("bad request:") => break,
+                        Err(_) => break,
                     }
                 }
-                Err(_) => {}
+                *control.closer.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                if control.stop.load(Ordering::Acquire) {
+                    return;
+                }
+            }
+            Err(ClientError::Server(message)) if message.starts_with("bad request:") => {
+                // An app_server from before the roster doesn't know
+                // `Announce`: wait quietly on the connection until it is
+                // replaced (an in-place upgrade closes it), then try the
+                // new one.
+                for _ in client.into_subscribed_events() {}
+                *control.closer.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                if control.stop.load(Ordering::Acquire) {
+                    return;
+                }
+            }
+            Err(ClientError::Server(_)) => {
+                // Refused for what the app said (a duplicate or
+                // unverified identity): asking again won't change it.
+                *control.closer.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                return;
+            }
+            Err(_) => {
+                *control.closer.lock().unwrap_or_else(|e| e.into_inner()) = None;
             }
         }
         // (The same pause as the look's watch before it connects again.)
-        std::thread::sleep(Duration::from_millis(500));
+        if !pause(control, Duration::from_millis(500)) {
+            return;
+        }
     }
 }
 

@@ -1233,6 +1233,9 @@ pub fn run(app_id: &str, build: impl FnOnce(&mut AppCx)) {
         crate::kept::write();
         olo_kit_base::store::flush();
     });
+    // (A listed app goes from Deskbar when its looper ends, before it
+    // may linger for the clipboard.)
+    olo_interface::on_looper_exit(|| crate::roster::withdraw());
     olo_interface::run(app_id, |app| {
         crate::agent::init();
         crate::upgrade::init();

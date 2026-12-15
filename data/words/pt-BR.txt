@@ -8420,6 +8420,9 @@ O Mail não fechou: uma resposta não foi enviada (o cartão dela diz por quê).
 Mail didn’t quit: a reply wasn’t sent (its card says why).
 O Mail não foi encerrado: uma resposta não foi enviada (o cartão dela diz por quê).
 
+Mail didn’t quit: the service couldn’t be told ({}).
+O Mail não foi encerrado: não foi possível avisar o serviço ({}).
+
 Mirror Preview
 Espelhar pré-visualização
 

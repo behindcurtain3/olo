@@ -2785,6 +2785,7 @@ Launch options to remove · {}
 Mail closes its window once the message being sent has gone.
 Mail didn’t close: a reply wasn’t sent (its card says why).
 Mail didn’t quit: a reply wasn’t sent (its card says why).
+Mail didn’t quit: the service couldn’t be told ({}).
 Mirror Preview
 Moving the Vault
 New items are shared with this project’s agents.

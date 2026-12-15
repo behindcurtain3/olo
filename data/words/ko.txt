@@ -8374,6 +8374,9 @@ Mail이 창을 닫지 않았습니다: 답장이 전송되지 않았습니다(�
 Mail didn’t quit: a reply wasn’t sent (its card says why).
 Mail이 종료되지 않았습니다: 답장이 전송되지 않았습니다(이유는 카드에 표시됩니다).
 
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail이 종료되지 않았습니다: 서비스에 알릴 수 없었습니다({}).
+
 Mirror Preview
 미리보기 좌우 반전
 

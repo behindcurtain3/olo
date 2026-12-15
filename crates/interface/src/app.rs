@@ -625,6 +625,12 @@ fn run_inner(app_id: &str, build: impl FnOnce(&mut AppCx)) {
         }
     }
     display.set_events(None);
+    // The program's looper has ended (its windows couldn't have refused
+    // to close: then it kept running): what is listed for it is withdrawn
+    // before any wait to linger for the clipboard.
+    for f in LOOPER_EXITED.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+        f();
+    }
     // The windows go while the display thread still turns (a window's
     // going is finished by a task of its, and sent as it next flushes),
     // then it stops, and is waited for: a program that carries on with
@@ -650,6 +656,7 @@ fn run_inner(app_id: &str, build: impl FnOnce(&mut AppCx)) {
         if let Some(hook) = hook {
             hook();
         }
+        TEST_LINGERING.store(true, Ordering::Release);
         display.wait_until_ended(None);
     } else {
         display.wait_until_ended(Some(std::time::Duration::from_secs(2)));
@@ -666,6 +673,44 @@ static BEFORE_LINGERING: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(No
 /// (`run` returns only once that's gone).
 pub fn before_lingering(f: impl FnOnce() + Send + 'static) {
     *BEFORE_LINGERING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+}
+
+/// What to do as soon as the program's looper has ended, whether it
+/// lingers for the clipboard after or not (an app's roster announcement
+/// goes then, so it is not listed while nothing answers it).
+static LOOPER_EXITED: Mutex<Vec<Box<dyn FnOnce() + Send>>> = Mutex::new(Vec::new());
+
+/// Has `f` run when the program's looper exits (not when a window
+/// refused to close: then it still runs).
+pub fn on_looper_exit(f: impl FnOnce() + Send + 'static) {
+    LOOPER_EXITED.lock().unwrap_or_else(|e| e.into_inner()).push(Box::new(f));
+}
+
+/// For the kit's tests only: a headless app runs on as if it held the
+/// clipboard after its looper exited (`stop_or_linger`), so the wait
+/// before `run` returns can be tested.
+#[doc(hidden)]
+pub fn linger_for_tests() {
+    TEST_LINGER.store(true, Ordering::Release);
+}
+
+/// For the kit's tests only: ends a test's lingering run.
+#[doc(hidden)]
+pub fn end_linger_for_tests() {
+    display().post(|on| on.stop());
+}
+
+/// For the kit's tests only: whether a test's forced linger has begun.
+#[doc(hidden)]
+pub fn lingering_for_tests() -> bool {
+    TEST_LINGERING.load(Ordering::Acquire)
+}
+
+static TEST_LINGER: AtomicBool = AtomicBool::new(false);
+static TEST_LINGERING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn test_linger() -> bool {
+    TEST_LINGER.load(Ordering::Acquire)
 }
 
 /// The size a window is given when nothing says.

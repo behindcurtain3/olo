@@ -8420,6 +8420,9 @@ Mail ne s’est pas fermé : une réponse n’a pas été envoyée (sa carte dit
 Mail didn’t quit: a reply wasn’t sent (its card says why).
 Mail n’a pas quitté : une réponse n’a pas été envoyée (sa carte dit pourquoi).
 
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail n’a pas quitté : le service n’a pas pu être prévenu ({}).
+
 Mirror Preview
 Aperçu en miroir
 

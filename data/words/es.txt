@@ -8420,6 +8420,9 @@ Mail no se cerró: no se envió una respuesta (su tarjeta dice por qué).
 Mail didn’t quit: a reply wasn’t sent (its card says why).
 No se salió de Mail: no se envió una respuesta (su tarjeta dice por qué).
 
+Mail didn’t quit: the service couldn’t be told ({}).
+No se salió de Mail: no se pudo avisar al servicio ({}).
+
 Mirror Preview
 Reflejar la vista previa
 

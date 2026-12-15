@@ -6,84 +6,253 @@
 //! that says no keeps the app running as it was: resident, so closing
 //! that window later leaves it running. Here a stand-in app_server takes
 //! the announcement and asks the app to quit.
+//!
+//! Every case runs in a child process of its own, given private home,
+//! runtime and temporary folders before it starts (so no env is changed
+//! in a test process's threads), waited for with a hang guard and reaped.
 
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Read as _, Write as _},
     os::unix::net::{UnixListener, UnixStream},
     path::Path,
-    process::Command,
+    process::{Command, Output, Stdio},
     sync::{Arc, Mutex, mpsc},
-    time::Duration,
+    thread::JoinHandle,
+    time::{Duration, Instant},
 };
 
 use olo_kit::{Cx, Element, View, WindowOptions, div};
-use olo_protocol::{Event, Reply};
+use olo_protocol::{Event, Reply, Request};
 
 const HANG_GUARD: Duration = Duration::from_secs(75);
 
-/// When the stand-in asks the app to quit: once the test says so.
-type Go = Arc<Mutex<mpsc::Receiver<()>>>;
+/// How a child test is run: the case it is, and the folders it was given.
+fn isolated(case: &str, test: &str) -> Option<Paths> {
+    const CASE: &str = "OLO_ROSTER_CASE";
+    if std::env::var(CASE).as_deref() == Ok(case) {
+        return Some(Paths::from_env());
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::make(dir.path());
+    let mut cmd = child_command(case, test, &paths);
+    let out = run_bounded(&mut cmd);
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "{case}: {}", String::from_utf8_lossy(&out.stderr));
+    None
+}
 
-/// One connection of the stand-in app_server: an announcement is taken,
-/// and its subscription answered with a request to quit once `go` says
-/// so; anything else is refused, as an app_server without it would.
-fn serve(stream: UnixStream, announced: mpsc::Sender<String>, go: Go) {
-    let mut out = stream.try_clone().unwrap();
-    let mut answer = |reply: &Reply| writeln!(out, "{}", serde_json::to_string(reply).unwrap()).is_ok();
-    let mut announcer = false;
-    for line in BufReader::new(stream).lines() {
-        let Ok(line) = line else { return };
-        let request: serde_json::Value = serde_json::from_str(&line).unwrap();
-        match request["type"].as_str() {
-            Some("announce") => {
-                announcer = true;
-                let _ = announced.send(request["app_id"].as_str().unwrap_or_default().to_owned());
-                answer(&Reply::Ok);
-            }
-            Some("subscribe_to") if announcer => {
-                answer(&Reply::Ok);
-                go.lock().unwrap().recv_timeout(HANG_GUARD).expect("the test never asked the app to quit");
-                answer(&Reply::Event { event: Event::QuitRequested });
-            }
-            _ => {
-                if !answer(&Reply::Error { message: "not in this test".into() }) {
-                    return;
-                }
-            }
+struct Paths {
+    home: std::path::PathBuf,
+    runtime: std::path::PathBuf,
+    tmp: std::path::PathBuf,
+    socket: std::path::PathBuf,
+}
+
+impl Paths {
+    fn make(root: &Path) -> Self {
+        let paths = Paths { home: root.join("home"), runtime: root.join("run"), tmp: root.join("tmp"), socket: root.join("app_server") };
+        for d in [&paths.home, &paths.runtime, &paths.tmp] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        paths
+    }
+
+    fn from_env() -> Self {
+        Self {
+            home: std::env::var_os("HOME").unwrap().into(),
+            runtime: std::env::var_os("XDG_RUNTIME_DIR").unwrap().into(),
+            tmp: std::env::var_os("TMPDIR").unwrap().into(),
+            socket: std::env::var_os(olo_protocol::SOCKET_ENV).unwrap().into(),
         }
     }
 }
 
-/// The stand-in app_server, listening at `path`: what the app announces
-/// itself as, and the word that has it asked to quit.
-fn stand_in(path: &Path) -> (mpsc::Receiver<String>, mpsc::Sender<()>) {
-    let listener = UnixListener::bind(path).unwrap();
-    let (announced_tx, announced) = mpsc::channel();
-    let (go_tx, go) = mpsc::channel();
-    let go: Go = Arc::new(Mutex::new(go));
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let (announced, go) = (announced_tx.clone(), go.clone());
-            std::thread::spawn(move || serve(stream, announced, go));
-        }
+/// A child process with every folder and socket of its own set before it
+/// starts: no environment is changed in a running test process.
+fn child_command(case: &str, test: &str, paths: &Paths) -> Command {
+    let mut cmd = Command::new(std::env::current_exe().unwrap());
+    cmd.args(["--exact", test, "--nocapture"])
+        .env_clear()
+        .env("HOME", &paths.home)
+        .env("XDG_RUNTIME_DIR", &paths.runtime)
+        .env("XDG_CONFIG_HOME", paths.home.join(".config"))
+        .env("XDG_STATE_HOME", paths.home.join(".local/state"))
+        .env("XDG_CACHE_HOME", paths.home.join(".cache"))
+        .env("XDG_DATA_HOME", paths.home.join(".local/share"))
+        .env("TMPDIR", &paths.tmp)
+        .env("TMP", &paths.tmp)
+        .env("TEMP", &paths.tmp)
+        .env("OLO_HEADLESS", "1")
+        .env(olo_protocol::SOCKET_ENV, &paths.socket)
+        .env("OLO_ROSTER_CASE", case)
+        .env("PATH", "/usr/bin:/bin");
+    cmd
+}
+
+/// Waits for the child at most the hang guard, reads it without blocking
+/// on a full pipe, kills and reaps it if it overruns.
+fn run_bounded(cmd: &mut Command) -> Output {
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    let pid = child.id() as i32;
+    let mut out = child.stdout.take().unwrap();
+    let mut err = child.stderr.take().unwrap();
+    let out_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        out.read_to_end(&mut bytes).unwrap();
+        bytes
     });
-    // SAFETY: said before the program (and its display thread, which
-    // reads them) starts; this is the only program this test starts.
-    unsafe {
-        std::env::set_var("OLO_HEADLESS", "1");
-        std::env::set_var(olo_protocol::SOCKET_ENV, path);
+    let err_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        err.read_to_end(&mut bytes).unwrap();
+        bytes
+    });
+    let (wait_tx, wait_rx) = mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        let _ = wait_tx.send(child.wait());
+    });
+    let status = match wait_rx.recv_timeout(HANG_GUARD) {
+        Ok(result) => result.unwrap(),
+        Err(_) => {
+            // SAFETY: the child is ours and has not been reaped.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+            let _ = wait_rx.recv_timeout(HANG_GUARD);
+            panic!("the child test did not end within {HANG_GUARD:?}");
+        }
+    };
+    waiter.join().unwrap();
+    Output { status, stdout: out_reader.join().unwrap(), stderr: err_reader.join().unwrap() }
+}
+
+/// A connection to the stand-in app_server: reads its requests with a
+/// hang guard and writes replies.
+struct Peer {
+    stream: UnixStream,
+    reader: BufReader<UnixStream>,
+}
+
+impl Peer {
+    fn new(stream: UnixStream) -> Self {
+        stream.set_read_timeout(Some(HANG_GUARD)).unwrap();
+        stream.set_write_timeout(Some(HANG_GUARD)).unwrap();
+        let reader = BufReader::new(stream.try_clone().unwrap());
+        Peer { stream, reader }
     }
-    (announced, go_tx)
+
+    fn line(&mut self) -> Result<String, io::Error> {
+        let mut line = String::new();
+        match self.reader.read_line(&mut line) {
+            Ok(0) => Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the app closed its connection")),
+            Ok(_) => Ok(line),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn reply(&mut self, reply: &Reply) {
+        self.write(&format!("{}\n", serde_json::to_string(reply).unwrap()));
+    }
+
+    fn write(&mut self, text: &str) {
+        self.stream.write_all(text.as_bytes()).unwrap();
+    }
+
+    fn close(&self) {
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+/// A stand-in app_server taking every connection kit makes (its startup
+/// reads settings and theme too): ordinary requests are refused, and a
+/// connection that announces a program is handed to the test to answer
+/// and to send it Quit.
+struct Server {
+    stop: Arc<Mutex<bool>>,
+    connections: Arc<Mutex<Vec<UnixStream>>>,
+    accept: Option<JoinHandle<()>>,
+    announced: mpsc::Receiver<(Peer, String)>,
+}
+
+impl Server {
+    fn new(path: &Path) -> Self {
+        let listener = UnixListener::bind(path).unwrap();
+        let stop = Arc::new(Mutex::new(false));
+        let connections: Arc<Mutex<Vec<UnixStream>>> = Arc::new(Mutex::new(Vec::new()));
+        let (tx, announced) = mpsc::channel();
+        let accept_stop = stop.clone();
+        let accept_connections = connections.clone();
+        let accept = std::thread::spawn(move || {
+            use std::os::fd::AsRawFd;
+            listener.set_nonblocking(true).unwrap();
+            loop {
+                if *accept_stop.lock().unwrap_or_else(|e| e.into_inner()) {
+                    break;
+                }
+                let mut p = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+                let ready = unsafe { libc::poll(&raw mut p, 1, 50) };
+                if ready <= 0 {
+                    continue;
+                }
+                let Ok((stream, _)) = listener.accept() else { continue };
+                stream.set_nonblocking(false).unwrap();
+                accept_connections.lock().unwrap_or_else(|e| e.into_inner()).push(stream.try_clone().unwrap());
+                let tx = tx.clone();
+                std::thread::spawn(move || {
+                    let mut peer = Peer::new(stream);
+                    loop {
+                        let Ok(line) = peer.line() else { return };
+                        let Ok(request) = serde_json::from_str::<Request>(&line) else {
+                            peer.reply(&Reply::Error { message: "bad request".into() });
+                            continue;
+                        };
+                        match request {
+                            Request::SubscribeTo { .. } | Request::Subscribe => peer.reply(&Reply::Ok),
+                            Request::Announce { app_id } => {
+                                let _ = tx.send((peer, app_id));
+                                return;
+                            }
+                            _ => peer.reply(&Reply::Error { message: "not in this test".into() }),
+                        }
+                    }
+                });
+            }
+            drop(listener);
+        });
+        Server { stop, connections, accept: Some(accept), announced }
+    }
+
+    /// The next connection that announced itself, with its app id.
+    fn roster(&self) -> (Peer, String) {
+        self.announced.recv_timeout(HANG_GUARD).unwrap_or_else(|_| panic!("the app never announced itself within {HANG_GUARD:?}"))
+    }
+
+    /// Ends the stand-in: its listener goes and its connections close.
+    fn stop(&mut self) {
+        *self.stop.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        for stream in self.connections.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+        if let Some(accept) = self.accept.take() {
+            accept.join().unwrap();
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn wait_channel<T>(rx: &mpsc::Receiver<T>, what: &str) -> T {
+    rx.recv_timeout(HANG_GUARD).unwrap_or_else(|_| panic!("{what} (within {HANG_GUARD:?})"))
 }
 
 #[test]
 fn quit_from_deskbar_reaches_an_app_with_no_windows() {
-    let dir = tempfile::tempdir().unwrap();
-    let (announced, go) = stand_in(&dir.path().join("app_server"));
-    go.send(()).unwrap();
+    let Some(paths) = isolated("quit", "quit_from_deskbar_reaches_an_app_with_no_windows") else { return };
+    let server = Server::new(&paths.socket);
     let (asked_tx, asked) = mpsc::channel();
     let (ended_tx, ended) = mpsc::channel();
-    std::thread::spawn(move || {
+    let app: JoinHandle<()> = std::thread::spawn(move || {
         olo_kit::run("olo.roster-test", move |app| {
             olo_kit::stay_resident();
             olo_kit::on_quit_requested(app, move |_| {
@@ -93,9 +262,16 @@ fn quit_from_deskbar_reaches_an_app_with_no_windows() {
         });
         let _ = ended_tx.send(());
     });
-    assert_eq!(announced.recv_timeout(HANG_GUARD).expect("the app never announced itself"), "olo.roster-test");
-    asked.recv_timeout(HANG_GUARD).expect("the request to quit never reached the app's handler");
-    ended.recv_timeout(HANG_GUARD).expect("the app's handler ran, and the program didn't end");
+    let (mut peer, app_id) = server.roster();
+    assert_eq!(app_id, "olo.roster-test");
+    // Before the Announce reply: a Quit the moment the app is listed. The
+    // subscription was set up first and the event is kept while the reply
+    // is read, not dropped.
+    peer.reply(&Reply::Event { event: Event::QuitRequested });
+    peer.reply(&Reply::Ok);
+    wait_channel(&asked, "the request to quit never reached the app's handler");
+    wait_channel(&ended, "the app's handler ran, and the program didn't end");
+    app.join().unwrap();
 }
 
 /// A window that says no to closing the first time it's asked, as one
@@ -123,54 +299,110 @@ impl View for Keeper {
     }
 }
 
-/// Asked of the app on its looper: whether it is ending.
-struct Ping(mpsc::Sender<bool>);
-
 #[test]
 fn a_window_kept_open_keeps_its_app_resident() {
-    const CASE: &str = "OLO_ROSTER_KEEPER";
-    if std::env::var_os(CASE).is_none() {
-        // (A program of its own: the other test runs one in this one.)
-        let out = Command::new(std::env::current_exe().unwrap()).args(["--exact", "a_window_kept_open_keeps_its_app_resident", "--nocapture"]).env(CASE, "1").output().unwrap();
-        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "{}", String::from_utf8_lossy(&out.stderr));
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let (announced, go) = stand_in(&dir.path().join("app_server"));
+    let Some(paths) = isolated("keeper", "a_window_kept_open_keeps_its_app_resident") else { return };
+    let server = Server::new(&paths.socket);
     let (started_tx, started) = mpsc::channel();
-    std::thread::spawn(move || {
-        olo_kit::run("olo.roster-keeper", move |app| {
+    let (ended_tx, ended) = mpsc::channel();
+    let app: JoinHandle<()> = std::thread::spawn(move || {
+        olo_kit::run("olo.roster-keeper", move |_app| {
             olo_kit::stay_resident();
-            olo_kit::message_handler(app, |message, _| {
-                if let Ok(ping) = message.downcast::<Ping>() {
-                    let _ = ping.0.send(olo_kit::is_quitting());
-                }
-            });
             let _ = started_tx.send(());
         });
+        let _ = ended_tx.send(());
     });
-    started.recv_timeout(HANG_GUARD).expect("the app never started");
+    wait_channel(&started, "the app never started");
     let (shown_tx, shown) = mpsc::channel();
     let (refused_tx, refused) = mpsc::channel();
-    let window = olo_kit::open_window(WindowOptions::new("Keeper", 200.0, 100.0), move |_| Keeper { shown: Some(shown_tx), refused: Some(refused_tx) });
-    shown.recv_timeout(HANG_GUARD).expect("the window never opened");
-    assert_eq!(announced.recv_timeout(HANG_GUARD).expect("the app never announced itself"), "olo.roster-keeper");
+    let _window = olo_kit::open_window(WindowOptions::new("Keeper", 200.0, 100.0), move |_| Keeper { shown: Some(shown_tx), refused: Some(refused_tx) });
+    wait_channel(&shown, "the window never opened");
+    let (mut peer, app_id) = server.roster();
+    assert_eq!(app_id, "olo.roster-keeper");
+    peer.reply(&Reply::Ok);
     // Deskbar's Quit, with no handler: the window is asked, and says no.
-    go.send(()).unwrap();
-    refused.recv_timeout(HANG_GUARD).expect("Quit never asked the window to close");
-    // Closed later. The window ends as the task that closes it does, and
-    // the program would quit there if it were to; `done` goes once that
-    // task is over (run after it, or dropped with its looper).
+    peer.reply(&Reply::Event { event: Event::QuitRequested });
+    wait_channel(&refused, "Quit never asked the window to close");
+    // The refusal keeps the app resident and listed. Closing the kept
+    // window then leaves it running with no windows, and a Quit over the
+    // same announcement connection (still open) ends it at last.
     let (done_tx, done) = mpsc::channel::<()>();
-    window.with(move |cx| {
+    _window.with(move |cx| {
         cx.close_window();
         cx.looper().defer(move |_| drop(done_tx));
     });
     assert_ne!(done.recv_timeout(HANG_GUARD), Err(mpsc::RecvTimeoutError::Timeout), "the window never closed");
     assert_eq!(olo_kit::window_count(), 0, "the window is still open");
     assert!(!olo_kit::is_quitting(), "the app ended when the window it kept open closed");
-    // And it runs on with no windows, answering, as it did before.
-    let (answer_tx, answer) = mpsc::channel();
-    olo_kit::proxy().send(Ping(answer_tx));
-    assert_eq!(answer.recv_timeout(HANG_GUARD), Ok(false), "the app no longer answers with no windows");
+    assert!(olo_kit::roster_running_for_tests(), "the close veto withdrew the app's announcement");
+    peer.reply(&Reply::Event { event: Event::QuitRequested });
+    wait_channel(&ended, "the Quit over the kept-open announcement connection never reached the app");
+    app.join().unwrap();
+}
+
+#[test]
+fn an_app_lingering_for_the_clipboard_leaves_the_roster_and_stays_gone() {
+    let Some(paths) = isolated("linger", "an_app_lingering_for_the_clipboard_leaves_the_roster_and_stays_gone") else { return };
+    olo_interface::linger_for_tests();
+    let mut server = Server::new(&paths.socket);
+    let (ended_tx, ended) = mpsc::channel();
+    let app: JoinHandle<()> = std::thread::spawn(move || {
+        olo_kit::run("olo.roster-linger", |app| {
+            olo_kit::stay_resident();
+            olo_kit::on_quit_requested(app, |_| olo_kit::quit());
+        });
+        let _ = ended_tx.send(());
+    });
+    let (mut peer, app_id) = server.roster();
+    assert_eq!(app_id, "olo.roster-linger");
+    peer.reply(&Reply::Ok);
+    peer.reply(&Reply::Event { event: Event::QuitRequested });
+    // Its looper has ended and it lingers for the clipboard, so the
+    // announcement is withdrawn: the server sees its end.
+    assert_eq!(peer.line().unwrap_err().kind(), io::ErrorKind::UnexpectedEof, "the app stayed listed while lingering for the clipboard");
+    let deadline = Instant::now() + HANG_GUARD;
+    while !olo_interface::lingering_for_tests() {
+        assert!(Instant::now() < deadline, "the app never entered the clipboard linger");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!olo_kit::roster_running_for_tests(), "the roster thread kept running while lingering");
+    drop(peer);
+    // A restarted app_server during the linger gets no new announcement.
+    server.stop();
+    let _ = std::fs::remove_file(&paths.socket);
+    let restarted = UnixListener::bind(&paths.socket).unwrap();
+    restarted.set_nonblocking(true).unwrap();
+    olo_interface::end_linger_for_tests();
+    wait_channel(&ended, "the lingering app never ended");
+    app.join().unwrap();
+    let err = restarted.accept().unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::WouldBlock, "the lingering app announced itself to a restarted app_server");
+}
+
+#[test]
+fn an_announcement_refused_by_an_old_server_is_tried_again_after_it_is_replaced() {
+    let Some(paths) = isolated("old", "an_announcement_refused_by_an_old_server_is_tried_again_after_it_is_replaced") else { return };
+    let server = Server::new(&paths.socket);
+    let (ended_tx, ended) = mpsc::channel();
+    let app: JoinHandle<()> = std::thread::spawn(move || {
+        olo_kit::run("olo.roster-old", |app| {
+            olo_kit::stay_resident();
+            olo_kit::on_quit_requested(app, |_| olo_kit::quit());
+        });
+        let _ = ended_tx.send(());
+    });
+    // An app_server from before the roster refuses Announce and keeps
+    // its connection open; it is replaced in place (its connection ends).
+    let (mut old, app_id) = server.roster();
+    assert_eq!(app_id, "olo.roster-old");
+    old.reply(&Reply::Error { message: "bad request: unknown variant `announce`".into() });
+    old.close();
+    drop(old);
+    // The new server takes the app's next announcement and quits it.
+    let (mut peer, app_id) = server.roster();
+    assert_eq!(app_id, "olo.roster-old");
+    peer.reply(&Reply::Ok);
+    peer.reply(&Reply::Event { event: Event::QuitRequested });
+    wait_channel(&ended, "the app didn't announce itself again to the replaced app_server");
+    app.join().unwrap();
 }

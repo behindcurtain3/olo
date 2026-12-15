@@ -1182,7 +1182,9 @@ pub enum Reply {
         settings: Settings,
     },
     /// One row per active key, with its command's name.
-    CommandKeys { keys: Vec<(String, String)> },
+    CommandKeys {
+        keys: Vec<(String, String)>,
+    },
     /// [`Request::Commands`]' answer.
     Commands {
         commands: Vec<shortcuts::CommandShortcut>,
@@ -4745,16 +4747,64 @@ impl Client {
     /// ([`EventKind`]). An app_server from before kinds sends them all
     /// (so match on the events wanted, and filter `OwnWindows`' by pid).
     pub fn into_events_of(mut self, kinds: &[EventKind]) -> Result<impl Iterator<Item = Result<Event, ClientError>>, ClientError> {
-        match self.request(&Request::SubscribeTo { events: kinds.to_vec() }) {
-            Ok(Reply::Ok) => {}
-            Err(ClientError::Server(_)) => match self.request(&Request::Subscribe)? {
-                Reply::Ok => {}
-                other => return Err(ClientError::Server(format!("unexpected reply {other:?}"))),
-            },
-            Ok(other) => return Err(ClientError::Server(format!("unexpected reply {other:?}"))),
+        match self.subscribe_to(kinds) {
+            Ok(()) => {}
+            Err(ClientError::Server(_)) => self.subscribe()?,
             Err(e) => return Err(e),
         }
         Ok(self.events())
+    }
+
+    /// Ask for only these kinds of event on this connection, keeping the
+    /// connection for more requests ([`Client::into_subscribed_events`],
+    /// [`Request::Announce`]). An app_server that doesn't know one of the
+    /// kinds answers an error, leaving the connection open for another
+    /// subscription; the error says so.
+    pub fn subscribe_to(&mut self, kinds: &[EventKind]) -> Result<(), ClientError> {
+        match self.request(&Request::SubscribeTo { events: kinds.to_vec() })? {
+            Reply::Ok => Ok(()),
+            other => Err(ClientError::Server(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// Ask for every event (an older app_server's only subscription).
+    pub fn subscribe(&mut self) -> Result<(), ClientError> {
+        match self.request(&Request::Subscribe)? {
+            Reply::Ok => Ok(()),
+            other => Err(ClientError::Server(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// Consume a connection already subscribed (`subscribe_to` or
+    /// `subscribe`) as its events.
+    pub fn into_subscribed_events(self) -> impl Iterator<Item = Result<Event, ClientError>> {
+        self.events()
+    }
+
+    /// Announce this program on the roster ([`Request::Announce`]), and
+    /// read the announcement's reply while keeping any directed events
+    /// that arrived first ([`Event::QuitRequested`]). The subscription is
+    /// set up before the announcement, and events that arrive while the
+    /// reply is read are returned here rather than dropped, so a `QuitApp`
+    /// sent the moment the program is listed is never lost. The
+    /// connection stays open for [`Client::into_subscribed_events`] (or a
+    /// server from before the roster may be waited on for its end).
+    pub fn announce(&mut self, app_id: &str) -> Result<Vec<Event>, ClientError> {
+        match self.subscribe_to(&[]) {
+            Ok(()) => {}
+            Err(ClientError::Server(_)) => self.subscribe()?,
+            Err(e) => return Err(e),
+        }
+        self.send(&Request::Announce { app_id: app_id.to_owned() })?;
+        let mut pending = Vec::new();
+        loop {
+            match self.read()? {
+                Reply::Event { event } => pending.push(event),
+                Reply::Error { message } => return Err(ClientError::Server(message)),
+                Reply::Ok => return Ok(pending),
+                other => return Err(ClientError::Server(format!("unexpected reply {other:?}"))),
+            }
+        }
     }
 
     fn events(mut self) -> impl Iterator<Item = Result<Event, ClientError>> {

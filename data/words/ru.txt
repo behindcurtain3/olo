@@ -8512,6 +8512,9 @@ Mail не закрылся: ответ не отправлен (причина �
 Mail didn’t quit: a reply wasn’t sent (its card says why).
 Mail не завершил работу: ответ не отправлен (причина указана на его карточке).
 
+Mail didn’t quit: the service couldn’t be told ({}).
+Mail не завершил работу: не удалось сообщить службе ({}).
+
 Mirror Preview
 Зеркальный просмотр
 

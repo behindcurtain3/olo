@@ -28,13 +28,27 @@ pub struct Conn {
     dead: RefCell<bool>,
     tabs: RefCell<Option<Box<crate::shell::bundles::Offer>>>,
     launch: RefCell<Option<crate::state::LaunchReceipt>>,
+    /// A test's stand-in for the peer's process and whether it is Olo's
+    /// own program (`Some(None)`: no pid could be told).
+    #[cfg(test)]
+    peer: std::cell::Cell<Option<Option<i32>>>,
+    #[cfg(test)]
+    ours: std::cell::Cell<Option<bool>>,
 }
 
 impl Conn {
     #[cfg(test)]
     pub(crate) fn test_pair() -> (Rc<Self>, UnixStream) {
         let (stream, peer) = UnixStream::pair().unwrap();
-        (Rc::new(Self { stream, dead: RefCell::new(false), tabs: RefCell::default(), launch: RefCell::default() }), peer)
+        let conn = Rc::new(Self { stream, dead: RefCell::new(false), tabs: RefCell::default(), launch: RefCell::default(), peer: std::cell::Cell::new(None), ours: std::cell::Cell::new(None) });
+        (conn, peer)
+    }
+
+    /// What `peer_pid` and `peer_is_ours` are told in a test.
+    #[cfg(test)]
+    pub(crate) fn test_peer(&self, pid: Option<i32>, ours: bool) {
+        self.peer.set(Some(pid));
+        self.ours.set(Some(ours));
     }
 
     pub fn send(&self, reply: &Reply) {
@@ -80,6 +94,10 @@ impl Conn {
     }
 
     fn peer_is_one_of(&self, names: &[&str]) -> bool {
+        #[cfg(test)]
+        if let Some(ours) = self.ours.get() {
+            return ours;
+        }
         use std::os::fd::AsRawFd;
         // SAFETY: as in `peer`.
         let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
@@ -101,6 +119,10 @@ impl Conn {
 
     /// The process at the other end (`SO_PEERCRED`).
     pub fn peer_pid(&self) -> Option<i32> {
+        #[cfg(test)]
+        if let Some(pid) = self.peer.get() {
+            return pid;
+        }
         use std::os::fd::AsRawFd;
         // SAFETY: an all-zero ucred is valid, and getsockopt writes at
         // most `len` bytes into it.
@@ -599,7 +621,16 @@ fn accept<B: Backend + 'static>(state: &mut AnvilState<B>, stream: UnixStream) {
         return;
     };
     let _ = read_half.set_nonblocking(true);
-    let conn = Rc::new(Conn { stream, dead: RefCell::new(false), tabs: RefCell::default(), launch: RefCell::default() });
+    let conn = Rc::new(Conn {
+        stream,
+        dead: RefCell::new(false),
+        tabs: RefCell::default(),
+        launch: RefCell::default(),
+        #[cfg(test)]
+        peer: std::cell::Cell::new(None),
+        #[cfg(test)]
+        ours: std::cell::Cell::new(None),
+    });
     let mut buf = Vec::<u8>::new();
     let res = state.handle.insert_source(Generic::new(read_half, Interest::READ, Mode::Level), move |_, stream: &mut NoIoDrop<UnixStream>, state| {
         let mut chunk = [0u8; 4096];
@@ -1435,9 +1466,7 @@ impl<B: Backend + 'static> AnvilState<B> {
                 Err(message) => Reply::Error { message },
             },
             Request::GetSettings => Reply::Settings { settings: self.told_settings() },
-            Request::CommandKeys => Reply::CommandKeys {
-                keys: self.keymap.command_keys().map(|(keys, i)| (self.commands[i].name.clone(), keys.to_string())).collect(),
-            },
+            Request::CommandKeys => Reply::CommandKeys { keys: self.keymap.command_keys().map(|(keys, i)| (self.commands[i].name.clone(), keys.to_string())).collect() },
             Request::Commands => Reply::Commands { commands: self.commands.clone() },
             Request::SetCommands { commands } => match self.set_commands(commands, conn.clone()) {
                 Ok(()) => return None,
@@ -1826,7 +1855,19 @@ mod tests {
         for kinds in [None, Some(vec![EventKind::OwnWindows]), Some(vec![EventKind::Focus]), Some(vec![EventKind::Settings])] {
             let (ours, theirs) = UnixStream::pair().unwrap();
             theirs.set_nonblocking(true).unwrap();
-            ipc.subscribe(&Rc::new(Conn { stream: ours, dead: RefCell::new(false), tabs: RefCell::default(), launch: RefCell::default() }), kinds);
+            ipc.subscribe(
+                &Rc::new(Conn {
+                    stream: ours,
+                    dead: RefCell::new(false),
+                    tabs: RefCell::default(),
+                    launch: RefCell::default(),
+                    #[cfg(test)]
+                    peer: std::cell::Cell::new(None),
+                    #[cfg(test)]
+                    ours: std::cell::Cell::new(None),
+                }),
+                kinds,
+            );
             readers.push(BufReader::new(theirs));
         }
         let mut sent = |ipc: &mut IpcState, windows: Vec<WindowInfo>| -> Vec<Option<Vec<u64>>> {
