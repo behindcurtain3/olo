@@ -30241,7 +30241,9 @@ the same.
   Command-click (or the palette's Command-Return) on one goes as a
   normal launch instead of `NewInstance`, so Mail never runs two copies
   beside one shared Quit marker and the desktop role stays one
-  Tracker's. Tracker's row has no Quit (`desktop_shell`): Tracker draws
+  Tracker's. The rule also checks a DesktopEntry's Exec program
+  (`entry_runs_once`, by name or path) in `launch_again` and the menu's
+  entry path, not only the app id. Tracker's row has no Quit (`desktop_shell`): Tracker draws
   the desktop and belongs to the shell, as Deskbar does, and the
   session would only start it again. The desktop's Tracker refuses an
   agent's `QuitApp` too, and logs it; its folder windows close with
@@ -30275,9 +30277,13 @@ the same.
   desktop (`SHOWS_DESKTOP`, set by `open_desktop`, also when D-Bus's
   file manager is given the desktop by a forwarded `--desktop`) it logs
   the request and runs on; with no desktop its folder windows close and
-  it quits. Close All still closes its folder windows. The desktop role
-  is kept in `Saved::desktop` across an in-place upgrade, even when the
-  re-executed arguments only say `--file-manager`.
+  it quits. The shared `quit` is also registered with
+  `olo_kit::menu::on_quit_shortcut(quit)`, so ⌘Q on the desktop (or any
+  window without its own Quit item, including an archive window) goes
+  through the same guard instead of the kit's default quit. Close All
+  still closes its folder windows. The desktop role is kept in
+  `Saved::desktop` across an in-place upgrade, even when the re-executed
+  arguments only say `--file-manager`.
 - **Moving to another display.** A listed app that moves a window by a
   copy of itself (`olo_kit::on_move_window`: Tracker) keeps doing so
   and stays whole, as before. A listed app with no such copy (Mail)
@@ -32918,7 +32924,10 @@ every layout, light and dark.
   written through. If that write fails Mail stays open and says why
   (`Mail didn’t quit: the service couldn’t be told (…)`), and with no
   window stays resident, so the service keeps in step with a Mail that
-  didn't end. `resident::was_quit` reports a missing marker as not
+  didn't end. While that worker runs (`leaving`), Close and `close_now`
+  are ignored: the window stays until the result arrives, Ok ends Mail
+  and an error clears the flags and shows the reason in the same window.
+  `resident::was_quit` reports a missing marker as not
   quit, and a marker that is there but isn't a regular file, or can't
   be looked at, as an error rather than absent. The service watches the
   store's folder, armed before any account is opened, with the marker

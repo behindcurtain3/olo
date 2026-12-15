@@ -11,11 +11,11 @@ use std::{
     io::{self, BufRead, BufReader, Write as _},
     os::unix::fs::OpenOptionsExt as _,
     path::{Path, PathBuf},
-    sync::Mutex,
     time::Duration,
 };
 
 use olo_protocol::services::Ask;
+use olo_sync::Mutex;
 
 /// The file in the store's folder that says Mail was quit: while it is
 /// there, the service ends at once, saying it isn't wanted.

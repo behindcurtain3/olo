@@ -16,7 +16,7 @@
 use std::{
     net::Shutdown,
     sync::{
-        Arc, Condvar, Mutex, Once,
+        Arc, Once,
         atomic::{AtomicBool, Ordering},
     },
     thread::JoinHandle,
@@ -24,6 +24,7 @@ use std::{
 };
 
 use olo_protocol::{Client, ClientError, Event};
+use olo_sync::{Condvar, Mutex};
 
 use crate::AppCx;
 

@@ -1316,6 +1316,7 @@ fn main() {
     olo_folder_view::remote::set(olo_kit_base::tracker::RemoteScheme::Rex, holder::Rex);
     olo_kit::run(APP_ID, move |app| {
         olo_kit::tracker::listen_trash(olo_kit::proxy());
+        olo_kit::menu::on_quit_shortcut(quit);
         instance::listen(APP_ID, olo_kit::proxy());
         // (What an emptying that never finished left hidden in the Trash —
         // Tracker killed, the power gone — is put back as this one starts:

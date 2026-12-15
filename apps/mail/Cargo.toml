@@ -15,6 +15,7 @@ olo-crash.workspace = true
 olo-kit.workspace = true
 olo-mail.workspace = true
 olo-protocol.workspace = true
+olo-sync.workspace = true
 olo-theme.workspace = true
 olo-xdg.workspace = true
 serde.workspace = true

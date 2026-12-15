@@ -16,13 +16,14 @@ use std::{
     os::unix::net::{UnixListener, UnixStream},
     path::Path,
     process::{Command, Output, Stdio},
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, mpsc},
     thread::JoinHandle,
     time::{Duration, Instant},
 };
 
 use olo_kit::{Cx, Element, View, WindowOptions, div};
 use olo_protocol::{Event, Reply, Request};
+use olo_sync::Mutex;
 
 const HANG_GUARD: Duration = Duration::from_secs(75);
 

@@ -99,6 +99,23 @@ def quit_paths(tracker_pid, before):
     wait_log("tracker: asked to quit; the desktop keeps running", before + 2)
     assert app.poll() is None, "the desktop's Tracker ended on a folder window's Quit"
     assert wait("the desktop after the folder's Quit", desktop)
+    # Cmd+Q on the desktop itself (not a window's menu): the desktop stays
+    # and so does its folder window.
+    folder = wait("the Pictures window", lambda: window("Pictures"))
+    frame = folder.get("frame")
+    points = [(5, 5), (1275, 5), (5, 795), (1275, 795), (640, 795), (5, 400), (1275, 400)]
+    if frame:
+        left, top = frame["x"], frame["y"]
+        right, bottom = left + frame["width"], top + frame["height"]
+        points = [(x, y) for x, y in points if not (left <= x <= right and top <= y <= bottom)]
+    assert points, "no exposed desktop to click"
+    session("click", *points[0])
+    wait("the desktop focused", lambda: all(not w["focused"] for w in windows()))
+    session("key", 125, 16)
+    wait_log("tracker: asked to quit; the desktop keeps running", before + 3)
+    assert app.poll() is None, "the desktop's Tracker ended on Cmd+Q while the desktop showed"
+    assert wait("the desktop after Cmd+Q", desktop)
+    assert wait("the Pictures window after Cmd+Q", lambda: window("Pictures"))
 
 
 home.mkdir(parents=True)
@@ -128,7 +145,7 @@ try:
     wait("the desktop window after the upgrade", desktop)
     wait("the Pictures window after the upgrade", lambda: window("Pictures"))
     wait("Tracker listed again after the upgrade", lambda: any(a["pid"] == app.pid for a in server(type="list_apps")["apps"]))
-    quit_paths(app.pid, 2)
+    quit_paths(app.pid, 3)
     # Close All still closes its folder windows, and the desktop stays.
     folder = wait("the Pictures window", lambda: window("Pictures"))
     server(type="close", id=folder["id"])

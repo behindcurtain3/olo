@@ -46,7 +46,7 @@ fn conversation_selection() {
     let Ok(case) = std::env::var(CASE) else {
         let dir = crate::test_dir::new("mail-rows-");
         let mut failed = Vec::new();
-        for name in ["clicks", "move", "escape", "focus", "save", "restore", "joined", "close", "close-failed", "quit-failed"] {
+        for name in ["clicks", "move", "escape", "focus", "save", "restore", "joined", "close", "close-failed", "quit-failed", "quit-close"] {
             let mut cmd = Command::new(std::env::current_exe().unwrap());
             cmd.args(["--exact", "tests::selection::conversation_selection", "--nocapture"])
                 .env_clear()
@@ -55,9 +55,12 @@ fn conversation_selection() {
                 .env("XDG_RUNTIME_DIR", dir.path())
                 .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
                 .env(CASE, name);
-            if name == "quit-failed" {
-                let store = dir.path().join("quit-store");
-                std::fs::create_dir_all(store.join("quit")).unwrap();
+            if matches!(name, "quit-failed" | "quit-close") {
+                let store = dir.path().join(format!("{name}-store"));
+                std::fs::create_dir_all(&store).unwrap();
+                if name == "quit-failed" {
+                    std::fs::create_dir_all(store.join("quit")).unwrap();
+                }
                 cmd.env("OLO_MAIL_STORE", &store);
             } else {
                 cmd.env("OLO_MAIL_DEMO", "1");
@@ -76,6 +79,62 @@ fn conversation_selection() {
     let _lint = olo_kit::lint::Lint::new();
     let window = olo_kit::open_window(WindowOptions::new("Mail", 1180.0, 740.0), Mail::new);
     let w = &window;
+    if case == "quit-close" {
+        let root = olo_mail::store::root();
+        let quit = crate::resident::quit_path(&root);
+        let hold = || {
+            let (entered_tx, entered) = mpsc::channel();
+            let (release_tx, release) = mpsc::channel::<()>();
+            crate::set_quit_worker_hook(move || {
+                let _ = entered_tx.send(());
+                let _ = release.recv_timeout(HANG_GUARD);
+            });
+            (entered, release_tx)
+        };
+        // First a Quit whose worker reports an error: Close while it runs is
+        // ignored, and the error is shown in the window that stays open.
+        std::fs::create_dir_all(&quit).unwrap();
+        let (entered, release) = hold();
+        assert!(ask(w, |v, cx| v.command("quit", cx)), "Mail took no Quit");
+        entered.recv_timeout(HANG_GUARD).expect("the quit worker never started");
+        ask(w, |v, cx| {
+            assert!(v.leaving && v.quitting && !v.closing, "Quit didn't start leaving");
+            assert!(v.command("close", cx), "Mail took no Close");
+            assert!(!v.closing, "Close started while Mail was quitting to tell the service");
+        });
+        assert!(w.is_open(), "Close closed the window while the Quit worker ran");
+        release.send(()).unwrap();
+        let deadline = Instant::now() + HANG_GUARD;
+        loop {
+            let (leaving, quitting, said) = ask(w, |v, _| (v.leaving, v.quitting, v.notice.as_ref().map(|(said, _)| said.clone())));
+            if !leaving {
+                assert!(!quitting, "Mail still says it is quitting after the service couldn't be told");
+                assert!(said.as_deref().is_some_and(|s| s.starts_with("Mail didn’t quit: the service couldn’t be told (")), "Mail didn't say why it stayed: {said:?}");
+                break;
+            }
+            assert!(Instant::now() < deadline, "Mail's Quit worker never finished");
+        }
+        assert!(w.is_open(), "the window closed after the Quit worker failed");
+        // Then a Quit that succeeds: Close is ignored until the result ends
+        // Mail, and the service being told ends Mail (quits the app).
+        std::fs::remove_dir(&quit).unwrap();
+        let (entered, release) = hold();
+        assert!(ask(w, |v, cx| v.command("quit", cx)), "Mail took no Quit");
+        entered.recv_timeout(HANG_GUARD).expect("the second quit worker never started");
+        ask(w, |v, cx| {
+            assert!(v.leaving && !v.closing, "the second Quit didn't start leaving");
+            assert!(v.command("close", cx), "Mail took no Close");
+            assert!(!v.closing, "Close started while Mail was quitting to tell the service");
+        });
+        assert!(w.is_open(), "Close closed the window while the second Quit worker ran");
+        release.send(()).unwrap();
+        let deadline = Instant::now() + HANG_GUARD;
+        while !crate::quit_requested_for_tests() {
+            assert!(Instant::now() < deadline, "Mail never asked to quit after the service was told");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        return;
+    }
     if case == "quit-failed" {
         let taken = ask(w, |v, cx| v.command("quit", cx));
         assert!(taken, "Mail took no Quit");

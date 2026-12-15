@@ -1871,7 +1871,7 @@ impl Deskbar {
                 if let Some(e) = self.installed.entries.iter().find(|e| e.id == id).cloned() {
                     let apps: Vec<String> = self.windows.iter().map(|w| w.app_id.clone()).collect();
                     let running = apps.into_iter().find(|app| self.entry(app).is_some_and(|x| x.id == e.id));
-                    if CHOSEN_WITH_COMMAND.with(|c| c.get()) {
+                    if CHOSEN_WITH_COMMAND.with(|c| c.get()) && !entry_runs_once(&e) {
                         launch_entry(e, olo_protocol::launch::Mode::NewInstance);
                     } else if let Some(app) = running {
                         another_window(e, &app);
@@ -1992,13 +1992,16 @@ impl Deskbar {
     /// (⌘-click): from its installed entry.
     fn launch_again(&mut self, team_key_: &str) {
         let Some(app) = self.app_of(team_key_) else { return };
-        let started = match self.entry(&app) {
-            Some(e) => return launch_entry(e, olo_protocol::launch::Mode::NewInstance),
+        let entry = self.entry(&app);
+        let runs_once = runs_once(&app) || entry.as_ref().is_some_and(entry_runs_once);
+        let started = match entry {
+            Some(e) => return launch_entry(e, if runs_once { olo_protocol::launch::Mode::Normal } else { olo_protocol::launch::Mode::NewInstance }),
             // One of Olo's own with no entry installed (a test's home):
             // its program, as Olo names them (olo.terminal, olo-terminal).
             None if olo_xdg::apps::our_app(&app).is_some() => {
                 let program = format!("olo-{}", app.strip_prefix("olo.").unwrap_or(&app));
-                olo_xdg::spawn_detached_app_with(&program, &app, &[(olo_xdg::NEW_INSTANCE, "1")])
+                let envs: &[(&str, &str)] = if runs_once { &[] } else { &[(olo_xdg::NEW_INSTANCE, "1")] };
+                olo_xdg::spawn_detached_app_with(&program, &app, envs)
             }
             None => Err(std::io::Error::other("no entry to start it from")),
         };
@@ -2406,10 +2409,17 @@ fn runs_once(app_id: &str) -> bool {
     matches!(app_id, "olo.mail" | "olo.tracker" | "olo.chrome")
 }
 
-/// `runs_once` for a launcher command line (`olo-mail …`): its program's
-/// Olo app id.
+/// `runs_once` for a launcher command line (`olo-mail …`, or its program
+/// by the path a desktop entry names): its program's Olo app id.
 fn runs_once_bin(bin: &str) -> bool {
-    bin.split_whitespace().next().and_then(|b| b.strip_prefix("olo-")).is_some_and(|b| runs_once(&format!("olo.{b}")))
+    let Some(first) = bin.split_whitespace().next() else { return false };
+    let name = std::path::Path::new(first).file_name().and_then(|n| n.to_str()).unwrap_or(first);
+    name.strip_prefix("olo-").is_some_and(|b| runs_once(&format!("olo.{b}")))
+}
+
+/// Whether a desktop entry launches an app that runs once.
+fn entry_runs_once(entry: &DesktopEntry) -> bool {
+    entry.command().is_some_and(|command| runs_once_bin(&command))
 }
 
 fn new_window_app(app_id: &str) -> bool {
@@ -5563,8 +5573,9 @@ fn watch_connection(path: &std::path::Path, mut send: impl FnMut(Msg)) {
     let explicit = [K::Windows, K::Workspace, K::Power, K::Settings, K::Outputs, K::ArrangementUndo, K::PowerButton];
     // A server from before the roster refuses `Apps`; ask again with the
     // explicit kinds it does know (never the generic Subscribe, which
-    // leaves out the opt-in PowerButton events).
-    if watch.subscribe_to(&[explicit.as_slice(), &[K::Apps]].concat()).is_err() && watch.subscribe_to(&explicit).is_err() {
+    // leaves out the opt-in PowerButton events). One from before
+    // `SubscribeTo` itself gets the generic Subscribe, as it always did.
+    if watch.subscribe_to(&[explicit.as_slice(), &[K::Apps]].concat()).is_err() && watch.subscribe_to(&explicit).is_err() && watch.subscribe().is_err() {
         return;
     }
     let events = watch.into_subscribed_events();
@@ -6071,6 +6082,106 @@ mod tests {
         drop(reader);
         drop(events);
         watched.join().unwrap();
+    }
+
+    /// A server from before `SubscribeTo` at all refuses both explicit
+    /// subscriptions: Deskbar falls back to the generic Subscribe and still
+    /// receives windows, workspace and power events, and clears the roster.
+    #[test]
+    fn a_server_before_subscribe_to_gets_generic_subscribe_and_still_hears_events() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        const HANG_GUARD: Duration = Duration::from_secs(75);
+        fn answer(peer: &mut std::os::unix::net::UnixStream, reply: &Reply) {
+            writeln!(peer, "{}", serde_json::to_string(reply).unwrap()).unwrap();
+        }
+        #[derive(Debug)]
+        enum Seen {
+            Apps(usize),
+            Windows(usize),
+            Workspace(u32, u32, usize),
+            Power(Option<u64>),
+        }
+
+        let dir = test_dir::new("pre-subscribe-to");
+        let path = dir.path().join("server");
+        let listener = UnixListener::bind(&path).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let watched = std::thread::spawn(move || {
+            watch_connection(&path, |msg| match msg {
+                Msg::Apps(apps) => {
+                    let _ = tx.send(Seen::Apps(apps.len()));
+                }
+                Msg::Windows(windows) => {
+                    let _ = tx.send(Seen::Windows(windows.len()));
+                }
+                Msg::Workspace(current, count, displays) => {
+                    let _ = tx.send(Seen::Workspace(current, count, displays.len()));
+                }
+                Msg::Power(status) => {
+                    let _ = tx.send(Seen::Power(status.auto_approve_until));
+                }
+                _ => {}
+            });
+        });
+        let mut events = accept_within(&listener, HANG_GUARD);
+        events.set_read_timeout(Some(HANG_GUARD)).unwrap();
+        let mut reader = BufReader::new(events.try_clone().unwrap());
+        let mut line = String::new();
+        for _ in 0..2 {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            assert!(matches!(serde_json::from_str::<Request>(&line).unwrap(), Request::SubscribeTo { .. }), "expected SubscribeTo first: {line}");
+            answer(&mut events, &Reply::Error { message: "bad request: unknown variant `subscribe_to`".into() });
+        }
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(matches!(serde_json::from_str::<Request>(&line).unwrap(), Request::Subscribe), "expected the generic Subscribe fallback: {line}");
+        answer(&mut events, &Reply::Ok);
+        let mut asked = accept_within(&listener, HANG_GUARD);
+        asked.set_read_timeout(Some(HANG_GUARD)).unwrap();
+        let questions = BufReader::new(asked.try_clone().unwrap());
+        for line in questions.lines() {
+            let request: Request = serde_json::from_str(&line.unwrap()).unwrap();
+            let reply = match request {
+                Request::ListApps => Reply::Error { message: "bad request: unknown variant `list_apps`".into() },
+                _ => Reply::Error { message: "not in this test".into() },
+            };
+            answer(&mut asked, &reply);
+        }
+        let mut seen = vec![rx.recv_timeout(HANG_GUARD).expect("Deskbar didn't clear the roster with an old server")];
+        assert!(seen.iter().any(|m| matches!(m, Seen::Apps(0))), "the roster wasn't cleared: {seen:?}");
+        answer(&mut events, &Reply::Event { event: Event::WindowsChanged { windows: Vec::new() } });
+        answer(&mut events, &Reply::Event { event: Event::WorkspaceChanged { current: 2, count: 4, displays: Vec::new() } });
+        let mut status = olo_protocol::PowerStatus::default();
+        status.auto_approve_until = Some(9);
+        answer(&mut events, &Reply::Event { event: Event::PowerChanged { status } });
+        let deadline = std::time::Instant::now() + HANG_GUARD;
+        while seen.len() < 4 {
+            let msg = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())).expect("Deskbar missed an event from the old server");
+            seen.push(msg);
+        }
+        assert!(seen.iter().any(|m| matches!(m, Seen::Windows(0))), "no Windows event: {seen:?}");
+        assert!(seen.iter().any(|m| matches!(m, Seen::Workspace(2, 4, 0))), "no Workspace event: {seen:?}");
+        assert!(seen.iter().any(|m| matches!(m, Seen::Power(Some(9)))), "no Power event: {seen:?}");
+        drop(asked);
+        drop(reader);
+        drop(events);
+        watched.join().unwrap();
+    }
+
+    /// An installed entry whose Exec names a program that runs once is
+    /// not started as a second copy, whether by its plain name or a path.
+    #[test]
+    fn a_runs_once_entry_is_never_started_as_a_second_copy() {
+        let with_exec = |exec: &str| DesktopEntry { exec: Some(exec.into()), ..Default::default() };
+        for exec in ["olo-mail", "olo-mail %U", "/usr/lib/olo/olo-mail --new-window", "/usr/bin/olo-tracker %U", "/opt/olo/olo-chrome"] {
+            assert!(entry_runs_once(&with_exec(exec)), "{exec} should run once");
+        }
+        for exec in ["olo-terminal", "/usr/bin/olo-terminal %U", "/usr/bin/olo-rex", "/usr/bin/firefox %u"] {
+            assert!(!entry_runs_once(&with_exec(exec)), "{exec} can have a second copy");
+        }
+        assert!(!entry_runs_once(&DesktopEntry::default()), "an entry with no Exec can't start a second copy");
     }
 
     fn note(desktop_entry: Option<&str>, name: &str) -> NoteApp {

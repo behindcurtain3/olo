@@ -2269,6 +2269,9 @@ impl Mail {
     /// composers report to this window, so each is closed first (asked to
     /// save its changes), and a reply being sent or a save is waited for.
     fn close(&mut self, cx: &mut Cx<Self>) {
+        if self.leaving {
+            return;
+        }
         self.composers.retain(|c| c.is_open());
         if self.composers.is_empty() {
             self.open_composers.clear();
@@ -2324,7 +2327,7 @@ impl Mail {
     /// Something Mail waited on to quit is done: it quits, if it's quitting
     /// and that was the last.
     fn released(&mut self, cx: &mut Cx<Self>) {
-        if !self.may_quit() {
+        if self.leaving || !self.may_quit() {
             return;
         }
         if self.quitting {
@@ -2342,12 +2345,14 @@ impl Mail {
             return;
         }
         if demo() {
-            olo_kit::quit();
+            end_mail();
             return;
         }
         self.leaving = true;
         let messenger = cx.messenger();
         let started = std::thread::Builder::new().name("mail-quit".into()).spawn(move || {
+            #[cfg(test)]
+            run_quit_worker_hook();
             let result = resident::mail_off(&olo_mail::store::root()).map_err(|e| e.to_string());
             let _ = messenger.send(Msg::QuitResult(result));
         });
@@ -2361,6 +2366,9 @@ impl Mail {
     /// The window closes and Mail runs on without it: what the next one
     /// opens with kept (its place, its selection).
     fn close_now(&mut self, cx: &mut Cx<Self>) {
+        if self.leaving {
+            return;
+        }
         let main = self.save_state(cx);
         if let Ok(state) = serde_json::to_string(&Carried { main, ..Carried::default() }) {
             resident::keep(state);
@@ -3294,7 +3302,7 @@ impl View for Mail {
                 self.load(cx);
             }
             Msg::Released => self.released(cx),
-            Msg::QuitResult(Ok(())) => olo_kit::quit(),
+            Msg::QuitResult(Ok(())) => end_mail(),
             Msg::QuitResult(Err(e)) => {
                 self.quitting = false;
                 self.leaving = false;
@@ -3707,6 +3715,37 @@ fn open_main() -> WindowHandle<Mail> {
     olo_kit::open_window(WindowOptions::new("Mail", 1180.0, 740.0).min_size(view::MIN_WIDTH, view::MIN_HEIGHT).keep_size("main"), Mail::new)
 }
 
+/// Ends Mail. A seam for tests, which have no running kit app to end.
+fn end_mail() {
+    #[cfg(test)]
+    QUIT_REQUESTED.store(true, std::sync::atomic::Ordering::Release);
+    olo_kit::quit();
+}
+
+#[cfg(test)]
+static QUIT_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(test)]
+static QUIT_WORKER_HOOK: olo_sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = olo_sync::Mutex::new(None);
+
+#[cfg(test)]
+pub(crate) fn set_quit_worker_hook(hook: impl FnOnce() + Send + 'static) {
+    *QUIT_WORKER_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
+}
+
+#[cfg(test)]
+fn run_quit_worker_hook() {
+    let hook = QUIT_WORKER_HOOK.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn quit_requested_for_tests() -> bool {
+    QUIT_REQUESTED.load(std::sync::atomic::Ordering::Acquire)
+}
+
 /// Mail quits with no window open (Deskbar's Quit): the mail stops
 /// coming until Mail is opened again (the service told through the
 /// store's folder), then the program ends. The marker is written off the
@@ -3714,13 +3753,13 @@ fn open_main() -> WindowHandle<Mail> {
 /// service keeps in step with a Mail that didn't end).
 fn leave_without_window() {
     if demo() {
-        olo_kit::quit();
+        end_mail();
         return;
     }
     let started = std::thread::Builder::new().name("mail-quit".into()).spawn(|| {
         let root = olo_mail::store::root();
         match resident::mail_off(&root) {
-            Ok(()) => olo_kit::quit(),
+            Ok(()) => end_mail(),
             Err(e) => tracing::warn!("mail: didn’t quit: the service couldn’t be told ({e})"),
         }
     });
