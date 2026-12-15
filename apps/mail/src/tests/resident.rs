@@ -1709,3 +1709,228 @@ fn deskbar_quit_held_before_the_window_sees_it_keeps_an_accepted_launch() {
         }
     }
 }
+
+/// Deskbar Quit for a window that is removed while its looper still runs
+/// (held inside an update that closed it) never leaves QUIT_PENDING stuck
+/// without a worker: the window-looper follow-up reports the message
+/// unhandled, the app looper drops the dead window handle and settles the
+/// pending Quit through the windowless worker. A launch accepted while the
+/// Quit was pending is deferred and, when the windowless Quit succeeds,
+/// cancels the exit, runs service recovery, and opens a fresh window for
+/// the launch; a third launch still reaches the surviving listener.
+#[test]
+fn deskbar_quit_for_a_removed_window_settles_windowlessly_and_keeps_its_launch() {
+    const CASE: &str = "OLO_MAIL_DESKBAR_GONE_TEST";
+    match std::env::var(CASE).as_deref() {
+        Ok("owner") => {
+            use std::{cell::RefCell, rc::Rc, sync::mpsc};
+            let markers = std::path::PathBuf::from(std::env::var("OLO_HANDOFF_MARKERS").unwrap());
+            let _lint = olo_kit::lint::Lint::new();
+            let window_handle = crate::open_startup_window(false).expect("Mail opened no window");
+            assert!(window_check(&window_handle, |_| true), "the initial Mail window didn't answer");
+            enum Ev {
+                Message(Box<dyn std::any::Any + Send>),
+                Command(String),
+            }
+            let (tx, rx) = mpsc::channel::<Ev>();
+            let proxy = olo_kit::Proxy::new({
+                let tx = tx.clone();
+                move |message| {
+                    let _ = tx.send(Ev::Message(message));
+                }
+            });
+            let listener = olo_kit::instance::Listener::new(crate::APP_ID).expect("the owner owns the instance listener");
+            listener.listen(proxy);
+            let (app_tx, app_rx) = mpsc::channel::<Box<dyn std::any::Any + Send>>();
+            crate::set_test_app_looper(app_tx);
+            let tx_app = tx.clone();
+            std::thread::spawn(move || {
+                while let Ok(message) = app_rx.recv() {
+                    if tx_app.send(Ev::Message(message)).is_err() {
+                        break;
+                    }
+                }
+            });
+            let tx_in = tx.clone();
+            std::thread::spawn(move || {
+                use std::io::BufRead as _;
+                let stdin = std::io::stdin();
+                for line in stdin.lock().lines() {
+                    let Ok(line) = line else { break };
+                    let _ = tx_in.send(Ev::Command(line));
+                }
+                let _ = tx_in.send(Ev::Command("eof".into()));
+            });
+            let window: Rc<RefCell<Option<olo_kit::WindowHandle<crate::Mail>>>> = Rc::new(RefCell::new(Some(window_handle.clone())));
+            // Hold an update that closes the window: with_window has removed
+            // it from the map, its looper stays alive until released, and a
+            // Deskbar Quit posted now finds no window.
+            let (held_tx, held_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel::<()>();
+            window_handle.update(move |_, cx| {
+                cx.close_window();
+                let _ = held_tx.send(());
+                let _ = release_rx.recv_timeout(HANG_GUARD);
+            });
+            held_rx.recv_timeout(HANG_GUARD).expect("the window update never held");
+            std::fs::write(markers.join("ready"), b"ready").unwrap();
+            let mut release = Some(release_tx);
+            let mut launches = 0usize;
+            loop {
+                match rx.recv_timeout(HANG_GUARD).expect("the owner event loop stalled") {
+                    Ev::Message(message) => {
+                        let launch_message = message.is::<olo_kit::instance::Launch>();
+                        let was_deferred = crate::has_deferred_launches();
+                        crate::handle_app_message(message, &window);
+                        if launch_message {
+                            launches += 1;
+                            let opened = if window.borrow().as_ref().is_some_and(|w| w.is_open()) { "window" } else { "none" };
+                            let _ = std::fs::write(markers.join(format!("handled-{launches}")), opened.as_bytes());
+                        }
+                        if !was_deferred && crate::has_deferred_launches() {
+                            let _ = std::fs::write(markers.join("deferred"), b"1");
+                        }
+                        if was_deferred && !crate::has_deferred_launches() {
+                            let _ = std::fs::write(markers.join("delivered"), b"1");
+                        }
+                    }
+                    Ev::Command(cmd) => match cmd.as_str() {
+                        "deskbar-quit" => {
+                            crate::deskbar_quit(&window);
+                            assert!(crate::resident::quit_pending(), "Deskbar Quit wasn't published before posting its message");
+                            let _ = std::fs::write(markers.join("quit-posted"), b"1");
+                        }
+                        "release-window" => {
+                            if let Some(tx) = release.take() {
+                                let _ = tx.send(());
+                            }
+                        }
+                        "check-window" => {
+                            let handle = window.borrow().as_ref().cloned();
+                            assert!(handle.is_some(), "the surviving Mail lost its window after the deferred launch");
+                            let handle = handle.unwrap();
+                            assert!(handle.is_open(), "the surviving Mail left a dead window handle");
+                            assert!(window_check(&handle, |_| true), "the fresh Mail window didn't answer");
+                            let _ = std::fs::write(markers.join("window-ok"), b"1");
+                        }
+                        "exit" => break,
+                        _ => {}
+                    },
+                }
+            }
+            if let Some(w) = window.borrow().as_ref() {
+                w.close();
+            }
+        }
+        Ok("launcher") => {
+            let result = std::path::PathBuf::from(std::env::var("OLO_LAUNCHER_RESULT").unwrap());
+            let took = olo_kit::instance::forward(crate::APP_ID, &["--show".into(), "gone".into()]);
+            std::fs::write(result, if took { "true" } else { "false" }).unwrap();
+        }
+        _ => {
+            let exe = std::env::current_exe().unwrap();
+            let dir = crate::test_dir::with_limit("mail-deskbar-gone-", 60);
+            let root = dir.path();
+            let runtime = root.join("run");
+            let store = root.join("store");
+            let markers = root.join("markers");
+            let home = root.join("home");
+            std::fs::create_dir_all(&runtime).unwrap();
+            std::fs::create_dir_all(&home).unwrap();
+            std::fs::create_dir_all(&store).unwrap();
+            std::fs::create_dir_all(&markers).unwrap();
+            let accounts = root.join("accounts.json");
+            std::fs::write(&accounts, b"[]").unwrap();
+            let secrets = root.join("secrets");
+            std::fs::create_dir_all(&secrets).unwrap();
+            let (asks_rx, asks, stop, server) = session_server_at(&runtime, "w", "running", true);
+            let owner_child = Command::new(&exe)
+                .args(["--exact", "tests::resident::deskbar_quit_for_a_removed_window_settles_windowlessly_and_keeps_its_launch", "--nocapture"])
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("HOME", &home)
+                .env("TMPDIR", root)
+                .env("XDG_RUNTIME_DIR", &runtime)
+                .env("WAYLAND_DISPLAY", "w")
+                .env(CASE, "owner")
+                .env("OLO_HANDOFF_STORE", &store)
+                .env("OLO_HANDOFF_MARKERS", &markers)
+                .env("OLO_MAIL_STORE", &store)
+                .env("OLO_MAIL_ACCOUNTS", &accounts)
+                .env("OLO_MAIL_SECRETS", &secrets)
+                .stdin(std::process::Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut guard = ProcessGuard { child: Some(owner_child), stop, server: Some(server) };
+            let wait_file = |path: &std::path::Path, what: &str| {
+                let deadline = std::time::Instant::now() + HANG_GUARD;
+                while !path.exists() {
+                    assert!(std::time::Instant::now() < deadline, "waiting for {what}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                std::fs::read_to_string(path).unwrap_or_else(|_| "1".into())
+            };
+            let mut send = |cmd: &str| {
+                use std::io::Write as _;
+                let child = guard.child.as_mut().unwrap();
+                child.stdin.as_mut().unwrap().write_all(cmd.as_bytes()).unwrap();
+                child.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
+                child.stdin.as_mut().unwrap().flush().unwrap();
+            };
+            let launch = |result: &std::path::Path| {
+                let mut cmd = Command::new(&exe);
+                cmd.args(["--exact", "tests::resident::deskbar_quit_for_a_removed_window_settles_windowlessly_and_keeps_its_launch", "--nocapture"])
+                    .env_clear()
+                    .env("PATH", "/usr/bin:/bin")
+                    .env("HOME", &home)
+                    .env("TMPDIR", root)
+                    .env("XDG_RUNTIME_DIR", &runtime)
+                    .env("WAYLAND_DISPLAY", "w")
+                    .env(CASE, "launcher")
+                    .env("OLO_HANDOFF_STORE", &store)
+                    .env("OLO_HANDOFF_MARKERS", &markers)
+                    .env("OLO_LAUNCHER_RESULT", result);
+                cmd
+            };
+            wait_file(&markers.join("ready"), "the owning Mail window looper to be held after its window closed");
+            send("deskbar-quit");
+            wait_file(&markers.join("quit-posted"), "Deskbar Quit to be posted to the removed window");
+            let second = root.join("second");
+            let out = run_bounded(&mut launch(&second));
+            assert!(out.status.success(), "launcher failed: {}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(std::fs::read_to_string(&second).unwrap(), "true", "the launch wasn't taken by the owner");
+            wait_file(&markers.join("deferred"), "the launch to be deferred while Quit was pending");
+            send("release-window");
+            wait_file(&markers.join("delivered"), "the windowless Quit to settle the deferred launch");
+            asks_rx.recv_timeout(HANG_GUARD).expect("the surviving process didn't reconcile the service after the windowless Quit was superseded");
+            let deadline = std::time::Instant::now() + HANG_GUARD;
+            while crate::resident::was_quit(&store).unwrap() || crate::resident::restart_marked(&store).unwrap() {
+                assert!(std::time::Instant::now() < deadline, "the surviving process left the quit marker or restart intent");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(asks.load(std::sync::atomic::Ordering::Acquire), 1, "the surviving process didn't ask Restart exactly once");
+            assert!(!crate::resident::quit_pending(), "the Quit stayed pending after the deferred launch settled it");
+            send("check-window");
+            wait_file(&markers.join("window-ok"), "a fresh Mail window to open for the deferred launch");
+            let third = root.join("third");
+            let out = run_bounded(&mut launch(&third));
+            assert!(out.status.success(), "third launcher failed: {}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(std::fs::read_to_string(&third).unwrap(), "true", "the third launch wasn't taken by the surviving owner");
+            wait_file(&markers.join("handled-2"), "the surviving owner to handle the third launch");
+            send("exit");
+            let deadline = std::time::Instant::now() + HANG_GUARD;
+            let status = loop {
+                if let Some(status) = guard.child.as_mut().unwrap().try_wait().unwrap() {
+                    break status;
+                }
+                assert!(std::time::Instant::now() < deadline, "the surviving owner didn't exit when asked");
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            guard.child = None;
+            assert!(status.success(), "the surviving owner failed");
+            drop(guard);
+        }
+    }
+}

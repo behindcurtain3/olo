@@ -33068,7 +33068,10 @@ every layout, light and dark.
   before posting the window its `Msg::Quit`, so a launch arriving while
   the window hasn't handled Quit yet is deferred rather than answered
   Stay; if the window vanished or its looper stopped taking messages, the
-  pending Quit settles through the windowless path. `quit_pending()` reads
+  pending Quit settles through the windowless path; a looper `on_end`
+  callback reports when the window's looper ends without the live window
+  having taken the message, and the app looper drops the dead handle and
+  settles the Quit. `quit_pending()` reads
   it without a lock so the looper never waits for disk. While a Quit is pending, Close,
   Compose and reply/forward/draft opening, proposal approval and
   upgrades wait (`upgrade_waits_while` includes it). A forwarded launch

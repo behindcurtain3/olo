@@ -439,6 +439,9 @@ pub enum Msg {
     /// A deferred launch kept Mail alive after its Quit worker succeeded:
     /// clear the quitting flags so the surviving window stays open.
     QuitSuperseded,
+    /// Deskbar asked Mail to Quit, with the token the app looper watches
+    /// for this attempt's confirmation.
+    DeskbarQuit(u64),
     /// The answer to "delete for good?" (Delete).
     Asked(Option<usize>),
     /// Something to say for a moment in the status line.
@@ -3238,6 +3241,13 @@ impl View for Mail {
                 self.load(cx);
             }
             Msg::Quit => return self.quit(cx),
+            Msg::DeskbarQuit(token) => {
+                // (Confirmed that a live window actually took the Deskbar
+                // Quit; the app looper otherwise falls back to the
+                // windowless path.)
+                DESKBAR_QUIT_ACK.store(token, std::sync::atomic::Ordering::Release);
+                return self.quit(cx);
+            }
             Msg::QuitCancelled => {
                 self.quitting = false;
                 self.closing = false;
@@ -3797,21 +3807,91 @@ fn main() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
+/// Deskbar Quit attempts: a token per attempt and the token a live window
+/// confirmed it handled. The window-looper follow-up checks the ack and
+/// tells the app looper when the window was gone before taking the message.
+static NEXT_DESKBAR_QUIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static DESKBAR_QUIT_ACTIVE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static DESKBAR_QUIT_ACK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Tells the app looper a Deskbar Quit's window never took its message.
+pub(crate) struct DeskbarQuitUnhandled(u64, olo_kit::WindowId);
+
+fn post_deskbar_quit_unhandled(token: u64, id: olo_kit::WindowId) {
+    #[cfg(test)]
+    {
+        let tx = TEST_APP_LOOPER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(tx) = tx {
+            let _ = tx.send(Box::new(DeskbarQuitUnhandled(token, id)));
+            return;
+        }
+    }
+    if APP_LOOPER_READY.load(std::sync::atomic::Ordering::Acquire) {
+        olo_kit::proxy().send(DeskbarQuitUnhandled(token, id));
+    } else if resident::quit_pending() {
+        leave_without_window();
+    }
+}
+
+/// The app looper's fallback when a Deskbar Quit's window was removed
+/// before its looper took the message: drop the dead window handle so a
+/// deferred launch opens a fresh window, and settle a still-pending Quit
+/// through the windowless path (or in the demo, leave if the window is
+/// gone). A pending Quit already settled/cancelled is left alone.
+fn on_deskbar_quit_unhandled(token: u64, id: olo_kit::WindowId, window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
+    if DESKBAR_QUIT_ACTIVE.compare_exchange(token, 0, std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire).is_err() {
+        return;
+    }
+    {
+        let mut slot = window.borrow_mut();
+        if slot.as_ref().is_some_and(|w| w.id() == id) {
+            slot.take();
+        }
+    }
+    if resident::quit_pending() || demo() {
+        leave_without_window();
+    }
+}
+
 /// Deskbar's Quit on the app looper: publish the pending Quit before
-/// posting the window's Msg::Quit so a launch forwarded in the interval
-/// before the window handles it is deferred, not treated as staying. If
-/// the window has vanished or its looper no longer takes messages, settle
-/// the Quit without a window instead of leaving it pending with no worker.
+/// posting the window's Msg::DeskbarQuit so a launch forwarded in the
+/// interval before the window handles it is deferred, not treated as
+/// staying. A follow-up on the window's looper confirms the live window
+/// actually took the message; if its window was removed/closed first (or
+/// the send/post fails), the app looper settles the pending Quit through
+/// the windowless path instead of leaving it pending with no worker.
 pub(crate) fn deskbar_quit(window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
     let target = window.borrow().as_ref().filter(|w| w.is_open()).cloned();
     let Some(w) = target else {
+        DESKBAR_QUIT_ACTIVE.store(0, std::sync::atomic::Ordering::Release);
+        window.borrow_mut().take();
         leave_without_window();
         return;
     };
     if !demo() {
         resident::request_quit();
     }
-    if !w.messenger().send(Msg::Quit) {
+    let token = NEXT_DESKBAR_QUIT.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+    let id = w.id();
+    DESKBAR_QUIT_ACTIVE.store(token, std::sync::atomic::Ordering::Release);
+    // (If the looper ends without a live window having confirmed the
+    // message, report it so the app looper settles the Quit instead of
+    // leaving it pending with no worker. on_end runs immediately if the
+    // looper already ended; the active token check there makes a send
+    // failure's own windowless path win.)
+    w.looper().on_end(move || {
+        if DESKBAR_QUIT_ACK.load(std::sync::atomic::Ordering::Acquire) != token {
+            post_deskbar_quit_unhandled(token, id);
+        }
+    });
+    if !w.messenger().send(Msg::DeskbarQuit(token)) {
+        DESKBAR_QUIT_ACTIVE.store(0, std::sync::atomic::Ordering::Release);
+        {
+            let mut slot = window.borrow_mut();
+            if slot.as_ref().is_some_and(|w| w.id() == id) {
+                slot.take();
+            }
+        }
         leave_without_window();
     }
 }
@@ -3969,6 +4049,13 @@ pub(crate) fn handle_app_message(message: Box<dyn std::any::Any + Send>, window:
         }
         Err(message) => message,
     };
+    let message = match message.downcast::<DeskbarQuitUnhandled>() {
+        Ok(unhandled) => {
+            on_deskbar_quit_unhandled(unhandled.0, unhandled.1, window);
+            return;
+        }
+        Err(message) => message,
+    };
     if let Ok(launch) = message.downcast::<Launch>() {
         // (Accepted here, deferred if a Quit is pending: the launcher is
         // told ok either way, and a successful Quit is cancelled by the
@@ -4031,13 +4118,26 @@ fn leave_without_window() {
     }
     resident::request_quit();
     let root = olo_mail::store::root();
-    let started = resident::start_quit(&root, |result| {
-        olo_kit::proxy().send(WindowlessQuitResult(result));
-    });
+    let started = resident::start_quit(&root, |result| post_windowless_quit_result(result));
     match started {
         Ok(true) | Ok(false) => {}
-        Err(e) => olo_kit::proxy().send(WindowlessQuitResult(Err(e.to_string()))),
+        Err(e) => post_windowless_quit_result(Err(e.to_string())),
     }
+}
+
+/// Routes a windowless Quit worker's result to the app looper (the kit
+/// proxy in the app, a test channel in tests, no-op only where no app
+/// looper exists).
+fn post_windowless_quit_result(result: Result<(), String>) {
+    #[cfg(test)]
+    {
+        let tx = TEST_APP_LOOPER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(tx) = tx {
+            let _ = tx.send(Box::new(WindowlessQuitResult(result)));
+            return;
+        }
+    }
+    olo_kit::proxy().send(WindowlessQuitResult(result));
 }
 #[cfg(test)]
 #[path = "../../../tools/dev/test_dir.rs"]
