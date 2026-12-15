@@ -61,9 +61,10 @@ if os.environ["CASE"] == "empty":
                 raise SystemExit(f"{package} mishandled a {case} build\n{result.stdout}{result.stderr}")
         print(f"{package} rejected all three builds")
 
-    # Run the DiskBackup script under Cargo, with the real include_bytes!
+    # Run the DiskBackup script under plain Cargo, with the real include_bytes!
     # calls and the empty files used for a local check. Keep the target
-    # across runs. Give each run a fresh cache so Cargo sees any loss.
+    # across runs so Cargo itself decides Fresh/Dirty and replaces lost files
+    # (an empty Jato cache intentionally forces a fingerprint recheck).
     package = work / "check/diskbackup-host"
     package.mkdir(parents=True)
     (work / "crates").symlink_to(repo / "crates")
@@ -75,8 +76,9 @@ if os.environ["CASE"] == "empty":
     )
 
     def build(stage):
-        env = dict(os.environ, OLO_DISKBACKUP_HOST_SKIP="1", JATO_CACHE_DIR=str(work / stage))
-        cmd = ["jato", "build", "--manifest-path", package / "Cargo.toml", "--target-dir", work / "check-target", "--message-format=json"]
+        env = dict(os.environ, OLO_DISKBACKUP_HOST_SKIP="1")
+        env.pop("CARGO_TARGET_DIR", None)
+        cmd = ["cargo", "build", "--manifest-path", package / "Cargo.toml", "--target-dir", work / "check-target", "--message-format=json"]
         run = subprocess.run(cmd, cwd=repo, env=env, text=True, stdout=subprocess.PIPE)
         messages = [json.loads(line) for line in run.stdout.splitlines()]
         if run.returncode:
