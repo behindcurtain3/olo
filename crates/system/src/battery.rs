@@ -3,6 +3,7 @@
 //! [`watch`] reads it again only when UPower says it changed.
 
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -518,8 +519,11 @@ pub struct ChargeLimit {
     /// On for some batteries and off for others: a change that reached
     /// one battery and not the other, or one an older build made.
     pub mixed: bool,
-    pub start: u32,
-    pub end: u32,
+    /// At least two batteries report conflicting thresholds.
+    pub different: bool,
+    /// Each percentage is known only if every battery reports the same value.
+    pub start: Option<u32>,
+    pub end: Option<u32>,
 }
 
 const DEVICE: &str = "org.freedesktop.UPower.Device";
@@ -527,9 +531,9 @@ const DEVICE: &str = "org.freedesktop.UPower.Device";
 /// Each battery UPower can limit, by its object (a ThinkPad T460s has
 /// two), and whether its limit is on. An error where UPower or any of its
 /// devices can't be read, as the set isn't known whole then.
-fn limits(conn: &zbus::blocking::Connection) -> crate::Result<Vec<(String, bool)>> {
+fn limits(conn: &zbus::blocking::Connection) -> crate::Result<BTreeMap<String, bool>> {
     let devices: Vec<zvariant::OwnedObjectPath> = crate::bus::call(conn, UPOWER, "/org/freedesktop/UPower", UPOWER, "EnumerateDevices", &())?;
-    let mut found = Vec::new();
+    let mut found = BTreeMap::new();
     for p in devices {
         let path = p.as_str();
         let property = |name| crate::bus::property::<bool>(conn, UPOWER, path, DEVICE, name);
@@ -538,7 +542,7 @@ fn limits(conn: &zbus::blocking::Connection) -> crate::Result<Vec<(String, bool)
         if kind != 2 || !property("PowerSupply")? || !property("ChargeThresholdSupported")? {
             continue;
         }
-        found.push((path.to_owned(), property("ChargeThresholdEnabled")?));
+        found.insert(path.to_owned(), property("ChargeThresholdEnabled")?);
     }
     Ok(found)
 }
@@ -551,15 +555,37 @@ pub fn charge_limit() -> Option<ChargeLimit> {
 
 fn charge_limit_on(conn: &zbus::blocking::Connection) -> Option<ChargeLimit> {
     let batteries = limits(conn).ok()?;
-    let (first, _) = batteries.first()?;
-    let threshold = |name: &str, or: u32| crate::bus::property::<u32>(conn, UPOWER, first, DEVICE, name).unwrap_or(or);
-    let enabled = batteries.iter().all(|(_, on)| *on);
-    Some(ChargeLimit { enabled, mixed: !enabled && batteries.iter().any(|(_, on)| *on), start: threshold("ChargeStartThreshold", 0), end: threshold("ChargeEndThreshold", 100) })
+    if batteries.is_empty() {
+        return None;
+    }
+    // A missing percentage (including a zero start on end-only hardware)
+    // tells us nothing about whether two batteries disagree.
+    let mut different = false;
+    let mut threshold = |name: &str| {
+        let mut known = None;
+        let mut complete = true;
+        for path in batteries.keys() {
+            match crate::bus::property::<u32>(conn, UPOWER, path, DEVICE, name) {
+                Ok(value @ 1..=100) => {
+                    if known.replace(value).is_some_and(|previous| previous != value) {
+                        different = true;
+                        return None;
+                    }
+                }
+                _ => complete = false,
+            }
+        }
+        if complete { known } else { None }
+    };
+    let enabled = batteries.values().all(|on| *on);
+    Some(ChargeLimit { enabled, mixed: !enabled && batteries.values().any(|on| *on), start: threshold("ChargeStartThreshold"), end: threshold("ChargeEndThreshold"), different })
 }
 
 /// Why a change to the charge limit didn't go through.
 #[derive(Debug)]
 pub enum LimitError {
+    /// UPower no longer lists any battery with a charge limit.
+    Unavailable,
     /// Every battery is as it was, read back after. A battery refused
     /// (UPower's words) and those changed before it were put back, or the
     /// batteries couldn't all be read first and nothing was written.
@@ -582,10 +608,13 @@ pub fn set_charge_limit(on: bool) -> Result<(), LimitError> {
 
 fn set_charge_limit_on(conn: &zbus::blocking::Connection, on: bool) -> Result<(), LimitError> {
     let before = limits(conn).map_err(LimitError::Unchanged)?;
+    if before.is_empty() {
+        return Err(LimitError::Unavailable);
+    }
     let enable = |path: &str, on: bool| crate::bus::call::<_, ()>(conn, UPOWER, path, DEVICE, "EnableChargeThreshold", &(on,));
     let mut changed: Vec<&str> = Vec::new();
     let mut refused = None;
-    for (path, _) in before.iter().filter(|(_, was)| *was != on) {
+    for (path, _) in before.iter().filter(|(_, was)| **was != on) {
         match enable(path, on) {
             Ok(()) => changed.push(path),
             Err(e) => {
@@ -601,8 +630,11 @@ fn set_charge_limit_on(conn: &zbus::blocking::Connection, on: bool) -> Result<()
             }
         }
     }
-    // What each battery has now: the change, or, refused, what it had.
-    let wanted: Vec<(String, bool)> = before.iter().map(|(path, was)| (path.clone(), if refused.is_some() { *was } else { on })).collect();
+    // UPower can list the same batteries in another order on readback.
+    let mut wanted = before;
+    if refused.is_none() {
+        wanted.values_mut().for_each(|value| *value = on);
+    }
     let after = limits(conn);
     let as_wanted = after.as_ref().is_ok_and(|after| *after == wanted);
     match (refused, after) {
@@ -636,12 +668,29 @@ mod limit_tests {
     }
 
     /// UPower 1.91 as it lists a ThinkPad T460s's two batteries.
-    struct FakeUpower;
+    enum Listing {
+        Fixed,
+        ReverseAfterFirst,
+        Single,
+        Empty,
+    }
+
+    struct FakeUpower {
+        listing: Listing,
+        seen: AtomicBool,
+    }
 
     #[zbus::interface(name = "org.freedesktop.UPower")]
     impl FakeUpower {
         fn enumerate_devices(&self) -> Vec<zvariant::OwnedObjectPath> {
-            BATTERIES.iter().map(|p| zvariant::OwnedObjectPath::try_from(*p).unwrap()).collect()
+            let mut paths = BATTERIES;
+            match self.listing {
+                Listing::Empty => return Vec::new(),
+                Listing::Single => return vec![zvariant::OwnedObjectPath::try_from(paths[0]).unwrap()],
+                Listing::ReverseAfterFirst if self.seen.swap(true, Ordering::SeqCst) => paths.reverse(),
+                _ => {}
+            }
+            paths.into_iter().map(|p| zvariant::OwnedObjectPath::try_from(p).unwrap()).collect()
         }
     }
 
@@ -654,6 +703,8 @@ mod limit_tests {
         refuses: Arc<AtomicBool>,
         refuses_after_one: Arc<AtomicBool>,
         unreadable: Arc<AtomicBool>,
+        lower_thresholds: Arc<AtomicBool>,
+        end_only: Arc<AtomicBool>,
     }
 
     impl FakeBattery {
@@ -685,11 +736,14 @@ mod limit_tests {
         }
         #[zbus(property)]
         fn charge_start_threshold(&self) -> u32 {
-            75
+            if self.end_only.load(Ordering::SeqCst) {
+                return 0;
+            }
+            if self.lower_thresholds.load(Ordering::SeqCst) { 55 } else { 75 }
         }
         #[zbus(property)]
         fn charge_end_threshold(&self) -> u32 {
-            80
+            if self.lower_thresholds.load(Ordering::SeqCst) { 60 } else { 80 }
         }
         fn enable_charge_threshold(&self, on: bool) -> zbus::fdo::Result<()> {
             if self.refuses.load(Ordering::SeqCst) {
@@ -706,7 +760,7 @@ mod limit_tests {
     /// `body` with a client on a bus of the test's own, where the fake
     /// UPower serves the two batteries. One hang guard covers all of it:
     /// the bus starting, the calls and the bus stopping.
-    fn on_a_private_bus(body: impl FnOnce(&zbus::blocking::Connection, &[FakeBattery; 2]) + Send + 'static) {
+    fn on_a_private_bus(listing: Listing, body: impl FnOnce(&zbus::blocking::Connection, &[FakeBattery; 2]) + Send + 'static) {
         let (done, finished) = mpsc::channel();
         let test = std::thread::spawn(move || {
             let dir = crate::test_dir::with_limit("upower-", 103);
@@ -734,7 +788,7 @@ mod limit_tests {
                     .unwrap()
                     .name(super::UPOWER)
                     .unwrap()
-                    .serve_at("/org/freedesktop/UPower", FakeUpower)
+                    .serve_at("/org/freedesktop/UPower", FakeUpower { listing, seen: AtomicBool::new(false) })
                     .unwrap()
                     .serve_at(BATTERIES[0], batteries[0].clone())
                     .unwrap()
@@ -761,9 +815,9 @@ mod limit_tests {
     /// one UPower listed was limited.
     #[test]
     fn the_limit_covers_every_battery() {
-        on_a_private_bus(|client, batteries| {
+        on_a_private_bus(Listing::Fixed, |client, batteries| {
             let limit = super::charge_limit_on(client).expect("the batteries' limit");
-            assert_eq!((limit.enabled, limit.mixed, limit.start, limit.end), (false, false, 75, 80));
+            assert_eq!((limit.enabled, limit.mixed, limit.start, limit.end), (false, false, Some(75), Some(80)));
             super::set_charge_limit_on(client, true).unwrap();
             assert!(batteries.iter().all(FakeBattery::limited), "every battery limited");
             assert!(super::charge_limit_on(client).unwrap().enabled);
@@ -788,7 +842,7 @@ mod limit_tests {
     /// Preferences showed no error.
     #[test]
     fn a_battery_that_refuses_leaves_both_as_they_were() {
-        on_a_private_bus(|client, batteries| {
+        on_a_private_bus(Listing::Fixed, |client, batteries| {
             batteries[1].refuses.store(true, Ordering::SeqCst);
             for on in [true, false] {
                 for b in batteries {
@@ -803,13 +857,59 @@ mod limit_tests {
         });
     }
 
+    #[test]
+    fn reversed_readback_confirms_the_change_by_battery() {
+        on_a_private_bus(Listing::ReverseAfterFirst, |client, batteries| {
+            super::set_charge_limit_on(client, true).unwrap();
+            assert!(batteries.iter().all(FakeBattery::limited));
+        });
+    }
+
+    #[test]
+    fn reversed_readback_confirms_rollback_after_a_refusal() {
+        on_a_private_bus(Listing::ReverseAfterFirst, |client, batteries| {
+            batteries[1].refuses.store(true, Ordering::SeqCst);
+            let error = super::set_charge_limit_on(client, true).unwrap_err();
+            assert!(matches!(&error, super::LimitError::Unchanged(e) if refusal(e)), "{error:?}");
+            assert_eq!(batteries.each_ref().map(FakeBattery::limited), [false, false]);
+        });
+    }
+
+    #[test]
+    fn a_limit_cannot_be_set_after_both_batteries_vanish() {
+        on_a_private_bus(Listing::Empty, |client, _| {
+            assert!(matches!(super::set_charge_limit_on(client, true), Err(super::LimitError::Unavailable)));
+        });
+    }
+
+    #[test]
+    fn different_thresholds_do_not_quote_the_first_battery() {
+        on_a_private_bus(Listing::ReverseAfterFirst, |client, batteries| {
+            batteries[1].lower_thresholds.store(true, Ordering::SeqCst);
+            let limit = super::charge_limit_on(client).unwrap();
+            assert!(limit.different);
+            assert_eq!((limit.start, limit.end), (None, None));
+            assert_eq!(super::charge_limit_on(client).unwrap(), limit);
+        });
+    }
+
+    #[test]
+    fn a_single_battery_with_only_an_end_threshold() {
+        on_a_private_bus(Listing::Single, |client, batteries| {
+            batteries[0].end_only.store(true, Ordering::SeqCst);
+            batteries[0].limited.store(true, Ordering::SeqCst);
+            let limit = super::charge_limit_on(client).unwrap();
+            assert_eq!((limit.enabled, limit.start, limit.end, limit.different), (true, None, Some(80), false));
+        });
+    }
+
     /// Where the batteries can't all be read first, nothing is written.
     /// Before, the unread battery was changed, and not put back when the
     /// other refused. Where the first battery can't be put back, the
     /// error says the batteries may disagree, never that nothing changed.
     #[test]
     fn a_change_that_cant_be_undone_isnt_called_unchanged() {
-        on_a_private_bus(|client, batteries| {
+        on_a_private_bus(Listing::Fixed, |client, batteries| {
             batteries[0].unreadable.store(true, Ordering::SeqCst);
             batteries[1].refuses.store(true, Ordering::SeqCst);
             assert_eq!(super::charge_limit_on(client), None, "a limit read from one battery of two");

@@ -5622,6 +5622,9 @@ Each account
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 हर एजेंट स्क्रीन अपने काम और दिखाई गई तस्वीरों का रिकॉर्ड रखती है। उन्हें फिर चला सकते हैं या वीडियो बना सकते हैं। सबसे पुराना रिकॉर्ड पहले हटता है।
 
+Each battery uses its own charge settings.
+हर बैटरी अपनी चार्जिंग सेटिंग का उपयोग करती है।
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 {} का हर बॉक्स, जिसका जवाब अपने आप मंज़ूरी दे सकती है, {} की उलटी गिनती के बाद हाँ पाता है। रोकें, या उसके टर्मिनल में दबाई गई कोई कुंजी, वह बॉक्स आप पर छोड़ देती है।
 
@@ -9525,6 +9528,9 @@ Like:
 
 Limit
 सीमा
+
+Limit charging
+चार्जिंग सीमित करें
 
 Limit charging to {}%
 चार्जिंग {}% तक सीमित करें
@@ -17792,6 +17798,9 @@ The change couldn’t be made: {}.
 
 The change’s result is unknown. Check the agent before trying again.
 बदलाव का नतीजा पता नहीं है। फिर कोशिश करने से पहले एजेंट की जाँच करें।
+
+The charge limit is no longer available.
+चार्जिंग की सीमा अब उपलब्ध नहीं है।
 
 The clipboard holds no file or picture to attach.
 क्लिपबोर्ड में संलग्न करने के लिए कोई फ़ाइल या चित्र नहीं है।

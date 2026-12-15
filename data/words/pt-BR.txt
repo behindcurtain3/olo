@@ -5622,6 +5622,9 @@ Cada conta
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 Cada tela de agente guarda as ações e os quadros exibidos para reprodução ou exportação em vídeo. O conteúdo mais antigo é apagado primeiro.
 
+Each battery uses its own charge settings.
+Cada bateria usa suas próprias configurações de carga.
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 Cada caixa de {} que a Aprovação automática pode responder faz uma contagem regressiva de {} e então recebe Sim. Parar, ou uma tecla digitada no terminal dele, deixa essa caixa com você.
 
@@ -9525,6 +9528,9 @@ Como:
 
 Limit
 Limite
+
+Limit charging
+Limitar a carga
 
 Limit charging to {}%
 Limitar carga a {}%
@@ -17792,6 +17798,9 @@ Não foi possível fazer a alteração: {}.
 
 The change’s result is unknown. Check the agent before trying again.
 O resultado da alteração é desconhecido. Verifique o agente antes de tentar novamente.
+
+The charge limit is no longer available.
+O limite de carga não está mais disponível.
 
 The clipboard holds no file or picture to attach.
 A área de transferência não tem nenhum arquivo nem imagem para anexar.

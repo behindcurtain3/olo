@@ -6,6 +6,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-15
 
+### Limit charging on both batteries
+
+*08:36* — A dash in Power means only some batteries have a charge limit. Click the box to turn it on for all of them. If a battery refuses the change, Power tells you what happened.
+
+![Limit charging on both batteries](2026-12-15/083620-limit-charging-on-both-batteries.png)
+
 ### Open a program with a keyboard shortcut
 
 *02:45* — In Preferences ▸ Keyboard ▸ Shortcuts, choose Add Command… and enter a program. Record one shortcut or add a second key to choose among commands.

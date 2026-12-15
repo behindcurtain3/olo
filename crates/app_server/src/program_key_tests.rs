@@ -174,6 +174,9 @@ fn no_key_opens_anything_where_the_keyboard_isnt_free() {
         let inhibitor = window.inhibit_shortcuts(&mut rig);
         assert_eq!(press_every_opening_key(&mut rig), nothing(), "in a window that takes every key");
         inhibitor.destroy();
+        // Wait for the server to process the release while this window still has focus.
+        window.take_keys(&mut rig);
+        assert_eq!(press_every_opening_key(&mut rig), OPENING.map(|(_, opened)| opened), "after the window releases shortcuts");
         drop(window);
 
         let _locker = rig.locker();

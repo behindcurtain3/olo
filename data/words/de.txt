@@ -5622,6 +5622,9 @@ Jedes Konto
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 Jeder Agenten-Bildschirm behält, was auf ihm getan wurde, und die Bilder, die er gezeichnet hat, zum Abspielen oder zum Export als Video. Das Älteste geht zuerst.
 
+Each battery uses its own charge settings.
+Für jeden Akku gelten eigene Ladeeinstellungen.
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 Jedes Feld von {}, das „Automatisch genehmigen“ beantworten darf, zählt {} herunter und wird dann mit Ja beantwortet. „Stoppen“ oder eine Taste in seinem Terminal überlässt Ihnen dieses Feld.
 
@@ -9525,6 +9528,9 @@ Wie:
 
 Limit
 Limit
+
+Limit charging
+Ladung begrenzen
 
 Limit charging to {}%
 Ladung auf {} % begrenzen
@@ -17792,6 +17798,9 @@ Die Änderung konnte nicht vorgenommen werden: {}.
 
 The change’s result is unknown. Check the agent before trying again.
 Das Ergebnis der Änderung ist unbekannt. Prüfen Sie den Agenten, bevor Sie es erneut versuchen.
+
+The charge limit is no longer available.
+Die Ladegrenze ist nicht mehr verfügbar.
 
 The clipboard holds no file or picture to attach.
 Die Zwischenablage enthält keine Datei und kein Bild zum Anhängen.

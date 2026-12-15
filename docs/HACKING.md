@@ -13862,16 +13862,17 @@ The charge limit covers every battery UPower can limit and is on only
 when it is on for all of them. It used to limit only the first battery
 UPower listed, so the other one went on charging to 100 %. On for some
 and off for others is `ChargeLimit::mixed`, which Preferences shows as
-a dash in the box. `set_charge_limit` reads every battery's setting
-first and writes nothing unless each one can be read. Where a battery
-refuses a change, it puts back the batteries it had already changed.
-Then it reads every battery again. Its error, `LimitError`, is
-`Unchanged` only when each battery reads as it was, and `Partial`
-otherwise. Preferences shows the error under the box in the failure
-colour, "Not changed." or "Only some batteries may have changed.", with
-UPower's words, and still shows it when the batteries can't be read back
-and the box is gone. Preferences makes one change at a time: the box
-can't be clicked until the change under way is done. UPower keeps one
+a dash in the box. Preferences gives a percentage only when every
+battery reports the same value. Otherwise the box says "Limit charging".
+`set_charge_limit` reads every battery's setting before writing. If none
+of them supports a limit any more, it returns `LimitError::Unavailable`.
+If a battery refuses a change, Olo restores the batteries it already
+changed. It checks the result by UPower device path, since UPower can
+list the batteries in a different order each time. `Unchanged` means
+nothing was written or every battery is back as it was. `Partial` means
+Olo couldn't confirm the change or the rollback. Preferences keeps the
+error visible even if the battery readings disappear. The box waits for
+the last change to finish before it accepts another click. UPower keeps one
 switch for all its batteries
 (`/var/lib/upower/charging-threshold-status`) and puts the limit back on
 every battery when it starts. `battery::tests::two_batteries_read_as_one`,
@@ -16029,7 +16030,9 @@ edits the current supply. The location `olo-preferences gpus` still
 opens Power with the hardware disclosure expanded. With
 `OLO_POWER_DEMO`, `OLO_POWER_DEMO_LIMIT=mixed|refused|partial|unread`
 shows the charge limit on for some batteries only, refused by one, left
-mixed after a refusal, or not read back after one, for pictures.
+mixed after a refusal, or not read back after one, for pictures. Use
+`gone` to lose the sysfs readings too, or `different` for two batteries
+with different charge thresholds.
 
 **Hardware ownership.** Olo Doctor installs or updates the privileged
 follower and, on supported ThinkPads, its fan service. The three named

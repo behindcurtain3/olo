@@ -5587,6 +5587,9 @@ Each account
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 エージェント画面ごとに操作と表示内容を記録します。後で再生したり、動画として書き出したりできます。古い記録から順に削除します。
 
+Each battery uses its own charge settings.
+各バッテリーは個別の充電設定を使います。
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 自動承認が答えてよい{}のボックスは、{}カウントダウンした後に「はい」と答えられます。停止するか、その端末でキーを押すと、そのボックスはあなたに任されます。
 
@@ -9477,6 +9480,9 @@ Like:
 
 Limit
 上限
+
+Limit charging
+充電を制限
 
 Limit charging to {}%
 充電上限を{}%にする
@@ -17727,6 +17733,9 @@ The change couldn’t be made: {}.
 
 The change’s result is unknown. Check the agent before trying again.
 変更の結果を確認できませんでした。再試行する前にエージェントを確認してください。
+
+The charge limit is no longer available.
+充電上限が利用できなくなりました。
 
 The clipboard holds no file or picture to attach.
 クリップボードに添付できるファイルや画像がありません。

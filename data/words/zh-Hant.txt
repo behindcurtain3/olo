@@ -5587,6 +5587,9 @@ Each account
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 每個代理螢幕都會儲存操作記錄和繪製的畫面，以便重播或匯出為影片。最早的記錄會最先清除。
 
+Each battery uses its own charge settings.
+每顆電池都使用自己的充電設定。
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 {} 顯示的、自動核准可以回答的每個方塊會倒數 {}，然後回答「是」。按「停止」或在其終端機中按任一鍵，該方塊就交給你。
 
@@ -9477,6 +9480,9 @@ Like:
 
 Limit
 限制
+
+Limit charging
+限制充電
 
 Limit charging to {}%
 將充電上限設為 {}%
@@ -17727,6 +17733,9 @@ The change couldn’t be made: {}.
 
 The change’s result is unknown. Check the agent before trying again.
 無法確認變更結果。請先檢查代理，再試一次。
+
+The charge limit is no longer available.
+充電上限已無法使用。
 
 The clipboard holds no file or picture to attach.
 剪貼簿中沒有可附加的檔案或圖片。

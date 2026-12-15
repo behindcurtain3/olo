@@ -5587,6 +5587,9 @@ Each account
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 에이전트 화면은 작업 기록과 표시한 프레임을 저장해 다시 재생하거나 동영상으로 내보낼 수 있습니다. 오래된 기록부터 지웁니다.
 
+Each battery uses its own charge settings.
+배터리마다 각자의 충전 설정을 사용합니다.
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 자동 승인이 답할 수 있는 {}의 각 상자는 {} 동안 카운트다운한 뒤 예로 답합니다. 중지하거나 터미널에서 키를 누르면 그 상자는 직접 처리하게 됩니다.
 
@@ -9477,6 +9480,9 @@ Like:
 
 Limit
 제한
+
+Limit charging
+충전 제한
 
 Limit charging to {}%
 충전 수준을 {}%로 제한
@@ -17727,6 +17733,9 @@ The change couldn’t be made: {}.
 
 The change’s result is unknown. Check the agent before trying again.
 변경 결과를 알 수 없습니다. 다시 시도하기 전에 에이전트를 확인하세요.
+
+The charge limit is no longer available.
+더 이상 충전 한도를 설정할 수 없습니다.
 
 The clipboard holds no file or picture to attach.
 클립보드에 첨부할 파일이나 그림이 없습니다.

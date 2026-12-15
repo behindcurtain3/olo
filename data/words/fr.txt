@@ -5622,6 +5622,9 @@ Chaque compte
 Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.
 Chaque écran d’agent garde ce qui y a été fait et les images qu’il a dessinées, à rejouer ou exporter en vidéo. Le plus ancien part en premier.
 
+Each battery uses its own charge settings.
+Chaque batterie utilise ses propres réglages de charge.
+
 Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.
 Chaque fenêtre de {} à laquelle Approuver d’office peut répondre décompte {}, puis reçoit Oui. Arrêter, ou une touche tapée dans son terminal, vous laisse cette fenêtre.
 
@@ -9525,6 +9528,9 @@ Comme :
 
 Limit
 Limite
+
+Limit charging
+Limiter la charge
 
 Limit charging to {}%
 Limiter la charge à {} %
@@ -17792,6 +17798,9 @@ La modification n’a pas pu être faite : {}.
 
 The change’s result is unknown. Check the agent before trying again.
 Le résultat du changement est inconnu. Vérifiez l’agent avant de réessayer.
+
+The charge limit is no longer available.
+La limite de charge n’est plus disponible.
 
 The clipboard holds no file or picture to attach.
 Le presse-papiers ne contient aucun fichier ni aucune image à joindre.
