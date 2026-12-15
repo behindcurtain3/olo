@@ -2,7 +2,7 @@
 //! submit one start. The worker owns its result, even if the caller leaves.
 use super::*;
 use crate::{ArmadaEngine, pool::managed::{Parked, Roster, Selection, Session, WriterFile}};
-use olo_armada_proto::CliKind;
+use olo_armada_proto::{CliKind, activity::AccountStep};
 use crate::{db::quota::{self, Sample, reader}, engine::{check, status}};
 use std::{path::{Path, PathBuf}, time::Duration};
 use olo_armada_pty::{PtyEvent, PtySession, PtySpawnConfig, session::TerminalEnd};
@@ -428,10 +428,8 @@ fn serve(mut starts: Launches<'_>, source: &Source, engine: &Weak<ArmadaEngine>,
                     meter.leave();
                     if let Some(engine) = engine.upgrade() {
                         let words = "Armada could not verify the active account after sign-in. Check the pool before restarting.";
-                        for tree in engine.db.list_trees().unwrap_or_default() {
-                            let _ = engine.emit(&tree.tree_id, None, None, olo_armada_proto::EventKind::DaemonNotice,
-                                words.into(), serde_json::json!({"account_login_blocked":source.program}), None);
-                        }
+                        engine.account_news(source.program, &olo_armada_proto::new_id(), AccountStep::LoginBlocked, words);
+                        engine.account_view_changed();
                     }
                 } else if matches!(&roster, RosterState::Held(p) if p.change.settled())
                     && let Some(tx) = notify.upgrade()
@@ -445,7 +443,7 @@ fn serve(mut starts: Launches<'_>, source: &Source, engine: &Weak<ArmadaEngine>,
                     && let Err(reason) = selecting.advance(&engine, source, pause, event)
                 {
                     selecting.due = None;
-                    drain.fault(&engine, &reason);
+                    drain.fault(&engine, AccountStep::SwitchBlocked, &reason);
                 }
             }
             Request::Rollout | Request::Rolled(_) => {
@@ -461,7 +459,7 @@ fn serve(mut starts: Launches<'_>, source: &Source, engine: &Weak<ArmadaEngine>,
                         {
                             let handle = &agent.manifest.handle;
                             let _ = engine.emit(&run.tree, Some(&run.agent), Some(handle), olo_armada_proto::EventKind::StateChanged,
-                                format!("{handle} could not resume. {reason}"), serde_json::json!({"account_return_blocked":true}), None);
+                                format!("{handle} could not resume. {reason}"), serde_json::json!({"account_return_blocked":true,"program":source.program,"account_step":AccountStep::RestartBlocked}), None);
                         }
                     }
                     rolling = false;
@@ -1599,6 +1597,9 @@ impl Meter {
         let clock = quota::Clock { now, since: now.saturating_sub(FRESH) };
         let Ok(decision) = source.account().measure(&engine.db, clock, &[bucket], samples, paused, Some(&[spawn])) else { return };
         drop(owner);
+        if decision.changed {
+            engine.account_view_changed();
+        }
         let why = if decision.recheck {
             Some(check::Trigger::Disagreement)
         } else if !changed && prior.as_ref().is_some_and(|d| d.resets.is_some_and(|t| t <= now)) {
@@ -1791,12 +1792,8 @@ impl Selecting {
                 }).map_err(|_| closed())?;
                 self.due = at.into_iter().chain(change.stop_due()).min();
                 if previous != Some(at) {
-                    let expected = change.expected_reset();
-                    engine.lead_news(change, stop::News::Waiting(expected), None);
-                    for (run,_) in change.interrupted() {
-                        let _ = engine.emit(&run.tree,Some(&run.agent),None,olo_armada_proto::EventKind::StateChanged,
-                            "Waiting for quota.".into(),serde_json::json!({"account_change":change.id(),"wake":at,"expected":expected}),None);
-                    }
+                    engine.lead_news(change, stop::News::Waiting { wake: at, expected: change.expected_reset() }, None);
+                    engine.account_view_changed();
                 }
                 if !messages.is_empty() {
                     let engine = engine.clone();
@@ -1845,6 +1842,7 @@ impl Selecting {
                 }
                 let stopped = engine.stopped_copies(source,change)?;
                 change.stage_with(db, roster.active().map_err(|_| closed())?.clone(), version.clone(), stopped).map_err(|_| closed())?;
+                engine.account_view_changed();
                 self.publish(engine, worker, change, permit, change.progress().and_then(|p| p.switch.clone()).ok_or_else(closed)?)
             }
         }
@@ -1917,11 +1915,11 @@ impl ArmadaEngine {
         if programs.updating.load(SeqCst) || !self.meter_for(cli).is_some_and(|w| Arc::ptr_eq(&w, old)) {
             return Err(closed());
         }
-        if change.installed() {
+        let changed = !change.installed();
+        if !changed {
             if Source::from(change.owner()) != current { return Err(closed()) }
         } else {
             change.accept_switch(&self.db, current.account()).map_err(|_| closed())?;
-            self.account_news(cli, change.id(), "Armada changed the active account.");
         }
         let new = Worker::start(self, current)?;
         {
@@ -1933,6 +1931,10 @@ impl ArmadaEngine {
             map.insert(cli, new.clone());
         }
         new.returning.store(true, SeqCst);
+        if changed {
+            self.account_news(cli, change.id(), AccountStep::Changed, "Armada changed the active account.");
+        }
+        self.account_view_changed();
         new.tx.send(Request::Rollout).map_err(|_| closed())
     }
 
@@ -2042,6 +2044,9 @@ impl ArmadaEngine {
                 if !change.delivered(db, &run.tree, handle, prompt).map_err(|_| closed())? { return Ok(()) }
                 change.update_return(db, &run.agent, |r| r.done = true).map_err(|_| closed())?;
                 self.release_account_sources(&run.tree, handle);
+                let _ = self.emit(&run.tree, Some(&run.agent), Some(handle), olo_armada_proto::EventKind::StateChanged,
+                    format!("{handle} resumed in a fresh session with the saved transcript."),
+                    serde_json::json!({"account_change":change.id(),"program":source.program,"account_step":AccountStep::Resumed}), None);
                 self.lead_news(&change, stop::News::Back, Some(&run.agent));
                 self.waiting_children(&change, &agent);
                 continue;
@@ -2108,7 +2113,8 @@ impl ArmadaEngine {
         self.release_descendants(&mut change)?;
         if change.ready_to_release(db).map_err(|_|closed())? {
             change.finish_rollout(db).map_err(|_| closed())?;
-            self.account_news(source.program, change.id(), "Armada finished the account handoff.");
+            self.account_news(source.program, change.id(), AccountStep::Finished, "Armada finished the account handoff.");
+            self.account_view_changed();
             if let Some(worker) = self.meter_for(source.program).filter(|w| w.source == *source) {
                 worker.returning.store(false, SeqCst);
             }

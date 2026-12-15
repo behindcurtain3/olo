@@ -391,8 +391,18 @@ impl Change {
         Ok(())
     }
 
+    pub(crate) fn missing_agents(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.starting.iter().map(|s| (s.tree.as_str(), s.agent.as_str())).chain(
+            self.members.iter().filter(|m| !m.run.session.is_empty() && !m.saved() && m.waiting())
+                .map(|m| (m.run.tree.as_str(), m.run.agent.as_str())))
+    }
+
     fn missing(&self) -> usize {
-        self.starting.len() + self.members.iter().filter(|m| !m.run.session.is_empty() && !m.saved() && m.waiting()).count()
+        self.missing_agents().count()
+    }
+
+    pub(crate) fn offer_at(&self) -> i64 {
+        self.requested.saturating_add(120_000)
     }
 
     pub(crate) fn counts(&self, counts: &mut olo_armada_proto::provider_accounts::Counts) -> bool {
@@ -416,7 +426,7 @@ impl Change {
         let missing = self.missing();
         Ok(if self.hard_limit || missing == 0 {
             Decision::Stop
-        } else if now.saturating_sub(self.requested) >= 120_000 {
+        } else if now >= self.offer_at() {
             Decision::Offer(missing)
         } else {
             Decision::Wait

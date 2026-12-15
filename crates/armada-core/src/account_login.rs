@@ -1,6 +1,7 @@
 //! One private sign-in per program. The terminal has no agent, transcript,
 //! subscription or handover entry. Only its worker can ask the pool to save.
 use super::ArmadaEngine;
+use olo_armada_proto::activity::AccountStep;
 use olo_armada_proto::{AccountReason, CliKind, UserIdentity, account_login::{self as wire, Kind, Open}};
 use olo_armada_pty::SpawnedPty;
 use std::{
@@ -91,6 +92,7 @@ impl Drop for Lease {
         }
         self.engine.login_finished(self.program, roster.ok());
         drop(book);
+        self.engine.account_view_changed();
         if let Some(s) = session && let Some(recheck) = s.recheck.lock().unwrap().take() {
             recheck();
         } else {
@@ -201,12 +203,17 @@ impl ArmadaEngine {
         if self.changing_mode(program) { return None }
         let s = session.clone();
         thread::Builder::new().name("private-sign-in".into()).spawn(move || {
+            lease.engine.account_view_changed();
             let mut terminal = Terminal::new();
             let result = terminal.run(&lease, &s, bin, rx).unwrap_or(Kind::NoAccount);
             s.pool.lock().unwrap().take();
             terminal.dispose(result);
-            let words = if matches!(result, Kind::Added) { "Account added." } else { "No account added." };
-            lease.engine.account_news(program, &olo_armada_proto::new_id(), words);
+            let (step, words) = if matches!(result, Kind::Added) {
+                (AccountStep::Added, "Account added.")
+            } else {
+                (AccountStep::NotAdded, "No account added.")
+            };
+            lease.engine.account_news(program, &olo_armada_proto::new_id(), step, words);
         }).ok()?;
         Some(session)
     }

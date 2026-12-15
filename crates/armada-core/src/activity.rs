@@ -1933,6 +1933,10 @@ fn event_item(ev: &ArmadaEvent, now: &Now, words: bool) -> Option<ActivityItem> 
             let wording = words.then(|| Box::new(W::DecisionAsked { text }));
             Some(ActivityItem { line, wording, target, state, answered_by, ..base(ev, ActivityKind::WantsYou) })
         }
+        EventKind::StateChanged | EventKind::DrainRequested if ev.payload["account_step"].is_object() => {
+            let target = ev.handle.clone().map_or(ActivityTarget::Unknown, |handle| ActivityTarget::Agent { handle });
+            Some(ActivityItem { target, state: ActivityState::AsItStood, ..base(ev, ActivityKind::Agent) })
+        }
         EventKind::AgentExited | EventKind::StateChanged | EventKind::CutOff => {
             let handle = ev.handle.clone()?;
             let (line, parts) = match ev.kind {

@@ -251,6 +251,9 @@ impl Checks {
             queue.issue = issue;
             drop(queue);
             engine.tell_quota_issue(cli);
+        } else if answer.as_ref().is_ok_and(|d| d.changed) {
+            drop(queue);
+            engine.account_view_changed();
         }
     }
 
@@ -339,13 +342,24 @@ impl ArmadaEngine {
                 row.quota_issue = self.quota_issue(row.cli);
             }
         }
-        if managed { previous.clone_from(&rows); } else { previous.clear(); }
+        // A switch into Account Pool also needs a wake before the first
+        // managed program exists. Older hosts still keep no extra copy.
+        if managed || self.takes_account_runs() { previous.clone_from(&rows); } else { previous.clear(); }
         rows
     }
 
     fn quota_issue(&self, cli: CliKind) -> Option<QuotaIssue> {
         if matches!(cli, CliKind::Codex | CliKind::Claude) { return Some(QuotaIssue::Off) }
         self.quota_checks.by_program.lock().unwrap().get(&cli)?.0.lock().unwrap().issue
+    }
+
+    // A legacy Providers snapshot carries no account details. Use it to
+    // wake open views without reading personal sign-ins on this worker.
+    pub(crate) fn account_view_changed(&self) {
+        let rows = self.quota_checks.providers.lock().unwrap().clone();
+        if !rows.is_empty() {
+            self.broadcast(ServerPush::ProvidersUpdated(rows));
+        }
     }
 
     fn tell_quota_issue(&self, cli: CliKind) {

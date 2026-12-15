@@ -41,6 +41,8 @@ pub struct Preview {
     pub target: Option<Mode>,
     pub next_account: Option<String>,
     pub affected: Vec<Affected>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<Waiting>,
     pub missing: usize,
 }
 
@@ -76,6 +78,12 @@ pub struct Program {
     pub generation: Option<u64>,
     pub change_id: Option<String>,
     pub counts: Counts,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<Waiting>,
+    /// Delay from the host read to the next time-dependent change.
+    /// A client asks again once, even if its clock differs from the host's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_after_ms: Option<u64>,
     pub next_account: Option<String>,
     pub wake: Option<i64>,
     pub expected_reset: Option<i64>,
@@ -84,6 +92,12 @@ pub struct Program {
     pub actions: Vec<Action>,
     /// The host returns accounts in saved order, including disabled entries.
     pub accounts: Vec<Account>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Waiting {
+    pub tree: String,
+    pub handle: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

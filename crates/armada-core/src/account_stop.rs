@@ -2,7 +2,7 @@
 //! its terminal until the run exits and the last save is confirmed.
 use super::*;
 use crate::db::{StoredAgent, handoff::{Offer, caller::{hold, Cause}}, quota::Action};
-use olo_armada_proto::{AgentState, EventKind, Principal};
+use olo_armada_proto::{AgentState, EventKind, Principal, activity::AccountStep};
 
 pub(super) enum RosterState<'a> {
     Active(Box<Launches<'a>>),
@@ -99,7 +99,7 @@ impl Drain {
                         }
                     } else if let Some(run) = starts.live.values().find(|r| r.spawn == spawn) {
                         self.terminal = Some((run.clone(), terminal.into()));
-                        self.fault(engine, "Armada could not save the account pause. Check the database and retry.");
+                        self.fault(engine, AccountStep::PauseBlocked, "Armada could not save the account pause. Check the database and retry.");
                     }
                     return RosterState::Active(starts);
                 }
@@ -206,7 +206,7 @@ impl Drain {
                 self.saved = ok;
                 self.failed_save = !ok;
                 if !ok {
-                    self.fault(engine, "Armada could not confirm the final account save. Check the managed folder before retrying.");
+                    self.fault(engine, AccountStep::SaveBlocked, "Armada could not confirm the final account save. Check the managed folder before retrying.");
                 }
             }
         }
@@ -219,11 +219,11 @@ impl Drain {
         }
     }
 
-    pub(super) fn fault(&self, engine: &ArmadaEngine, words: &str) {
+    pub(super) fn fault(&self, engine: &ArmadaEngine, step: AccountStep, words: &str) {
         if let Some((run, _)) = &self.terminal && let Ok(agent) = engine.db.get_agent_by_id(&run.agent) {
             let handle = &agent.manifest.handle;
             let _ = engine.emit(&run.tree, Some(&run.agent), Some(handle), EventKind::StateChanged,
-                format!("{handle}: {words}"), serde_json::json!({"account_stop_blocked":true}), None);
+                format!("{handle}: {words}"), serde_json::json!({"account_stop_blocked":true,"program":agent.manifest.cli,"account_step":step}), None);
         }
     }
 
@@ -254,7 +254,7 @@ impl Drain {
         let Some(worker) = engine.meter_for(source.program) else { return };
         if !Arc::ptr_eq(&worker.gate, &pause.launches.worker) { return }
         if !pause.change.retry_work(&engine.db, run).unwrap_or(false) {
-            self.fault(engine, "Armada could not verify that all work ended. Check this agent's jobs, pins and locks before changing accounts.");
+            self.fault(engine, AccountStep::StopBlocked, "Armada could not verify that all work ended. Check this agent's jobs, pins and locks before changing accounts.");
             return;
         }
         let (run, change, engine) = (run.clone(), pause.change.clone(), engine.clone());
@@ -278,7 +278,15 @@ impl Drain {
         });
         let notice = pause.change.enqueue(db, run, handle, path.as_deref(), turn.as_deref()).ok()?;
         if notice.is_some() { engine.lead_news(&pause.change, News::Asked, Some(&run.agent)); }
+        let stopping = pause.change.stopping(run);
         let stop = pause.change.claim_stop(db, run, engine.clock_ms()).ok()?;
+        if stop && !stopping {
+            let missing = pause.change.missing_agents().filter(|(tree, _)| *tree == run.tree).count();
+            let _ = engine.emit(&run.tree, Some(&run.agent), Some(handle), EventKind::StateChanged,
+                format!("Armada is stopping {handle} and its jobs."), serde_json::json!({
+                    "account_change":pause.change.id(), "program":source.program, "account_step":AccountStep::Stopping { missing }
+                }), None);
+        }
         Some(Instruction { notice, stop, change: pause.change.clone() })
     }
 
@@ -304,15 +312,15 @@ impl Drain {
         if change.settled() && let Some(worker) = engine.meter_for(source.program) {
             let _ = worker.tx.send(Request::Select(SelectionEvent::Resume));
         }
-        let message = if copy.is_none() {
-            format!("Restore the transcript for {handle} in its original workspace, then retry the account change.")
+        let (step, message) = if copy.is_none() {
+            (AccountStep::RepairTranscript, format!("Restore the transcript for {handle} in its original workspace, then retry the account change."))
         } else if missing {
-            format!("{handle} stopped without a handoff. Its next session will start with the saved transcript.")
+            (AccountStep::MissingHandoff, format!("{handle} stopped without a handoff. Its next session will start with the saved transcript."))
         } else {
-            format!("{handle} finished its handoff. Armada saved the transcript.")
+            (AccountStep::Saved, format!("{handle} finished its handoff. Armada saved the sign-in and transcript."))
         };
         let _ = engine.emit(&run.tree, Some(&run.agent), Some(handle), EventKind::StateChanged, message,
-            serde_json::json!({"account_change":change.id(),"transcript":copy,"missing_handoff":missing}), None);
+            serde_json::json!({"account_change":change.id(),"transcript":copy,"missing_handoff":missing,"program":source.program,"account_step":step}), None);
     }
 }
 
@@ -352,7 +360,7 @@ impl Worker {
         let mut delivery = None;
         if let Some(item) = work.notice {
             let _ = engine.emit(tree, Some(&run.agent), Some(handle), EventKind::DrainRequested,
-                format!("Account Pool asked {handle} to write a handoff and pause."), serde_json::json!({"change":work.change.id()}), None);
+                format!("Account Pool asked {handle} to write a handoff and pause."), serde_json::json!({"change":work.change.id(),"program":self.source.program,"account_step":AccountStep::PauseRequested}), None);
             delivery = engine.give_entry_now(&agent, &item, false).ok();
         }
         if work.stop {
@@ -446,7 +454,7 @@ fn a_registered_start_can_settle_while_its_handoff_is_pending() {
 pub(super) enum News {
     Asked,
     Empty,
-    Waiting(Option<i64>),
+    Waiting { wake: Option<i64>, expected: Option<i64> },
     Repair,
     Back,
 }
@@ -461,7 +469,7 @@ impl News {
                 let who = if names.len() == 1 { "it" } else { "them" };
                 format!("{list} {verb} out of quota. Armada will automatically restart {who} when quota returns.")
             }
-            Self::Waiting(at) => {
+            Self::Waiting { expected: at, .. } => {
                 let mut message = format!("{list} {verb} still waiting for quota.");
                 if let Some(at) = at {
                     let minutes = at.div_euclid(60_000).rem_euclid(1440);
@@ -481,9 +489,20 @@ impl ArmadaEngine {
         for (run, _) in change.interrupted() {
             if only.is_some_and(|id| id != run.agent) { continue }
             let Ok(agent) = self.db.get_agent_by_id(&run.agent) else { continue };
-            let Some(parent) = agent.manifest.parent_handle else { continue };
-            if agent.manifest.tree_id != run.tree { continue }
-            groups.entry((run.tree.clone(),parent)).or_default().push(agent.manifest.handle);
+            let m = agent.manifest;
+            if m.tree_id != run.tree { continue }
+            // Activity targets each agent, including one without a lead.
+            // Only the private notice groups siblings together.
+            if let News::Waiting { wake, expected } = news {
+                if m.cli != change.owner().program || m.cwd != run.cwd { continue }
+                let step = AccountStep::WaitingForQuota { wake, expected };
+                let _ = self.emit(&run.tree, Some(&run.agent), Some(&m.handle), EventKind::StateChanged,
+                    format!("{} is waiting for quota.", m.handle), serde_json::json!({
+                        "account_change":change.id(), "wake":wake, "expected":expected, "program":m.cli, "account_step":step
+                    }), None);
+            }
+            let Some(parent) = m.parent_handle else { continue };
+            groups.entry((run.tree.clone(),parent)).or_default().push(m.handle);
         }
         for ((tree,parent), names) in groups {
             self.private_notice(&tree,&parent,news.text(&names));

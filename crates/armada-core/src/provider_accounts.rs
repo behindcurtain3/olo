@@ -67,6 +67,8 @@ impl ArmadaEngine {
         let mut row = Program {
             cli,
             counts,
+            waiting: Vec::new(),
+            refresh_after_ms: None,
             mode: None,
             phase: Phase::Ready,
             generation: None,
@@ -85,12 +87,28 @@ impl ArmadaEngine {
             let Ok(plan) = self.pending_mode(cli) else { return blocked(row, Reason::Unverified) };
             row.change_id = Some(plan.operation.clone());
             row.generation = Some(plan.generation);
-            if let Ok(Some(offer)) = self.mode_stop_offer(&plan) {
-                row.counts.missing = offer.missing.len();
+            let Ok(wait) = self.mode_wait(&plan) else { return blocked(row, Reason::Unverified) };
+            if let Some((offer, at)) = wait {
+                let Ok(names) = mode_names(&plan, &offer) else { return blocked(row, Reason::Unverified) };
+                row.waiting = names;
+                row.counts.runs = plan.affected.iter().filter(|r| r.terminal.is_some()).count();
+                row.counts.missing = row.waiting.len();
+                row.counts.paused = row.counts.runs.saturating_sub(row.counts.missing);
                 row.phase = Phase::Pausing;
-                row.actions.push(Action::StopNow);
+                if at <= clock.now {
+                    row.actions.push(Action::StopNow);
+                } else {
+                    refresh_at(&mut row, clock, at);
+                }
             }
             row.actions.push(Action::Retry);
+            return row;
+        }
+        // The worker can still be waiting for a personal client to close
+        // before it is safe to write the mode intent.
+        if self.ownership.controls.modes.lock().unwrap().contains_key(&cli) {
+            row.phase = Phase::Switching;
+            row.reason = Some(Reason::ModeChange);
             return row;
         }
         match hold {
@@ -123,9 +141,18 @@ impl ArmadaEngine {
                     row.actions.extend([Action::Add, Action::Change]);
                     Phase::Blocked
                 }
-                Decision::Wait => Phase::Pausing,
-                Decision::Offer(_) => {
-                    row.actions.push(Action::StopNow);
+                Decision::Wait | Decision::Offer(_) => {
+                    for (tree, id) in change.missing_agents() {
+                        let Some(agent) = agents.iter().find(|a| a.agent_id == id && a.manifest.tree_id == tree && a.manifest.cli == cli) else {
+                            return blocked(row, Reason::Unverified);
+                        };
+                        row.waiting.push(Waiting { tree: tree.into(), handle: agent.manifest.handle.clone() });
+                    }
+                    if matches!(decision, Decision::Offer(_)) {
+                        row.actions.push(Action::StopNow);
+                    } else {
+                        refresh_at(&mut row, clock, change.offer_at());
+                    }
                     Phase::Pausing
                 }
                 Decision::Stop if row.counts.stopped > row.counts.saved => Phase::Syncing,
@@ -178,6 +205,9 @@ impl ArmadaEngine {
         }
         if let Some(change) = &change {
             row.next_account = next_account(change, &directory);
+            if let Some(at) = row.wake {
+                refresh_at(&mut row, clock, at);
+            }
         }
         let active = live.then_some(buckets.as_slice());
         let mut required = buckets.clone();
@@ -223,6 +253,16 @@ impl ArmadaEngine {
             } else {
                 Eligibility::Check
             };
+            // A standby keeps its last reading, but the candidate it
+            // qualified on can expire before that window resets.
+            for sample in view.windows.iter().chain(&view.candidates) {
+                if let Some(at) = sample.reset {
+                    refresh_at(&mut row, clock, at);
+                }
+            }
+            for sample in view.candidates.iter().chain(view.windows.iter().filter(|_| current && live)) {
+                refresh_at(&mut row, clock, sample.observed.saturating_add(FRESH + 1));
+            }
             row.accounts.push(Account {
                 id: entry.id,
                 label: entry.label,
@@ -237,6 +277,20 @@ impl ArmadaEngine {
         }
         row
     }
+}
+
+fn refresh_at(row: &mut Program, clock: Clock, at: i64) {
+    if at > clock.now {
+        let delay = at.abs_diff(clock.now);
+        row.refresh_after_ms = Some(row.refresh_after_ms.map_or(delay, |earlier| earlier.min(delay)));
+    }
+}
+
+fn mode_names(plan: &Plan, offer: &ModeStop) -> Attempt<Vec<Waiting>> {
+    offer.missing.iter().map(|id| {
+        let row = plan.affected.iter().find(|r| r.agent == *id && r.terminal.is_some()).ok_or(State::Conflict)?;
+        Ok(Waiting { tree: row.tree.clone(), handle: row.handle.clone() })
+    }).collect()
 }
 
 fn next_account(change: &Change, directory: &Directory) -> Option<String> {
@@ -287,7 +341,7 @@ use crate::{
     db::handoff::{Offer, Run},
     pool::managed::{Cancel, State, Version},
 };
-use olo_armada_proto::UserIdentity;
+use olo_armada_proto::{UserIdentity, activity::AccountStep};
 use std::{
     collections::{BTreeMap, HashMap},
     sync::{
@@ -360,7 +414,7 @@ impl Manual {
     }
 
     pub fn announce(&self, engine: &ArmadaEngine) {
-        engine.operator_news(&self.affected, self.cli, &self.operation, "Armada started the account change.");
+        engine.operator_news(&self.affected, self.cli, &self.operation, AccountStep::ChangeRequested, "Armada started the account change.");
     }
 }
 
@@ -458,12 +512,23 @@ impl ArmadaEngine {
             }
             _ => return Err(State::Conflict),
         };
+        let mut waiting = Vec::new();
         let (operation, action, generation, target, next_account, rows, missing) = match &pending {
             Pending::Mode(p) => (p.operation.clone(), Action::Mode, p.generation, Some(p.target), None, &p.affected, 0),
             Pending::Change(p) => (p.operation.clone(), Action::Change, p.generation, None, Some(p.to.id.clone()), &p.affected, 0),
-            Pending::StopMode(p, o) => (token()?, Action::StopNow, p.generation, Some(p.target), None, &p.affected, o.missing.len()),
+            Pending::StopMode(p, o) => {
+                waiting = mode_names(p, o)?;
+                (token()?, Action::StopNow, p.generation, Some(p.target), None, &p.affected, o.missing.len())
+            }
             Pending::Stop(o, rows) => {
                 let change = Change::snapshot(&self.db, cli).map_err(|_| State::Uncertain)?.filter(|c| c.id() == o.change).ok_or(State::Conflict)?;
+                if change.offer(&self.db, self.clock_ms()).map_err(|_| State::Conflict)?.as_ref() != Some(o) {
+                    return Err(State::Conflict);
+                }
+                for (tree, id) in change.missing_agents() {
+                    let row = rows.iter().find(|r| r.tree == tree && r.agent == id).ok_or(State::Conflict)?;
+                    waiting.push(Waiting { tree: tree.into(), handle: row.handle.clone() });
+                }
                 (token()?, Action::StopNow, change.owner().generation, None, None, rows, o.missing)
             }
         };
@@ -487,28 +552,35 @@ impl ArmadaEngine {
             })
             .collect();
         controls.pending.lock().unwrap().insert(cli, (user.clone(), operation.clone(), pending));
-        Ok(ResponseData::ProviderPreview(Preview { revision: REVISION, cli, operation, action, generation, target, next_account, affected, missing }))
+        Ok(ResponseData::ProviderPreview(Preview { revision: REVISION, cli, operation, action, generation, target, next_account, affected, missing, waiting }))
     }
 }
 
 impl ArmadaEngine {
-    pub(super) fn account_news(&self, cli: CliKind, operation: &str, words: &str) {
-        if let Ok(rows) = self.affected(cli) {
-            self.operator_news(&rows, cli, operation, words);
+    pub(super) fn account_news(&self, cli: CliKind, operation: &str, step: AccountStep, words: &str) {
+        // A broken session can itself be the reason for the notice.
+        // Routing news must not depend on passing change preflight.
+        if let Ok(agents) = self.db.list_stored_agents(None) {
+            let projects = agents.iter().filter(|a| a.manifest.cli == cli).map(|a| a.manifest.tree_id.as_str());
+            self.project_news(projects, cli, operation, step, words);
         }
     }
 
-    pub(super) fn operator_news(&self, rows: &[account_mode::Affected], cli: CliKind, operation: &str, words: &str) {
+    pub(super) fn operator_news(&self, rows: &[account_mode::Affected], cli: CliKind, operation: &str, step: AccountStep, words: &str) {
+        self.project_news(rows.iter().map(|r| r.tree.as_str()), cli, operation, step, words);
+    }
+
+    fn project_news<'a>(&self, trees: impl Iterator<Item = &'a str>, cli: CliKind, operation: &str, step: AccountStep, words: &str) {
         let mut projects = HashSet::new();
-        for row in rows {
-            if projects.insert(&row.tree) {
+        for tree in trees {
+            if projects.insert(tree) {
                 let _ = self.emit(
-                    &row.tree,
+                    tree,
                     None,
                     None,
                     olo_armada_proto::EventKind::DaemonNotice,
                     format!("{} · {words}", cli.as_str()),
-                    serde_json::json!({"account_operation":operation,"program":cli}),
+                    serde_json::json!({"account_operation":operation,"program":cli,"account_step":step}),
                     None,
                 );
             }
@@ -557,13 +629,18 @@ impl ArmadaEngine {
                 }))
             };
             let mut engine = engine;
-            let mut waiting = false;
+            engine.account_view_changed();
+            let mut waiting = None;
             loop {
                 let outcome = if matches!(watch, Some(None)) { Err(State::Uncertain) } else { engine.apply_mode(&plan, true, &stop, &|| engine.mode_clients(&plan)) };
                 if outcome == Err(State::Waiting) && engine.changing_mode(cli) {
-                    if !waiting {
-                        engine.operator_news(&plan.affected, cli, &plan.operation, "Armada is waiting for handoffs.");
-                        waiting = true;
+                    let missing = engine.mode_wait(&plan).ok().flatten();
+                    if waiting.is_none() {
+                        engine.operator_news(&plan.affected, cli, &plan.operation, AccountStep::WaitingForHandoffs, "Armada is waiting for handoffs.");
+                    }
+                    if waiting.as_ref() != Some(&missing) {
+                        engine.account_view_changed();
+                        waiting = Some(missing);
                     }
                     drop(engine);
                     if rx.recv().is_err() {
@@ -574,11 +651,12 @@ impl ArmadaEngine {
                     continue;
                 }
                 engine.ownership.controls.modes.lock().unwrap().remove(&cli);
-                let words = match outcome {
-                    Ok(()) => "Armada changed the provider mode.",
-                    Err(_) => "Armada could not finish the mode change. Check Providers.",
+                let (step, words) = match outcome {
+                    Ok(()) => (AccountStep::ModeChanged { mode: plan.target }, "Armada changed the provider mode."),
+                    Err(_) => (AccountStep::ModeBlocked, "Armada could not finish the mode change. Check Providers."),
                 };
-                engine.operator_news(&plan.affected, cli, &plan.operation, words);
+                engine.operator_news(&plan.affected, cli, &plan.operation, step, words);
+                engine.account_view_changed();
                 return;
             }
         });

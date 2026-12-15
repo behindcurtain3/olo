@@ -91,6 +91,8 @@ pub(crate) enum Action {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Decision {
+    /// A committed change in any window, including a non-limiting one.
+    pub changed: bool,
     pub action: Action,
     /// None means quota unavailable. The display rounds only after this choice.
     pub lowest: Option<Sample>,
@@ -264,17 +266,19 @@ impl Account<'_> {
             }
         }
         let json = serde_json::to_string(&saved)?;
-        if old.as_ref() != Some(&json) {
+        let changed = old.as_ref() != Some(&json);
+        if changed {
             tx.execute("INSERT OR REPLACE INTO account_quota_v1(program,account,record) VALUES(?1,?2,?3)", params![key.0, key.1, json])?;
         }
         tx.commit()?;
+        result.changed = changed;
         Ok(result)
     }
 }
 
 impl Decision {
     fn new(paused: bool) -> Self {
-        Self { expires: None, resets: None, near: false, action: if paused { Action::Pause } else { Action::None }, lowest: None, conflicts: Vec::new(), recheck: false }
+        Self { changed: false, expires: None, resets: None, near: false, action: if paused { Action::Pause } else { Action::None }, lowest: None, conflicts: Vec::new(), recheck: false }
     }
 }
 

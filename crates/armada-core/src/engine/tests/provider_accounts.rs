@@ -54,6 +54,7 @@ fn the_account_list_distinguishes_a_previous_session_and_refuses_agent_access() 
     };
     let row = list();
     assert_eq!(row["generation"], 4);
+    assert_eq!(row["refresh_after_ms"], 10_000, "the first reset changes standby eligibility");
     assert_eq!(row["accounts"][0]["active"], true);
     let spare = &row["accounts"][1];
     assert_eq!(spare["disabled"], true);
@@ -75,10 +76,14 @@ fn the_account_list_distinguishes_a_previous_session_and_refuses_agent_access() 
     assert_eq!(before["phase"], "pausing");
     assert_eq!(before["change_id"], change.id());
     assert_eq!(before["counts"]["missing"], 1);
+    assert_eq!(before["waiting"], json!([{"tree":"t","handle":"kim"}]));
+    assert_eq!(before["refresh_after_ms"], 1);
     assert_eq!(before["actions"], json!([]));
     eng.turn_clock(1);
     let after = list();
     assert_eq!(after["actions"], json!(["stop_now"]));
+    assert!(after["refresh_after_ms"].is_null(), "the two-minute offer must not rearm");
+    assert_eq!(after["waiting"], before["waiting"]);
     assert!(!after.to_string().contains("private-conversation"));
     assert_eq!(list(), after);
 }
@@ -133,6 +138,10 @@ fn approval_cannot_change_a_different_account_or_publish_twice() {
     let cli = CliKind::Claude;
     let (eng, _, _) = managed_engine(&root, cli);
     eng.ownership.fixture.set(()).unwrap();
+    eng.db.upsert_tree(&serde_json::from_value(json!({"tree_id":"other","name":"Other","root_cwd":root,"owner_role_handle":"lead"})).unwrap()).unwrap();
+    for (tree, handle, program) in [("t", "kim", cli), ("t", "sue", cli), ("other", "sam", CliKind::Pi)] {
+        eng.db.upsert_agent(&AgentManifest::minimal(tree, handle, program, root.to_string_lossy())).unwrap();
+    }
     let change = |id| operator_request(&eng, json!({"revision":1,"action":"change","cli":"claude","account":id}));
     let confirm = |id: &str, consent| operator_request(&eng, json!({"revision":1,"action":"confirm","cli":"claude","operation":id,"consent":consent}));
     let target = "000000000000000b";
@@ -154,6 +163,11 @@ fn approval_cannot_change_a_different_account_or_publish_twice() {
     assert!(!ask(&eng, &person("kim"), wrong).ok);
     assert!(!confirm(&first, true).ok);
     assert_eq!(eng.pool.roster(cli).unwrap().generation, 4);
+    let pushes = eng.subscribe_push();
+    let legacy = eng.with_quota_issues(vec![serde_json::from_value(json!({
+        "cli":cli, "display_name":"Claude Code", "supports_pool":true, "use_token_pool":false,
+        "cli_available":true, "direct_signed_in":false
+    })).unwrap()]);
     let accepted = confirm(&second, true);
     assert!(accepted.ok, "{:?}", accepted.error);
     until("publication and receipt", 30, &|| {
@@ -161,4 +175,22 @@ fn approval_cannot_change_a_different_account_or_publish_twice() {
     });
     assert!(!confirm(&second, true).ok);
     assert_eq!(eng.pool.roster(cli).unwrap().generation, 5);
+    let events = |tree| eng.db.list_events_since(tree, 0, &[EventKind::DaemonNotice], 100).unwrap().into_iter()
+        .filter(|ev| ev.payload["account_operation"].is_string()).collect::<Vec<_>>();
+    until("Activity records the finished handoff", 30, &|| events("t").len() >= 3);
+    let rows = events("t");
+    assert_eq!(rows.len(), 3, "one transition per project, even with two agents");
+    assert!(events("other").is_empty(), "Pi uses its own endpoints");
+    let updates: Vec<_> = pushes.try_iter().filter_map(|p| match p {
+        olo_armada_proto::ServerPush::ProvidersUpdated(rows) => Some(rows),
+        _ => None,
+    }).collect();
+    assert!(!updates.is_empty(), "an open Providers tab must learn about the change");
+    assert!(updates.iter().all(|rows| json!(rows) == json!(legacy)), "keep the directory out of legacy pushes");
+    let steps: Vec<_> = rows.iter().map(|ev| &ev.payload["account_step"]["step"]).collect();
+    assert_eq!(json!(steps), json!(["change_requested", "changed", "finished"]));
+    assert!(!json!(rows).to_string().contains(target));
+    let list = Request::ActivityList { tree_id: "t".into(), kinds: vec![], archived: false, before_seq: None, limit: 0, news_after: None, sort: None, skip: 0 };
+    let Some(ResponseData::Activity(page)) = ask(&eng, &person("ana"), list).data else { panic!("no Activity") };
+    assert!(rows.iter().all(|ev| page.items.iter().any(|item| item.seq == ev.seq)));
 }

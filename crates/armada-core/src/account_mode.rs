@@ -412,18 +412,25 @@ impl ArmadaEngine {
         }
     }
 
-    pub(crate) fn mode_stop_offer(&self, plan: &Plan) -> Result<Option<ModeStop>> {
+    pub(super) fn mode_wait(&self, plan: &Plan) -> Result<Option<(ModeStop, i64)>> {
         let Some(text) = self.db.get_meta(&key(plan.cli)).map_err(|_| State::Uncertain)? else { return Ok(None) };
         let intent: Intent = serde_json::from_str(&text).map_err(|_| State::Conflict)?;
         if intent.plan != *plan { return Err(State::Conflict) }
+        if intent.confirmed || intent.stopping || intent.stopped != 0 { return Ok(None) }
+        // Never offer a partial list while notices are still going out.
+        if intent.notices.len() != plan.affected.iter().filter(|r| r.terminal.is_some()).count() { return Ok(None) }
         let mut missing = Vec::new();
+        let mut offer_at = i64::MIN;
         for (agent, notice) in &intent.notices {
             if notice.complete(self, plan.cli) { continue }
-            if self.clock_ms() < notice.requested.saturating_add(120_000) { return Ok(None) }
+            offer_at = offer_at.max(notice.requested.saturating_add(120_000));
             missing.push(agent.clone());
         }
-        Ok((!missing.is_empty() && !intent.confirmed && !intent.stopping && intent.stopped == 0)
-            .then(|| ModeStop { operation: plan.operation.clone(), missing }))
+        Ok((!missing.is_empty()).then(|| (ModeStop { operation: plan.operation.clone(), missing }, offer_at)))
+    }
+
+    pub(crate) fn mode_stop_offer(&self, plan: &Plan) -> Result<Option<ModeStop>> {
+        Ok(self.mode_wait(plan)?.filter(|(_, at)| self.clock_ms() >= *at).map(|(offer, _)| offer))
     }
 
     pub(crate) fn confirm_mode_stop(self: &Arc<Self>, plan: &Plan, offer: &ModeStop) -> Result<()> {
@@ -505,7 +512,12 @@ impl Intent {
         }
         self.stopping = !waiting || self.confirmed;
         self.save(engine)?;
-        if self.stopping { Ok(()) } else { Err(State::Waiting) }
+        if self.stopping {
+            engine.account_view_changed();
+            Ok(())
+        } else {
+            Err(State::Waiting)
+        }
     }
 }
 

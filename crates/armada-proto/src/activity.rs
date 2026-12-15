@@ -9,6 +9,34 @@ use serde::{Deserialize, Serialize};
 
 use crate::files::Delivery;
 
+/// Project history names the program and affected agent. Account IDs,
+/// labels and the list of other projects stay in the operator view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum AccountStep {
+    ChangeRequested,
+    WaitingForHandoffs,
+    ModeChanged { mode: crate::provider_accounts::Mode },
+    ModeBlocked,
+    Added,
+    NotAdded,
+    LoginBlocked,
+    PauseRequested,
+    Stopping { missing: usize },
+    Saved,
+    MissingHandoff,
+    RepairTranscript,
+    SaveBlocked,
+    PauseBlocked,
+    StopBlocked,
+    SwitchBlocked,
+    WaitingForQuota { wake: Option<i64>, expected: Option<i64> },
+    Changed,
+    Resumed,
+    RestartBlocked,
+    Finished,
+}
+
 /// How far back a tree's list reaches: its newest this many events of the kinds it shows.
 /// Older ones are still kept, by the tree's retention alone; they just aren't listed.
 pub const ACTIVITY_REACH: usize = 5_000;
@@ -643,6 +671,10 @@ pub fn activity_of(kind: crate::EventKind, handle: Option<&str>, payload: &serde
         }
         // (Out of quota once: its harness's menu at the limit gone, or come again, while it
         // stays out of quota (`still`) is no second item.)
+        K::StateChanged | K::DrainRequested if payload["account_step"].is_object() => {
+            let key = handle.map_or_else(|| "account_step".into(), |h| format!("account_step:{h}"));
+            Some((act::AGENT, key))
+        }
         K::StateChanged => (text("kind").as_deref() == Some("quota_exhausted") && payload.get("still").and_then(|v| v.as_bool()) != Some(true))
             .then(|| handle.map(|h| (act::AGENT, h.to_owned())))
             .flatten(),
