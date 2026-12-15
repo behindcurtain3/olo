@@ -30242,8 +30242,9 @@ the same.
   normal launch instead of `NewInstance`, so Mail never runs two copies
   beside one shared Quit marker and the desktop role stays one
   Tracker's. The rule also checks a DesktopEntry's Exec program
-  (`entry_runs_once`, by name or path) in `launch_again` and the menu's
-  entry path, not only the app id. Tracker's row has no Quit (`desktop_shell`): Tracker draws
+  (`entry_runs_once`, its parsed `exec_words` by name or path, quoted or
+  escaped) in `launch_again` and the menu's entry path, not only the app
+  id. Tracker's row has no Quit (`desktop_shell`): Tracker draws
   the desktop and belongs to the shell, as Deskbar does, and the
   session would only start it again. The desktop's Tracker refuses an
   agent's `QuitApp` too, and logs it; its folder windows close with
@@ -32926,7 +32927,8 @@ every layout, light and dark.
   window stays resident, so the service keeps in step with a Mail that
   didn't end. While that worker runs (`leaving`), Close and `close_now`
   are ignored: the window stays until the result arrives, Ok ends Mail
-  and an error clears the flags and shows the reason in the same window.
+  and an error clears the quit and any earlier Close flags and shows the
+  reason in the same window, so a later release does not close it.
   `resident::was_quit` reports a missing marker as not
   quit, and a marker that is there but isn't a regular file, or can't
   be looked at, as an error rather than absent. The service watches the

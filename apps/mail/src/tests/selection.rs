@@ -91,9 +91,44 @@ fn conversation_selection() {
             });
             (entered, release_tx)
         };
-        // First a Quit whose worker reports an error: Close while it runs is
-        // ignored, and the error is shown in the window that stays open.
+        // A Close asked while a send is pending, then Quit; the send
+        // finishes and the Quit worker fails. The earlier Close is cleared
+        // with the failure: a later release must not close the window.
         std::fs::create_dir_all(&quit).unwrap();
+        let (entered, release) = hold();
+        ask(w, |v, cx| {
+            v.replying.insert(7);
+            assert!(v.command("close", cx), "Mail took no Close");
+            assert!(v.closing, "Close didn't wait for the send");
+        });
+        ask(w, |v, cx| {
+            assert!(v.command("quit", cx), "Mail took no Quit");
+            assert!(v.quitting && v.closing, "Quit didn't wait beside the earlier Close");
+        });
+        w.messenger().send(Msg::Proposed(7, Ok(String::new())));
+        entered.recv_timeout(HANG_GUARD).expect("the quit worker never started after the send finished");
+        ask(w, |v, _| {
+            assert!(v.leaving && v.closing, "the Quit worker didn't start while the earlier Close was still marked");
+        });
+        release.send(()).unwrap();
+        let deadline = Instant::now() + HANG_GUARD;
+        loop {
+            let (leaving, quitting, closing, said) = ask(w, |v, _| (v.leaving, v.quitting, v.closing, v.notice.as_ref().map(|(said, _)| said.clone())));
+            if !leaving {
+                assert!(!quitting, "Mail still says it is quitting after the service couldn't be told");
+                assert!(!closing, "the earlier Close survived the failed Quit worker");
+                assert!(said.as_deref().is_some_and(|s| s.starts_with("Mail didn’t quit: the service couldn’t be told (")), "Mail didn't say why it stayed: {said:?}");
+                break;
+            }
+            assert!(Instant::now() < deadline, "Mail's Quit worker never finished");
+        }
+        w.messenger().send(Msg::Released);
+        ask(w, |v, _| {
+            assert!(!v.closing, "a later release left Mail closing after the failed Quit");
+        });
+        assert!(w.is_open(), "a later release closed Mail's window after the failed Quit");
+        // Next a Quit whose worker reports an error: Close while it runs is
+        // ignored, and the error is shown in the window that stays open.
         let (entered, release) = hold();
         assert!(ask(w, |v, cx| v.command("quit", cx)), "Mail took no Quit");
         entered.recv_timeout(HANG_GUARD).expect("the quit worker never started");

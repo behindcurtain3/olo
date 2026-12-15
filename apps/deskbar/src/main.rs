@@ -2409,17 +2409,24 @@ fn runs_once(app_id: &str) -> bool {
     matches!(app_id, "olo.mail" | "olo.tracker" | "olo.chrome")
 }
 
-/// `runs_once` for a launcher command line (`olo-mail …`, or its program
-/// by the path a desktop entry names): its program's Olo app id.
-fn runs_once_bin(bin: &str) -> bool {
-    let Some(first) = bin.split_whitespace().next() else { return false };
-    let name = std::path::Path::new(first).file_name().and_then(|n| n.to_str()).unwrap_or(first);
+/// `runs_once` for a program word (`olo-mail`, or its path): its Olo app
+/// id.
+fn runs_once_program(program: &str) -> bool {
+    let name = std::path::Path::new(program).file_name().and_then(|n| n.to_str()).unwrap_or(program);
     name.strip_prefix("olo-").is_some_and(|b| runs_once(&format!("olo.{b}")))
 }
 
-/// Whether a desktop entry launches an app that runs once.
+/// `runs_once` for a launcher command line (`olo-mail …`): its program's
+/// Olo app id.
+fn runs_once_bin(bin: &str) -> bool {
+    bin.split_whitespace().next().is_some_and(runs_once_program)
+}
+
+/// Whether a desktop entry launches an app that runs once, from its
+/// parsed Exec words (quotes and escapes as the desktop entry parser
+/// reads them).
 fn entry_runs_once(entry: &DesktopEntry) -> bool {
-    entry.command().is_some_and(|command| runs_once_bin(&command))
+    entry.exec_words().first().is_some_and(|program| runs_once_program(program))
 }
 
 fn new_window_app(app_id: &str) -> bool {
@@ -6175,10 +6182,19 @@ mod tests {
     #[test]
     fn a_runs_once_entry_is_never_started_as_a_second_copy() {
         let with_exec = |exec: &str| DesktopEntry { exec: Some(exec.into()), ..Default::default() };
-        for exec in ["olo-mail", "olo-mail %U", "/usr/lib/olo/olo-mail --new-window", "/usr/bin/olo-tracker %U", "/opt/olo/olo-chrome"] {
+        for exec in [
+            "olo-mail",
+            "olo-mail %U",
+            "/usr/lib/olo/olo-mail --new-window",
+            "/usr/bin/olo-tracker %U",
+            "/opt/olo/olo-chrome",
+            r#""/usr/bin/olo-mail" %U"#,
+            r#""/opt/Olo Apps/olo-mail" %U"#,
+            r#"/opt/Olo\ Apps/olo-tracker %U"#,
+        ] {
             assert!(entry_runs_once(&with_exec(exec)), "{exec} should run once");
         }
-        for exec in ["olo-terminal", "/usr/bin/olo-terminal %U", "/usr/bin/olo-rex", "/usr/bin/firefox %u"] {
+        for exec in ["olo-terminal", "/usr/bin/olo-terminal %U", "/usr/bin/olo-rex", "/usr/bin/firefox %u", r#""/opt/Olo Apps/olo-terminal" %U"#] {
             assert!(!entry_runs_once(&with_exec(exec)), "{exec} can have a second copy");
         }
         assert!(!entry_runs_once(&DesktopEntry::default()), "an entry with no Exec can't start a second copy");

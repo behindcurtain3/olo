@@ -2359,6 +2359,7 @@ impl Mail {
         if let Err(e) = started {
             self.leaving = false;
             self.quitting = false;
+            self.closing = false;
             self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
         }
     }
@@ -3306,6 +3307,7 @@ impl View for Mail {
             Msg::QuitResult(Err(e)) => {
                 self.quitting = false;
                 self.leaving = false;
+                self.closing = false;
                 self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
             }
             Msg::Asked(choice) => {

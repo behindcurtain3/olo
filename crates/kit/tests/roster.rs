@@ -25,6 +25,9 @@ use olo_kit::{Cx, Element, View, WindowOptions, div};
 use olo_protocol::{Event, Reply, Request};
 use olo_sync::Mutex;
 
+#[path = "../../../tools/dev/test_dir.rs"]
+mod test_dir;
+
 const HANG_GUARD: Duration = Duration::from_secs(75);
 
 /// How a child test is run: the case it is, and the folders it was given.
@@ -33,7 +36,7 @@ fn isolated(case: &str, test: &str) -> Option<Paths> {
     if std::env::var(CASE).as_deref() == Ok(case) {
         return Some(Paths::from_env());
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir::new("kit-roster-");
     let paths = Paths::make(dir.path());
     let mut cmd = child_command(case, test, &paths);
     let out = run_bounded(&mut cmd);
