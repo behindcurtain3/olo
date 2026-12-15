@@ -500,6 +500,8 @@ impl OutputDamageTracker {
 
         let mut element_visible_area_workhouse = std::mem::take(&mut self.element_visible_area_workhouse);
         let mut render_element_z_index = 0;
+        let mut has_effect = false;
+        let mut covered_updates = SmallVec::<[(&Id, CommitCounter); 4]>::new();
         for element in elements.iter() {
             let element_id = element.id();
             let element_loc = element.geometry(output_scale).loc;
@@ -541,6 +543,7 @@ impl OutputDamageTracker {
             let element_last_state = self.last_state.elements.get(element.id());
             let element_is_framebuffer_effect = element.is_framebuffer_effect();
 
+            has_effect |= element_is_framebuffer_effect;
             self.element_damage_index.push(self.damage.len());
             if element_last_state
                 .map(|s| {
@@ -567,18 +570,35 @@ impl OutputDamageTracker {
                     );
                 }
             } else {
-                let element_output_damage = element
-                    .damage_since(
-                        output_scale,
-                        self.last_state.elements.get(element_id).map(|s| s.last_commit),
-                    )
-                    .into_iter()
-                    .map(|mut d| {
-                        d.loc += element_loc;
-                        d
-                    })
-                    .filter_map(|geo| geo.intersection(output_geo));
-                self.damage.extend(element_output_damage);
+                // A backdrop effect can sample pixels behind an opaque region. Otherwise
+                // a change wholly behind another window can wait until the cover moves.
+                // One opaque rectangle leaves at most four visible pieces. Keep
+                // more fragmented scenes on the original path so extra work stays
+                // linear in the number of updates, however many windows overlap.
+                let check_visibility = !has_effect
+                    && element_last_state.is_some_and(|s| s.last_instances.len() == 1)
+                    && element_visible_area_workhouse.len() <= 4
+                    && element_visible_area_workhouse.as_slice() != [element_output_geometry];
+                // Take the commit before querying damage. A later commit must
+                // still be visible next time, even if this frame gets skipped.
+                let sampled = check_visibility.then(|| element.current_commit());
+                let mut covered = false;
+                for mut rect in element.damage_since(output_scale, element_last_state.map(|s| s.last_commit))
+                {
+                    rect.loc += element_loc;
+                    if let Some(rect) = rect.intersection(output_geo) {
+                        if check_visibility
+                            && !element_visible_area_workhouse.iter().any(|v| v.overlaps(rect))
+                        {
+                            covered = true;
+                        } else {
+                            self.damage.push(rect);
+                        }
+                    }
+                }
+                if let Some(commit) = sampled.filter(|_| covered && self.damage.is_empty()) {
+                    covered_updates.push((element_id, commit));
+                }
             }
 
             let element_opaque_regions_start_index = self.opaque_regions.len();
@@ -775,6 +795,14 @@ impl OutputDamageTracker {
         self.damage_shaper.shape_damage(&mut self.damage);
 
         if self.damage.is_empty() {
+            // Remember the commits after checking every instance. Otherwise repeated
+            // hidden updates outlive the surface's damage history and force a repaint.
+            // No buffer changed hands, so keep the output's age history intact.
+            for (id, commit) in covered_updates {
+                if let Some(state) = self.last_state.elements.get_mut(id) {
+                    state.last_commit = commit;
+                }
+            }
             trace!("nothing damaged, exiting early");
             return element_render_states;
         }
@@ -890,6 +918,7 @@ impl OutputDamageTracker {
             trace!("clearing damage {:?}", element_damage);
             frame.clear(clear_color, &element_damage)?;
 
+            let mut draws = 0;
             for (z_index, element) in render_elements.iter().rev().enumerate() {
                 let element_id = element.id();
                 let element_geometry = element.geometry(output_scale);
@@ -959,8 +988,15 @@ impl OutputDamageTracker {
                     &element_opaque_regions,
                     self.last_state.effects_cache.get(element_id),
                 )?;
-                if olo_draw.elapsed() > std::time::Duration::from_millis(4) {
-                    tracing::warn!(?element_id, ?element_geometry, src = ?element_src, kind = ?element.kind(), took_ms = olo_draw.elapsed().as_secs_f64() * 1000.0, "slow frame: an element's draw");
+                let took = olo_draw.elapsed();
+                draws += 1;
+                if took > std::time::Duration::from_millis(4) {
+                    tracing::warn!(
+                        ?element_id, ?element_geometry, src = ?element_src, kind = ?element.kind(),
+                        rects = element_damage.len(), pixels = pixels(&element_damage),
+                        took_ms = took.as_secs_f64() * 1000.0,
+                        "slow frame: an element's draw"
+                    );
                 }
             }
 
@@ -970,10 +1006,25 @@ impl OutputDamageTracker {
             crate::backend::renderer::phase("draws", olo_t);
             let olo_t = std::time::Instant::now();
             let finished = frame.finish();
-            crate::backend::renderer::phase("finish", olo_t);
-            if olo_t.elapsed() > std::time::Duration::from_millis(4) {
+            // The timings callback runs on the compositor thread too. Give it the
+            // same duration as the log and account for its cost separately.
+            let took = olo_t.elapsed();
+            let total = if let Some(report) = super::PHASE_HOOK.get() {
+                report("finish", took);
+                olo_t.elapsed()
+            } else {
+                took
+            };
+            if total > std::time::Duration::from_millis(4) {
                 tracing::warn!(
-                    took_ms = olo_t.elapsed().as_secs_f64() * 1000.0,
+                    took_ms = took.as_secs_f64() * 1000.0,
+                    hook_ms = total.saturating_sub(took).as_secs_f64() * 1000.0,
+                    renderer = std::any::type_name::<R>(),
+                    ?output_size,
+                    draws,
+                    rects = self.damage.len(),
+                    pixels = pixels(&self.damage),
+                    fence = finished.as_ref().is_ok_and(|sync| sync.contains_fence()),
                     "slow frame: finishing it"
                 );
             }
@@ -995,3 +1046,13 @@ impl OutputDamageTracker {
         }
     }
 }
+
+fn pixels(rects: &[Rectangle<i32, Physical>]) -> i64 {
+    rects
+        .iter()
+        .map(|r| i64::from(r.size.w) * i64::from(r.size.h))
+        .sum()
+}
+
+#[cfg(test)]
+mod tests;
