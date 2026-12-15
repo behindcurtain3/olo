@@ -11548,6 +11548,9 @@ Not asked yet
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
 समय पर अपने प्रॉम्प्ट पर नहीं थे, इसलिए ले जाने का संदेश टाइप नहीं किया गया: {}।
 
+Not authorized
+अधिकृत नहीं
+
 Not backed up yet
 अभी बैकअप नहीं हुआ
 
@@ -12639,6 +12642,15 @@ Only github.com repositories are supported.
 
 Only on battery power
 सिर्फ़ बैटरी पर
+
+Only some batteries may have changed.
+हो सकता है कि केवल कुछ बैटरियाँ बदली हों।
+
+Only some batteries may have changed. {}
+हो सकता है कि केवल कुछ बैटरियाँ बदली हों। {}
+
+Only some of the batteries are limited. Turn on to limit them all.
+केवल कुछ बैटरियाँ सीमित हैं। सभी को सीमित करने के लिए चालू करें।
 
 Only the active window shows, zoomed, with its dialogs over it.
 सिर्फ़ सक्रिय विंडो दिखती है, ज़ूम की हुई, और उसके डायलॉग उसके ऊपर।
@@ -21763,6 +21775,9 @@ changed by {} {}
 changed {}
 {} बदला
 
+charging
+चार्ज हो रहा है
+
 charging, full in {}
 चार्ज हो रहा है, {} में पूरा होगा
 
@@ -24742,6 +24757,9 @@ Olo के {1} संदेशों में से {0} अभी {2} मे�
 
 {} read back
 {} वापस पढ़ा
+
+{} remaining
+{} शेष
 
 {} renamed the project “{}” to “{}”
 {} ने “{}” प्रोजेक्ट का नाम बदलकर “{}” किया

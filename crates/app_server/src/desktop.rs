@@ -870,6 +870,18 @@ pub fn display_identity(output: &Output) -> (String, String, String) {
     (p.make, p.model, p.serial_number)
 }
 
+thread_local! {
+    /// What `spawn_program` was asked to start, in a test: each program
+    /// with its arguments, as one line.
+    static STARTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What `spawn_program` was asked to start since the last call, in a test.
+#[cfg(test)]
+pub(crate) fn started_by_tests() -> Vec<String> {
+    STARTED.take()
+}
+
 /// The order of a display's colour stripes as the kernel had it from the
 /// display when it was set up (what wl_output says may be a guess).
 pub struct DrmSubpixel(pub smithay::output::Subpixel);
@@ -2107,7 +2119,13 @@ impl<B: Backend + 'static> AnvilState<B> {
     }
 
     /// Start one of our programs in the session, without waiting for it.
+    /// A test starts none: what it would have started is kept for it
+    /// (`started_by_tests`), whatever is installed beside it or on PATH.
     pub fn spawn_program(&self, program: &str, args: &[&str]) {
+        if cfg!(test) {
+            STARTED.with_borrow_mut(|started| started.push(std::iter::once(program).chain(args.iter().copied()).collect::<Vec<_>>().join(" ")));
+            return;
+        }
         // Our programs are installed beside app_server; prefer those (so a
         // dev build starts dev apps), then PATH.
         let Some(path) = olo_xdg::find_program(program) else {

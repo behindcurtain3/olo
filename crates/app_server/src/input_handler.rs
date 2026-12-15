@@ -349,11 +349,22 @@ impl<BackendData: Backend> AnvilState<BackendData> {
     /// Palette, a menu of Deskbar's), a menu or a window that inhibits
     /// shortcuts, and then their keys reach whoever has it.
     pub(crate) fn commands_live(&self) -> bool {
+        self.keyboard_free_for(None)
+    }
+
+    /// Whether the keyboard is free for a key of app_server's own to start
+    /// something, as for command shortcuts (`commands_live`). The layer
+    /// named `own` (the Palette's, `"palette"`) may have it: the key is
+    /// its own, and puts it away.
+    pub(crate) fn keyboard_free_for(&self, own: Option<&str>) -> bool {
         if self.rescue.is_some() || self.lock.locked() || crate::desktop::greeter_session() {
             return false;
         }
+        let is_own = |surface: &crate::focus::WlSurface| {
+            own.is_some_and(|own| self.space.outputs().any(|o| layer_map_for_output(o).layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some_and(|l| l.namespace() == own)))
+        };
         let exclusive = self.layer_shell_state.layer_surfaces().any(|layer| {
-            layer.with_cached_state(|data| data.keyboard_interactivity == KeyboardInteractivity::Exclusive && matches!(data.layer, WlrLayer::Top | WlrLayer::Overlay))
+            layer.with_cached_state(|data| data.keyboard_interactivity == KeyboardInteractivity::Exclusive && matches!(data.layer, WlrLayer::Top | WlrLayer::Overlay)) && !is_own(layer.wl_surface())
         });
         if exclusive {
             return false;
@@ -363,7 +374,10 @@ impl<BackendData: Backend> AnvilState<BackendData> {
         if keyboard.is_grabbed() {
             return false;
         }
-        self.keyboard_free_for_commands(keyboard.current_focus().as_ref())
+        match keyboard.current_focus() {
+            Some(crate::focus::KeyboardFocusTarget::LayerSurface(l)) if own.is_some_and(|own| l.namespace() == own) => true,
+            focus => self.keyboard_free_for_commands(focus.as_ref()),
+        }
     }
 
     /// Whether the keyboard with `focus` is free for command shortcuts:
@@ -3096,3 +3110,7 @@ mod sight_tests;
 #[cfg(all(test, feature = "udev"))]
 #[path = "twitch_input_tests.rs"]
 mod twitch_input_tests;
+
+#[cfg(all(test, feature = "udev"))]
+#[path = "program_key_tests.rs"]
+mod program_key_tests;

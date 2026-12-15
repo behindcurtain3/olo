@@ -16,11 +16,15 @@ use wayland_client::{
 use wayland_protocols::ext::session_lock::v1::client::{
     ext_session_lock_manager_v1::ExtSessionLockManagerV1, ext_session_lock_surface_v1::ExtSessionLockSurfaceV1, ext_session_lock_v1::ExtSessionLockV1,
 };
+use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
+    zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1, zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
+};
 use wayland_protocols::wp::pointer_gestures::zv1::client::{zwp_pointer_gesture_swipe_v1 as swipe, zwp_pointer_gestures_v1::ZwpPointerGesturesV1};
 use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 use wayland_protocols::xdg::toplevel_icon::v1::client::{xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1, xdg_toplevel_icon_v1::XdgToplevelIconV1};
 use wayland_protocols::xdg::xdg_output::zv1::client::{zxdg_output_manager_v1::ZxdgOutputManagerV1, zxdg_output_v1};
+use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 use super::*;
 use crate::{input_thread::{Abs, Dev, Ev, Threaded, TouchAt, TouchOf, test_touch_device}, state::ClientState};
@@ -115,6 +119,8 @@ struct Client {
     shm: Option<wl_shm::WlShm>,
     icons: Option<XdgToplevelIconManagerV1>,
     shell: Option<xdg_wm_base::XdgWmBase>,
+    layers: Option<zwlr_layer_shell_v1::ZwlrLayerShellV1>,
+    inhibits: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
     seat: Option<wl_seat::WlSeat>,
     wants_touch: bool,
     frame: bool,
@@ -159,6 +165,8 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "xdg_toplevel_icon_manager_v1" => c.icons = Some(registry.bind(name, 1, qh, ())),
                 "wl_shm" => c.shm = Some(registry.bind(name, 1, qh, ())),
                 "xdg_wm_base" => c.shell = Some(registry.bind(name, 1, qh, ())),
+                "zwlr_layer_shell_v1" => c.layers = Some(registry.bind(name, version.min(4), qh, ())),
+                "zwp_keyboard_shortcuts_inhibit_manager_v1" => c.inhibits = Some(registry.bind(name, 1, qh, ())),
                 "zxdg_decoration_manager_v1" if c.frame => c.manager = Some(registry.bind(name, 1, qh, ())),
                 "wl_seat" => c.seat = Some(registry.bind(name, version.min(5), qh, ())),
                 "zwp_pointer_gestures_v1" => c.gestures = Some(registry.bind(name, 1, qh, ())),
@@ -292,6 +300,25 @@ impl Dispatch<xdg_surface::XdgSurface, wl_surface::WlSurface> for Client {
     }
 }
 
+impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, wl_surface::WlSurface> for Client {
+    fn event(c: &mut Self, layer: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, event: zwlr_layer_surface_v1::Event, surface: &wl_surface::WlSurface, _: &Connection, qh: &QueueHandle<Self>) {
+        if let zwlr_layer_surface_v1::Event::Configure { serial, width, height } = event {
+            layer.ack_configure(serial);
+            let (w, h) = if width > 0 && height > 0 { (width as i32, height as i32) } else { (WIDTH, HEIGHT) };
+            let file = tempfile::tempfile().unwrap();
+            let size = w * h * 4;
+            file.set_len(size as u64).unwrap();
+            let pool = c.shm.as_ref().unwrap().create_pool(file.as_fd(), size, qh, ());
+            let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Xrgb8888, qh, ());
+            surface.attach(Some(&buffer), 0, 0);
+            surface.commit();
+        }
+    }
+}
+
+delegate_noop!(Client: ignore zwlr_layer_shell_v1::ZwlrLayerShellV1);
+delegate_noop!(Client: ignore ZwpKeyboardShortcutsInhibitManagerV1);
+delegate_noop!(Client: ignore ZwpKeyboardShortcutsInhibitorV1);
 delegate_noop!(Client: ignore wl_compositor::WlCompositor);
 delegate_noop!(Client: ignore ExtSessionLockManagerV1);
 delegate_noop!(Client: ignore ExtSessionLockV1);
@@ -438,6 +465,15 @@ impl Window {
         self.sync(rig);
     }
 
+    /// It asks for every key, shortcuts too, as a remote desktop's viewer
+    /// does (Olo grants it at once).
+    pub(crate) fn inhibit_shortcuts(&mut self, rig: &mut Rig) -> ZwpKeyboardShortcutsInhibitorV1 {
+        let qh = self.queue.handle();
+        let inhibitor = self.client.inhibits.as_ref().expect("the server's shortcuts inhibitor").inhibit_shortcuts(&self._surface, self.client.seat.as_ref().unwrap(), &qh, ());
+        self.sync(rig);
+        inhibitor
+    }
+
     pub(super) fn take_keys(&mut self, rig: &mut Rig) -> Vec<u32> {
         self.sync(rig);
         assert!(self.client.keyboard.is_some());
@@ -459,6 +495,48 @@ impl Window {
     pub(super) fn take_buttons(&mut self, rig: &mut Rig) -> Vec<wl_pointer::ButtonState> {
         self.sync(rig);
         std::mem::take(&mut self.client.buttons)
+    }
+}
+
+/// Whether a layer surface named `namespace` shows on a display.
+pub(crate) fn layer_shows(rig: &Rig, namespace: &str) -> bool {
+    rig.state.space.outputs().any(|o| layer_map_for_output(o).layers().any(|l| l.namespace() == namespace))
+}
+
+/// A layer surface over every window that takes every key, as the login
+/// screen's, the palette's and the emoji picker's do (an Overlay layer,
+/// the keyboard its own).
+pub(crate) struct KeyboardLayer {
+    _connection: Connection,
+    _queue: EventQueue<Client>,
+    _client: Client,
+    _surface: wl_surface::WlSurface,
+    _layer: zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+}
+
+impl KeyboardLayer {
+    /// Shown once it returns.
+    pub(crate) fn open(rig: &mut Rig, namespace: &str) -> Self {
+        let (server, peer) = UnixStream::pair().unwrap();
+        rig.state.display_handle.insert_client(server, std::sync::Arc::new(ClientState::default())).unwrap();
+        let connection = Connection::from_socket(peer).unwrap();
+        let mut queue = connection.new_event_queue();
+        let qh = queue.handle();
+        let mut client = Client::default();
+        let _registry = connection.display().get_registry(&qh, ());
+        Window::roundtrip(rig, &connection, &mut queue, &mut client);
+        let surface = client.compositor.as_ref().unwrap().create_surface(&qh, ());
+        let layer = client.layers.as_ref().expect("the server's layer shell").get_layer_surface(&surface, None, zwlr_layer_shell_v1::Layer::Overlay, namespace.into(), &qh, surface.clone());
+        use zwlr_layer_surface_v1::Anchor;
+        layer.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
+        layer.set_keyboard_interactivity(zwlr_layer_surface_v1::KeyboardInteractivity::Exclusive);
+        surface.commit();
+        let deadline = Instant::now() + HANG_GUARD;
+        while !layer_shows(rig, namespace) {
+            Window::roundtrip(rig, &connection, &mut queue, &mut client);
+            assert!(Instant::now() < deadline, "hit the hang guard waiting for the layer to show");
+        }
+        Self { _connection: connection, _queue: queue, _client: client, _surface: surface, _layer: layer }
     }
 }
 

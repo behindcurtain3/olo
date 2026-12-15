@@ -11548,6 +11548,9 @@ Pas encore demandé
 Not at their prompts in time, so the move’s message isn’t typed in: {}.
 Pas à leur invite à temps : le message du déplacement n’est donc pas saisi pour {}.
 
+Not authorized
+Non autorisé
+
 Not backed up yet
 Pas encore sauvegardé
 
@@ -12639,6 +12642,15 @@ Seuls les dépôts github.com sont pris en charge.
 
 Only on battery power
 Seulement sur batterie
+
+Only some batteries may have changed.
+Seules certaines batteries ont peut-être changé.
+
+Only some batteries may have changed. {}
+Seules certaines batteries ont peut-être changé. {}
+
+Only some of the batteries are limited. Turn on to limit them all.
+Seules certaines batteries sont limitées. Activez pour les limiter toutes.
 
 Only the active window shows, zoomed, with its dialogs over it.
 Seule la fenêtre active est affichée, agrandie, avec ses dialogues par-dessus.
@@ -21763,6 +21775,9 @@ modifié par {} {}
 changed {}
 modifié {}
 
+charging
+en charge
+
 charging, full in {}
 en charge, pleine dans {}
 
@@ -24744,6 +24759,9 @@ Profil {} · {}
 
 {} read back
 {} relus
+
+{} remaining
+il reste {}
 
 {} renamed the project “{}” to “{}”
 {} a renommé le projet « {} » en « {} »
