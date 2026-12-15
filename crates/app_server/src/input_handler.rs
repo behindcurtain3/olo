@@ -1428,6 +1428,8 @@ impl<BackendData: Backend> AnvilState<BackendData> {
     }
 
     fn on_pointer_axis<B: InputBackend>(&mut self, evt: B::PointerAxisEvent) {
+        // A held letter's accents go: the field may scroll from under them.
+        self.accents_close();
         // Nothing under the overview scrolls.
         if self.overview.as_ref().is_some_and(|o| !o.leaving()) {
             return;
@@ -1693,7 +1695,9 @@ impl<BackendData: Backend> AnvilState<BackendData> {
         }
 
         let under = self.surface_under(touch_location);
-        if !self.takes_touch(&under) {
+        // (A held letter's accents: a finger on them works the pointer, so
+        // it picks as a click does, `accents_button`.)
+        if !self.takes_touch(&under) || self.accents_under(touch_location) {
             // The seat has one pointer. Another panel can deliver
             // native touch while it is held, but cannot move it.
             if self.touch_pointer.is_some() {
@@ -1717,6 +1721,8 @@ impl<BackendData: Backend> AnvilState<BackendData> {
         let Some(handle) = self.seat.get_touch() else {
             return;
         };
+        // A touch elsewhere puts them away, as a click does.
+        self.accents_close();
         self.touch_screens.begin(source, raw, touch_slot, output, Route::Native);
         let serial = SCOUNTER.next_serial();
         self.update_keyboard_focus(touch_location, serial);

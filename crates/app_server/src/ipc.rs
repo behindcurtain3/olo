@@ -746,6 +746,7 @@ impl<B: Backend + 'static> AnvilState<B> {
                 | Request::UsableAreas
                 | Request::PointerDisplay
                 | Request::PowerStatus
+                | Request::Accents
                 | Request::ApproveOnePasswordUnlock { .. }
                 | Request::ActivationToken
                 | Request::DesktopActivationToken { .. }

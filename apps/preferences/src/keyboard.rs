@@ -349,28 +349,18 @@ fn keyboard(ui: &mut Ui, power: Option<&PowerStatus>, server: &Server, st: &mut 
         ui.apart_last(SLIDERS_APART, m::STACK);
         ui.add(TextControl::new(ui.cx, test).label("Typing test:"));
         ui.apart_last(SLIDERS_APART, m::STACK);
+        // (Right under the typing test, where a letter can be held to try
+        // it. app_server's accents are on by default for the Mac profile
+        // and off for the others, but the switch is the keyboard
+        // settings', not the profile's: changing it leaves the profile as
+        // it is.)
+        ui.check("Hold a letter for its accents", k.accents(), |s, v| s.keyboard.accents = Some(v));
     });
 
     // (The tab's sections `SECTIONS_APART`, more than the 16 between the
     // sliders inside Key Repeat: at the page's spacing, they were no further
     // apart than those: both looks, 2026-11-29.)
     ui.check("Num Lock on when Olo starts", k.num_lock, |s, v| s.keyboard.num_lock = v);
-    ui.apart_last(SECTIONS_APART, m::SPACING);
-
-    ui.bbox("Keyboard Hints", |ui| {
-        ui.check("Press Control twice for keyboard hints", k.hints, |s, v| s.keyboard.hints = v);
-        let speed = k.double_press_ms as f32;
-        ui.enabled_if(k.hints, |ui| {
-            ui.slider(
-                "double-press",
-                speed,
-                150.0..=800.0,
-                |s| s.step(25.0).label("Double-press speed").value_text(format!("{speed:.0} ms")).limits("Fast", "Slow"),
-                |s, v| s.keyboard.double_press_ms = v as u32,
-            );
-        });
-        ui.note("A letter goes on everything you can pick: controls, menu items, windows, Deskbar. Type one to pick it, or to letter what’s inside; Backspace goes back, Esc puts them away.");
-    });
     ui.apart_last(SECTIONS_APART, m::SPACING);
 
     ui.bbox("Backlight", |ui| match power.and_then(|p| p.keyboard_backlight) {
@@ -597,13 +587,27 @@ pub fn profile(ui: &mut Ui, saving: Option<&Child<TextField>>) {
                 s.keyboard.profile_changed();
             }
         });
-        // The switch for app_server's accents. It is on by default for the
-        // Mac profile and off for the others, but it belongs to the
-        // keyboard settings, not to the profile, so changing it leaves the
-        // profile unchanged. It sits here because the Typing tab's sections
-        // already fill the smallest screen; the shortcuts list below this
-        // box shrinks to make room.
-        ui.check("Hold a letter for its accents", k.accents(), |s, v| s.keyboard.accents = Some(v));
+    });
+}
+
+/// The Keyboard Hints box: pressing Control twice is a shortcut, so it
+/// sits on the Shortcuts tab under the profile's box (it was on Typing,
+/// until the accents' switch took its room there).
+pub fn hints(ui: &mut Ui) {
+    let k = ui.s.keyboard.clone();
+    ui.bbox("Keyboard Hints", |ui| {
+        ui.check("Press Control twice for keyboard hints", k.hints, |s, v| s.keyboard.hints = v);
+        let speed = k.double_press_ms as f32;
+        ui.enabled_if(k.hints, |ui| {
+            ui.slider(
+                "double-press",
+                speed,
+                150.0..=800.0,
+                |s| s.step(25.0).label("Double-press speed").value_text(format!("{speed:.0} ms")).limits("Fast", "Slow"),
+                |s, v| s.keyboard.double_press_ms = v as u32,
+            );
+        });
+        ui.note("A letter goes on everything you can pick: controls, menu items, windows, Deskbar. Type one to pick it, or to letter what’s inside; Backspace goes back, Esc puts them away.");
     });
 }
 

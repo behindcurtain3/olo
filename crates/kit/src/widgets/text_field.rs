@@ -978,7 +978,11 @@ impl TextField {
         }
         self.blink = Some((cx.every(BLINK, || FieldMessage::Blink), Duration::ZERO));
         // (The input method's window keeps beside the caret, as last
-        // drawn.)
+        // drawn: only while it has the keyboard, as a field changed by its
+        // program while another has it isn't where typing goes.)
+        if !cx.is_focused() {
+            return;
+        }
         if let Some(at) = self.caret_bounds() {
             let at = cx.to_window(at);
             cx.set_ime_position(at);
@@ -987,7 +991,8 @@ impl TextField {
         // a password field, so app_server's accents can check that a held
         // letter went in.
         if !self.password {
-            cx.set_ime_surrounding(&self.text, self.selected.end);
+            let anchor = if self.reversed { self.selected.end } else { self.selected.start };
+            cx.set_ime_surrounding(&self.text, self.caret(), anchor);
         }
     }
 
@@ -1108,9 +1113,13 @@ impl TextInput for TextField {
         while !self.text.is_char_boundary(start) {
             start -= 1;
         }
-        let mut end = (caret + after).min(self.text.len());
+        let mut end = caret.saturating_add(after).min(self.text.len());
         while !self.text.is_char_boundary(end) {
             end += 1;
+        }
+        // (Nothing deleted and nothing put in changes nothing.)
+        if start == end && text.is_empty() {
+            return;
         }
         self.replace(start..end, text, cx);
         if !text.is_empty() {
@@ -1558,5 +1567,65 @@ mod whole_words_tests {
         }
         let cut = t.elapsed();
         println!("the line as it was painted: {:.2} µs; the cut besides: {:.2} µs", plain.as_secs_f64() * 1e6 / f64::from(n), cut.as_secs_f64() * 1e6 / f64::from(n));
+    }
+}
+
+#[cfg(test)]
+mod input_method_tests {
+    use std::{sync::mpsc, time::Duration};
+
+    use olo_interface::{Child, Cx, Element, TextInputEvent, View, WindowHandle};
+
+    use super::{TextField, text_field};
+
+    /// A window with one field.
+    struct Form {
+        field: Child<TextField>,
+    }
+
+    impl View for Form {
+        type Message = ();
+
+        fn body(&mut self, _: &mut Cx<Self>) -> Element {
+            self.field.element()
+        }
+    }
+
+    /// `f` on the window's looper, what it changed shown, and what it gave.
+    fn on<R: Send + 'static>(window: &WindowHandle<Form>, f: impl FnOnce(&mut Form, &mut Cx<Form>) -> R + Send + 'static) -> R {
+        let (tx, rx) = mpsc::channel();
+        window.update(move |form, cx| {
+            let _ = tx.send(f(form, cx));
+        });
+        window.with(|cx| assert!(cx.flush_now()));
+        rx.recv_timeout(Duration::from_secs(10)).expect("the window answers")
+    }
+
+    /// An input method's replacement round the caret (app_server putting
+    /// a held letter's accent in its place) counts bytes, as text-input-v3
+    /// does, and a field of letters of two bytes takes whole letters out
+    /// on both sides of its caret: never half of one, which would panic.
+    #[test]
+    fn an_input_method_replaces_whole_letters_round_the_caret() {
+        let _lint = crate::lint::Lint::new();
+        let window = crate::open_window(crate::WindowOptions::new("Field", 240.0, 80.0), |cx| Form { field: text_field(cx, |f| f.with_text("Ærøe")) });
+        on(&window, |form, cx| form.field.focus(cx));
+        let replaced = |caret: usize, before: usize, after: usize, text: &str| {
+            let text = text.to_owned();
+            on(&window, move |form, cx| {
+                form.field.update(cx, |f, cx| f.set_selection(caret..caret, cx));
+                cx.headless_text_input(TextInputEvent::ReplaceSurrounding { before, after, text });
+            });
+            on(&window, |form, cx| form.field.read(cx).text().to_owned())
+        };
+        // The e held at the end: its accent in its place, after three
+        // letters of two bytes.
+        assert_eq!(replaced(7, 1, 0, "é"), "Ærøé");
+        // After Æ: Æ's two bytes before the caret and r's one after it.
+        assert_eq!(replaced(2, 2, 1, "A"), "Aøé");
+        // After ø: a byte before it and one after it, each inside a
+        // letter, take ø and é whole.
+        assert_eq!(replaced(3, 1, 1, "o"), "Ao");
+        window.close();
     }
 }

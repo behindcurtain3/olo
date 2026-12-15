@@ -2,10 +2,12 @@
 //! can replace it, in a strip over the caret, as macOS's press and hold
 //! does (and GNOME's Accent Hold extension). The keys 1 to 9 pick one at
 //! once, ← and → choose one and Return picks it, and a click picks the
-//! one under the pointer. Esc closes the strip and keeps the letter. Any
-//! other key closes it and is typed as usual. Preferences ▸ Keyboard ▸
-//! Shortcuts turns accents on or off (`KeyboardSettings::accents`, on by
-//! default for the Mac profile).
+//! one under the pointer (or the finger, on a touch screen). Esc closes
+//! the strip and keeps the letter. Any other key, a digit with no accent
+//! or a key with Shift, Ctrl, Alt or Cmd held closes it and is typed as
+//! usual, and so does a scroll, a swipe, the Overview or a touch elsewhere.
+//! Preferences ▸ Keyboard ▸ Typing turns accents on or off
+//! (`KeyboardSettings::accents`, on by default for the Mac profile).
 //!
 //! Only fields that describe themselves take part: those of programs
 //! that speak text-input-v3 (Olo's apps, GTK, Qt, Chrome), enabled for
@@ -19,13 +21,21 @@
 //! repeat delay), app_server sends the program the key's release. That
 //! stops both the program's own repeat (on an older keyboard protocol)
 //! and app_server's (`key_repeat`), and the real release later goes to
-//! no program (`letter_up`). The picked letter replaces the typed one
+//! no program (`letter_up`). A repeat delay shorter than `LEAST` and
+//! `LEAD` together leaves no time for this, and only a hand-edited
+//! settings file can set one: the key then repeats, and no accents come.
+//! The picked letter replaces the typed one
 //! through text-input-v3: `delete_surrounding_text` removes the letter
 //! before the caret and `commit_string` puts in the accent, in one
 //! `done`. When a field reports the text before its caret, the strip
-//! appears only if that text ends with the letter, so a field that
-//! refused the letter (a number field calling itself normal) loses
-//! nothing.
+//! appears only if that text ends with the letter and nothing is
+//! selected, so a field that refused the letter (a number field calling
+//! itself normal) or completed it (the rest of a word selected after it)
+//! loses nothing.
+//!
+//! The lock screen, Olo Rescue, text put in for an agent (`insert`) and
+//! a Vault fill (`screen_fill`) each put the strip away as they start
+//! (`accents_reset`), and no strip comes while they last.
 //!
 //! The lists are data files, like the word catalogs:
 //! `data/accents/LANGUAGE.txt`, each naming the keyboard layouts it
@@ -85,7 +95,8 @@ use crate::{
 /// How long before the key's first repeat the strip comes up: the
 /// program must hear the key let up before its own repeat starts.
 const LEAD: Duration = Duration::from_millis(40);
-/// At the shortest, after the press.
+/// At the shortest, after the press: a key held while typing fast is let
+/// go before this.
 const LEAST: Duration = Duration::from_millis(100);
 
 /// The strip, in points: a cell for each choice, its letter's size and
@@ -126,7 +137,8 @@ const KEY_KP9: u32 = 73;
 const KEY_KPENTER: u32 = 96;
 const KEY_LEFT: u32 = 105;
 const KEY_RIGHT: u32 = 106;
-/// Ctrl, Shift, Alt, Super and Caps Lock: they pass, and the strip stays.
+/// Ctrl, Shift, Alt, Super and Caps Lock: they pass, and the strip stays
+/// (a key pressed with one held closes it).
 const MODIFIERS: [u32; 9] = [29, 97, 42, 54, 56, 100, 125, 126, 58];
 
 /// Each letter's accents, for a keyboard layout.
@@ -163,6 +175,11 @@ impl Table {
             }
         }
         (layouts, Table(table))
+    }
+
+    /// Whether it has no letters (no lists found).
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     /// What can take `letter`'s place, in order (at most nine): its own
@@ -361,17 +378,27 @@ pub(crate) fn draw(p: &Palette, choices: &[String], chosen: Option<usize>, s: f6
 }
 
 impl<B: Backend> AnvilState<B> {
-    /// Whether accents may show now: turned on, their lists read, and
-    /// no input method of the person's own (IBus, fcitx) has the fields.
+    /// Whether accents are turned on and their lists read (and found:
+    /// with no `data/accents`, no field is served for nothing).
+    fn accents_on(&self) -> bool {
+        self.settings.keyboard.accents() && self.accents.table.as_ref().is_some_and(|(_, table)| !table.is_empty())
+    }
+
+    /// Whether accents may show now: turned on, their lists read, no
+    /// input method of the person's own (IBus, fcitx) has the fields, and
+    /// no text is on its way into one (`insert`, `screen_fill`).
     pub(crate) fn accents_wanted(&self) -> bool {
-        self.settings.keyboard.accents() && self.accents.table.is_some() && !self.seat.input_method().has_instance()
+        self.accents_on() && !self.seat.input_method().has_instance() && !self.inserting.pending() && !self.screen_fill.pinned()
     }
 
     /// app_server acts as the input method for the fields of the program
-    /// with the keyboard while accents may show, or while text waits to
-    /// go into a field (`insert`, `screen_fill`), and not otherwise.
+    /// with the keyboard while accents are on, or while text waits to go
+    /// into a field (`insert`, `screen_fill`), and not otherwise. An input
+    /// method of the person's own serves the fields while it is bound,
+    /// whatever this says (smithay's `set_input_method_bound`), and
+    /// app_server serves them again when it goes.
     pub(crate) fn input_method_settle(&mut self) {
-        let want = self.accents_wanted() || self.inserting.offering() || self.screen_fill.offering();
+        let want = self.accents_on() || self.inserting.offering() || self.screen_fill.offering();
         self.seat.text_input().set_compositor_input_method(want);
     }
 
@@ -453,6 +480,13 @@ impl<B: Backend> AnvilState<B> {
         }
         let Some(active) = self.accent_field() else { return };
         let delay = Duration::from_millis(self.settings.keyboard.repeat_delay_ms.max(0) as u64);
+        // The program must hear the letter let up before its first
+        // repeat, and a letter held only while typing must show nothing: a
+        // delay too short for both (only set by hand, as Preferences'
+        // shortest is 150 ms) keeps the key repeating instead.
+        if self.settings.keyboard.repeat_rate_hz > 0 && delay < LEAST + LEAD {
+            return;
+        }
         let after = delay.saturating_sub(LEAD).max(LEAST);
         let Ok(timer) = self.handle.insert_source(Timer::from_duration(after), |_, _, state| {
             state.accents_open();
@@ -498,14 +532,17 @@ impl<B: Backend> AnvilState<B> {
     /// typed into and that field says it holds it.
     fn accents_open(&mut self) {
         let Some(held) = self.accents.held.take() else { return };
-        if self.accents.strip.is_some() || self.lock.locked() || self.rescue.is_some() {
+        // (Still wanted: an input method of the person's own, or text put
+        // in for someone, may have come since the letter was pressed.)
+        if self.accents.strip.is_some() || self.lock.locked() || self.rescue.is_some() || !self.accents_wanted() {
             return;
         }
         let Some(active) = self.accent_field().filter(|a| a.surface == held.surface) else { return };
         // A field that says what is before its caret: the letter is there
-        // (not refused, nor changed by the program).
-        if let Some((text, cursor, _)) = &active.surrounding_text
-            && !text.get(..*cursor as usize).is_some_and(|before| before.ends_with(held.letter))
+        // (not refused, nor changed by the program), and nothing is
+        // selected after it (the rest of a word the field completed).
+        if let Some((text, cursor, anchor)) = &active.surrounding_text
+            && (cursor != anchor || !text.get(..*cursor as usize).is_some_and(|before| before.ends_with(held.letter)))
         {
             return;
         }
@@ -619,6 +656,23 @@ impl<B: Backend> AnvilState<B> {
         self.ipc.broadcast(olo_protocol::Event::Accents { accents: None });
     }
 
+    /// Everything of accents' put away: the wait for a letter, the strip,
+    /// and the keys and button it took, whose releases then go where they
+    /// would. As the lock screen covers the screen, Olo Rescue comes, or
+    /// text is put into a field for someone (`insert`, `screen_fill`).
+    pub(crate) fn accents_reset(&mut self) {
+        self.accents_cancel();
+        self.accents_close();
+        self.accents.taken.clear();
+        self.accents.button = None;
+    }
+
+    /// Whether the strip shows at `at` (global logical): a touch there
+    /// picks as a click does (`touch_down`).
+    pub(crate) fn accents_under(&self, at: Point<f64, Logical>) -> bool {
+        self.accents.strip.as_ref().is_some_and(|s| s.frame.contains(at))
+    }
+
     /// The keyboard went to `surface` (or nowhere): a strip or a wait for
     /// another field ends.
     pub(crate) fn accents_focus(&mut self, surface: Option<&WlSurface>) {
@@ -651,11 +705,12 @@ impl<B: Backend> AnvilState<B> {
     }
 
     /// A key while the strip shows (evdev's code, before the keymap):
-    /// whether it was the strip's. Its digits pick, ← and → choose and
-    /// Return picks what's chosen, Esc puts it away; a modifier passes
-    /// and it stays; anything else puts it away and goes on as typed.
-    /// The release of a key it took is its too, and so is the held
-    /// letter's.
+    /// whether it was the strip's. Its digits pick (the keypad's with Num
+    /// Lock on), ← and → choose and Return picks what's chosen, Esc puts
+    /// it away; a modifier passes and it stays; anything else (a digit
+    /// with no accent, a key with Shift, Ctrl, Alt or Cmd held) puts it
+    /// away and goes on as typed. The release of a key it took is its
+    /// too, and so is the held letter's.
     pub(crate) fn accents_key(&mut self, key: u32, pressed: bool) -> bool {
         if !pressed {
             if let Some(i) = self.accents.taken.iter().position(|k| *k == key) {
@@ -664,26 +719,33 @@ impl<B: Backend> AnvilState<B> {
             }
             return false;
         }
+        // (Pressed again, a key whose release was lost, as a keyboard
+        // pulled out mid-press loses it, is no longer the strip's.)
+        self.accents.taken.retain(|k| *k != key);
         if self.accents_stale() {
             return false;
         }
         let Some(strip) = self.accents.strip.as_ref() else { return false };
-        let n = strip.choices.len();
-        let digit = match key {
-            KEY_1..=KEY_9 => Some((key - KEY_1) as usize),
-            KEY_KP1 | KEY_KP2 | KEY_KP3 => Some((key - KEY_KP1) as usize),
-            KEY_KP4 | KEY_KP5 | KEY_KP6 => Some((key - KEY_KP4) as usize + 3),
-            KEY_KP7 | KEY_KP8 | KEY_KP9 => Some((key - KEY_KP7) as usize + 6),
-            _ => None,
-        };
         if MODIFIERS.contains(&key) {
             return false;
         }
-        if let Some(i) = digit {
+        let n = strip.choices.len();
+        let chord = self.keymap.chord_now(key);
+        if chord.shift || chord.ctrl || chord.alt || chord.cmd {
+            self.accents_close();
+            return false;
+        }
+        let keypad = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().num_lock);
+        let digit = match key {
+            KEY_1..=KEY_9 => Some((key - KEY_1) as usize),
+            KEY_KP1 | KEY_KP2 | KEY_KP3 if keypad => Some((key - KEY_KP1) as usize),
+            KEY_KP4 | KEY_KP5 | KEY_KP6 if keypad => Some((key - KEY_KP4) as usize + 3),
+            KEY_KP7 | KEY_KP8 | KEY_KP9 if keypad => Some((key - KEY_KP7) as usize + 6),
+            _ => None,
+        };
+        if let Some(i) = digit.filter(|i| *i < n) {
             self.accents.taken.push(key);
-            if i < n {
-                self.accents_pick(i);
-            }
+            self.accents_pick(i);
             return true;
         }
         match key {

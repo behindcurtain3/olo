@@ -692,10 +692,26 @@ impl WaylandClientStatePtr {
         if let Some(area) = area {
             text_input.set_cursor_rectangle(area.origin.x.0 as i32, area.origin.y.0 as i32, area.size.width.0 as i32, area.size.height.0 as i32);
         }
-        if let Some((text, cursor)) = around {
-            text_input.set_surrounding_text(text, cursor as i32, cursor as i32);
+        if let Some((text, cursor, anchor)) = around {
+            text_input.set_surrounding_text(text, cursor as i32, anchor as i32);
         }
         text_input.commit();
+    }
+
+    /// Olo: what takes typing in `window` changed (`set_text_input`): if
+    /// it has the keyboard, the text-input settles for it, turned on
+    /// afresh for a `field` (another field's state isn't this one's).
+    /// Another window's field waits for that window to have the keyboard.
+    pub(crate) fn text_field_changed(&self, window: &WaylandWindowStatePtr, field: bool) {
+        if self.has_keyboard(window) {
+            self.settle_ime(field);
+        }
+    }
+
+    /// Olo: whether `window` has the keyboard: only its field's caret and
+    /// text are the input method's to know.
+    fn has_keyboard(&self, window: &WaylandWindowStatePtr) -> bool {
+        self.get_client().borrow().keyboard_focused_window.as_ref().is_some_and(|w| w.ptr_eq(window))
     }
 
     pub fn disable_ime(&self) {
@@ -709,7 +725,10 @@ impl WaylandClientStatePtr {
         }
     }
 
-    pub fn update_ime_position(&self, bounds: Bounds<Pixels>) {
+    pub fn update_ime_position(&self, window: &WaylandWindowStatePtr, bounds: Bounds<Pixels>) {
+        if !self.has_keyboard(window) {
+            return;
+        }
         let client = self.get_client();
         let state = client.borrow_mut();
         if state.composing || state.ime_on.is_none() || state.pre_edit_text.is_some() {
@@ -720,17 +739,21 @@ impl WaylandClientStatePtr {
         text_input.commit();
     }
 
-    /// Olo: the text round the caret of the field with the keyboard, and
-    /// where in it the caret is (bytes): app_server sees a held letter
-    /// went in before it shows its accents.
-    pub fn update_ime_surrounding(&self, text: String, cursor: u32) {
+    /// Olo: the text round the caret of the field with the keyboard in
+    /// `window`, and where in it the caret and the selection's other end
+    /// are (bytes): app_server sees a held letter went in, with nothing
+    /// selected, before it shows its accents.
+    pub fn update_ime_surrounding(&self, window: &WaylandWindowStatePtr, text: String, cursor: u32, anchor: u32) {
+        if !self.has_keyboard(window) {
+            return;
+        }
         let client = self.get_client();
         let state = client.borrow_mut();
         if state.composing || state.ime_on.is_none() || state.pre_edit_text.is_some() {
             return;
         }
         let Some(text_input) = state.text_input.as_ref() else { return };
-        text_input.set_surrounding_text(text, cursor as i32, cursor as i32);
+        text_input.set_surrounding_text(text, cursor as i32, anchor as i32);
         text_input.commit();
     }
 

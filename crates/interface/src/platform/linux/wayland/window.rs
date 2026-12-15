@@ -153,9 +153,9 @@ pub struct WaylandWindowState {
     ime_area: Option<Bounds<Pixels>>,
     /// Olo: whether what has the keyboard in it takes typing, and what for
     /// (`set_text_input`); and the text round its caret, with where the
-    /// caret is in it (bytes).
+    /// caret and the selection's other end are in it (bytes).
     text_purpose: Option<crate::TextPurpose>,
-    ime_surrounding: Option<(String, u32)>,
+    ime_surrounding: Option<(String, u32, u32)>,
     decorations: WindowDecorations,
     background_appearance: WindowBackgroundAppearance,
     fullscreen: bool,
@@ -1740,7 +1740,7 @@ impl WaylandWindowStatePtr {
     }
 
     /// Olo: the text round that field's caret, as last said.
-    pub fn ime_surrounding(&self) -> Option<(String, u32)> {
+    pub fn ime_surrounding(&self) -> Option<(String, u32, u32)> {
         self.state.borrow().ime_surrounding.clone()
     }
 
@@ -2586,15 +2586,21 @@ impl PlatformWindow for WaylandWindow {
     }
 
     fn update_ime_position(&self, bounds: Bounds<Pixels>) {
-        let mut state = self.borrow_mut();
-        state.ime_area = Some(bounds);
-        state.client.update_ime_position(bounds);
+        let client = {
+            let mut state = self.borrow_mut();
+            state.ime_area = Some(bounds);
+            state.client.clone()
+        };
+        client.update_ime_position(&self.0, bounds);
     }
 
-    fn update_ime_surrounding(&self, text: String, cursor: usize) {
-        let mut state = self.borrow_mut();
-        state.ime_surrounding = Some((text.clone(), cursor as u32));
-        state.client.update_ime_surrounding(text, cursor as u32);
+    fn update_ime_surrounding(&self, text: String, cursor: usize, anchor: usize) {
+        let client = {
+            let mut state = self.borrow_mut();
+            state.ime_surrounding = Some((text.clone(), cursor as u32, anchor as u32));
+            state.client.clone()
+        };
+        client.update_ime_surrounding(&self.0, text, cursor as u32, anchor as u32);
     }
 
     fn set_text_input(&self, purpose: Option<crate::TextPurpose>) {
@@ -2605,7 +2611,7 @@ impl PlatformWindow for WaylandWindow {
             state.ime_surrounding = None;
             state.client.clone()
         };
-        client.settle_ime(false);
+        client.text_field_changed(&self.0, purpose.is_some());
     }
 
     fn hold_wheel(&self) {

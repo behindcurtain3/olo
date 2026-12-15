@@ -269,8 +269,8 @@ pub(crate) struct WindowCore {
     /// then.
     pub(crate) fallback_focus: Option<u64>,
     /// What the platform was last told takes typing where the keyboard
-    /// is (`tell_text_input`): None until told at all.
-    pub(crate) text_input_told: Option<Option<crate::TextPurpose>>,
+    /// is, and what for (`tell_text_input`): None until told at all.
+    pub(crate) text_input_told: Option<Option<(crate::tree::NodeId, crate::TextPurpose)>>,
     /// Nodes that hear the pointer anywhere in the window.
     pub(crate) window_listeners: Vec<NodeId>,
     /// The window has the keyboard.
@@ -2304,22 +2304,25 @@ impl<'a> WindowCx<'a> {
     }
 
     /// Tells the input method the text around the caret of the element
-    /// with the keyboard, and the caret's byte offset in it. At most 256
-    /// bytes on each side are sent. A field for words calls this as its
-    /// caret moves, so app_server's accents can check that a held letter
-    /// went in. A password field never calls it.
-    pub fn set_ime_surrounding(&mut self, text: &str, caret: usize) {
+    /// with the keyboard, the caret's byte offset in it, and the other
+    /// end of the selection's (the caret's own when nothing is selected).
+    /// At most 256 bytes on each side of the caret are sent; a selection
+    /// reaching further ends where they do. A field for words calls this
+    /// as its caret moves, while it has the keyboard, so app_server's
+    /// accents can check that a held letter went in, and that nothing is
+    /// selected after it. A password field never calls it.
+    pub fn set_ime_surrounding(&mut self, text: &str, caret: usize, anchor: usize) {
         let caret = caret.min(text.len());
         let mut start = caret.saturating_sub(SURROUNDING);
         while !text.is_char_boundary(start) {
             start += 1;
         }
-        let mut end = (caret + SURROUNDING).min(text.len());
+        let mut end = caret.saturating_add(SURROUNDING).min(text.len());
         while !text.is_char_boundary(end) {
             end -= 1;
         }
-        let (around, at) = (text[start..end].to_owned(), caret - start);
-        self.on_display(move |window| window.update_ime_surrounding(around, at));
+        let (around, at, anchor) = (text[start..end].to_owned(), caret - start, anchor.clamp(start, end) - start);
+        self.on_display(move |window| window.update_ime_surrounding(around, at, anchor));
     }
 
     // ---- Windows on this looper ----

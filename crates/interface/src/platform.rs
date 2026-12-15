@@ -448,9 +448,9 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// it or off.
     fn set_text_input(&self, _purpose: Option<crate::TextPurpose>) {}
     /// Olo: the text round the caret of what has the keyboard (at most a
-    /// few hundred bytes each side), and where in it the caret is, in
-    /// bytes. Never a password's.
-    fn update_ime_surrounding(&self, _text: String, _cursor: usize) {}
+    /// few hundred bytes each side), and where in it the caret and the
+    /// selection's other end are, in bytes. Never a password's.
+    fn update_ime_surrounding(&self, _text: String, _cursor: usize, _anchor: usize) {}
 
     /// Olo: a window with no display takes this scale, and says so as a
     /// compositor would (the layout lint's tests; nothing to any other).

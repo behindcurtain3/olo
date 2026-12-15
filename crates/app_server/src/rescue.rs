@@ -287,6 +287,8 @@ impl<B: Backend + 'static> AnvilState<B> {
             self.close_overview(None);
         }
         self.hints.close();
+        // (A held letter's accents too, and the keys they took: `accents`.)
+        self.accents_reset();
         let real = self.settings.clone();
         let workspace = real.workspace_count.max(1);
         let shown: Vec<Output> = self.space.outputs().cloned().collect();

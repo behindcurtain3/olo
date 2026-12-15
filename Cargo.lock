@@ -319,6 +319,7 @@ dependencies = [
  "unicode-segmentation",
  "wayland-client",
  "wayland-protocols 0.32.13",
+ "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "wayland-scanner",
  "xkbcommon 0.8.0",

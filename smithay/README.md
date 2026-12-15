@@ -108,4 +108,19 @@ What Olo changed, so far (see "Every frame on time" in
   a compositor acting as the input method itself
   (`set_compositor_input_method`) couldn't tell a password field from
   another, nor say where the caret is. app_server's `accents.rs` reads
-  them (HACKING, "Accents for a held letter").
+  them (HACKING, "Accents for a held letter"). What it keeps starts
+  again at each enable and after `leave`, a field turned off keeps
+  nothing, and the text round the caret of a password, a PIN or a
+  field hinted sensitive or hidden is never kept.
+- A text-input is entered while an input method serves its client:
+  one bound on input-method-v2, or the compositor acting as one
+  (`TextInput::served`). Its client hears `enter` and `leave` only when
+  that changes, so the compositor can turn its own role on and off
+  while IBus is bound without taking the field from IBus. Upstream
+  enters on either and leaves on either, so a field heard `enter`
+  twice, or `leave` while IBus still served it. When an input method
+  binds or goes while the compositor serves, the client hears `leave`
+  and `enter` (`set_input_method_bound`), so it turns its field on
+  afresh for the one that serves it now. A text-input made after its
+  client has the keyboard is entered at once if served
+  (`add_instance`).

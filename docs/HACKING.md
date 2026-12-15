@@ -13765,13 +13765,14 @@ pointer moves through every former hotspot, every guide key (`Q W E A S D
 Z X C`, swap `J`, `U` Unlock, `Escape`) in floating and Auto-Tiling modes,
 the setting switched off, idle and motion counts, and shortcut glides.
 
-## Keyboard hints (app_server hints.rs, Preferences ▸ Keyboard)
+## Keyboard hints (app_server hints.rs, Preferences ▸ Keyboard ▸ Shortcuts)
 
-Opt-in (`KeyboardSettings::hints`). Pressing Control twice quickly
+Opt-in (`KeyboardSettings::hints`), in the Keyboard Hints box on the
+Shortcuts tab, under the keyboard profile. Pressing Control twice quickly
 (either Control, or Caps Lock when it is one), with nothing else down or
 typed in between, is the keymap's `Action::Hints`: the second press must
 come within `KeyboardSettings::double_press_ms` of the first (Preferences
-▸ Keyboard ▸ Double-press speed, 400 ms by default) and each press be
+▸ Keyboard ▸ Shortcuts ▸ Double-press speed, 400 ms by default) and each press be
 shorter than that. A yellow key cap with a letter goes on everything
 that can be picked, as Vim's EasyMotion does. Typing a letter picks it; Backspace goes back a level;
 Esc, Control (tapped once: on its release, and it still goes on to be
@@ -27397,17 +27398,21 @@ command palette's text keys use it.
 
 Holding a letter in a text field shows the letters that can replace
 it, in a strip over the caret, as on macOS. The keys 1 to 9 pick one at
-once. ← and → move the choice and Return picks it, and a click picks
-the letter under the pointer. Esc closes the strip and keeps the
-letter. Any other key closes it and is typed as usual. The switch is
-in Preferences ▸ Keyboard ▸ Shortcuts, in the Keyboard Profile box
-(`KeyboardSettings::accents`). It is there because the Typing tab's
-sections already fill the smallest screen, while the shortcuts list
-below the box can shrink. It is
-on by default for the Mac profile and off for Windows and BeOS, and
-picking a profile of another platform sets it to that platform's
-default (`pick_profile`). A client built before the field leaves it
-out, and app_server then keeps the current value (desktop.rs's merge).
+once, and so do the keypad's with Num Lock on. ← and → move the choice
+and Return picks it, and a click or a tap picks the letter under the
+pointer or the finger. Esc closes the strip and keeps the letter. Any
+other key closes it and is typed as usual. That includes a digit with
+no letter over it and a key pressed with Shift, Ctrl, Alt or Cmd held:
+Shift+2 types @, and Ctrl+→ moves a word. A scroll, a swipe, the
+Overview opening and a touch elsewhere close it too. The switch is in
+Preferences ▸ Keyboard ▸ Typing, under the typing test, where a letter
+can be held to try it (`KeyboardSettings::accents`). The Keyboard
+Hints box moved to the Shortcuts tab to make room, as pressing Control
+twice is a shortcut (Ben chose this on PR #96). The switch is on by
+default for the Mac profile and off for Windows and BeOS, and picking
+a profile of another platform sets it to that platform's default
+(`pick_profile`). A client built before the field leaves it out, and
+app_server then keeps the current value (desktop.rs's merge).
 
 Only text fields that speak text-input-v3 take part: Olo's kit, GTK, Qt
 and Chrome. The field must be turned on, and its content purpose must
@@ -27415,22 +27420,62 @@ be normal, alpha or name, with neither the sensitive-data nor the
 hidden-text hint (`takes_accents`). A window whose app is in
 `terminal_apps` is left out as well. Everything else keeps its key
 repeat: terminals, Vim, games, and programs without text-input-v3.
-While accents are on and no input method of the person's own (IBus,
-fcitx) is bound, app_server acts as the input method of the program
-with the keyboard (`input_method_settle`, which `insert` and
-`screen_fill` share). It starts doing so only once a worker has read
-the lists for the layout, so a field that hears `enter` gets accents
-from its first key.
+While accents are on, app_server acts as the input method of the
+program with the keyboard (`input_method_settle`, which `insert` and
+`screen_fill` share). It starts only once a worker has read the lists
+for the layout and found some, so a field that hears `enter` gets
+accents from its first key, and a session with no `data/accents` keeps
+no field on for nothing.
+
+An input method of the person's own (IBus, fcitx) serves the fields
+while it is bound, and no strip shows then. In smithay a field is
+served while either kind of input method serves it
+(`TextInput::served`), and its client hears `enter` and `leave` only
+when that changes. So app_server can turn its own role on and off
+while IBus is bound without taking the field from IBus. When an input
+method binds or goes while app_server serves the fields, the focused
+client hears `leave` and then `enter` (`set_input_method_bound`). It
+turns its field on afresh for the input method that serves it now,
+which hears `activate`, and anything the old one was composing is
+dropped. A text-input that a client makes after it has the keyboard
+hears `enter` at once, and no other text-input hears it again.
 
 The held letter is typed at its press like any other key. Just before
 its first repeat would come (`LEAD`, 40 ms before the repeat delay),
 app_server sends the program the letter's release. That stops both the
 program's own repeat and app_server's (`key_repeat`), and the real
-release later goes to no one (`letter_up`). When the field has said
-what is before its caret, the strip comes up only if that text ends
-with the letter, so a field that refused the key loses nothing. A pick
-reaches the field as `delete_surrounding_text` for the letter and
-`commit_string` for the choice, in one `done`.
+release later goes to no one (`letter_up`). The strip never comes
+sooner than `LEAST` (100 ms) after the press, so a key held only while
+typing shows nothing. A repeat delay under 140 ms leaves no room for
+both, and only a settings file edited by hand can set one, since
+Preferences' shortest is 150 ms: the key then repeats and no strip
+comes. When the field has said what is round its caret, the strip
+comes up only if the text before the caret ends with the letter and
+nothing is selected (the cursor and the anchor are one). So a field
+that refused the key, or completed a word and selected the rest of it,
+loses nothing. A pick reaches the field as `delete_surrounding_text`
+for the letter and `commit_string` for the choice, in one `done`.
+
+Smithay keeps what the active text-input last committed for app_server
+to read (`TextInputHandle::active_state`). It starts again at each
+enable, and nothing is kept for a field that was turned off or after
+`leave`. It never keeps the text round the caret of a field whose
+purpose is a password or a PIN, or whose hints say sensitive or hidden.
+
+**What puts it away.** The lock screen (`cover_screen`), Olo Rescue
+(`enter_rescue_from`), text put in for someone (`insert_text`) and a
+Vault fill (`screen_fill_begin`) call `accents_reset`. It ends the
+wait for a held letter, closes the strip, and forgets the keys and the
+button the strip took. Their releases then go wherever the keyboard
+is, and a later release of the same key is never swallowed. A key the
+strip took is forgotten too when it is pressed again, as happens when
+a keyboard is pulled out mid-press. No strip comes while text waits to
+go in or a fill holds a window (`accents_wanted`), and a strip that
+was due as one of them started doesn't come (`accents_open` asks
+again). Text put in while app_server is already the input method, with
+the keyboard where it was, goes in as keys at once when no field takes
+it (`insert_try`'s `settled`). Just after the keyboard moves, the
+field has `TURN_ON` to turn on first.
 
 The lists are data, as the word catalogs are: `data/accents/LANG.txt`.
 Each file has a `layouts` line of xkb layout names (English's has `*`,
@@ -27460,12 +27505,32 @@ the display's edges.
 Agents read the strip with `{"type":"accents"}` (the letter, the
 choices in order, the one chosen and the strip's frame), hear it open,
 change and close with `Event::Accents` (by name only, through
-`SubscribeTo`), and pick with keys as a person does.
-`crates/app_server/tests/accents.rs` drives it with a real
-text-input-v3 client: a held letter in a password field repeats, one
-in a field for words shows the strip over the caret, → and 2 put é in
-place of the e, and the program hears the e released once and never
-hears the → or the 2.
+`SubscribeTo`), and pick with keys as a person does. The request only
+reads, so it makes no frame.
+
+`crates/app_server/tests/accents.rs` drives the strip with a real
+text-input-v3 client:
+
+- A held letter in a password field repeats. In a field for words it
+  shows the strip over the caret, → and 2 put é in place of the e, and
+  the program hears the e released once and never hears the → or the 2.
+- Shift+2, a digit with no accent, and the keypad's 1 with Num Lock
+  off close the strip and reach the program. The keypad's 1 picks with
+  Num Lock on. Esc closes the strip and reaches no one. A click picks
+  the accent under it, and a click elsewhere closes the strip.
+- A capital shows its small letter's accents in capitals, without ß.
+  No strip comes, and the letter repeats, where the field says the
+  letter isn't before its caret or that the rest of a word is selected.
+- An input method bound on IBus's protocol takes the field over (its
+  client hears `leave` and `enter`, and the input method hears
+  `activate`), and a held letter then repeats. Accents turned off and
+  on meanwhile leave the field with it. When it goes, the field is
+  handed back and the strip comes again.
+- A Vault fill and text put in for another program (the test runs its
+  own binary again, since app_server puts nothing into the asker's own
+  window) close the strip and go into the field.
+- Olo Rescue and the lock screen close the strip, and → taken by it
+  and let go in Rescue is heard pressed and let go afterwards.
 
 **Kit fields.** An element that takes typing says what for with
 `InteractiveElement::text_purpose(TextPurpose)`: `Normal` when it
@@ -27474,16 +27539,28 @@ the terminal views of Terminal, Rex and Armada. The window tells the
 platform as the keyboard moves or the element is built again
 (`WindowCx::tell_text_input`, `PlatformWindow::set_text_input`), and
 the Wayland client turns text-input on with that purpose, or off.
-`WindowCx::set_ime_surrounding` sends the text around the caret, at most
-256 bytes each side: `TextField` sends it as its caret moves (never a
-password's), and the `Editor` sends it, with where its caret is, once
-the frame that draws it is done. The client applies what an input
-method sends at its `done`, in the protocol's order: what was being
-composed goes, then `delete_surrounding_text` and `commit_string` come
-to the element as one `TextInputEvent::ReplaceSurrounding { before,
-after, text }` (`TextInput::replace_surrounding_text`, which puts the
-text in at the caret unless a view does better). `TextField` and the
-`Editor` replace the bytes around the caret.
+Another element taking the keyboard is a change too, even one with the
+same purpose: the client then turns text-input on afresh for it, so
+the compositor forgets the last field's text.
+`WindowCx::set_ime_surrounding(text, caret, anchor)` sends the text
+around the caret, at most 256 bytes each side, and the other end of
+the selection. `TextField` sends it as its caret moves, only while it
+has the keyboard and never for a password. The `Editor` sends it, with
+where its caret is, once the frame that draws it is done, and also only
+while it has the keyboard. The Wayland client passes the caret's place
+and the text on only for the window with the keyboard, so a field
+changed by its program in another window can't overwrite them. The
+client applies what an input method sends at its `done`, in the
+protocol's order: what was being composed goes, then
+`delete_surrounding_text` and `commit_string` come to the element as
+one `TextInputEvent::ReplaceSurrounding { before, after, text }`
+(`TextInput::replace_surrounding_text`, which puts the text in at the
+caret unless a view does better). `TextField` and the `Editor` replace
+the bytes around the caret, taking whole letters where a count ends
+inside one, and do nothing when there is nothing to delete or put in.
+`text_field.rs`'s `an_input_method_replaces_whole_letters_round_the_caret`
+sends a field such replacements in text of two-byte letters
+(`WindowCx::headless_text_input`).
 
 ## Other toolkits' programs (app_server toolkits.rs, state.rs; olo_theme::toolkit)
 

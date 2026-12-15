@@ -64,7 +64,7 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ### Accents for a held letter
 
-*20:50* — Holding a letter in a text field shows the letters that can replace it, in a strip over the caret, as on macOS. Here e is held in Preferences' typing test at 2× in light. The keys 1 to 7 pick one, and → has chosen è for Return to pick. The switch is in Keyboard ▸ Shortcuts.
+*20:50* — Holding a letter in a text field shows the letters that can replace it, in a strip over the caret, as on macOS. Here e is held in Preferences' typing test at 2× in light. The keys 1 to 7 pick one, and → has chosen è for Return to pick. The switch is under the typing test, on Keyboard ▸ Typing.
 
 ![Accents for a held letter](2026-12-15/205015-accents-for-a-held-letter.png)
 

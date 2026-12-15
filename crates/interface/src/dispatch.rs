@@ -536,6 +536,14 @@ impl WindowCx<'_> {
         self.to_text_input(&event);
     }
 
+    /// What an input method did, sent as the display's input method
+    /// sends it, to what takes typing where the keyboard is: for tests of
+    /// what a field does with it, with no compositor.
+    #[doc(hidden)]
+    pub fn headless_text_input(&mut self, event: crate::TextInputEvent) {
+        self.to_text_input(&event);
+    }
+
     /// Hands typing to the nearest thing that takes it, from what has
     /// the keyboard up. Whether anything did.
     fn to_text_input(&mut self, event: &crate::TextInputEvent) -> bool {
@@ -1007,21 +1015,25 @@ impl WindowCx<'_> {
     /// What takes typing where the keyboard is, if anything does, and
     /// what for: the nearest thing up from what has the keyboard that
     /// takes it and is on, as typing goes (`to_text_input`).
-    fn text_purpose(&self) -> Option<crate::TextPurpose> {
+    fn text_field(&self) -> Option<(crate::tree::NodeId, crate::TextPurpose)> {
         let focus = self.core.focus?;
-        self.core.path_to(focus).iter().rev().find_map(|id| self.core.nodes.get(*id).and_then(|n| n.inter.as_ref()).filter(|i| !i.disabled && i.text_input.is_some()).map(|i| i.text_purpose))
+        self.core.path_to(focus).iter().rev().find_map(|id| self.core.nodes.get(*id).and_then(|n| n.inter.as_ref()).filter(|i| !i.disabled && i.text_input.is_some()).map(|i| (*id, i.text_purpose)))
     }
 
     /// The platform told, when it changed, whether what has the keyboard
     /// takes typing and what for: its input method is turned on for a
     /// text field only, and knows a password's or a terminal's
-    /// (app_server's accents stay out of them).
+    /// (app_server's accents stay out of them). Another field taking the
+    /// keyboard is a change too, of the same purpose as well: the input
+    /// method is turned on afresh for it, and forgets the text round the
+    /// last one's caret.
     pub(crate) fn tell_text_input(&mut self) {
-        let purpose = self.text_purpose();
-        if self.core.text_input_told == Some(purpose) {
+        let field = self.text_field();
+        if self.core.text_input_told == Some(field) {
             return;
         }
-        self.core.text_input_told = Some(purpose);
+        self.core.text_input_told = Some(field);
+        let purpose = field.map(|(_, purpose)| purpose);
         self.on_display(move |window| window.set_text_input(purpose));
     }
 

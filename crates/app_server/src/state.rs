@@ -648,7 +648,7 @@ impl<BackendData: Backend> SeatHandler for AnvilState<BackendData> {
         // Text waiting for the keyboard to leave whoever asked (`insert`):
         // once smithay has moved it.
         if self.insert_waiting() {
-            self.handle.insert_idle(|state| state.insert_try());
+            self.handle.insert_idle(|state| state.insert_try(false));
         }
         if self.press_waiting() {
             self.handle.insert_idle(|state| state.press_try());

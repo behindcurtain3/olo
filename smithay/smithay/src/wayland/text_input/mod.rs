@@ -167,10 +167,10 @@ where
                         input_method_handle: input_method_handle.clone(),
                     },
                 );
+                // (Olo: it hears `enter` there if its client has the
+                // keyboard and an input method serves it, the compositor
+                // acting as one too.)
                 handle.add_instance(&instance);
-                if input_method_handle.has_instance() {
-                    handle.enter();
-                }
             }
             zwp_text_input_manager_v3::Request::Destroy => {
                 // Nothing to do

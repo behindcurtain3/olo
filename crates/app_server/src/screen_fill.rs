@@ -42,6 +42,12 @@ impl State {
     pub(crate) fn offering(&self) -> bool {
         self.offered
     }
+
+    /// Whether a fill holds the keyboard on a window (from its begin to
+    /// its end): no accents show meanwhile.
+    pub(crate) fn pinned(&self) -> bool {
+        self.pin.is_some()
+    }
 }
 
 impl std::fmt::Debug for State {
@@ -96,6 +102,9 @@ impl<B: Backend> AnvilState<B> {
             return Reply::ScreenFillRefused { reason: Refusal::Unsupported };
         }
         self.screen_fill_cancel();
+        // A held letter's accents put away: the fill goes in where the
+        // caret is (`accents`).
+        self.accents_reset();
         let Ok(timer) = self.handle.insert_source(Timer::from_duration(LIFETIME), |_, _, state| {
             state.screen_fill.timer = None;
             state.screen_fill_cancel();

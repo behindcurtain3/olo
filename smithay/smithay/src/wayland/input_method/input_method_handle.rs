@@ -372,7 +372,9 @@ where
         // Only the active instance leaving frees the seat.
         if self.handle.is_active_instance(input_method) {
             self.handle.inner.lock().unwrap().instance = None;
-            self.text_input_handle.leave();
+            // (Olo) `leave`, unless the compositor acts as the input method
+            // and the fields go on with it (`set_input_method_bound`).
+            self.text_input_handle.set_input_method_bound(false);
         }
     }
 }

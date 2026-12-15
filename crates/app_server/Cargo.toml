@@ -102,3 +102,5 @@ wayland-client = "0.31"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
 # tests/zoom_refit and tests/deskbar_clear: a stand-in for Deskbar, a layer surface.
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+# tests/accents: an input method of the person's own (IBus's protocol).
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
