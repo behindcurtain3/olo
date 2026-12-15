@@ -135,6 +135,32 @@ pub fn is_official_repo(repo: &str) -> bool {
     repo.eq_ignore_ascii_case(OFFICIAL_REPO)
 }
 
+/// The repository that published the release of Olo installed for this
+/// account (`~/.local`, where Setup and Software Update install it): see
+/// [`installed_repo_in`].
+pub fn installed_repo() -> Option<String> {
+    let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
+    installed_repo_in(&PathBuf::from(home).join(".local"))
+}
+
+/// The repository that published the release of Olo installed under
+/// `prefix`, as `olo-release` records it in `share/olo/release.json`, in
+/// canonical `owner/name` form (the official repository included). None
+/// for an install from before the repository was recorded, a build from
+/// source, or a record that can't be read. Only a regular file is read,
+/// and no more than 64 KiB of it.
+pub fn installed_repo_in(prefix: &Path) -> Option<String> {
+    use std::io::Read as _;
+    let path = prefix.join("share/olo/release.json");
+    if !std::fs::metadata(&path).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&path).ok()?.take(64 * 1024).read_to_end(&mut bytes).ok()?;
+    let record: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    parse_repo(record["repo"].as_str()?).ok()
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpdateSettings {

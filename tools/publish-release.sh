@@ -496,6 +496,15 @@ while gh release view "$TAG" > /dev/null 2>&1 || git ls-remote --exit-code --tag
     n=$((n + 1)); TAG="v$DAY.$n"; TITLE="Olo $DAY (update $n)"
 done
 say "release name: $TAG, \"$TITLE\" ($VERSION)"
+# The repository the release goes to (gh's own choice: `gh release create`
+# below names none), stamped beside the tag as `OLO_RELEASE_REPO`. Armada and
+# the host's daemon install Agent Screens by a build's tag from this
+# repository, since a fork's tags exist only in the fork.
+if ! PUBLISH_REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>> "$LOG" < /dev/null) || [ -z "$PUBLISH_REPO" ]; then
+    [ "$DRY" = 1 ] || fail "gh couldn't say which repository the release goes to (see $LOG)"
+    PUBLISH_REPO=benmyles/olo
+    say "dry run: gh couldn't say which repository the release goes to (see $LOG): built as $PUBLISH_REPO's"
+fi
 PREV_TAG=$(git -C "$REPO" describe --tags --abbrev=0 --match 'v20[0-9][0-9].*' "$SHA^" 2>/dev/null || true)
 lap "commit"
 
@@ -993,7 +1002,7 @@ suite_pid=$!
 (
     t=$(date +%s) rc=0
     IN='jato build --manifest-path tools/armada-elevation/Cargo.toml --release --locked --target-dir target/elevation && OLO_ARMADA_ELEVATION_PAYLOADS="$PWD/target/elevation/release" jato build --release --workspace' \
-        in_image -e "OLO_RELEASE_TAG=$TAG" -e "OLO_RELEASE_VERSION=$VERSION" > "$WORK/release-build.out" 2>&1 || rc=$?
+        in_image -e "OLO_RELEASE_TAG=$TAG" -e "OLO_RELEASE_VERSION=$VERSION" -e "OLO_RELEASE_REPO=$PUBLISH_REPO" > "$WORK/release-build.out" 2>&1 || rc=$?
     echo "$rc $(($(date +%s) - t))" > "$WORK/release-build.rc"
 ) &
 release_pid=$!
@@ -1066,7 +1075,7 @@ lap "suite"
 
 step "3. the files"
 rm -rf "$WORK/target/dist"
-IN="tools/release.sh target/dist" in_image -e "OLO_RELEASE_TAG=$TAG" -e "OLO_RELEASE_VERSION=$VERSION" >> "$LOG" 2>&1 || fail "tools/release.sh failed (see $LOG)"
+IN="tools/release.sh target/dist" in_image -e "OLO_RELEASE_TAG=$TAG" -e "OLO_RELEASE_VERSION=$VERSION" -e "OLO_RELEASE_REPO=$PUBLISH_REPO" >> "$LOG" 2>&1 || fail "tools/release.sh failed (see $LOG)"
 if [ -n "$MACHINE" ]; then
     guest cp -a "$TARGET_AT/dist" "$WORK/target/" >> "$LOG" 2>&1 || fail "the files couldn't be copied out of the machine (see $LOG)"
 fi

@@ -111,6 +111,7 @@ impl Host {
             .env("XDG_CONFIG_HOME", self.dir.join("home/.config"))
             .env("XDG_STATE_HOME", self.dir.join("home/.local/state"))
             .env("XDG_DATA_HOME", self.dir.join("home/.local/share"))
+            .env("XDG_CACHE_HOME", self.dir.join("home/.cache"))
             .env("OLO_HOST_DESKTOP", self.prefix())
             .env("OLO_REX_LINK", HELPER)
             .env("OLO_BRIDGE_REX", self.dir.join("rex"))
@@ -272,6 +273,320 @@ fn olo_is_not_changed_under_a_running_screen() {
     // With none running, the same.
     host.with_olo(r#"[{"name":"old","state":"stopped"}]"#);
     assert_eq!(host.helper(&["install", "--from", "/nowhere/olo-9-x86_64.tar.zst", "--no-chrome", "--no-emoji-font"]).status.code(), Some(1));
+}
+
+/// A fork's releases exist only in the fork, and Armada installs Agent
+/// Screens by a release's tag. On a desktop, the installer finds the fork
+/// in the record of the account's Olo. On a host, the first install is
+/// given the fork with `--repo`, and a later install by tag alone (a
+/// person's own, or a daemon built without its repository stamped) finds
+/// it in the record of the screens' Olo. Every install used to ask
+/// `benmyles/olo`, which answered "GitHub has no such release".
+#[ignore = "live: rex-link, a real server and screens"]
+#[test]
+fn olo_rex_link_installs_a_forks_release_by_its_tag() {
+    let desktop = Host::new("fork-desktop");
+    let host = Host::new("fork-host");
+    // Two releases from `dana/olo`. The official repository has neither of
+    // them, nor anything else.
+    let github = FakeGitHub::serving(&desktop.dir.join("dl"), &[("dana/olo", "v2026.12.14.3", "2026.12.14-aaaaaaaa"), ("dana/olo", "v2026.12.15", "2026.12.15-bbbbbbbb")]);
+
+    // The desktop runs a release from the fork, as `olo-release` recorded it.
+    desktop.with_accounts_olo_from("dana/olo");
+    assert_eq!(install_from(&desktop, &github, &["--tag", "v2026.12.14.3"])["installed"], "2026.12.14-aaaaaaaa");
+    assert_eq!((installed_record(&desktop)["repo"].as_str(), installed_record(&desktop)["tag"].as_str()), (Some("dana/olo"), Some("v2026.12.14.3")));
+
+    // A host has no Olo installed for the account. The first install is
+    // told the fork, and the next one follows it.
+    assert_eq!(install_from(&host, &github, &["--tag", "v2026.12.14.3", "--repo", "dana/olo"])["installed"], "2026.12.14-aaaaaaaa");
+    assert_eq!(install_from(&host, &github, &["--tag", "v2026.12.15"])["installed"], "2026.12.15-bbbbbbbb");
+    assert_eq!(installed_record(&host)["repo"], "dana/olo");
+}
+
+/// Which repository a release came from is part of what is installed.
+/// The same tag and version from another repository is put again, so that
+/// its record names that repository; asked for again, it is left as it is;
+/// and a later install by tag alone asks that repository. `--repo` wins
+/// over the repository of the account's own Olo, whichever of the two is
+/// the fork: Armada and the host's daemon pass the repository of the
+/// release whose tag they ask for, and the account's Olo may come from the
+/// other. A `--repo` with nothing after it is refused.
+#[ignore = "live: rex-link, a real server and screens"]
+#[test]
+fn olo_rex_link_installs_again_from_another_repository_and_follows_it() {
+    let host = Host::new("repo-change");
+    let github = FakeGitHub::serving(
+        &host.dir.join("dl"),
+        &[("benmyles/olo", "v2026.12.14", "2026.12.14-cccccccc"), ("dana/olo", "v2026.12.14", "2026.12.14-cccccccc"), ("dana/olo", "v2026.12.15", "2026.12.15-dddddddd")],
+    );
+    let record = || installed_record(&host);
+
+    // From the official repository, then the same release from the fork.
+    assert_eq!(install_from(&host, &github, &["--tag", "v2026.12.14"])["installed"], "2026.12.14-cccccccc");
+    assert_eq!(record()["repo"], "benmyles/olo");
+    let put = install_from(&host, &github, &["--tag", "v2026.12.14", "--repo", "dana/olo"]);
+    assert!(put.get("was").is_none(), "the fork's release was taken for the official one already here: {put}");
+    assert_eq!((record()["repo"].as_str(), record()["tag"].as_str()), (Some("dana/olo"), Some("v2026.12.14")));
+    let again = install_from(&host, &github, &["--tag", "v2026.12.14", "--repo", "dana/olo"]);
+    assert_eq!((again["was"].as_bool(), again["changed"].as_u64()), (Some(true), Some(0)), "the same release from the same repository was put again: {again}");
+    // (GitHub ignores case in an owner and a name: the same repository.)
+    let cased = install_from(&host, &github, &["--tag", "v2026.12.14", "--repo", "Dana/OLO"]);
+    assert_eq!(cased["was"].as_bool(), Some(true), "the repository spelled in other case was taken for another: {cased}");
+    assert_eq!(install_from(&host, &github, &["--tag", "v2026.12.15"])["installed"], "2026.12.15-dddddddd");
+
+    // The account's Olo from the fork, the release asked for the official one's.
+    host.with_accounts_olo_from("dana/olo");
+    assert_eq!(install_from(&host, &github, &["--tag", "v2026.12.14", "--repo", "benmyles/olo"])["installed"], "2026.12.14-cccccccc");
+    assert_eq!(record()["repo"], "benmyles/olo");
+    // The account's Olo from the official repository, the release the fork's.
+    host.with_accounts_olo_from("benmyles/olo");
+    assert_eq!(install_from(&host, &github, &["--tag", "v2026.12.15", "--repo", "dana/olo"])["installed"], "2026.12.15-dddddddd");
+    assert_eq!(record()["repo"], "dana/olo");
+
+    let bare = install_output(&host, &github, &["--tag", "v2026.12.14", "--repo"]);
+    assert_eq!(bare.status.code(), Some(1), "a bare --repo wasn't refused: {}\n{}", out(&bare), err(&bare));
+    assert!(err(&bare).contains("--repo"), "{}", err(&bare));
+    assert_eq!((record()["repo"].as_str(), record()["tag"].as_str()), (Some("dana/olo"), Some("v2026.12.15")));
+}
+
+/// How long one `olo screen install` of these tests may take before the
+/// test takes it for hung and ends it: a guard, never a measure.
+const INSTALL_HANG_GUARD: Duration = Duration::from_secs(75);
+/// How long the stand-in for GitHub waits on a request's next bytes, or
+/// to send its answer, before it drops the connection: a guard as well.
+const FAKE_GITHUB_HANG_GUARD: Duration = Duration::from_secs(30);
+
+impl Host {
+    /// The record `olo-release` keeps of the Olo installed for the account
+    /// (`~/.local`), saying it came from `repo`.
+    fn with_accounts_olo_from(&self, repo: &str) {
+        let share = self.dir.join("home/.local/share/olo");
+        std::fs::create_dir_all(&share).unwrap();
+        std::fs::write(share.join("release.json"), serde_json::json!({ "version": "2026.12.14-eeeeeeee", "tag": "v2026.12.14.9", "repo": repo }).to_string()).unwrap();
+    }
+}
+
+/// `olo screen install ARGS` on `host`, from `github`, once it has ended.
+fn install_output(host: &Host, github: &FakeGitHub, args: &[&str]) -> Output {
+    let mut install = host.command(Path::new(HELPER));
+    // (`args` last: a `--repo` among them may end the command.)
+    install.args(["screen", "install", "--no-chrome", "--no-emoji-font"]).args(args).env("OLO_RELEASES", github.releases());
+    output_within(install, INSTALL_HANG_GUARD)
+}
+
+/// [`install_output`], which must have put Olo (3: put, and this machine
+/// lacks what a real screen would need): the line saying what it put.
+fn install_from(host: &Host, github: &FakeGitHub, args: &[&str]) -> serde_json::Value {
+    let o = install_output(host, github, args);
+    assert!(matches!(o.status.code(), Some(0 | 3)), "install {args:?}: {:?}: {}\n{}", o.status, out(&o), err(&o));
+    out(&o).lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find(|l| l.get("changed").is_some()).unwrap_or_else(|| panic!("install {args:?} said nothing of what it put: {}", out(&o)))
+}
+
+/// The record of the screens' Olo on `host`, as the installer wrote it.
+fn installed_record(host: &Host) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(host.prefix().join("share/olo/release.json")).unwrap()).unwrap()
+}
+
+/// `command`'s output once it ends. Past `guard`, or where waiting on it
+/// fails, the test kills it and fails, naming what went wrong.
+fn output_within(mut command: Command, guard: Duration) -> Output {
+    use std::io::Read as _;
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    // (Each pipe is read on a thread of its own, which says so once the
+    // pipe ends, and a third says when the program has ended, leaving it
+    // to be reaped (`WNOWAIT`): its pid stays the child's until the test
+    // reaps it. All three come within `guard`, else, or where one of them
+    // fails, the test kills the child itself and reaps it.)
+    let (said, heard) = std::sync::mpsc::channel::<(usize, std::io::Result<Vec<u8>>)>();
+    let pipes: [Box<dyn std::io::Read + Send>; 2] = [Box::new(child.stdout.take().unwrap()), Box::new(child.stderr.take().unwrap())];
+    for (which, mut pipe) in pipes.into_iter().enumerate() {
+        let said = said.clone();
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = said.send((which, pipe.read_to_end(&mut bytes).map(|_| bytes)));
+        });
+    }
+    let pid = child.id() as libc::id_t;
+    std::thread::spawn(move || {
+        let ended = loop {
+            // SAFETY: siginfo_t is plain data, valid when zeroed.
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            // SAFETY: `info` is valid for waitid to fill; WNOWAIT leaves the
+            // child unreaped.
+            if unsafe { libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT) } == 0 {
+                break Ok(Vec::new());
+            }
+            let e = std::io::Error::last_os_error();
+            if e.kind() != std::io::ErrorKind::Interrupted {
+                break Err(e);
+            }
+        };
+        let _ = said.send((2, ended));
+    });
+    let until = Instant::now() + guard;
+    let mut got = [Vec::new(), Vec::new(), Vec::new()];
+    let mut ended = 0;
+    let mut wrong = None;
+    while ended < got.len() {
+        match heard.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok((which, Ok(bytes))) => {
+                got[which] = bytes;
+                ended += 1;
+            }
+            Ok((which, Err(e))) => {
+                wrong = Some(format!("{} failed: {e}", ["reading its output", "reading its errors", "waiting for it"][which]));
+                break;
+            }
+            Err(_) => {
+                wrong = Some(format!("it hadn't ended after {guard:?}"));
+                break;
+            }
+        }
+    }
+    if let Some(wrong) = wrong {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("{command:?}: {wrong}: {}\n{}", String::from_utf8_lossy(&got[0]), String::from_utf8_lossy(&got[1]));
+    }
+    let [stdout, stderr, _] = got;
+    Output { status: child.wait().unwrap(), stdout, stderr }
+}
+
+/// A release archive of Olo's form (`olo/` with `VERSION`, an
+/// `olo-session`, and an `olo-screen` that lists no screens) and its
+/// checksum file, in `dl`.
+fn fork_archive(dl: &Path, version: &str) {
+    let src = dl.join(format!("src-{version}/olo"));
+    std::fs::create_dir_all(src.join("bin")).unwrap();
+    for (name, text) in [("olo-session", "#!/bin/sh\n"), ("olo-screen", "#!/bin/sh\necho '[]'\n")] {
+        std::fs::write(src.join("bin").join(name), text).unwrap();
+        std::fs::set_permissions(src.join("bin").join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::write(src.join("VERSION"), format!("{version}\n")).unwrap();
+    let name = format!("olo-{version}-{}.tar.zst", olo_release::arch());
+    {
+        let zst = zstd::stream::write::Encoder::new(std::fs::File::create(dl.join(&name)).unwrap(), 1).unwrap().auto_finish();
+        let mut tar = tar::Builder::new(zst);
+        tar.append_dir_all("olo", &src).unwrap();
+        tar.finish().unwrap();
+    }
+    let hash = olo_release::sha256_of(&dl.join(&name)).unwrap();
+    std::fs::write(dl.join(format!("{name}.sha256")), format!("{hash}  {name}\n")).unwrap();
+}
+
+/// The longest head of a request the stand-in for GitHub reads.
+const MOST_REQUEST_HEAD: usize = 16 * 1024;
+
+/// A stand-in for GitHub on loopback, serving releases as its API and its
+/// downloads do: each a repository (`owner/name`, in any case, as on
+/// GitHub), a tag, and the version of Olo its archive holds. It serves
+/// those archives and their checksum files by name and nothing else. It
+/// stops, its thread joined, when dropped, a failed test's too.
+struct FakeGitHub {
+    /// Where it listens: `http://127.0.0.1:PORT`.
+    at: String,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl FakeGitHub {
+    /// Serving `releases`, their archives made in `dl`.
+    fn serving(dl: &Path, releases: &[(&str, &str, &str)]) -> FakeGitHub {
+        use std::io::Write as _;
+        use std::sync::atomic::Ordering;
+        std::fs::create_dir_all(dl).unwrap();
+        let releases: Vec<(String, String, String)> = releases.iter().map(|&(r, t, v)| (r.to_owned(), t.to_owned(), v.to_owned())).collect();
+        let archive_of = |version: &str| format!("olo-{version}-{}.tar.zst", olo_release::arch());
+        let mut files = std::collections::HashMap::new();
+        for (_, _, version) in &releases {
+            let archive = archive_of(version);
+            if !files.contains_key(&archive) {
+                fork_archive(dl, version);
+                for name in [format!("{archive}.sha256"), archive] {
+                    files.insert(name.clone(), std::fs::read(dl.join(&name)).unwrap());
+                }
+            }
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", listener.local_addr().unwrap());
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (root, stopping) = (at.clone(), stop.clone());
+        let answer = move |path: &str| -> Option<Vec<u8>> {
+            if let Some(name) = path.strip_prefix("/dl/") {
+                return files.get(name).cloned();
+            }
+            let (repo, tag) = path.strip_prefix("/repos/")?.split_once("/releases/tags/")?;
+            let (_, _, version) = releases.iter().find(|(r, t, _)| r.eq_ignore_ascii_case(repo) && t == tag)?;
+            let asset = |name: String| serde_json::json!({ "name": name, "size": files[&name].len(), "browser_download_url": format!("{root}/dl/{name}") });
+            let archive = archive_of(version);
+            let v = serde_json::json!({
+                "tag_name": tag,
+                "name": format!("Olo {version} ({repo})"),
+                "body": "A release.",
+                "published_at": "2026-12-14T12:00:00Z",
+                "assets": [asset(archive.clone()), asset(format!("{archive}.sha256"))]
+            });
+            Some(v.to_string().into_bytes())
+        };
+        let thread = std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                if stopping.load(Ordering::Acquire) {
+                    break;
+                }
+                let Ok(mut stream) = stream else { continue };
+                // (A request not whole in time, or whose connection can't be
+                // given its timeouts, is dropped unanswered.)
+                let Some(path) = request_path(&mut stream) else { continue };
+                let (status, body) = match answer(&path) {
+                    Some(body) => ("200 OK", body),
+                    None => ("404 Not Found", b"Not Found".to_vec()),
+                };
+                let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&body));
+            }
+        });
+        FakeGitHub { at, stop, thread: Some(thread) }
+    }
+
+    /// `OLO_RELEASES` for a helper that asks it.
+    fn releases(&self) -> String {
+        format!("{}/repos/{{repo}}", self.at)
+    }
+}
+
+/// The path a request on `stream` asks for, its head read in
+/// [`FAKE_GITHUB_HANG_GUARD`] from the start and no longer than
+/// [`MOST_REQUEST_HEAD`]: None for a request that isn't whole by then, or
+/// a connection whose timeouts can't be set.
+fn request_path(stream: &mut std::net::TcpStream) -> Option<String> {
+    use std::io::Read as _;
+    let until = Instant::now() + FAKE_GITHUB_HANG_GUARD;
+    stream.set_write_timeout(Some(FAKE_GITHUB_HANG_GUARD)).ok()?;
+    let mut head = Vec::new();
+    let mut buf = [0u8; 4096];
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+        let left = until.saturating_duration_since(Instant::now());
+        let room = (MOST_REQUEST_HEAD - head.len()).min(buf.len());
+        if left.is_zero() || room == 0 {
+            return None;
+        }
+        stream.set_read_timeout(Some(left)).ok()?;
+        let n = stream.read(&mut buf[..room]).ok().filter(|&n| n > 0)?;
+        head.extend_from_slice(&buf[..n]);
+    }
+    let line = String::from_utf8_lossy(&head).lines().next()?.to_owned();
+    line.split_whitespace().nth(1).map(str::to_owned)
+}
+
+impl Drop for FakeGitHub {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+        // (A connection of its own wakes the listener, which then sees it is to stop.)
+        let _ = std::net::TcpStream::connect(self.at.trim_start_matches("http://"));
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 /// A screen started from a Rex tab is stopped when the tab's program

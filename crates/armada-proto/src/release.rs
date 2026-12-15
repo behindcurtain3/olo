@@ -1,14 +1,19 @@
-//! Build-time Olo release identity stamped into release binaries (`OLO_RELEASE_TAG` and
-//! `OLO_RELEASE_VERSION`).
+//! Build-time Olo release identity stamped into release binaries (`OLO_RELEASE_TAG`,
+//! `OLO_RELEASE_VERSION` and `OLO_RELEASE_REPO`).
 //!
-//! Dev builds leave both environment variables unset so a dev daemon never tries to download a
-//! release archive or report release-mismatch pending updates.
+//! Dev builds leave them unset so a dev daemon never tries to download a release archive or
+//! report release-mismatch pending updates.
 
 /// GitHub release tag stamped at release build time (for example `"v2026.12.10.3"`).
 pub const BUILD_RELEASE_TAG: Option<&str> = option_env!("OLO_RELEASE_TAG");
 
 /// Release archive version stamped at release build time (for example `"2026.12.10-12345678"`).
 pub const BUILD_RELEASE_VERSION: Option<&str> = option_env!("OLO_RELEASE_VERSION");
+
+/// GitHub repository (`owner/name`) that publishes the release this binary was built for
+/// (for example `"benmyles/olo"`). A fork's release is in the fork alone, so whatever asks
+/// for a release by this binary's tag asks this repository for it.
+pub const BUILD_RELEASE_REPO: Option<&str> = option_env!("OLO_RELEASE_REPO");
 
 /// Non-empty release tag stamped into this binary, if it is a release build.
 pub fn build_release_tag() -> Option<&'static str> {
@@ -18,6 +23,55 @@ pub fn build_release_tag() -> Option<&'static str> {
 /// Non-empty release version stamped into this binary, if it is a release build.
 pub fn build_release_version() -> Option<&'static str> {
     BUILD_RELEASE_VERSION.map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// Non-empty publishing repository stamped into this binary. None for a dev build, and for
+/// a release built by a script that stamps no repository: whatever installs by its tag then
+/// uses the installer's own choice of repository.
+pub fn build_release_repo() -> Option<&'static str> {
+    BUILD_RELEASE_REPO.map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// The official repository, `olo_protocol::updates::OFFICIAL_REPO` (the daemon, built
+/// static, links none of olo-protocol).
+pub const OFFICIAL_RELEASE_REPO: &str = "benmyles/olo";
+
+/// Whether `installed_repo`, the repository an installed piece's record names, is
+/// `target_repo`, the one that publishes the target release. GitHub ignores case in an owner
+/// and a name, and so does this. A record that names no repository is official: Olo began
+/// recording the repository on 2026-12-10, together with installing from forks. A target
+/// that names none (a build without the stamp) is published by whichever repository
+/// installed the piece.
+pub fn same_publisher(installed_repo: Option<&str>, target_repo: Option<&str>) -> bool {
+    let Some(target) = target_repo.map(str::trim).filter(|s| !s.is_empty()) else { return true };
+    installed_repo.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(OFFICIAL_RELEASE_REPO).eq_ignore_ascii_case(target)
+}
+
+/// [`release_matches`] for a target whose repository is known as well. Two repositories can
+/// each publish a release under the same tag, so a target with a repository matches only
+/// that repository's release, and only the same version where both versions are known.
+pub fn release_matches_from(
+    installed_tag: Option<&str>,
+    installed_version: Option<&str>,
+    installed_repo: Option<&str>,
+    target_tag: Option<&str>,
+    target_version: Option<&str>,
+    target_repo: Option<&str>,
+) -> bool {
+    if !release_matches(installed_tag, installed_version, target_tag, target_version) {
+        return false;
+    }
+    if target_repo.map(str::trim).is_none_or(str::is_empty) {
+        return true;
+    }
+    fn known(v: Option<&str>) -> Option<&str> {
+        v.map(str::trim).filter(|s| !s.is_empty())
+    }
+    same_publisher(installed_repo, target_repo)
+        && match (known(installed_version), known(target_version)) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        }
 }
 
 /// Whether this binary was built as a tagged Olo release.
@@ -134,6 +188,27 @@ mod tests {
         assert!(!release_matches(Some("v2026.12.10.2"), Some("2026.12.10-aaaaaaaa"), Some("v2026.12.10.3"), Some("2026.12.10-bbbbbbbb")));
         assert!(!release_matches(None, Some("2026.12.07-9951366e"), Some("v2026.12.10.3"), Some("2026.12.10-bbbbbbbb")));
         assert!(release_matches(None, Some("2026.12.10-bbbbbbbb"), Some("v2026.12.10.3"), Some("2026.12.10-bbbbbbbb")));
+    }
+
+    #[test]
+    fn a_release_from_another_repository_is_another_release() {
+        let (tag, ver) = (Some("v2026.12.10.3"), Some("2026.12.10-bbbbbbbb"));
+        // The same tag from the official repository, or from a record that names none.
+        assert!(!release_matches_from(tag, Some("2026.12.10-aaaaaaaa"), Some("benmyles/olo"), tag, ver, Some("dana/olo")));
+        assert!(!release_matches_from(tag, ver, Some("benmyles/olo"), tag, ver, Some("dana/olo")));
+        assert!(!release_matches_from(tag, ver, None, tag, ver, Some("dana/olo")));
+        assert!(release_matches_from(tag, ver, None, tag, ver, Some("benmyles/olo")));
+        // GitHub ignores case in owner and name.
+        assert!(release_matches_from(tag, ver, Some("Dana/OLO"), tag, ver, Some("dana/olo")));
+        // The same repository and tag, built again: the version tells them apart.
+        assert!(!release_matches_from(tag, Some("2026.12.10-aaaaaaaa"), Some("dana/olo"), tag, ver, Some("dana/olo")));
+        // A target without a repository compares as before.
+        assert!(release_matches_from(tag, Some("2026.12.10-aaaaaaaa"), Some("benmyles/olo"), tag, ver, None));
+    }
+
+    #[test]
+    fn the_official_repository_is_olo_protocols() {
+        assert_eq!(OFFICIAL_RELEASE_REPO, olo_protocol::updates::OFFICIAL_REPO);
     }
 
     #[test]

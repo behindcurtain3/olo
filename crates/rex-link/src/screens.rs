@@ -24,7 +24,7 @@
 //! where fontconfig finds it for Olo's programs and Chrome alike.
 //!
 //! ```text
-//! olo-rex-link screen install [--tag TAG | --from ARCHIVE] [--again] [--no-chrome] [--no-emoji-font]
+//! olo-rex-link screen install [--tag TAG | --from ARCHIVE] [--repo OWNER/NAME] [--again] [--no-chrome] [--no-emoji-font]
 //!     Olo put here (the newest release; the one tagged TAG; ARCHIVE, a
 //!     file or a URL with its .sha256 beside it), or brought up to it
 //!     (nothing fetched where that release is here already, unless
@@ -33,7 +33,10 @@
 //!     `--under-screens`: status 4, with which run),
 //!     and Chrome: a line of JSON for each step as it goes, then what
 //!     `status` says (status 3: it is put, and this host lacks something
-//!     its screens need, which `missing` and `how` say)
+//!     its screens need, which `missing` and `how` say). Releases come from
+//!     OWNER/NAME on GitHub; without `--repo`, from the repository that
+//!     published the Olo installed for this account, else the one that
+//!     published the screens' Olo here, else the official one
 //! olo-rex-link screen status
 //!     what is here, as JSON: {"installed": VERSION|null, "prefix",
 //!     "bytes" (Olo, Chrome and the font together), "chrome":
@@ -89,7 +92,7 @@ use olo_rex_link::screen_wire::{EXIT_STALE, ExpectedScreen, GuardedAction, Guard
 use serde::Deserialize;
 use serde_json::json;
 
-const USAGE: &str = "usage: olo screen install [--tag TAG | --from ARCHIVE] [--again] [--under-screens] [--no-chrome] [--no-emoji-font]
+const USAGE: &str = "usage: olo screen install [--tag TAG | --from ARCHIVE] [--repo OWNER/NAME] [--again] [--under-screens] [--no-chrome] [--no-emoji-font]
                                             Olo and Chrome put on this host for screens here (and a font with emoji, if it has none)
        olo screen status                    what is here, as JSON
        olo screen default [host|desktop]    where `olo screen` goes on this host when it isn't said
@@ -1781,7 +1784,10 @@ pub fn run(args: Vec<String>) -> ! {
             std::process::exit(0);
         }
         Some("--protocol") => {
-            let mut caps = vec!["control-ack", "warning-status", "history-frame-error", "history-snapshot-done", "export-part-ranges"];
+            // (`install-repo`: `install` takes `--repo`. A helper from before it ignores the
+            // flag and installs the official release of the tag, so Armada's daemon asks a
+            // fork's release only of a helper that says this.)
+            let mut caps = vec!["control-ack", "warning-status", "history-frame-error", "history-snapshot-done", "export-part-ranges", "install-repo"];
             let prog = prefix().join("bin/olo-screen");
             if prog.is_file() && host_cli_supports_export_part(&prog) {
                 caps.push("discontiguous_part");
@@ -4518,9 +4524,17 @@ fn install_olo(
     put: impl FnOnce() -> Result<(Vec<String>, String), String>,
 ) -> Result<serde_json::Value, String> {
     // A handoff can stop the installer after it writes version but before
-    // it writes release.json. Let the next install finish the repair.
+    // it writes release.json. Let the next install finish the repair. The
+    // same release from another repository is put again too, so that the
+    // record names the repository later installs by tag alone ask (a record
+    // from before repositories were recorded names none). As on GitHub, a
+    // repository spelled in other case is the same one.
     let here = read_installed_version(prefix);
-    if wanted.is_some_and(|r| here.as_ref() == Some(&r.version) && read_installed_tag(prefix).as_ref() == Some(&r.tag)) {
+    if wanted.is_some_and(|r| {
+        here.as_ref() == Some(&r.version)
+            && read_installed_tag(prefix).as_ref() == Some(&r.tag)
+            && olo_release::installed_repo_in(prefix).is_some_and(|have| have.eq_ignore_ascii_case(&r.repo))
+    }) {
         return Ok(json!({ "installed": here, "changed": 0, "was": true }));
     }
     if here.is_some() {
@@ -4535,12 +4549,36 @@ fn install_olo(
     Ok(json!({ "installed": version, "changed": changed.len() }))
 }
 
+/// The repository whose releases `install` fetches, or None for the
+/// official one. `--repo` wins where given: Armada, its host setup and the
+/// host's daemon each pass the repository that publishes the release whose
+/// tag they ask for, because the account's own Olo may come from another.
+/// Without it (a person's own `olo screen install`, a release built without
+/// the repository stamped), it is the repository that published the Olo
+/// installed for this account, else the one that published the screens' Olo
+/// already under `prefix`. A fork's tags exist only in the fork, and asking
+/// the official repository for one failed with "GitHub has no such release".
+fn releases_repo(given: Option<String>, prefix: &Path) -> Option<String> {
+    let repo = match given {
+        Some(given) => Some(olo_release::parse_repo(&given).unwrap_or_else(|e| fail(format_args!("--repo {given}: {e}")))),
+        None => olo_release::installed_repo().or_else(|| olo_release::installed_repo_in(prefix)),
+    };
+    repo.filter(|r| !olo_release::is_official_repo(r))
+}
+
 fn install(args: &[String]) -> ! {
     let prefix = prefix();
     if olo_release::arch() != "x86_64" && option(args, "--from").is_none() {
         fail(format_args!("Olo's releases are for x86_64; this host is {}", olo_release::arch()));
     }
     let ask = olo_release::Install { from: option(args, "--from"), tag: option(args, "--tag"), retire: Vec::new(), without: vec!["olo-wallpapers-".into()] };
+    // (A `--repo` with nothing after it is refused, not read as no `--repo`:
+    // that would install from another repository than the one meant.)
+    let given_repo = args.iter().position(|a| a == "--repo").map(|i| match args.get(i + 1) {
+        Some(repo) if !repo.starts_with("--") => repo.clone(),
+        _ => fail("--repo needs a repository after it (OWNER/NAME)"),
+    });
+    let repo = releases_repo(given_repo, &prefix);
     let mut told = Told { doing: "", last: None };
     if ask.from.is_none() && args.iter().any(|a| a == "--wait-for-network") {
         olo_release::wait_for_network();
@@ -4548,8 +4586,8 @@ fn install(args: &[String]) -> ! {
     // Skip the download only for the release already here. --again
     // and an archive given with --from always request an install.
     let wanted = match (&ask.from, &ask.tag, args.iter().any(|a| a == "--again")) {
-        (None, Some(tag), false) => olo_release::by_tag_or_version(tag).ok(),
-        (None, None, false) => olo_release::latest().ok(),
+        (None, Some(tag), false) => olo_release::by_tag_or_version_repo(repo.as_deref(), tag).ok(),
+        (None, None, false) => olo_release::latest_repo(repo.as_deref()).ok(),
         _ => None,
     };
     // Running screens would reload as their programs change. Only
@@ -4558,7 +4596,7 @@ fn install(args: &[String]) -> ! {
         &prefix,
         wanted.as_ref(),
         || if args.iter().any(|a| a == "--under-screens") { Vec::new() } else { running_screens(&prefix) },
-        || olo_release::install(&prefix, &ask, &AtomicBool::new(false), &mut |doing, done, all| told.tell(doing, done, all)),
+        || olo_release::install_repo(&prefix, repo.as_deref(), &ask, &AtomicBool::new(false), &mut |doing, done, all| told.tell(doing, done, all)),
     );
     let reply = result.unwrap_or_else(|e| {
         say(json!({ "error": e }));

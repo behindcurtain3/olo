@@ -8939,6 +8939,7 @@ impl ArmadaEngine {
             is_release: rel.is_release,
             release_tag: rel.display,
             release_version: rel.version,
+            release_repo: rel.repo,
             host_pieces: self.host_sync.snapshot(),
         }
     }

@@ -7047,8 +7047,11 @@ build's (`upgraded`: app_server reloaded if it's new, the rest nudged,
 the session re-executing if it is). The download is removed once in
 place. A release from before 2026.11.17's next has no `olo-release`:
 its session offers nothing until Setup installs one that has. Installer
-(`apps/installer`), Armada host setup (`apps/armada/src/host_setup.rs`),
-and `crates/rex-link` always use the official repository (`benmyles/olo`).
+(`apps/installer`) and Armada host setup's own downloads
+(`apps/armada/src/host_setup.rs`) always use the official repository
+(`benmyles/olo`). Agent Screens' install (`olo screen install`,
+`crates/rex-link`) uses the repository that publishes the release it is
+asked for ("Olo on a host", below).
 Tested: `olo_release`'s `a_release_found_and_installed_as_an_upgrade`,
 `release_summary_reading_and_sanitization`,
 `release_notes_check_validates_summary_and_rejects_bad_notes`,
@@ -28803,7 +28806,60 @@ installed and ready to use").
   A part left out is told to `fetch` as one it has, so it is never asked
   for. 601 MB to download, 1.9 GB on disk, 78 programs. `olo screen
   install` again brings it up to the newest; `remove` takes it off, never
-  from under a screen that runs.
+  from under a screen that runs. The release comes from `--repo
+  OWNER/NAME` where given. Whatever asks for a release by tag passes the
+  repository that publishes it, from the same build as the tag, since a
+  fork's tags exist only in the fork: Armada's Set Up and Update pass the
+  daemon's (`DaemonStatus::release_repo`; `screens_tab.rs`), host setup's
+  Update Agent Screens the app's own (`host_setup.rs`), and the daemon's
+  catch-up its own (`host_sync.rs`). Release builds are stamped with it
+  as `OLO_RELEASE_REPO`, beside `OLO_RELEASE_TAG`
+  (`tools/publish-release.sh`: the repository `gh` publishes to).
+  Without `--repo` (a person's own `olo screen install`, a build without
+  the stamp), it comes from the repository that published the account's
+  own Olo (`~/.local/share/olo/release.json`, read by
+  `olo_release::installed_repo`), else from the one that published the
+  Olo already in the prefix, else from `benmyles/olo`. The same tag and
+  version from another repository is installed again, so that the
+  prefix's record names the repository a later install by tag alone
+  asks; a record from before repositories were recorded counts as
+  another. Repositories are compared as GitHub compares them, ignoring
+  case. A `--repo` with nothing after it is refused.
+  The checks that decide whether a host's Agent Screens are behind (the
+  daemon's, `host_sync.rs`; host setup's, `AgentScreensDesktop::needs_update`)
+  compare the repository too, where the target's build names one
+  (`olo_armada_proto::release::release_matches_from`): the official
+  release of the daemon's tag is behind a fork's daemon, and so is
+  another build of the tag (its version). A record that names no
+  repository counts as official in these checks, since Olo recorded none
+  before it installed from forks: an official host isn't downloaded
+  again for its record alone. Host setup's probe reads `repo` from the
+  prefix's `release.json` beside `tag`. A helper from before `--repo`
+  ignores it: it installs the official release, or skips an install of
+  the same tag and version from another repository as done. So a daemon
+  whose release names its repository runs only a helper whose `screen
+  --protocol` lists `install-repo`, in either direction; with none, it
+  reports `NeedsHelper`, and Armada's Set Up Again brings the helper.
+  A helper that ends well is believed only once one look at what it
+  left finds `bin/olo-screen`, keeping each agent's screens apart, of
+  the release's tag and version, with the release's repository in its
+  record where the release names one. That look is the status the
+  daemon publishes. Anything else (no program, no record, another
+  release, even a newer one) is `Failed`, with one notice and no
+  "updated" one or `ScreensUpdated`. Two rules hold only when the
+  daemon decides whether to update: a record that names no repository
+  counts as official, and a newer release is left alone. Host setup's
+  Update Agent Screens runs the helper the app carries, so it plans
+  Update Olo host helper with it wherever that helper is missing, even
+  beside a newer helper: each is a file of its own name. Every
+  install used to ask `benmyles/olo`, so Set Up Agent Screens on a fork's
+  release said "GitHub has no such release" (`olo_rex_link_installs_a_forks_release_by_its_tag`,
+  `olo_rex_link_installs_again_from_another_repository_and_follows_it`,
+  Armada's `set_up_asks_for_the_daemons_release_from_the_daemons_repository`
+  and host setup's `update_agent_screens_planned_only_when_installed_and_stale`,
+  armadad's `release_daemon_syncs_skills_picks_helper_by_protocol_and_updates_screens_to_exact_tag`,
+  `a_forks_daemon_replaces_the_official_screens_of_its_tag_using_a_helper_that_takes_repo`
+  and `an_official_daemon_replaces_a_forks_screens_of_its_tag_and_version_and_checks_it_did`).
 - **Its data is found beside it**: `olo_xdg::data_dirs` looks in
   `PREFIX/share/olo` for a program run from `PREFIX/bin` (before, only
   the tree, `~/.local/share/olo` and `/usr/share/olo`: an Olo in any
@@ -50871,8 +50927,9 @@ in it is a fixture, a demo or a painted stand-in):
   handed over from older daemons isolate too.
 - **Every piece on a host follows Armada's release `X` (`host_sync.rs`,
   `update_bar.rs`, `host_setup.rs`, `tools/dev/host-upgrade`)** (Ben,
-  2026-12-10, request 142). Release builds stamp `OLO_RELEASE_TAG` and
-  `OLO_RELEASE_VERSION` at compile time (`crates/armada-proto/src/release.rs`);
+  2026-12-10, request 142). Release builds stamp `OLO_RELEASE_TAG`,
+  `OLO_RELEASE_VERSION` and the publishing repository, `OLO_RELEASE_REPO`,
+  at compile time (`crates/armada-proto/src/release.rs`);
   dev builds set `is_release: false` in `DaemonStatus` so a dev or test
   daemon downloads nothing and marks nothing pending for a release
   mismatch. On every release upgrade of a host (Set Up Again…, daemon

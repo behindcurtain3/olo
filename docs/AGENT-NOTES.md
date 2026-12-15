@@ -8975,9 +8975,10 @@ above is of the days before). What met:
   that isn't the account's own has no Token Pool");
   `OLO_ARMADA_POOL_SOCK` names one for it.
 - **Host piece lockstep and release stamping (2026-12-10, host-sync).**
-  Release builds pass `OLO_RELEASE_TAG` and `OLO_RELEASE_VERSION` into
+  Release builds pass `OLO_RELEASE_TAG`, `OLO_RELEASE_VERSION` and
+  `OLO_RELEASE_REPO` (the repository the release is published to) into
   Cargo so `olo-armadad`, `olo-armada`, `olo-rex-link`, and
-  `olo-pool-host` know their exact release `X` (dev builds leave both
+  `olo-pool-host` know their exact release `X` (dev builds leave them
   unset and set `DaemonStatus::is_release = false`, so dev/test daemons
   never download release archives or mark release-mismatch updates
   pending). `tools/dev/host-upgrade` now also upgrades the host's
@@ -8994,6 +8995,11 @@ above is of the days before). What met:
   enable the worker on a non-default `OLO_ARMADA_STATE_DIR` via
   `OLO_ARMADA_TEST_HOST_SYNC=1` + `OLO_ARMADA_TEST_RELEASE_TAG` against
   stand-in helpers and never touch the live account, pool, or screens.
+  A stand-in for a daemon given `OLO_ARMADA_TEST_RELEASE_REPO` must
+  list `install-repo` in its `screen --protocol` capabilities and write
+  that `repo` into the prefix's `release.json`. Otherwise the daemon
+  reports `NeedsHelper`, or reports the install `Failed` because the
+  record doesn't name the repository it asked for.
 - **A host's installed `~/.local/share/olo/desktop` bundle can lag
   `olo-armadad` and break per-agent screen isolation (2026-12-10,
   screens-shared).** `olo-armadad` isolates each agent's screens by

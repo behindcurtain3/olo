@@ -258,6 +258,7 @@ impl HostSetupWizard {
                         isolates: true,
                         tag: Some("v2026.12.11".into()),
                         version: Some("2026.12.11-cccccccc".into()),
+                        repo: Some("benmyles/olo".into()),
                     },
                     carried_helper_present: false,
                     any_helper_present: true,
@@ -321,6 +322,7 @@ impl HostSetupWizard {
                         isolates: false,
                         tag: None,
                         version: Some("2026.12.07-9951366e".into()),
+                        repo: None,
                     },
                     carried_helper_present: false,
                     any_helper_present: true,
@@ -345,7 +347,7 @@ impl HostSetupWizard {
                 sudo_kept: false,
                 containers: true,
             };
-            let steps = plan_setup_for_release(&probe, &req, Some("v2026.12.10.3"), Some("2026.12.10-bbbbbbbb"), true).unwrap_or_default();
+            let steps = plan_setup_for_release(&probe, &req, Some("v2026.12.10.3"), Some("2026.12.10-bbbbbbbb"), None, true).unwrap_or_default();
             this.last_request = Some(req);
             this.last_confirm = Some((Box::new(probe.clone()), steps.clone()));
             this.stage = Stage::Confirm { probe: Box::new(probe), steps };

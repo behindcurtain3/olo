@@ -1529,7 +1529,8 @@ impl ArmadaApp {
                     }
                 }
                 let stop = Arc::new(AtomicBool::new(false));
-                let target_spec = self.target_screens_tag();
+                let (target_spec, target_repo) = self.target_screens_release().unzip();
+                let target_repo = target_repo.flatten();
                 let doing = match &target_spec {
                     Some(tag) => olo_kit::tr!("Fetching Olo {}", tag),
                     None => olo_kit::words::tr("Asking for Olo’s release").into(),
@@ -1557,6 +1558,12 @@ impl ArmadaApp {
                     if let Some(tag) = target_spec {
                         owned_args.push("--tag".into());
                         owned_args.push(tag);
+                    }
+                    // (The repository that publishes the release whose tag this is. A fork's
+                    // tags exist only in the fork.)
+                    if let Some(repo) = target_repo {
+                        owned_args.push("--repo".into());
+                        owned_args.push(repo);
                     }
                     if is_update {
                         owned_args.push("--no-chrome".into());
@@ -2342,19 +2349,26 @@ impl ArmadaApp {
     /// `host_pieces` (so Agent Screens are never compared to this app's release), and falls back to
     /// this app's release only when talking to a pre-142 daemon that reports no `host_pieces`.
     fn target_screens_tag(&self) -> Option<String> {
+        self.target_screens_release().map(|(tag, _)| tag)
+    }
+
+    /// [`Self::target_screens_tag`] with the repository that publishes that release, for
+    /// `--repo`, taken from the same build: the daemon's when the tag is the daemon's, this
+    /// app's when it is the app's. The desktop's own Olo may come from another repository
+    /// than the daemon's. `None` for the repository where that build doesn't say (an older
+    /// daemon, a release built without the stamp): the helper chooses one itself.
+    fn target_screens_release(&self) -> Option<(String, Option<String>)> {
         if let Some(st) = &self.status {
             if st.is_release {
-                return st.release_tag.as_deref().or(st.release_version.as_deref()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+                let tag = st.release_tag.as_deref().or(st.release_version.as_deref()).map(str::trim).filter(|s| !s.is_empty())?;
+                return Some((tag.to_owned(), st.release_repo.clone()));
             }
             if st.host_pieces.is_some() {
                 return None;
             }
         }
-        olo_armada_proto::release::release_spec(
-            olo_armada_proto::release::build_release_tag(),
-            olo_armada_proto::release::build_release_version(),
-        )
-        .map(str::to_owned)
+        let tag = olo_armada_proto::release::release_spec(olo_armada_proto::release::build_release_tag(), olo_armada_proto::release::build_release_version())?;
+        Some((tag.to_owned(), olo_armada_proto::release::build_release_repo().map(str::to_owned)))
     }
 
     /// Update prompt shown on the Agent Screens tab when the host's Olo bundle is behind the
@@ -3111,6 +3125,35 @@ mod tests {
             screen_tree_ask(window, move |_, cx| cx.headless_button_with(at, button, down, plain)).recv_timeout(SCREEN_TREE_HANG_GUARD).expect("the display handles the screen row click");
         }
         screen_tree_ask(window, |_, _| ());
+    }
+
+    /// Set Up Agent Screens asks the host for the daemon's release from the repository the
+    /// daemon says publishes it, the official one or a fork's, never the repository this
+    /// desktop's own Olo came from: a fork's tags exist only in the fork. A daemon that
+    /// names none leaves the choice to the host's helper.
+    #[test]
+    fn set_up_asks_for_the_daemons_release_from_the_daemons_repository() {
+        let (send, installs) = std::sync::mpsc::channel::<String>();
+        let send = std::sync::Mutex::new(send);
+        let (window, _, dir) = screens_window(None, move |command| {
+            if command.contains(" screen 'install'") {
+                let _ = send.lock().unwrap().send(command.to_owned());
+            }
+            (true, "olo-ended:0\n".into())
+        });
+        for (repo, asked) in [(Some("dana/olo"), " '--repo' 'dana/olo'"), (Some("benmyles/olo"), " '--repo' 'benmyles/olo'"), (None, "")] {
+            let sock = dir.join("d.sock");
+            screen_tree_ask(&window, move |app, cx| {
+                let user = UserIdentity { handle: "dana".into(), email: String::new(), display_name: String::new(), auth_level: AuthLevel::LocalPeer { uid: 0 } };
+                app.conn = Some(Arc::new(ArmadaConn::LocalUnix { sock_path: sock, user, next_id: Default::default(), wait: crate::transport::ANSWER_WAIT }));
+                app.screens_pane.host = Some("local".into());
+                app.screens_pane.install = None;
+                app.status = Some(DaemonStatus { is_release: true, release_tag: Some("v2026.12.14.3".into()), release_repo: repo.map(str::to_owned), ..crate::projects::test_host::status(true) });
+                app.screens_message(ScreensMsg::SetUp, cx);
+            });
+            let command = installs.recv_timeout(SCREEN_TREE_HANG_GUARD).expect("Set Up asked the host's helper to install Olo");
+            assert!(command.contains(&format!(" screen 'install' '--tag' 'v2026.12.14.3'{asked} 2>&1")), "daemon's repository {repo:?}: {command}");
+        }
     }
 
     #[test]
