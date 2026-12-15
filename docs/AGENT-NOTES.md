@@ -8976,7 +8976,7 @@ above is of the days before). What met:
   list `install-repo` in its `screen --protocol` capabilities and write
   that `repo` into the prefix's `release.json`. Otherwise the daemon
   reports `NeedsHelper`, or reports the install `Failed` because the
-  screens are still behind.
+  record doesn't name the repository it asked for.
 - **A host's installed `~/.local/share/olo/desktop` bundle can lag
   `olo-armadad` and break per-agent screen isolation (2026-12-10,
   screens-shared).** `olo-armadad` isolates each agent's screens by

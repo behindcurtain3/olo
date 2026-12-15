@@ -12,8 +12,10 @@
 //!    (never `--under-screens`, never `latest`). `R` is the repository that publishes the
 //!    daemon's release (`OLO_RELEASE_REPO`): the same tag from another repository is behind
 //!    too, and with `R` only a helper whose protocol says `install-repo` is run (an older one
-//!    ignores `--repo`). An install is a success only once the screens it leaves match the
-//!    release; a helper that ends well and leaves them behind is a failure.
+//!    ignores `--repo`). A helper that ends well is believed only once one look at what it
+//!    left finds `bin/olo-screen`, per-agent screen isolation, the release's tag and version,
+//!    and, where the release names its repository, that repository in the record; anything
+//!    else is a failure, and that look is the status published either way.
 //!    - While any screen runs, the install exits `4` / `"held"`: record `Held { screens }`,
 //!      emit one Activity item for the person, park on a condvar (zero timers), and retry
 //!      automatically only when the last holding screen stops (`notify_screen_stopped`).
@@ -96,6 +98,31 @@ struct HelperProto {
 }
 
 type FileStamp = (u64, SystemTime);
+
+/// One look at the host's pieces ([`HostSync::inspect_release`]).
+struct Inspection {
+    status: HostPiecesStatus,
+    /// The helper whose protocol matches the release, to install with.
+    helper: Option<PathBuf>,
+    /// Agent Screens are installed and behind the release: an update is due.
+    screens_behind: bool,
+    /// The installed Agent Screens release's name, as people see it.
+    screens_from: Option<String>,
+    /// Agent Screens under the prefix, as this look found them.
+    screens: ScreensSeen,
+}
+
+/// Agent Screens under the prefix as one look found them: `bin/olo-screen` there, keeping
+/// each agent's screens apart, and what the prefix's record says (the version from
+/// `share/olo/version` where there is one).
+#[derive(Debug)]
+struct ScreensSeen {
+    installed: bool,
+    isolates: bool,
+    tag: Option<String>,
+    version: Option<String>,
+    repo: Option<String>,
+}
 
 /// Mutable state coordinated between the daemon and the background host-sync worker.
 struct SyncState {
@@ -288,7 +315,7 @@ impl HostSync {
             ever_moved_skills |= skills_moved;
 
             // 3. Inspect every host piece (Agent Screens, Token Pool, Helper, Skills).
-            let (mut status, matching_helper, screens_behind, screens_from) = self.inspect_release(&engine, &release, skills_err.as_deref());
+            let Inspection { mut status, helper: matching_helper, screens_behind, screens_from, .. } = self.inspect_release(&engine, &release, skills_err.as_deref());
             self.publish_status(&engine, status.clone());
 
             let target_display = release.display.clone().unwrap_or_else(|| "this release".into());
@@ -330,35 +357,42 @@ impl HostSync {
             rebuild_pending(&mut status, &release, engine.screens.stale_installed().as_deref());
             self.publish_status(&engine, status);
 
-            let outcome = match self.run_screens_install(&engine, &helper_path, &target_spec, release.repo.as_deref()) {
-                // (What the helper says is checked against what it left: one that skips an
-                // install it takes for done, or ignores `--repo`, ends well too.)
-                InstallOutcome::Installed => {
-                    engine.screens.invalidate_caches();
-                    let (_, _, still_behind, _) = self.inspect_release(&engine, &release, skills_err.as_deref());
-                    if still_behind { InstallOutcome::Failed(self.still_behind_reason(&engine, &release, &target_display)) } else { InstallOutcome::Installed }
-                }
-                other => other,
-            };
+            let outcome = self.run_screens_install(&engine, &helper_path, &target_spec, release.repo.as_deref());
             if self.stop.load(Ordering::SeqCst) {
                 return;
             }
-
-            match outcome {
+            // (A helper that ends well is believed only once one look at what it left finds
+            // the release asked for: one that skips an install it takes for done, ignores
+            // `--repo`, or leaves no program ends well too. That look is what is published,
+            // whichever way it goes.)
+            let (outcome, looked) = match outcome {
                 InstallOutcome::Installed => {
                     engine.screens.invalidate_caches();
                     let (skills_after, skills_err2) = self.refresh_skills(&engine);
+                    ever_moved_skills |= skills_after;
+                    let looked = self.inspect_release(&engine, &release, skills_err2.as_deref());
+                    let outcome = match installed_as_asked(&looked.screens, &release, &target_display) {
+                        Ok(()) => InstallOutcome::Installed,
+                        Err(why) => InstallOutcome::Failed(why),
+                    };
+                    (outcome, Some(looked.status))
+                }
+                other => (other, None),
+            };
+
+            match outcome {
+                InstallOutcome::Installed => {
                     let mut moved = Vec::new();
                     let screens_piece = match &screens_from {
                         Some(from) if from != &target_display => format!("Agent Screens {from} → {target_display}"),
                         _ => format!("Agent Screens {target_display}"),
                     };
                     moved.push(screens_piece);
-                    if ever_moved_skills || skills_after {
+                    if ever_moved_skills {
                         ever_moved_skills = false;
                         moved.push("Skills".into());
                     }
-                    let (final_status, _, _, _) = self.inspect_release(&engine, &release, skills_err2.as_deref());
+                    let final_status = looked.unwrap_or_else(|| self.inspect_release(&engine, &release, skills_err.as_deref()).status);
                     self.publish_status(&engine, final_status);
                     let line = format!("Updated host to {target_display}: {}", moved.join(", "));
                     let dedup_key = if is_retry { format!("updated-retry:{target_display}:{}", self.retry_seq()) } else { format!("updated:{target_display}") };
@@ -376,7 +410,7 @@ impl HostSync {
                     if held_screens.is_empty() {
                         held_screens = engine.all_screens().into_iter().filter(|s| s.running).map(|s| s.screen_id).collect();
                     }
-                    let (mut held_status, _, _, _) = self.inspect_release(&engine, &release, skills_err.as_deref());
+                    let mut held_status = self.inspect_release(&engine, &release, skills_err.as_deref()).status;
                     held_status.screens.sync = PieceSyncState::Held { screens: held_screens.clone() };
                     rebuild_pending(&mut held_status, &release, engine.screens.stale_installed().as_deref());
                     self.publish_status(&engine, held_status);
@@ -397,7 +431,7 @@ impl HostSync {
                     continue;
                 }
                 InstallOutcome::Failed(reason) => {
-                    let (mut fail_status, _, _, _) = self.inspect_release(&engine, &release, skills_err.as_deref());
+                    let mut fail_status = looked.unwrap_or_else(|| self.inspect_release(&engine, &release, skills_err.as_deref()).status);
                     fail_status.screens.sync = PieceSyncState::Failed { reason: reason.clone() };
                     rebuild_pending(&mut fail_status, &release, engine.screens.stale_installed().as_deref());
                     self.publish_status(&engine, fail_status);
@@ -522,12 +556,11 @@ impl HostSync {
 
     /// Inspect all host pieces for a dev build (`is_release == false`).
     fn inspect_all(&self, engine: &ArmadaEngine, release: &DaemonRelease, skills_err: Option<&str>) -> HostPiecesStatus {
-        let (status, _, _, _) = self.inspect_release(engine, release, skills_err);
-        status
+        self.inspect_release(engine, release, skills_err).status
     }
 
-    /// Inspect every host piece and compute `(HostPiecesStatus, matching_helper, screens_behind, screens_from)`.
-    fn inspect_release(&self, engine: &ArmadaEngine, release: &DaemonRelease, skills_err: Option<&str>) -> (HostPiecesStatus, Option<PathBuf>, bool, Option<String>) {
+    /// Inspect every host piece, once ([`Inspection`]).
+    fn inspect_release(&self, engine: &ArmadaEngine, release: &DaemonRelease, skills_err: Option<&str>) -> Inspection {
         let target_tag = release.tag.as_deref();
         let target_ver = release.version.as_deref();
         let target_display = release.display.clone();
@@ -536,6 +569,7 @@ impl HostSync {
         let screens_installed = engine.screens.installed();
         let (sc_tag, sc_ver, sc_repo) = engine.screens.installed_meta();
         let screens_isolate = screens_installed && engine.screens.isolates_agent_screens();
+        let seen = ScreensSeen { installed: screens_installed, isolates: screens_isolate, tag: sc_tag.clone(), version: sc_ver.clone(), repo: sc_repo.clone() };
         let screens_from = format_release_name(sc_tag.as_deref(), sc_ver.as_deref());
         let screens_is_newer = release_ordering(sc_tag.as_deref(), sc_ver.as_deref(), target_tag, target_ver) == Some(std::cmp::Ordering::Greater);
         // (The same tag from another repository is another release: the daemon's own
@@ -632,21 +666,7 @@ impl HostSync {
             pending_updates: Vec::new(),
         };
         rebuild_pending(&mut status, release, engine.screens.stale_installed().as_deref());
-        (status, matching_helper, screens_behind, screens_from)
-    }
-
-    /// Why an install the helper said it made left Agent Screens behind `release`: what is
-    /// there now, and from which repository where the release names one.
-    fn still_behind_reason(&self, engine: &ArmadaEngine, release: &DaemonRelease, target: &str) -> String {
-        let (tag, version, repo) = engine.screens.installed_meta();
-        let here = format_release_name(tag.as_deref(), version.as_deref()).unwrap_or_else(|| "an unknown release".into());
-        match release.repo.as_deref() {
-            Some(to) => {
-                let from = repo.as_deref().unwrap_or(olo_armada_proto::release::OFFICIAL_RELEASE_REPO);
-                format!("the helper ended without installing {target} from {to}: Agent Screens here are still {here} from {from}")
-            }
-            None => format!("the helper ended without installing {target}: Agent Screens here are still {here}"),
-        }
+        Inspection { status, helper: matching_helper, screens_behind, screens_from, screens: seen }
     }
 
     /// Inspect `~/.local/share/olo/rex-link` for a helper whose `screen --protocol` matches `X`
@@ -854,6 +874,37 @@ enum InstallOutcome {
     Installed,
     Held(Vec<String>),
     Failed(String),
+}
+
+/// Whether one look after an install, `seen`, found what `release` asked for: Olo's
+/// `bin/olo-screen`, keeping each agent's screens apart, of the release's tag and version,
+/// and recorded as from its repository where the release names one. `Err` says what is
+/// there instead. This is stricter than the check for an update, where a record that names
+/// no repository counts as official and a newer release is left alone: neither shows that
+/// this install put the release asked for.
+fn installed_as_asked(seen: &ScreensSeen, release: &DaemonRelease, target: &str) -> Result<(), String> {
+    if !seen.installed {
+        return Err("the helper ended without leaving Agent Screens in place (no bin/olo-screen)".into());
+    }
+    if !seen.isolates {
+        return Err("the helper ended, and Olo on this host still keeps every agent's screens in the account's folder".into());
+    }
+    let tag_ok = release.tag.as_deref().is_none_or(|t| seen.tag.as_deref() == Some(t));
+    let version_ok = release.version.as_deref().is_none_or(|v| seen.version.as_deref() == Some(v));
+    let repo_ok = release.repo.as_deref().is_none_or(|r| seen.repo.as_deref().is_some_and(|have| have.eq_ignore_ascii_case(r)));
+    if tag_ok && version_ok && repo_ok {
+        return Ok(());
+    }
+    let here = format_release_name(seen.tag.as_deref(), seen.version.as_deref()).unwrap_or_else(|| "a release it doesn't name".into());
+    let recorded = match (&seen.tag, &seen.repo) {
+        (_, Some(repo)) => format!(" from {repo}"),
+        (None, None) => ", with no release record".into(),
+        (Some(_), None) => ", with no repository recorded".into(),
+    };
+    Err(match release.repo.as_deref() {
+        Some(to) => format!("the helper ended without installing {target} from {to}: Agent Screens here are {here}{recorded}"),
+        None => format!("the helper ended without installing {target}: Agent Screens here are {here}{recorded}"),
+    })
 }
 
 fn parse_install_outcome(code: Option<i32>, stdout: &str, stderr: &str) -> InstallOutcome {

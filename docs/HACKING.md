@@ -28525,9 +28525,15 @@ installed and ready to use").
   whose release names its repository runs only a helper whose `screen
   --protocol` lists `install-repo`, in either direction; with none, it
   reports `NeedsHelper`, and Armada's Set Up Again brings the helper.
-  The daemon takes an install for done only once the screens it left
-  match its release; a helper that ends well and leaves them behind is
-  a failure (`Failed`, one notice, no "updated" one). Host setup's
+  A helper that ends well is believed only once one look at what it
+  left finds `bin/olo-screen`, keeping each agent's screens apart, of
+  the release's tag and version, with the release's repository in its
+  record where the release names one. That look is the status the
+  daemon publishes. Anything else (no program, no record, another
+  release, even a newer one) is `Failed`, with one notice and no
+  "updated" one or `ScreensUpdated`. Two rules hold only when the
+  daemon decides whether to update: a record that names no repository
+  counts as official, and a newer release is left alone. Host setup's
   Update Agent Screens runs the helper the app carries, so it plans
   Update Olo host helper with it wherever that helper is missing, even
   beside a newer helper: each is a file of its own name. Every

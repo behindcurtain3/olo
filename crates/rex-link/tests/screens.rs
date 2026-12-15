@@ -387,47 +387,66 @@ fn installed_record(host: &Host) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(host.prefix().join("share/olo/release.json")).unwrap()).unwrap()
 }
 
-/// `command`'s output once it ends. Past `guard` the test kills it and
-/// fails, naming what hung.
+/// `command`'s output once it ends. Past `guard`, or where waiting on it
+/// fails, the test kills it and fails, naming what went wrong.
 fn output_within(mut command: Command, guard: Duration) -> Output {
     use std::io::Read as _;
     let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     // (Each pipe is read on a thread of its own, which says so once the
     // pipe ends, and a third says when the program has ended, leaving it
     // to be reaped (`WNOWAIT`): its pid stays the child's until the test
-    // reaps it. All three come within `guard`, else the test kills the
-    // child itself and reaps it.)
-    let (said, heard) = std::sync::mpsc::channel::<(usize, Vec<u8>)>();
+    // reaps it. All three come within `guard`, else, or where one of them
+    // fails, the test kills the child itself and reaps it.)
+    let (said, heard) = std::sync::mpsc::channel::<(usize, std::io::Result<Vec<u8>>)>();
     let pipes: [Box<dyn std::io::Read + Send>; 2] = [Box::new(child.stdout.take().unwrap()), Box::new(child.stderr.take().unwrap())];
     for (which, mut pipe) in pipes.into_iter().enumerate() {
         let said = said.clone();
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
-            let _ = pipe.read_to_end(&mut bytes);
-            let _ = said.send((which, bytes));
+            let _ = said.send((which, pipe.read_to_end(&mut bytes).map(|_| bytes)));
         });
     }
     let pid = child.id() as libc::id_t;
     std::thread::spawn(move || {
-        // SAFETY: siginfo_t is plain data, valid when zeroed.
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        // SAFETY: `info` is valid for waitid to fill; WNOWAIT leaves the
-        // child unreaped.
-        let _ = unsafe { libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT) };
-        let _ = said.send((2, Vec::new()));
+        let ended = loop {
+            // SAFETY: siginfo_t is plain data, valid when zeroed.
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            // SAFETY: `info` is valid for waitid to fill; WNOWAIT leaves the
+            // child unreaped.
+            if unsafe { libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT) } == 0 {
+                break Ok(Vec::new());
+            }
+            let e = std::io::Error::last_os_error();
+            if e.kind() != std::io::ErrorKind::Interrupted {
+                break Err(e);
+            }
+        };
+        let _ = said.send((2, ended));
     });
     let until = Instant::now() + guard;
     let mut got = [Vec::new(), Vec::new(), Vec::new()];
     let mut ended = 0;
+    let mut wrong = None;
     while ended < got.len() {
-        let Ok((which, bytes)) = heard.recv_timeout(until.saturating_duration_since(Instant::now())) else { break };
-        got[which] = bytes;
-        ended += 1;
+        match heard.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok((which, Ok(bytes))) => {
+                got[which] = bytes;
+                ended += 1;
+            }
+            Ok((which, Err(e))) => {
+                wrong = Some(format!("{} failed: {e}", ["reading its output", "reading its errors", "waiting for it"][which]));
+                break;
+            }
+            Err(_) => {
+                wrong = Some(format!("it hadn't ended after {guard:?}"));
+                break;
+            }
+        }
     }
-    if ended < got.len() {
+    if let Some(wrong) = wrong {
         let _ = child.kill();
         let _ = child.wait();
-        panic!("{command:?} hadn't ended after {guard:?}: {}\n{}", String::from_utf8_lossy(&got[0]), String::from_utf8_lossy(&got[1]));
+        panic!("{command:?}: {wrong}: {}\n{}", String::from_utf8_lossy(&got[0]), String::from_utf8_lossy(&got[1]));
     }
     let [stdout, stderr, _] = got;
     Output { status: child.wait().unwrap(), stdout, stderr }

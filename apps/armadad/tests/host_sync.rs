@@ -20,7 +20,8 @@
 //!    none) are updated from the daemon's repository, and only by a helper whose protocol
 //!    says `install-repo`, whichever helper of that tag sorts first.
 //! 8. A fork's screens at the official daemon's tag and version are replaced the same way,
-//!    and an install the helper says it made but that left them as they were is a failure.
+//!    and a helper that ends well is believed only once the screens it left are that release:
+//!    unchanged, without `bin/olo-screen` or without their record, the install has failed.
 
 #[path = "../src/test_dir.rs"]
 mod test_dir;
@@ -225,6 +226,19 @@ impl ScratchHost {
         match reply.data {
             Some(ResponseData::Activity(page)) => page,
             other => panic!("unexpected ActivityList payload: {other:?}"),
+        }
+    }
+
+    /// The project's Activity once `pred` holds, as items come after the status they go with.
+    fn wait_activity(&self, label: &str, pred: impl Fn(&ActivityPage) -> bool) -> ActivityPage {
+        let by = Instant::now() + HANG_GUARD;
+        loop {
+            let page = self.activity_items();
+            if pred(&page) {
+                return page;
+            }
+            assert!(Instant::now() < by, "timed out waiting for {label}; last items: {:?}", page.items);
+            std::thread::sleep(Duration::from_millis(40));
         }
     }
 
@@ -464,12 +478,24 @@ printf '{{"installed":"2026.12.10-bbbbbbbb","changed":1}}\n'
 
 /// The other way round: the host's screens are a fork's release of the very tag and version
 /// an official daemon was built for. A helper from before `--repo` would skip the install
-/// as done, so the daemon runs only one that says `install-repo`, sorted first or not. And an
-/// install is a success only once the screens are the official release: a helper that ends
-/// well and leaves the fork's is a failure, said once, with no "updated" notice.
+/// as done, so the daemon runs only one that says `install-repo`, sorted first or not. And a
+/// helper that ends well is believed only once the screens it left are the official release
+/// of that tag and version: one that changes nothing, takes `bin/olo-screen` away, or leaves
+/// the version without its record is a failure, said once, with no "updated" notice.
 #[test]
 fn an_official_daemon_replaces_a_forks_screens_of_its_tag_and_version_and_checks_it_did() {
-    for (case, (helpers, replaces)) in [(&["0000decoy", "zzzzofficial"][..], true), (&["0000idle"][..], false)].into_iter().enumerate() {
+    // (The helpers here say `install-repo` and end well, as one that installs does; each
+    // leaves the prefix its own way.)
+    let installs = r#"printf '{"version":"2026.12.10-bbbbbbbb","tag":"v2026.12.10.3","repo":"benmyles/olo"}\n' > "$HOME/.local/share/olo/desktop/share/olo/release.json""#;
+    let takes_the_program = r#"rm -f "$HOME/.local/share/olo/desktop/bin/olo-screen""#;
+    let takes_the_record = r#"rm -f "$HOME/.local/share/olo/desktop/share/olo/release.json""#;
+    let cases = [
+        (&[("0000decoy", ""), ("zzzzofficial", installs)][..], None),
+        (&[("0000idle", "")][..], Some("Agent Screens here are v2026.12.10.3 from dana/olo")),
+        (&[("0000noprogram", takes_the_program)][..], Some("no bin/olo-screen")),
+        (&[("0000norecord", takes_the_record)][..], Some("Agent Screens here are v2026.12.10, with no release record")),
+    ];
+    for (case, (helpers, fails)) in cases.into_iter().enumerate() {
         let mut host = ScratchHost::new(&format!("fork-to-official-{case}"));
         host.seed_project();
         host.seed_desktop("2026.12.10-bbbbbbbb", Some("v2026.12.10.3"), true);
@@ -478,62 +504,49 @@ fn an_official_daemon_replaces_a_forks_screens_of_its_tag_and_version_and_checks
         let calls_log = host.dir.join("calls.log");
         let decoy_flag = host.dir.join("decoy.flag");
         let protocol = |caps: &str| format!(r#"printf '{{"protocol":1,"release":"v2026.12.10.3","release_version":"2026.12.10-bbbbbbbb","capabilities":[{caps}]}}\n'"#);
-        // (A helper from before `--repo`: it takes the install for done, as one did.)
-        let decoy = format!(
-            "#!/bin/sh\nif [ \"$1\" = screen ] && [ \"${{2:-}}\" = --protocol ]; then\n  {}\n  exit 0\nfi\nprintf '%s\\n' \"$*\" > '{}'\nprintf '{{\"installed\":\"2026.12.10-bbbbbbbb\",\"changed\":0,\"was\":true}}\\n'\n",
-            protocol(r#""screens-state""#),
-            decoy_flag.display()
-        );
-        let official = format!(
-            "#!/bin/sh\nif [ \"$1\" = screen ] && [ \"${{2:-}}\" = --protocol ]; then\n  {}\n  exit 0\nfi\nprintf '%s\\n' \"$*\" >> '{}'\nprintf '{{\"version\":\"2026.12.10-bbbbbbbb\",\"tag\":\"v2026.12.10.3\",\"repo\":\"benmyles/olo\"}}\\n' > \"$HOME/.local/share/olo/desktop/share/olo/release.json\"\nprintf '{{\"installed\":\"2026.12.10-bbbbbbbb\",\"changed\":1}}\\n'\n",
-            protocol(r#""screens-state","install-repo""#),
-            calls_log.display()
-        );
-        // (Says `install-repo`, and ends well having changed nothing.)
-        let idle = format!(
-            "#!/bin/sh\nif [ \"$1\" = screen ] && [ \"${{2:-}}\" = --protocol ]; then\n  {}\n  exit 0\nfi\nprintf '%s\\n' \"$*\" >> '{}'\nprintf '{{\"installed\":\"2026.12.10-bbbbbbbb\",\"changed\":0,\"was\":true}}\\n'\n",
-            protocol(r#""screens-state","install-repo""#),
-            calls_log.display()
-        );
-        for id in helpers {
-            let body = match &id[4..] {
-                "decoy" => &decoy,
-                "official" => &official,
-                _ => &idle,
+        for (id, does) in helpers {
+            // (The decoy is a helper from before `--repo`: it takes the install for done, as
+            // one did.)
+            let (caps, log, changed) = if id.ends_with("decoy") {
+                (r#""screens-state""#, format!("printf '%s\\n' \"$*\" > '{}'", decoy_flag.display()), 0)
+            } else {
+                (r#""screens-state","install-repo""#, format!("printf '%s\\n' \"$*\" >> '{}'", calls_log.display()), i32::from(!does.is_empty()))
             };
-            host.install_helper(id, body);
+            let body = format!(
+                "#!/bin/sh\nif [ \"$1\" = screen ] && [ \"${{2:-}}\" = --protocol ]; then\n  {}\n  exit 0\nfi\n{log}\n{does}\nprintf '{{\"installed\":\"2026.12.10-bbbbbbbb\",\"changed\":{changed}}}\\n'\n",
+                protocol(caps)
+            );
+            host.install_helper(id, &body);
         }
         host.release_repo = Some("benmyles/olo");
         host.start_daemon(true, Some("v2026.12.10.3"), Some("2026.12.10-bbbbbbbb"));
 
-        // (Pending once a helper has run is how an install taken for done, wrongly, ends.)
-        let ran = || calls_log.exists() || decoy_flag.exists();
-        // (`installed`: what the daemon found, not the status it starts with.)
-        let st = host.wait_status("Agent Screens updated or failed", |s| {
-            s.host_pieces.as_ref().filter(|hp| hp.screens.installed).is_some_and(|hp| match hp.screens.sync {
-                PieceSyncState::Current | PieceSyncState::Failed { .. } | PieceSyncState::NeedsHelper => true,
-                PieceSyncState::Pending { .. } => ran(),
-                _ => false,
-            })
-        });
+        // (The helper is seen to run before the status is read: what is published after
+        // that is the install's, or the one it runs under.)
+        host.wait_status("a helper to run", |_| calls_log.exists() || decoy_flag.exists());
+        let st = host.wait_status("the install's outcome", |s| s.host_pieces.as_ref().is_some_and(|hp| hp.screens.sync != PieceSyncState::Updating));
         let hp = st.host_pieces.as_ref().unwrap();
         assert!(!decoy_flag.exists(), "case {case}: the helper from before --repo ran: {:?}", std::fs::read_to_string(&decoy_flag));
-        let calls = std::fs::read_to_string(&calls_log).unwrap_or_else(|_| panic!("case {case}: the fork's screens were taken for the official release: {:?}", hp.screens));
+        let calls = std::fs::read_to_string(&calls_log).unwrap();
         assert_eq!(calls.lines().collect::<Vec<_>>(), vec!["screen install --tag v2026.12.10.3 --repo benmyles/olo --no-chrome --wait-for-network"], "case {case}");
-        let installed: serde_json::Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
-        let page = host.activity_items();
+        // (The notice comes after the status it goes with.)
+        let page = host.wait_activity("the install's notice", |page| page.items.iter().any(|i| i.target == ActivityTarget::HostUpdate));
         let notices: Vec<_> = page.items.iter().filter(|i| i.target == ActivityTarget::HostUpdate).collect();
-        if replaces {
-            assert_eq!(hp.screens.sync, PieceSyncState::Current, "case {case}: {:?}", hp.screens);
-            assert_eq!(installed["repo"], "benmyles/olo", "case {case}");
-            assert!(hp.pending_updates.is_empty(), "case {case}: {:?}", hp.pending_updates);
-        } else {
-            let PieceSyncState::Failed { reason } = &hp.screens.sync else { panic!("case {case}: an install that changed nothing was taken for done: {:?}", hp.screens) };
-            assert!(reason.contains("still v2026.12.10.3 from dana/olo"), "case {case}: {reason}");
-            assert_eq!(installed["repo"], "dana/olo", "case {case}");
-            assert_eq!(notices.len(), 1, "case {case}: {notices:?}");
-            assert_eq!(notices[0].kind, ActivityKind::WantsYou, "case {case}: {notices:?}");
-            assert!(notices[0].line.contains("failed"), "case {case}: {}", notices[0].line);
+        assert_eq!(notices.len(), 1, "case {case}: {notices:?}");
+        match fails {
+            None => {
+                assert_eq!(hp.screens.sync, PieceSyncState::Current, "case {case}: {:?}", hp.screens);
+                let installed: serde_json::Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+                assert_eq!(installed["repo"], "benmyles/olo", "case {case}");
+                assert!(hp.pending_updates.is_empty(), "case {case}: {:?}", hp.pending_updates);
+                assert!(notices[0].line.starts_with("Updated host to v2026.12.10.3"), "case {case}: {}", notices[0].line);
+            }
+            Some(why) => {
+                let PieceSyncState::Failed { reason } = &hp.screens.sync else { panic!("case {case}: an install that left {why:?} was taken for done: {:?}", hp.screens) };
+                assert!(reason.contains(why), "case {case}: {reason}");
+                assert_eq!(notices[0].kind, ActivityKind::WantsYou, "case {case}: {notices:?}");
+                assert!(notices[0].line.contains("failed") && notices[0].line.contains(why), "case {case}: {}", notices[0].line);
+            }
         }
     }
 }
