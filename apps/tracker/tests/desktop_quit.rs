@@ -80,6 +80,39 @@ fn cleanup_never_signals_a_saved_numeric_pid() {
     assert_eq!(cleaned, Ok(()), "cleanup of an empty private directory failed");
 }
 
+/// The script's stop_session re-raises a failed session stop when the test
+/// passed, and only logs it when it would mask an existing failure.
+#[test]
+fn session_stop_failure_is_not_swallowed_when_the_test_passed() {
+    let scratch = test_dir::new("tr-stop-fail-");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/desktop_quit.py");
+    let code = r#"
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("dq", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+def boom(*a, **k):
+    raise RuntimeError("stop failed")
+m.session = boom
+try:
+    m.stop_session(False)
+except RuntimeError:
+    pass
+else:
+    raise SystemExit("failed session stop was swallowed when the test passed")
+m.stop_session(True)
+"#;
+    let status = Command::new("/usr/bin/python3")
+        .args(["-I", "-c", code, script.to_str().unwrap_or_default(), "dummy"])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("TMPDIR", scratch.path())
+        .env("TSESSION_DIR", scratch.path())
+        .status()
+        .unwrap();
+    assert!(status.success(), "stop_session swallowed a failed stop when the test passed");
+}
+
 #[path = "../../../tools/dev/test_dir.rs"]
 mod test_dir;
 

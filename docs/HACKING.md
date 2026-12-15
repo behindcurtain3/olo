@@ -33075,8 +33075,12 @@ every layout, light and dark.
   failed Quit delivers the deferred launches; if the Quit succeeds while
   launches are deferred, the launch cancels the exit: the surviving copy
   keeps its instance listener, starts an Open reconciliation (removing
-  the marker and asking Session Restart), and delivers the launch. A
-  second launch after that is still taken by the same copying process. Every open, Quit and
+  the marker and asking Session Restart), and delivers the launch. The
+  successful windowed Quit result is decided on the app looper together
+  with launch intake (not on the window looper), so a launch accepted as
+  the result arrives is either handled and keeps Mail alive or refused
+  before acknowledgement, never confirmed and dropped. A second launch
+  after that is still taken by the same copying process. Every open, Quit and
   service-restart decision has a serial number in `resident`
   (`DECISIONS`, a short lock holding only memory, never filesystem or
   session I/O): a held or late open/restart worker from an older decision

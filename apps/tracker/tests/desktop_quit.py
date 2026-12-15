@@ -118,58 +118,74 @@ def quit_paths(tracker_pid, before):
     assert wait("the Pictures window after Cmd+Q", lambda: window("Pictures"))
 
 
-home.mkdir(parents=True)
-(home / "Desktop").mkdir()
-(home / "Pictures").mkdir()
-(home / "Documents").mkdir()
-log = open(log_path, "wb", buffering=0)
-app = None
-try:
-    session("start", "1280x800", "--scale", 1, "--owner", os.getpid(), "--home", home, "--session", "--no-shell")
-    info = json.loads((desk / "env.json").read_text())
-    env = dict(os.environ, **{k: v for k, v in info.items() if isinstance(v, str)})
-    # D-Bus's file manager first: no desktop and no window of its own.
-    app = subprocess.Popen([tracker, "--file-manager"], env=env, stdout=subprocess.DEVNULL, stderr=log)
-    wait("the file manager listed", lambda: any(a["pid"] == app.pid for a in server(type="list_apps")["apps"]))
-    # The desktop role arrives by a forwarded launch (the session's
-    # Tracker would send it this way), not in this process's arguments.
-    forward("--desktop")
-    wait("the desktop window", desktop)
-    # An empty desktop selection: two empty folder windows and nothing chosen.
-    forward(home / "Pictures")
-    wait("the Pictures window", lambda: window("Pictures"))
-    forward(home / "Documents")
-    wait("the Documents window", lambda: window("Documents"))
-    quit_paths(app.pid, 0)
-    # An in-place upgrade: app_server restarts, Tracker re-executes with
-    # its original arguments (--file-manager) and the saved role.
-    session("reload")
-    wait_log("re-executing", 1)
-    wait("the desktop window after the upgrade", desktop)
-    wait("the Pictures window after the upgrade", lambda: window("Pictures"))
-    wait("the Documents window after the upgrade", lambda: window("Documents"))
-    wait("Tracker listed again after the upgrade", lambda: any(a["pid"] == app.pid for a in server(type="list_apps")["apps"]))
-    quit_paths(app.pid, 3)
-    # Close All (Deskbar's team command sends Close for each window of the
-    # team) closes both folder windows, and the desktop stays.
-    folders = [wait(name, lambda name=name: window(name)) for name in ("Pictures", "Documents")]
-    assert len(folders) == 2
-    for folder in folders:
-        server(type="close", id=folder["id"])
-    wait("both folder windows closed", lambda: all(not window(name) for name in ("Pictures", "Documents")))
-    assert app.poll() is None, "Close All ended the desktop's Tracker"
-    assert wait("the desktop after Close All", desktop)
-finally:
-    if app is not None and app.poll() is None:
-        app.kill()
-        try:
-            app.wait(timeout=HANG_GUARD)
-        except subprocess.TimeoutExpired:
-            pass
-    log.close()
+def stop_session(main_failed):
+    """Stop the private session; a failure is re-raised when the test
+    itself passed, and only logged when it would mask a test failure."""
     try:
         session("stop")
     except Exception as e:
-        if sys.exc_info()[0] is None:
+        if not main_failed:
             raise
         print(f"session stop failed: {e}", file=sys.stderr)
+
+
+def main():
+    global app, env
+    home.mkdir(parents=True)
+    (home / "Desktop").mkdir()
+    (home / "Pictures").mkdir()
+    (home / "Documents").mkdir()
+    log = open(log_path, "wb", buffering=0)
+    app = None
+    main_failed = False
+    try:
+        session("start", "1280x800", "--scale", 1, "--owner", os.getpid(), "--home", home, "--session", "--no-shell")
+        info = json.loads((desk / "env.json").read_text())
+        env = dict(os.environ, **{k: v for k, v in info.items() if isinstance(v, str)})
+        # D-Bus's file manager first: no desktop and no window of its own.
+        app = subprocess.Popen([tracker, "--file-manager"], env=env, stdout=subprocess.DEVNULL, stderr=log)
+        wait("the file manager listed", lambda: any(a["pid"] == app.pid for a in server(type="list_apps")["apps"]))
+        # The desktop role arrives by a forwarded launch (the session's
+        # Tracker would send it this way), not in this process's arguments.
+        forward("--desktop")
+        wait("the desktop window", desktop)
+        # An empty desktop selection: two empty folder windows and nothing chosen.
+        forward(home / "Pictures")
+        wait("the Pictures window", lambda: window("Pictures"))
+        forward(home / "Documents")
+        wait("the Documents window", lambda: window("Documents"))
+        quit_paths(app.pid, 0)
+        # An in-place upgrade: app_server restarts, Tracker re-executes with
+        # its original arguments (--file-manager) and the saved role.
+        session("reload")
+        wait_log("re-executing", 1)
+        wait("the desktop window after the upgrade", desktop)
+        wait("the Pictures window after the upgrade", lambda: window("Pictures"))
+        wait("the Documents window after the upgrade", lambda: window("Documents"))
+        wait("Tracker listed again after the upgrade", lambda: any(a["pid"] == app.pid for a in server(type="list_apps")["apps"]))
+        quit_paths(app.pid, 3)
+        # Close All (Deskbar's team command sends Close for each window of the
+        # team) closes both folder windows, and the desktop stays.
+        folders = [wait(name, lambda name=name: window(name)) for name in ("Pictures", "Documents")]
+        assert len(folders) == 2
+        for folder in folders:
+            server(type="close", id=folder["id"])
+        wait("both folder windows closed", lambda: all(not window(name) for name in ("Pictures", "Documents")))
+        assert app.poll() is None, "Close All ended the desktop's Tracker"
+        assert wait("the desktop after Close All", desktop)
+    except BaseException:
+        main_failed = True
+        raise
+    finally:
+        if app is not None and app.poll() is None:
+            app.kill()
+            try:
+                app.wait(timeout=HANG_GUARD)
+            except subprocess.TimeoutExpired:
+                pass
+        log.close()
+        stop_session(main_failed)
+
+
+if __name__ == "__main__":
+    main()

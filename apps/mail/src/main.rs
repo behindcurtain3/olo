@@ -436,6 +436,9 @@ pub enum Msg {
     /// The worker that told the service Mail quit has finished, with why
     /// if it couldn't: Ok ends Mail, an error leaves it running and says so.
     QuitResult(Result<(), String>),
+    /// A deferred launch kept Mail alive after its Quit worker succeeded:
+    /// clear the quitting flags so the surviving window stays open.
+    QuitSuperseded,
     /// The answer to "delete for good?" (Delete).
     Asked(Option<usize>),
     /// Something to say for a moment in the status line.
@@ -3342,21 +3345,30 @@ impl View for Mail {
             }
             Msg::Released => self.released(cx),
             Msg::QuitResult(Ok(())) => {
-                if has_deferred_launches() {
-                    // (A launch was accepted while Quit was pending: Mail
-                    // stays as the surviving copy, reconciles the service
-                    // it just stopped, and opens that launch.)
-                    self.quitting = false;
-                    self.leaving = false;
-                    self.closing = false;
-                    if !demo() {
-                        resident::reopen_after_quit(&olo_mail::store::root());
+                // (The end-or-continue decision and the deferred-launch
+                // queue belong to the app looper, where launch intake is
+                // sequential with them. Only without an app looper (tests)
+                // is it decided here.)
+                if !post_windowed_quit_ok() {
+                    if has_deferred_launches() {
+                        self.quitting = false;
+                        self.leaving = false;
+                        self.closing = false;
+                        if !demo() {
+                            resident::reopen_after_quit(&olo_mail::store::root());
+                        }
+                        olo_kit::proxy().send(FlushLaunches);
+                        self.after_quit_flushed(cx);
+                    } else {
+                        end_mail();
                     }
-                    olo_kit::proxy().send(FlushLaunches);
-                    self.after_quit_flushed(cx);
-                } else {
-                    end_mail();
                 }
+            }
+            Msg::QuitSuperseded => {
+                self.quitting = false;
+                self.leaving = false;
+                self.closing = false;
+                self.after_quit_flushed(cx);
             }
             Msg::QuitResult(Err(e)) => {
                 self.quitting = false;
@@ -3767,6 +3779,7 @@ fn main() -> std::process::ExitCode {
         let open = window.clone();
         instance::listen(APP_ID, olo_kit::proxy());
         olo_kit::message_handler(app, move |message, _| handle_app_message(message, &open));
+        APP_LOOPER_READY.store(true, std::sync::atomic::Ordering::Release);
         // Deskbar's Quit: the window's own Quit (composers asked first),
         // or with no window, Mail ends and the mail stops coming.
         olo_kit::on_quit_requested(app, move |_| match window.borrow().as_ref().filter(|w| w.is_open()) {
@@ -3817,6 +3830,39 @@ pub(crate) fn quit_requested_for_tests() -> bool {
 /// or a Quit is pending.
 pub(crate) fn upgrade_busy() -> bool {
     composer::SENDING.load(std::sync::atomic::Ordering::SeqCst) > 0 || composer::SAVING.load(std::sync::atomic::Ordering::SeqCst) > 0 || resident::quit_pending()
+}
+
+/// Whether the app's message handler on its looper is set (so successful
+/// windowed Quits are decided there with launch intake).
+static APP_LOOPER_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(test)]
+static TEST_APP_LOOPER: olo_sync::Mutex<Option<std::sync::mpsc::Sender<Box<dyn std::any::Any + Send>>>> = olo_sync::Mutex::new(None);
+
+#[cfg(test)]
+pub(crate) fn set_test_app_looper(tx: std::sync::mpsc::Sender<Box<dyn std::any::Any + Send>>) {
+    *TEST_APP_LOOPER.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+}
+
+/// The window's successful QuitResult, decided on the app looper together
+/// with launch intake.
+pub(crate) struct WindowedQuitOk;
+
+/// Routes a successful windowed QuitResult to the app looper; false when
+/// there is no app looper (a window opened by a unit test without run).
+fn post_windowed_quit_ok() -> bool {
+    #[cfg(test)]
+    {
+        let tx = TEST_APP_LOOPER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(tx) = tx {
+            return tx.send(Box::new(WindowedQuitOk)).is_ok();
+        }
+    }
+    if APP_LOOPER_READY.load(std::sync::atomic::Ordering::Acquire) {
+        olo_kit::proxy().send(WindowedQuitOk);
+        return true;
+    }
+    false
 }
 
 /// Launches accepted while a Quit was pending: delivered when the Quit is
@@ -3890,12 +3936,36 @@ pub(crate) fn handle_app_message(message: Box<dyn std::any::Any + Send>, window:
         }
         Err(message) => message,
     };
+    let message = match message.downcast::<WindowedQuitOk>() {
+        Ok(_) => {
+            on_windowed_quit_ok(window);
+            return;
+        }
+        Err(message) => message,
+    };
     if let Ok(launch) = message.downcast::<Launch>() {
         // (Accepted here, deferred if a Quit is pending: the launcher is
         // told ok either way, and a successful Quit is cancelled by the
         // deferred launch so the surviving copy stays and serves it.)
         let _ = launch.take();
         let _ = handle_launch(window, &launch.args);
+    }
+}
+
+/// A windowed Quit worker succeeded, decided on the app looper where
+/// launch intake is sequential with it: a deferred launch keeps Mail
+/// alive, reconciles the service and is delivered; otherwise Mail ends.
+fn on_windowed_quit_ok(window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>) {
+    if has_deferred_launches() {
+        if !demo() {
+            resident::reopen_after_quit(&olo_mail::store::root());
+        }
+        if let Some(w) = window.borrow().as_ref().filter(|w| w.is_open()) {
+            w.messenger().send(Msg::QuitSuperseded);
+        }
+        flush_deferred_launches(window);
+    } else {
+        end_mail();
     }
 }
 

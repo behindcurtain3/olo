@@ -515,3 +515,63 @@ fn conversation_selection() {
     }
     window.close();
 }
+
+/// Windowed QuitResult(Ok) is decided on the app looper with launch
+/// intake: a launch already accepted just before the successful result
+/// (its queue step held across the result) is queued and then seen, so
+/// Mail survives, reconciles the service and delivers it instead of
+/// ending and losing the acknowledged launch.
+#[test]
+fn a_launch_accepted_across_windowed_quit_result_is_not_lost() {
+    const CASE: &str = "OLO_MAIL_WINDOWED_QUIT_RACE_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::with_limit("mail-windowed-race-", 70);
+        let store = dir.path().join("store");
+        std::fs::create_dir_all(&store).unwrap();
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::selection::a_launch_accepted_across_windowed_quit_result_is_not_lost", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
+            .env("OLO_MAIL_STORE", &store)
+            .env(CASE, dir.path());
+        let out = crate::tests::resident::run_bounded(&mut cmd);
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "a launch accepted across a windowed QuitResult was lost: {}", String::from_utf8_lossy(&out.stderr));
+        return;
+    };
+    let _ = runtime;
+    let _lint = olo_kit::lint::Lint::new();
+    let (app_tx, app_rx) = mpsc::channel::<Box<dyn std::any::Any + Send>>();
+    crate::set_test_app_looper(app_tx);
+    let window = olo_kit::open_window(WindowOptions::new("Mail", 1180.0, 740.0), Mail::new);
+    let w = &window;
+    // A Quit is pending (as when its worker is about to succeed).
+    crate::resident::request_quit();
+    assert!(crate::resident::quit_pending());
+    // The launcher's launch is already accepted (kit calls Launch::take on
+    // the app looper before the app handler queues it); hold its queue
+    // step across the window's successful QuitResult.
+    let launch = olo_kit::instance::Launch::new(vec!["--show".into(), "x".into()], None);
+    assert!(launch.take(), "the launcher's launch wasn't acknowledged");
+    w.messenger().send(Msg::QuitResult(Ok(())));
+    // (Its looper handles the messenger send before this update.)
+    ask(w, |_, _| ());
+    assert!(!crate::quit_requested_for_tests(), "the windowed QuitResult ended Mail before the app looper handled the accepted launch");
+    let slot: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(Some(window.clone())));
+    // The held launch step finishes on the app looper: queued as deferred.
+    crate::handle_app_message(Box::new(launch), &slot);
+    assert!(crate::has_deferred_launches(), "the accepted launch wasn't deferred");
+    // Then the windowed successful result is handled on the app looper.
+    let result = app_rx.recv_timeout(HANG_GUARD).expect("the windowed QuitResult never reached the app looper");
+    crate::handle_app_message(result, &slot);
+    assert!(!crate::quit_requested_for_tests(), "Mail ended and lost an accepted deferred launch");
+    assert!(!crate::has_deferred_launches(), "the deferred launch wasn't consumed");
+    assert!(slot.borrow().is_some(), "the surviving Mail lost its window");
+    assert!(w.is_open(), "Mail's window closed after the superseded Quit");
+    ask(w, |v, _| {
+        assert!(!v.leaving && !v.quitting && !v.closing, "the view stayed quitting after the superseded Quit");
+    });
+    window.close();
+}
