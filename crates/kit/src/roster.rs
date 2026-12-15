@@ -18,6 +18,7 @@ use std::{
     sync::{
         Arc, Once,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     thread::JoinHandle,
     time::Duration,
@@ -43,9 +44,16 @@ struct Control {
     wake: (Mutex<()>, Condvar),
     /// The connected client's socket, shut down to end a blocked read.
     closer: Mutex<Option<std::os::unix::net::UnixStream>>,
-    /// The thread, joined when the app withdraws its announcement.
+    /// The thread, joined when the app withdraws its announcement (and
+    /// the wait for it is bounded).
     thread: Mutex<Option<JoinHandle<()>>>,
+    /// Sent when the thread has ended, to bound the join.
+    done: Mutex<Option<mpsc::Receiver<()>>>,
 }
+
+/// How long withdrawing waits for the roster thread to end; a stalled
+/// connect must not hold the app's teardown.
+const SHUTDOWN_WAIT: Duration = Duration::from_millis(500);
 
 static CONTROL: Mutex<Option<Arc<Control>>> = Mutex::new(None);
 
@@ -69,10 +77,14 @@ pub(crate) fn listed() {
         return;
     }
     ANNOUNCED.call_once(|| {
-        let control = Arc::new(Control { stop: AtomicBool::new(false), wake: (Mutex::new(()), Condvar::new()), closer: Mutex::new(None), thread: Mutex::new(None) });
+        let (done_tx, done_rx) = mpsc::channel();
+        let control = Arc::new(Control { stop: AtomicBool::new(false), wake: (Mutex::new(()), Condvar::new()), closer: Mutex::new(None), thread: Mutex::new(None), done: Mutex::new(Some(done_rx)) });
         let app_id = app_id.to_owned();
         let for_thread = control.clone();
-        match std::thread::Builder::new().name("roster".into()).spawn(move || announce(&app_id, &for_thread)) {
+        match std::thread::Builder::new().name("roster".into()).spawn(move || {
+            announce(&app_id, &for_thread);
+            let _ = done_tx.send(());
+        }) {
             Ok(thread) => *control.thread.lock().unwrap_or_else(|e| e.into_inner()) = Some(thread),
             Err(e) => tracing::warn!("the roster announcement thread couldn't start: {e}"),
         }
@@ -97,8 +109,15 @@ pub(crate) fn withdraw() {
     control.stop.store(true, Ordering::Release);
     control.wake.1.notify_all();
     shutdown(&control);
+    let done = control.done.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(thread) = control.thread.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        let _ = thread.join();
+        // (Joining only once the thread says it has ended: a connect
+        // that stalls, or a socket that couldn't be shut down, cannot
+        // hang the program's teardown. An unfinished thread is detached;
+        // the process ends anyway.)
+        if done.is_some_and(|done| done.recv_timeout(SHUTDOWN_WAIT).is_ok()) {
+            let _ = thread.join();
+        }
     }
 }
 

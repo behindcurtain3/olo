@@ -30695,3 +30695,6 @@ Le scorciatoie dei comandi funzionano in tutti i profili di tastiera.
 
 Replace Shortcut
 Sostituisci scorciatoia
+
+another action replaced the quit
+Un’altra azione ha sostituito l’uscita.

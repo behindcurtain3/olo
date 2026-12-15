@@ -30411,3 +30411,6 @@ Command shortcuts work in every keyboard profile.
 
 Replace Shortcut
 替换快捷键
+
+another action replaced the quit
+另一项操作取代了退出。

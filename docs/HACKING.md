@@ -30190,7 +30190,10 @@ the same.
   ended. An announcement needs a known peer process id, one bounded
   single-component app id (letters, digits, dots, dashes, underscores)
   and one connection per process; another connection of the same
-  process is refused, so each process has one row and one Quit path.
+  process is refused, so each process has one row and one Quit path. A
+  previous connection whose peer has already closed (its end only
+  waiting for the event loop to notice) is dropped instead, so an app
+  that re-executes on the same pid can announce itself at once.
   Reserved Olo ids (`olo.` and `olo`, so `olo.tracker` especially) are
   accepted only from the matching Olo program beside app_server
   (`olo-tracker` for `olo.tracker`), checked with `SO_PEERCRED` and
@@ -30204,8 +30207,10 @@ the same.
   When the program's looper exits, the Interface Kit calls the kit's
   withdrawal before any wait to linger for the clipboard
   (`on_looper_exit`): the connection closes, the thread stops and does
-  not announce again to a restarted app_server. A window that refused
-  to close kept the looper running, so the app stays listed.
+  not announce again to a restarted app_server. The join waits at most
+  half a second for the thread to say it ended (a stalled connect is
+  detached instead of holding teardown). A window that refused to close
+  kept the looper running, so the app stays listed.
 - **Off the list.** A service that opens windows only when asked calls
   `olo_kit::background_app()`, as `B_BACKGROUND_APP` kept an
   application off BeOS's list: Deskbar itself, Notifications, the
@@ -32929,21 +32934,34 @@ every layout, light and dark.
   are ignored: the window stays until the result arrives, Ok ends Mail
   and an error clears the quit and any earlier Close flags and shows the
   reason in the same window, so a later release does not close it.
+  Windowless Quit starts the same single pending action and shows the
+  same notice as an alert; a second Quit while one is pending starts no
+  second worker. Every open, Quit and service-restart decision has a
+  serial number under one lock in `resident` (`DECISIONS`): a held or
+  late open/restart worker from an older decision never removes the
+  newer Quit marker or asks Session to restart, and a failed restart
+  restores the marker only if its Open is still current. While a Quit
+  is pending (`quit_pending`), Compose and reply/forward/draft opening,
+  proposal approval, forwarded launches, and upgrades wait (`upgrade_waits_while`
+  includes it); if the Quit fails those flags clear and the window stays.
   `resident::was_quit` reports a missing marker as not
   quit, and a marker that is there but isn't a regular file, or can't
-  be looked at, as an error rather than absent. The service watches the
-  store's folder, armed before any account is opened, with the marker
-  checked again after the watch is armed (a Quit written between the
-  first check and the watch is still caught); it ends with
-  `SERVICE_NOT_WANTED`, so the session doesn't start it again, at this
-  login or the next, and if the watch can't be armed it refuses to run
-  instead of syncing blind. Opening Mail removes the file and asks the
-  session to restart the service (`resident::mail_on`, its worker
-  started inside the kit's run after kit's startup environment
-  changes), even one the person stopped in Preferences ▸ Services
-  before quitting, as the Quit is the later choice. If that worker
-  can't start, or the session can't be asked, the quit marker is kept
-  or put back for the next open. Without a Quit, a service stopped
+  be looked at, as an error rather than absent. `mail_off` makes the
+  store's folder (0700) when it is missing. The service watches the
+  store's folder and the quit marker itself, armed before any account is
+  opened, with the marker checked again after the watch is armed (a
+  Quit written between the first check and the watch is still caught);
+  it refuses to run unless `Watch::covers` confirms the marker has a
+  kernel watch (inotify can return a watch whose directory descriptor
+  was refused), and a parent-folder invalidation such as an overflow
+  rechecks the marker too. It ends with `SERVICE_NOT_WANTED`, so the
+  session doesn't start it again, at this login or the next. Opening
+  Mail removes the file and asks the session to restart the service
+  (`resident::mail_on`, its worker started inside the kit's run after
+  kit's startup environment changes), even one the person stopped in
+  Preferences ▸ Services before quitting, as the Quit is the later
+  choice. If that worker can't start, or the session can't be asked,
+  the quit marker is kept or put back for the next open. Without a Quit, a service stopped
   there stays stopped until the person starts it there or logs in
   again. After logging out and in, Mail isn't running and its service
   is, unless Mail was quit. A launch while the window waits for a send

@@ -7179,6 +7179,7 @@ and the {n} items in it
 and {n} more
 and {n} more panes
 and {} more
+another action replaced the quit
 another program set the fans’ curves
 answered
 answered by Auto Approve

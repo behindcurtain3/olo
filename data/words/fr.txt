@@ -30694,3 +30694,6 @@ Les raccourcis des commandes fonctionnent dans tous les profils de clavier.
 
 Replace Shortcut
 Remplacer le raccourci
+
+another action replaced the quit
+Une autre action a remplacé la fermeture.

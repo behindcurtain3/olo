@@ -36,7 +36,11 @@ impl Roster {
     /// another connection of it is refused, so a process is one row and
     /// one place Quit goes. Whether the list changed.
     fn announce(&mut self, conn: &Rc<Conn>, app_id: String, pid: i32) -> Result<bool, &'static str> {
-        self.apps.retain(|(c, _)| !c.is_dead());
+        // (An older connection of this process whose peer already closed
+        // is only waiting for the event loop to notice: an app that
+        // re-executed on the same pid connecting again replaces it. One
+        // still open is a genuinely concurrent duplicate.)
+        self.apps.retain(|(c, a)| !c.is_dead() && !(a.pid == Some(pid) && !Rc::ptr_eq(c, conn) && c.peer_closed()));
         if self.apps.iter().any(|(c, a)| !Rc::ptr_eq(c, conn) && a.pid == Some(pid)) {
             return Err("this program is already announced on another connection");
         }
@@ -210,6 +214,29 @@ mod tests {
             let mut line = String::new();
             let mut second = BufReader::new(&second_peer);
             assert!(second.read_line(&mut line).is_err(), "the refused duplicate received a Quit");
+        });
+    }
+
+    /// A previous connection that closed before the event-loop cleanup
+    /// reaches it does not refuse a re-executed app's announcement on the
+    /// same pid: the closed one is dropped and the new one is the row.
+    #[test]
+    fn a_closed_previous_connection_does_not_block_the_same_pid() {
+        crate::test_panels::isolated("roster::tests::a_closed_previous_connection_does_not_block_the_same_pid", || {
+            let mut rig = Rig::start();
+            let (first, first_peer) = Conn::test_pair();
+            first.test_peer(Some(401), true);
+            assert_eq!(announce(&mut rig, &first, "olo.mail"), Reply::Ok);
+            // The app re-executes: its old socket closes before the event
+            // loop has handled the end, and it connects again at once.
+            first_peer.shutdown(std::net::Shutdown::Both).unwrap();
+            drop(first_peer);
+            let (next, mut next_peer) = Conn::test_pair();
+            next.test_peer(Some(401), true);
+            assert_eq!(announce(&mut rig, &next, "olo.mail"), Reply::Ok, "the closed previous connection blocked the relaunch");
+            assert_eq!(apps(&mut rig), vec![AppInfo { app_id: "olo.mail".into(), pid: Some(401) }], "the closed connection stayed listed");
+            assert_eq!(rig.state.handle_ipc(Request::QuitApp { pid: 401 }, &Conn::test_pair().0), Some(Reply::Ok));
+            assert_eq!(peer_line(&mut next_peer), Reply::Event { event: Event::QuitRequested });
         });
     }
 

@@ -68,7 +68,7 @@ fn conversation_selection() {
             if matches!(name, "restore" | "joined") {
                 cmd.env("OLO_RESTORE", dir.path().join(name));
             }
-            let out = cmd.output().unwrap();
+            let out = crate::tests::resident::run_bounded(&mut cmd);
             if !out.status.success() || !String::from_utf8_lossy(&out.stdout).contains("1 passed") {
                 failed.push(format!("{name}: {}", String::from_utf8_lossy(&out.stderr)));
             }
@@ -107,8 +107,12 @@ fn conversation_selection() {
         });
         w.messenger().send(Msg::Proposed(7, Ok(String::new())));
         entered.recv_timeout(HANG_GUARD).expect("the quit worker never started after the send finished");
-        ask(w, |v, _| {
+        ask(w, |v, cx| {
             assert!(v.leaving && v.closing, "the Quit worker didn't start while the earlier Close was still marked");
+            assert!(!v.command("compose", cx), "Compose was accepted while the Quit worker was pending");
+            let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+            assert!(!crate::handle_launch(&launched, &[]), "a forwarded launch was taken while the Quit worker was pending");
+            assert!(launched.borrow().is_none(), "a forwarded launch opened a window while the Quit worker was pending");
         });
         release.send(()).unwrap();
         let deadline = Instant::now() + HANG_GUARD;
@@ -136,6 +140,11 @@ fn conversation_selection() {
             assert!(v.leaving && v.quitting && !v.closing, "Quit didn't start leaving");
             assert!(v.command("close", cx), "Mail took no Close");
             assert!(!v.closing, "Close started while Mail was quitting to tell the service");
+            assert!(!v.command("compose", cx), "Compose was accepted while Mail was quitting to tell the service");
+            assert!(v.open_composers.is_empty() && v.composers.is_empty(), "Compose made a composer while Quit was pending");
+            let launched: std::rc::Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+            assert!(!crate::handle_launch(&launched, &[]), "a forwarded launch was taken while Mail was quitting to tell the service");
+            assert!(launched.borrow().is_none(), "a forwarded launch opened a window while Quit was pending");
         });
         assert!(w.is_open(), "Close closed the window while the Quit worker ran");
         release.send(()).unwrap();

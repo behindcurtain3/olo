@@ -2212,6 +2212,9 @@ impl Mail {
     }
 
     pub fn open_composer(&mut self, opening: composer::Opening, cx: &mut Cx<Self>) {
+        if self.leaving || resident::quit_pending() {
+            return;
+        }
         if self.accounts.is_empty() {
             olo_kit::widgets::open_alert(cx, "Mail", "info", "There's no account to send from yet: connect one in Preferences ▸ Integrations.", &["OK"], |_, _| {});
             return;
@@ -2350,17 +2353,20 @@ impl Mail {
         }
         self.leaving = true;
         let messenger = cx.messenger();
-        let started = std::thread::Builder::new().name("mail-quit".into()).spawn(move || {
-            #[cfg(test)]
-            run_quit_worker_hook();
-            let result = resident::mail_off(&olo_mail::store::root()).map_err(|e| e.to_string());
+        match resident::start_quit(&olo_mail::store::root(), move |result| {
             let _ = messenger.send(Msg::QuitResult(result));
-        });
-        if let Err(e) = started {
-            self.leaving = false;
-            self.quitting = false;
-            self.closing = false;
-            self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
+        }) {
+            Ok(true) => {}
+            Ok(false) => {
+                self.leaving = false;
+                self.quitting = false;
+            }
+            Err(e) => {
+                self.leaving = false;
+                self.quitting = false;
+                self.closing = false;
+                self.say(olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e), cx);
+            }
         }
     }
 
@@ -2442,6 +2448,9 @@ impl Mail {
     /// taken back the same way), its card done once the server's said so;
     /// or sent (a reply, to whom and what its card fixed).
     fn approve(&mut self, id: u64, cx: &mut Cx<Self>) {
+        if self.leaving || resident::quit_pending() {
+            return;
+        }
         let Some(p) = self.proposal(id).cloned() else { return };
         if p.state != assistant::State::Waiting {
             return;
@@ -3323,7 +3332,12 @@ impl View for Mail {
     fn command(&mut self, command: &str, cx: &mut Cx<Self>) -> bool {
         let chosen = self.chosen();
         match command {
-            "new" | "compose" => self.compose("", cx),
+            "new" | "compose" => {
+                if self.leaving || resident::quit_pending() {
+                    return false;
+                }
+                self.compose("", cx)
+            }
             "refresh" => self.refresh_all(cx),
             "undo" => self.undo(false, cx),
             "redo" => self.undo(true, cx),
@@ -3355,9 +3369,24 @@ impl View for Mail {
                 },
                 cx,
             ),
-            "reply" => self.reply(composer::How::Reply, cx),
-            "reply-all" => self.reply(composer::How::ReplyAll, cx),
-            "forward-message" => self.reply(composer::How::Forward, cx),
+            "reply" => {
+                if self.leaving || resident::quit_pending() {
+                    return false;
+                }
+                self.reply(composer::How::Reply, cx)
+            }
+            "reply-all" => {
+                if self.leaving || resident::quit_pending() {
+                    return false;
+                }
+                self.reply(composer::How::ReplyAll, cx)
+            }
+            "forward-message" => {
+                if self.leaving || resident::quit_pending() {
+                    return false;
+                }
+                self.reply(composer::How::Forward, cx)
+            }
             "archive" => drop(self.act(&chosen.unwrap_or_default(), Action::Archive, cx)),
             "trash" => {
                 let keys = chosen.unwrap_or_default();
@@ -3501,6 +3530,9 @@ impl View for Mail {
                 self.find(text, cx);
             }
             c if c.starts_with("compose:") => {
+                if self.leaving || resident::quit_pending() {
+                    return false;
+                }
                 let to = c[8..].to_owned();
                 self.compose(&to, cx);
             }
@@ -3528,6 +3560,9 @@ impl View for Mail {
                 cx.send(Msg::Dismiss(id));
             }
             c if c.starts_with("draft:") => {
+                if self.leaving || resident::quit_pending() {
+                    return false;
+                }
                 let id = c[6..].to_owned();
                 self.open_draft(&id, cx);
             }
@@ -3658,7 +3693,7 @@ fn main() -> std::process::ExitCode {
     }
     // An upgrade in place waits for what's being sent; carries the main
     // window's state and the composers open (each saved as it went).
-    olo_kit::upgrade_waits_while(|| composer::SENDING.load(std::sync::atomic::Ordering::SeqCst) > 0 || composer::SAVING.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    olo_kit::upgrade_waits_while(|| composer::SENDING.load(std::sync::atomic::Ordering::SeqCst) > 0 || composer::SAVING.load(std::sync::atomic::Ordering::SeqCst) > 0 || resident::quit_pending());
     olo_kit::on_upgrade(carried);
     // (What an upgrade carried, for the first main window; with none
     // open then, none opens now.)
@@ -3683,23 +3718,7 @@ fn main() -> std::process::ExitCode {
         instance::listen(APP_ID, olo_kit::proxy());
         olo_kit::message_handler(app, move |message, _| {
             if let Ok(launch) = message.downcast::<Launch>() {
-                // A launch with no window open (its row in Deskbar
-                // clicked, Mail chosen again): a new one, where the last
-                // was left.
-                let mut window = open.borrow_mut();
-                let main = match window.as_ref().filter(|w| w.is_open()) {
-                    Some(w) => {
-                        olo_kit::raise(Some(w));
-                        // (Asked for again: no longer closing once a
-                        // message has gone.)
-                        w.messenger().send(Msg::Stay);
-                        w.clone()
-                    }
-                    None => window.insert(open_main()).clone(),
-                };
-                if let Some(key) = to_show(&launch.args) {
-                    main.messenger().send(Msg::Reveal(key));
-                }
+                let _ = handle_launch(&open, &launch.args);
             }
         });
         // Deskbar's Quit: the window's own Quit (composers asked first),
@@ -3728,19 +3747,8 @@ fn end_mail() {
 static QUIT_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(test)]
-static QUIT_WORKER_HOOK: olo_sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = olo_sync::Mutex::new(None);
-
-#[cfg(test)]
 pub(crate) fn set_quit_worker_hook(hook: impl FnOnce() + Send + 'static) {
-    *QUIT_WORKER_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
-}
-
-#[cfg(test)]
-fn run_quit_worker_hook() {
-    let hook = QUIT_WORKER_HOOK.lock().unwrap_or_else(|e| e.into_inner()).take();
-    if let Some(hook) = hook {
-        hook();
-    }
+    resident::set_quit_worker_hook(hook);
 }
 
 #[cfg(test)]
@@ -3748,25 +3756,55 @@ pub(crate) fn quit_requested_for_tests() -> bool {
     QUIT_REQUESTED.load(std::sync::atomic::Ordering::Acquire)
 }
 
+/// A launch forwarded to Mail (Deskbar's row, Mail chosen again, an
+/// agent): ignored while a Quit is pending; else a window with none open
+/// opens one where the last was left, or an open one is raised and told
+/// it stays. Returns whether it was taken.
+pub(crate) fn handle_launch(window: &Rc<std::cell::RefCell<Option<WindowHandle<Mail>>>>, args: &[String]) -> bool {
+    if resident::quit_pending() {
+        return false;
+    }
+    let mut window = window.borrow_mut();
+    let main = match window.as_ref().filter(|w| w.is_open()) {
+        Some(w) => {
+            olo_kit::raise(Some(w));
+            // (Asked for again: no longer closing once a message has gone.)
+            w.messenger().send(Msg::Stay);
+            w.clone()
+        }
+        None => window.insert(open_main()).clone(),
+    };
+    if let Some(key) = to_show(args) {
+        main.messenger().send(Msg::Reveal(key));
+    }
+    true
+}
+
 /// Mail quits with no window open (Deskbar's Quit): the mail stops
 /// coming until Mail is opened again (the service told through the
-/// store's folder), then the program ends. The marker is written off the
-/// app's looper; if it couldn't be written Mail stays resident (so the
-/// service keeps in step with a Mail that didn't end).
+/// store's folder), then the program ends. One pending Quit only; the
+/// marker is written off the app's looper. If it couldn't be written
+/// Mail stays resident (so the service keeps in step with a Mail that
+/// didn't end) and says so in an alert.
 fn leave_without_window() {
     if demo() {
         end_mail();
         return;
     }
-    let started = std::thread::Builder::new().name("mail-quit".into()).spawn(|| {
-        let root = olo_mail::store::root();
-        match resident::mail_off(&root) {
-            Ok(()) => end_mail(),
-            Err(e) => tracing::warn!("mail: didn’t quit: the service couldn’t be told ({e})"),
+    let alert = |e: &str| {
+        let message = olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e);
+        let _ = olo_kit::widgets::open_app_alert("Mail", "warning", &message, &["OK"], |_| {});
+    };
+    let root = olo_mail::store::root();
+    match resident::start_quit(&root, |result| match result {
+        Ok(()) => end_mail(),
+        Err(e) => {
+            let message = olo_kit::tr!("Mail didn’t quit: the service couldn’t be told ({}).", e);
+            let _ = olo_kit::widgets::open_app_alert("Mail", "warning", &message, &["OK"], |_| {});
         }
-    });
-    if let Err(e) = started {
-        tracing::warn!("mail: didn’t quit: the quit worker couldn’t start ({e})");
+    }) {
+        Ok(true) | Ok(false) => {}
+        Err(e) => alert(&e.to_string()),
     }
 }
 

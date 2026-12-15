@@ -30411,3 +30411,6 @@ Command shortcuts work in every keyboard profile.
 
 Replace Shortcut
 ショートカットを置き換える
+
+another action replaced the quit
+別の操作が終了を置き換えました。

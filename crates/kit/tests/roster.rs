@@ -12,7 +12,7 @@
 //! in a test process's threads), waited for with a hang guard and reaped.
 
 use std::{
-    io::{self, BufRead, BufReader, Read as _, Write as _},
+    io::{self, BufRead, BufReader, Write as _},
     os::unix::net::{UnixListener, UnixStream},
     path::Path,
     process::{Command, Output, Stdio},
@@ -92,39 +92,83 @@ fn child_command(case: &str, test: &str, paths: &Paths) -> Command {
     cmd
 }
 
-/// Waits for the child at most the hang guard, reads it without blocking
-/// on a full pipe, kills and reaps it if it overruns.
+/// Waits for the child at most the hang guard: one owner keeps the child
+/// (wait, kill and reap all here, never on a saved raw pid after a reaping
+/// thread), drains its pipes without blocking, and panics after killing
+/// and reaping if it overruns.
 fn run_bounded(cmd: &mut Command) -> Output {
+    use std::os::fd::AsRawFd;
+    fn drain(file: &mut impl std::io::Read, bytes: &mut Vec<u8>) -> bool {
+        let mut buf = [0u8; 4096];
+        loop {
+            match file.read(&mut buf) {
+                Ok(0) => return false,
+                Ok(n) => bytes.extend_from_slice(&buf[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return true,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return false,
+            }
+        }
+    }
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().unwrap();
     let pid = child.id() as i32;
+    // (A pidfd before wait: readable when the child ends, while the
+    // unreaped child keeps its pid from being reused.)
+    let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as i32;
+    assert!(pidfd >= 0, "pidfd_open for the test child: {}", std::io::Error::last_os_error());
     let mut out = child.stdout.take().unwrap();
     let mut err = child.stderr.take().unwrap();
-    let out_reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        out.read_to_end(&mut bytes).unwrap();
-        bytes
-    });
-    let err_reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        err.read_to_end(&mut bytes).unwrap();
-        bytes
-    });
-    let (wait_tx, wait_rx) = mpsc::channel();
-    let waiter = std::thread::spawn(move || {
-        let _ = wait_tx.send(child.wait());
-    });
-    let status = match wait_rx.recv_timeout(HANG_GUARD) {
-        Ok(result) => result.unwrap(),
-        Err(_) => {
-            // SAFETY: the child is ours and has not been reaped.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
-            let _ = wait_rx.recv_timeout(HANG_GUARD);
-            panic!("the child test did not end within {HANG_GUARD:?}");
+    for fd in [out.as_raw_fd(), err.as_raw_fd()] {
+        // SAFETY: our own pipe descriptors.
+        unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) };
+    }
+    let (mut out_bytes, mut err_bytes) = (Vec::new(), Vec::new());
+    let (mut out_open, mut err_open) = (true, true);
+    let deadline = Instant::now() + HANG_GUARD;
+    let mut exited = false;
+    let mut timed_out = false;
+    while !exited {
+        if out_open {
+            out_open = drain(&mut out, &mut out_bytes);
         }
-    };
-    waiter.join().unwrap();
-    Output { status, stdout: out_reader.join().unwrap(), stderr: err_reader.join().unwrap() }
+        if err_open {
+            err_open = drain(&mut err, &mut err_bytes);
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            timed_out = true;
+            break;
+        }
+        let wait_ms = (deadline - now).as_millis().min(i32::MAX as u128) as i32;
+        let mut fds = [
+            libc::pollfd { fd: pidfd, events: libc::POLLIN, revents: 0 },
+            libc::pollfd { fd: if out_open { out.as_raw_fd() } else { -1 }, events: libc::POLLIN, revents: 0 },
+            libc::pollfd { fd: if err_open { err.as_raw_fd() } else { -1 }, events: libc::POLLIN, revents: 0 },
+        ];
+        let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, wait_ms) };
+        if ready > 0 && fds[0].revents != 0 {
+            exited = true;
+        }
+    }
+    if timed_out {
+        let _ = child.kill();
+    }
+    let status = child.wait().expect("reaping the test child");
+    // (One last non-blocking drain; a pipe still held open by something
+    // else is closed here, never waited on.)
+    if out_open {
+        let _ = drain(&mut out, &mut out_bytes);
+    }
+    if err_open {
+        let _ = drain(&mut err, &mut err_bytes);
+    }
+    drop(out);
+    drop(err);
+    // SAFETY: closing our own pidfd.
+    unsafe { libc::close(pidfd) };
+    assert!(!timed_out, "the child test did not end within {HANG_GUARD:?}");
+    Output { status, stdout: out_bytes, stderr: err_bytes }
 }
 
 /// A connection to the stand-in app_server: reads its requests with a
@@ -231,11 +275,13 @@ impl Server {
     /// Ends the stand-in: its listener goes and its connections close.
     fn stop(&mut self) {
         *self.stop.lock().unwrap_or_else(|e| e.into_inner()) = true;
-        for stream in self.connections.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
-        }
+        // Join the accept loop first: no new connection is taken while
+        // the existing ones are being closed.
         if let Some(accept) = self.accept.take() {
             accept.join().unwrap();
+        }
+        for stream in self.connections.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
         }
     }
 }

@@ -6,7 +6,7 @@
 //! a failed restart keeps it for the next open.
 
 use std::{
-    io::{BufRead, BufReader, Read as _, Write as _},
+    io::{BufRead, BufReader, Write as _},
     os::unix::{
         fs::{PermissionsExt as _, symlink},
         net::UnixListener,
@@ -17,40 +17,79 @@ use std::{
 
 const HANG_GUARD: Duration = Duration::from_secs(75);
 
-/// A child test process, waited for at most `HANG_GUARD`, its output read
-/// on threads so a chatty child cannot block on a full pipe, and killed
-/// and reaped if it overruns.
-fn run_bounded(mut cmd: Command) -> Output {
+/// A child test process, waited for at most `HANG_GUARD`: one owner keeps
+/// the child (pidfd watched, wait, kill and reap all here, never a raw pid
+/// after another thread reaped it), drains its pipes without blocking, and
+/// panics after killing and reaping if it overruns.
+pub(crate) fn run_bounded(cmd: &mut Command) -> Output {
+    use std::os::fd::AsRawFd;
+    fn drain(file: &mut impl std::io::Read, bytes: &mut Vec<u8>) -> bool {
+        let mut buf = [0u8; 4096];
+        loop {
+            match file.read(&mut buf) {
+                Ok(0) => return false,
+                Ok(n) => bytes.extend_from_slice(&buf[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return true,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return false,
+            }
+        }
+    }
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().unwrap();
     let pid = child.id() as i32;
+    let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as i32;
+    assert!(pidfd >= 0, "pidfd_open for the test child: {}", std::io::Error::last_os_error());
     let mut out = child.stdout.take().unwrap();
     let mut err = child.stderr.take().unwrap();
-    let out_reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        out.read_to_end(&mut bytes).unwrap();
-        bytes
-    });
-    let err_reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        err.read_to_end(&mut bytes).unwrap();
-        bytes
-    });
-    let (wait_tx, wait_rx) = std::sync::mpsc::channel();
-    let waiter = std::thread::spawn(move || {
-        let _ = wait_tx.send(child.wait());
-    });
-    let status = match wait_rx.recv_timeout(HANG_GUARD) {
-        Ok(result) => result.unwrap(),
-        Err(_) => {
-            // SAFETY: the child is ours and has not been reaped.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
-            let _ = wait_rx.recv_timeout(HANG_GUARD);
-            panic!("the child test process did not end within {HANG_GUARD:?}");
+    for fd in [out.as_raw_fd(), err.as_raw_fd()] {
+        // SAFETY: our own pipe descriptors.
+        unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) };
+    }
+    let (mut out_bytes, mut err_bytes) = (Vec::new(), Vec::new());
+    let (mut out_open, mut err_open) = (true, true);
+    let deadline = std::time::Instant::now() + HANG_GUARD;
+    let mut exited = false;
+    let mut timed_out = false;
+    while !exited {
+        if out_open {
+            out_open = drain(&mut out, &mut out_bytes);
         }
-    };
-    waiter.join().unwrap();
-    Output { status, stdout: out_reader.join().unwrap(), stderr: err_reader.join().unwrap() }
+        if err_open {
+            err_open = drain(&mut err, &mut err_bytes);
+        }
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            timed_out = true;
+            break;
+        }
+        let wait_ms = (deadline - now).as_millis().min(i32::MAX as u128) as i32;
+        let mut fds = [
+            libc::pollfd { fd: pidfd, events: libc::POLLIN, revents: 0 },
+            libc::pollfd { fd: if out_open { out.as_raw_fd() } else { -1 }, events: libc::POLLIN, revents: 0 },
+            libc::pollfd { fd: if err_open { err.as_raw_fd() } else { -1 }, events: libc::POLLIN, revents: 0 },
+        ];
+        let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, wait_ms) };
+        if ready > 0 && fds[0].revents != 0 {
+            exited = true;
+        }
+    }
+    if timed_out {
+        let _ = child.kill();
+    }
+    let status = child.wait().expect("reaping the test child");
+    if out_open {
+        let _ = drain(&mut out, &mut out_bytes);
+    }
+    if err_open {
+        let _ = drain(&mut err, &mut err_bytes);
+    }
+    drop(out);
+    drop(err);
+    // SAFETY: closing our own pidfd.
+    unsafe { libc::close(pidfd) };
+    assert!(!timed_out, "the child test process did not end within {HANG_GUARD:?}");
+    Output { status, stdout: out_bytes, stderr: err_bytes }
 }
 
 /// Wait for a connection to `listener` at most `HANG_GUARD`, then take it.
@@ -75,7 +114,7 @@ fn opening_mail_after_quit_restarts_the_service() {
             .env("TMPDIR", dir.path())
             .env("XDG_RUNTIME_DIR", dir.path())
             .env(CASE, dir.path());
-        let out = run_bounded(cmd);
+        let out = run_bounded(&mut cmd);
         assert!(
             out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
             "opening Mail after Quit asked the session the wrong thing: {}",
@@ -126,6 +165,13 @@ fn the_quit_marker_is_private_regular_and_atomic() {
     assert!(crate::resident::was_quit(third.path()).is_err(), "a directory at the marker was taken for no quit marker");
     assert!(crate::resident::mail_off(third.path()).is_err(), "the marker replaced a directory");
     assert!(!std::fs::read_dir(third.path()).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(".quit.")), "a failed marker left a temporary file");
+
+    let missing = crate::test_dir::new("mail-missing-store-");
+    let root = missing.path().join("not-made/yet");
+    assert!(!root.exists());
+    crate::resident::mail_off(&root).expect("the marker couldn't be written into a store folder not made yet");
+    assert!(crate::resident::was_quit(&root).unwrap(), "the marker in the new store folder doesn't say Mail quit");
+    assert_eq!(std::fs::metadata(&root).unwrap().permissions().mode() & 0o777, 0o700, "the made store folder isn't private");
 }
 
 /// When the session cannot be asked to restart the service on reopen, the
@@ -143,7 +189,7 @@ fn a_failed_restart_keeps_the_marker_for_the_next_open() {
             .env("TMPDIR", dir.path())
             .env("XDG_RUNTIME_DIR", dir.path())
             .env(CASE, dir.path());
-        let out = run_bounded(cmd);
+        let out = run_bounded(&mut cmd);
         assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "a failed restart lost the quit marker: {}", String::from_utf8_lossy(&out.stderr));
         return;
     };
@@ -154,6 +200,17 @@ fn a_failed_restart_keeps_the_marker_for_the_next_open() {
     // No session socket here: the restart fails and the marker returns.
     crate::resident::reopen(&store);
     assert!(crate::resident::was_quit(&store).unwrap(), "a failed restart lost the quit marker");
+    // A newer Quit after that failure still writes its marker and is
+    // taken; the next open reconciles it.
+    let (quit_tx, quit_rx) = std::sync::mpsc::channel();
+    assert!(
+        crate::resident::start_quit(&store, move |r| {
+            let _ = quit_tx.send(r);
+        })
+        .unwrap()
+    );
+    assert_eq!(quit_rx.recv_timeout(HANG_GUARD).expect("the newer Quit never finished"), Ok(()));
+    assert!(crate::resident::was_quit(&store).unwrap(), "a newer Quit after a failed restart left no marker");
 
     let path = olo_protocol::services::socket_path(&runtime, &olo_xdg::display_name());
     let listener = UnixListener::bind(&path).unwrap();
@@ -169,4 +226,139 @@ fn a_failed_restart_keeps_the_marker_for_the_next_open() {
     crate::resident::reopen(&store);
     assert_eq!(asked.join().unwrap(), olo_protocol::services::Ask::Restart { program: "olo-mail".into() });
     assert!(!crate::resident::was_quit(&store).unwrap(), "a successful restart kept the quit marker");
+}
+
+/// A startup worker held while a newer Quit is decided must not delete
+/// that newer marker or ask Session to restart the service.
+#[test]
+fn a_held_startup_worker_cannot_undo_a_newer_quit() {
+    const CASE: &str = "OLO_MAIL_STARTUP_HOLD_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::new("mail-startup-hold-");
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::a_held_startup_worker_cannot_undo_a_newer_quit", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "a held startup worker undid a newer Quit: {}", String::from_utf8_lossy(&out.stderr));
+        return;
+    };
+    use std::{
+        os::fd::AsRawFd as _,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+        },
+    };
+    let runtime = std::path::PathBuf::from(runtime);
+    let store = runtime.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    crate::resident::mail_off(&store).expect("the prior quit marker could not be written");
+
+    // A session that would answer Restart (so an obsolete worker that
+    // asked would succeed and remove the marker).
+    let listener = UnixListener::bind(olo_protocol::services::socket_path(&runtime, &olo_xdg::display_name())).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let asks = Arc::new(AtomicUsize::new(0));
+    let (stop_server, asks_server) = (stop.clone(), asks.clone());
+    let server = std::thread::spawn(move || {
+        while !stop_server.load(Ordering::Acquire) {
+            let mut p = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let ready = unsafe { libc::poll(&raw mut p, 1, 10) };
+            if ready <= 0 {
+                continue;
+            }
+            let Ok((mut stream, _)) = listener.accept() else { continue };
+            stream.set_read_timeout(Some(HANG_GUARD)).unwrap();
+            let mut line = String::new();
+            let _ = BufReader::new(stream.try_clone().unwrap()).read_line(&mut line);
+            if matches!(serde_json::from_str(line.trim()), Ok(olo_protocol::services::Ask::Restart { .. })) {
+                asks_server.fetch_add(1, Ordering::AcqRel);
+            }
+            let _ = stream.write_all(b"{\"type\":\"services\",\"services\":[]}\n");
+        }
+    });
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    crate::resident::set_open_worker_hook(move || {
+        let _ = entered_tx.send(());
+        let _ = release_rx.recv_timeout(HANG_GUARD);
+    });
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    crate::resident::set_open_worker_done_hook(move || {
+        let _ = done_tx.send(());
+    });
+    crate::resident::mail_on(&store);
+    entered_rx.recv_timeout(HANG_GUARD).expect("the startup worker never started");
+
+    // A newer Quit decides while the startup worker is held.
+    let (quit_tx, quit_rx) = std::sync::mpsc::channel();
+    assert!(
+        crate::resident::start_quit(&store, move |r| {
+            let _ = quit_tx.send(r);
+        })
+        .unwrap()
+    );
+    assert_eq!(quit_rx.recv_timeout(HANG_GUARD).expect("the newer Quit never finished"), Ok(()));
+    assert!(crate::resident::was_quit(&store).unwrap(), "the newer Quit wrote no marker");
+
+    release_tx.send(()).unwrap();
+    done_rx.recv_timeout(HANG_GUARD).expect("the startup worker never finished");
+    assert!(crate::resident::was_quit(&store).unwrap(), "the obsolete startup worker removed the newer Quit marker");
+    assert_eq!(asks.load(Ordering::Acquire), 0, "the obsolete startup worker asked Session to restart after the newer Quit");
+    stop.store(true, Ordering::Release);
+    server.join().unwrap();
+}
+
+/// While one Quit is pending a second request starts no second worker:
+/// two writers of one marker must not race.
+#[test]
+fn a_second_quit_while_one_is_pending_starts_no_second_worker() {
+    const CASE: &str = "OLO_MAIL_SECOND_QUIT_TEST";
+    let Ok(runtime) = std::env::var(CASE) else {
+        let dir = crate::test_dir::new("mail-second-quit-");
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::resident::a_second_quit_while_one_is_pending_starts_no_second_worker", "--nocapture"])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("TMPDIR", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env(CASE, dir.path());
+        let out = run_bounded(&mut cmd);
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "a second Quit started a second writer: {}", String::from_utf8_lossy(&out.stderr));
+        return;
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let store = std::path::PathBuf::from(runtime).join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let workers = std::sync::Arc::new(AtomicUsize::new(0));
+    let workers_hook = workers.clone();
+    crate::resident::set_quit_worker_hook(move || {
+        workers_hook.fetch_add(1, Ordering::AcqRel);
+        let _ = entered_tx.send(());
+        let _ = release_rx.recv_timeout(HANG_GUARD);
+    });
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    assert!(
+        crate::resident::start_quit(&store, {
+            let done_tx = done_tx.clone();
+            move |r| {
+                let _ = done_tx.send(r);
+            }
+        })
+        .unwrap()
+    );
+    entered_rx.recv_timeout(HANG_GUARD).expect("the first quit worker never started");
+    assert!(!crate::resident::start_quit(&store, move |_| {}).unwrap(), "a second Quit started another writer while one was pending");
+    assert_eq!(workers.load(Ordering::Acquire), 1, "two quit workers started for one pending Quit");
+    release_tx.send(()).unwrap();
+    assert_eq!(done_rx.recv_timeout(HANG_GUARD).expect("the first quit worker never finished"), Ok(()));
+    assert!(crate::resident::was_quit(&store).unwrap(), "the pending Quit wrote no marker");
 }

@@ -30693,3 +30693,6 @@ Command shortcuts work in every keyboard profile.
 
 Replace Shortcut
 शॉर्टकट बदलें
+
+another action replaced the quit
+किसी अन्य कार्रवाई ने बाहर निकलने को बदल दिया।

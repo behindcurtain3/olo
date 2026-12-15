@@ -93,6 +93,22 @@ impl Watch {
         });
     }
 
+    /// Whether `path` is covered by a kernel watch: followed by this
+    /// watcher now, and either itself or the folder watched for it has a
+    /// watch descriptor. False when the kernel refused the watch (a
+    /// directory that can't be read, or all watches in use), which
+    /// [`watch`] cannot tell by returning `None`.
+    pub fn covers(&self, path: &Path) -> bool {
+        let Some(s) = service() else { return false };
+        let st = s.state.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(w) = st.watchers.get(&self.id) else { return false };
+        if !w.paths.at.contains_key(path) {
+            return false;
+        }
+        let Some(f) = st.paths.get(path) else { return false };
+        f.dirs.iter().flatten().any(|d| st.dirs.get(d).is_some_and(|dir| dir.wd.is_some()))
+    }
+
     /// Follow `paths` no more.
     pub fn remove(&self, paths: impl IntoIterator<Item = PathBuf>) {
         self.change(|st, id| {

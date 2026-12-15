@@ -121,6 +121,7 @@ def quit_paths(tracker_pid, before):
 home.mkdir(parents=True)
 (home / "Desktop").mkdir()
 (home / "Pictures").mkdir()
+(home / "Documents").mkdir()
 log = open(log_path, "wb", buffering=0)
 app = None
 try:
@@ -134,9 +135,11 @@ try:
     # Tracker would send it this way), not in this process's arguments.
     forward("--desktop")
     wait("the desktop window", desktop)
-    # An empty desktop selection: an empty folder window and nothing chosen.
+    # An empty desktop selection: two empty folder windows and nothing chosen.
     forward(home / "Pictures")
     wait("the Pictures window", lambda: window("Pictures"))
+    forward(home / "Documents")
+    wait("the Documents window", lambda: window("Documents"))
     quit_paths(app.pid, 0)
     # An in-place upgrade: app_server restarts, Tracker re-executes with
     # its original arguments (--file-manager) and the saved role.
@@ -144,14 +147,18 @@ try:
     wait_log("re-executing", 1)
     wait("the desktop window after the upgrade", desktop)
     wait("the Pictures window after the upgrade", lambda: window("Pictures"))
+    wait("the Documents window after the upgrade", lambda: window("Documents"))
     wait("Tracker listed again after the upgrade", lambda: any(a["pid"] == app.pid for a in server(type="list_apps")["apps"]))
     quit_paths(app.pid, 3)
-    # Close All still closes its folder windows, and the desktop stays.
-    folder = wait("the Pictures window", lambda: window("Pictures"))
-    server(type="close", id=folder["id"])
-    wait("the Pictures window closed", lambda: not window("Pictures") and True)
-    assert app.poll() is None
-    assert wait("the desktop after Close", desktop)
+    # Close All (Deskbar's team command sends Close for each window of the
+    # team) closes both folder windows, and the desktop stays.
+    folders = [wait(name, lambda name=name: window(name)) for name in ("Pictures", "Documents")]
+    assert len(folders) == 2
+    for folder in folders:
+        server(type="close", id=folder["id"])
+    wait("both folder windows closed", lambda: all(not window(name) for name in ("Pictures", "Documents")))
+    assert app.poll() is None, "Close All ended the desktop's Tracker"
+    assert wait("the desktop after Close All", desktop)
 finally:
     if app is not None and app.poll() is None:
         app.kill()

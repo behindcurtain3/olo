@@ -131,6 +131,17 @@ impl Conn {
         let got = unsafe { libc::getsockopt(self.stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len) };
         (got == 0).then_some(cred.pid)
     }
+
+    /// Whether the peer has already closed its end, though the event loop
+    /// may not have processed that connection's end yet (an app that
+    /// re-executed on the same process id, connecting again at once).
+    pub fn peer_closed(&self) -> bool {
+        use std::os::fd::AsRawFd;
+        let mut byte = 0u8;
+        // SAFETY: a peek at our own socket; the kernel writes nothing.
+        let n = unsafe { libc::recv(self.stream.as_raw_fd(), (&raw mut byte).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
+        n == 0
+    }
 }
 
 /// A synthetic press not yet let go ([`IpcState::owned_input`]).

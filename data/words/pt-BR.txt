@@ -30695,3 +30695,6 @@ Os atalhos de comandos funcionam em todos os perfis de teclado.
 
 Replace Shortcut
 Substituir atalho
+
+another action replaced the quit
+Outra ação substituiu o encerramento.

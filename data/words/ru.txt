@@ -31251,3 +31251,6 @@ Command shortcuts work in every keyboard profile.
 
 Replace Shortcut
 Заменить сочетание
+
+another action replaced the quit
+Другое действие заменило завершение работы.

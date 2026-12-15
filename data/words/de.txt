@@ -30690,3 +30690,6 @@ Tastenkürzel für Befehle gelten in allen Tastaturprofilen.
 
 Replace Shortcut
 Tastenkürzel ersetzen
+
+another action replaced the quit
+Eine andere Aktion hat das Beenden ersetzt.

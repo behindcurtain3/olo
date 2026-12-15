@@ -2,7 +2,11 @@
 //! desktop's, before and after an upgrade, when it took the desktop by a
 //! forwarded launch.
 
-use std::{path::PathBuf, process::Command};
+use std::{
+    path::PathBuf,
+    process::Command,
+    time::{Duration, Instant},
+};
 
 #[path = "../../../tools/dev/test_dir.rs"]
 mod test_dir;
@@ -16,7 +20,7 @@ fn desktop_quit_paths_before_and_after_upgrade() {
     }
     let scratch = test_dir::new("tr-desktop-quit");
     let dir = scratch.path();
-    let status = Command::new("/usr/bin/python3")
+    let mut child = Command::new("/usr/bin/python3")
         .args(["-I", "tests/desktop_quit.py", env!("CARGO_BIN_EXE_olo-tracker")])
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -29,7 +33,19 @@ fn desktop_quit_paths_before_and_after_upgrade() {
         .env("OLO_POOL_PORT", "0")
         .env("OLO_POOL_PROXY_PORT", "0")
         .env("OLO_REALTIME", "0")
-        .status()
+        .spawn()
         .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(75);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("Tracker's desktop Quit test did not finish within the hang guard");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
     assert!(status.success(), "Tracker's desktop Quit test on a private desktop exited with {status}");
 }
