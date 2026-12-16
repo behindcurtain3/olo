@@ -10685,3 +10685,6 @@ Workspace write
 {} runs the installer only if the program is missing. Armada checks the version and updates the skills.
 Remove the protected or duplicate variable. Keep secrets in the Vault.
 Free 512 MB of memory on this host before installing Claude Code.
+Update status unavailable
+No pins updating
+{n} pins updating

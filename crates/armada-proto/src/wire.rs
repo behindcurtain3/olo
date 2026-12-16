@@ -729,9 +729,12 @@ pub struct OldSshFolder {
     pub private_keys: Vec<String>,
 }
 
-/// [`DaemonStatus::pins`] of this build: [`PINS_FEEDBACK`]. A level says a host has what
+/// [`DaemonStatus::pins`] of this build: [`PINS_UPDATING`]. A level says a host has what
 /// every level under it brings too; each is checked by its own name, never by this.
-pub const PINS_LEVEL: u32 = PINS_FEEDBACK;
+pub const PINS_LEVEL: u32 = PINS_UPDATING;
+
+/// The host reports work in progress and refuses presses until the pin is ready.
+pub const PINS_UPDATING: u32 = 6;
 
 /// The pins' level that keeps when a press was given its agent (`PinPress::taken`), what
 /// its agent says it is doing for it (`PinAnswer`'s `working`, `PinPress::working`), its
@@ -1847,6 +1850,15 @@ pub enum Request {
         name: String,
         #[serde(default)]
         wide: Option<bool>,
+    },
+    /// Report work on the next version of a pin. Each report lasts up to five minutes.
+    PinUpdating {
+        tree_id: String,
+        name: String,
+        percent: Option<u8>,
+        note: Option<String>,
+        #[serde(default)]
+        clear: bool,
     },
     /// A pin's data set: whole, or (`merge`) its top-level keys laid over what is there.
     PinData {

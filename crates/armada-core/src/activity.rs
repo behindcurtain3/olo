@@ -9,7 +9,7 @@ use olo_armada_proto::activity::{
     ACTIVITY_PAGE_MAX, ACTIVITY_REACH, ActivityDetail, ActivityItem, ActivityKind, ActivityPage, ActivityReading, ActivitySort, ActivitySortBy, ActivityState, ActivityTarget, ActivityWording, DetailAnswer,
     DetailAnsweredBy, DetailAttachedFile, DetailNote, DetailPinPress, DetailTool, DetailUnknownScreen, NEWS_MAX, PersonNamed, act,
 };
-use olo_armada_proto::{AgentState, ArmadaEvent, AuthLevel, CallerContext, EventKind, KnownBy, PEOPLE_ITEMS_WIRE, Request, ResponseData, ServerPush, WaitState, now_ms};
+use olo_armada_proto::{AgentState, ArmadaEvent, AuthLevel, CallerContext, EventKind, KnownBy, PEOPLE_ITEMS_WIRE, PinInfo, PinUpdate, Request, ResponseData, ServerPush, WaitState, now_ms};
 use olo_sync::{Condvar, Mutex};
 
 use super::ArmadaEngine;
@@ -41,6 +41,7 @@ pub(crate) struct PinChanges {
 
 #[derive(Default)]
 struct Waiting {
+    updating: HashMap<(String, String), Updating>,
     /// Each pin's, by tree and name.
     counted: HashMap<(String, String), Pending>,
     /// Each tree's pins last pushed then, and whether a push is held for that second's end.
@@ -56,6 +57,19 @@ pub(crate) struct PinAsk {
     pub(crate) ask_id: String,
     pub(crate) why: String,
     pub(crate) waits: Option<olo_armada_proto::PinWaitsOn>,
+}
+
+struct Updating {
+    owner: String,
+    report: PinUpdate,
+    until: Instant,
+}
+
+impl Waiting {
+    // The writer reads the whole project once, even when several reports expire together.
+    fn queue_pins(&mut self, tree: &str) {
+        self.pushed.entry(tree.to_owned()).or_insert_with(|| Pushed { at: Instant::now() - PINS_PUSHED_EVERY, held: false }).held = true;
+    }
 }
 
 struct Pushed {
@@ -137,8 +151,19 @@ impl PinChanges {
             // second ago with nothing held, too.)
             pending.counted.retain(|_, p| p.count > 0 || now.duration_since(p.written) < PIN_CHANGES_EVERY);
             pending.pushed.retain(|_, p| p.held || now.duration_since(p.at) < PINS_PUSHED_EVERY);
+            let mut expired = HashSet::new();
+            pending.updating.retain(|(tree, _), update| {
+                if update.until <= now {
+                    expired.insert(tree.clone());
+                    return false;
+                }
+                true
+            });
+            for tree in expired {
+                pending.queue_pins(&tree);
+            }
             let writes = pending.counted.values().filter(|p| p.count > 0).map(|p| p.written + PIN_CHANGES_EVERY);
-            let next = writes.chain(pending.pushed.values().filter(|p| p.held).map(|p| p.at + PINS_PUSHED_EVERY)).min();
+            let next = writes.chain(pending.updating.values().map(|u| u.until)).chain(pending.pushed.values().filter(|p| p.held).map(|p| p.at + PINS_PUSHED_EVERY)).min();
             let Some(at) = next.filter(|_| engine.strong_count() > 0) else {
                 // (Said gone under the lock: a pin counted after it starts a writer again.)
                 self.writer.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -182,8 +207,9 @@ impl PinChanges {
                 // (The newest: read as it is pushed, each source's state as it is now laid
                 // over them.)
                 for tree in pushes {
+                    let _writing = engine.pin_writes.lock().unwrap_or_else(|e| e.into_inner());
                     if let Ok(pins) = engine.db.list_pins(&tree) {
-                        engine.broadcast(ServerPush::PinsUpdated { tree_id: tree, pins: engine.sources_as_they_are(pins) });
+                        engine.broadcast(ServerPush::PinsUpdated { tree_id: tree, pins: engine.pin_snapshot(pins) });
                     }
                 }
             }
@@ -198,6 +224,60 @@ impl PinChanges {
 }
 
 impl ArmadaEngine {
+    pub(super) fn report_pin_update(&self, pin: &PinInfo, report: PinUpdate) {
+        let mut pending = self.pin_changes.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let update = Updating { owner: pin.owner.clone(), report, until: Instant::now() + Duration::from_secs(300) };
+        pending.updating.insert((pin.tree_id.clone(), pin.name.clone()), update);
+        pending.queue_pins(&pin.tree_id);
+        drop(pending);
+        self.ensure_pin_writer();
+    }
+
+    pub(super) fn clear_pin_update(&self, tree: &str, name: &str) {
+        let mut pending = self.pin_changes.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if pending.updating.remove(&(tree.to_owned(), name.to_owned())).is_some() {
+            pending.queue_pins(tree);
+            drop(pending);
+            self.ensure_pin_writer();
+        }
+    }
+
+    pub(super) fn end_pin_updates(&self, tree: &str, handle: &str) {
+        let mut pending = self.pin_changes.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let before = pending.updating.len();
+        pending.updating.retain(|(t, _), u| t != tree || (u.owner != handle && u.report.by != handle));
+        if before != pending.updating.len() {
+            pending.queue_pins(tree);
+            drop(pending);
+            self.ensure_pin_writer();
+        }
+    }
+
+    pub(super) fn check_pin_ready(&self, tree: &str, name: &str) -> Result<(), (String, String)> {
+        let pending = self.pin_changes.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if pending.updating.get(&(tree.to_owned(), name.to_owned())).is_some_and(|u| u.until > Instant::now()) {
+            return Err(("pin_updating".into(), format!("The pin “{name}” is updating. Check it again before sending your answer.")));
+        }
+        Ok(())
+    }
+
+    fn pin_snapshot(&self, pins: Vec<PinInfo>) -> Vec<PinInfo> {
+        let mut pins = self.sources_as_they_are(pins);
+        self.show_pin_updates(&mut pins);
+        pins
+    }
+
+    pub(super) fn show_pin_updates(&self, pins: &mut [PinInfo]) {
+        let pending = self.pin_changes.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if pending.updating.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        for pin in pins {
+            pin.updating = pending.updating.get(&(pin.tree_id.clone(), pin.name.clone())).filter(|u| u.owner == pin.owner && u.until > now).map(|u| u.report.clone());
+        }
+    }
+
     /// The person a request of `caller`'s is from, for their marks and as what they do is
     /// said to be theirs: the one a bridge connecting a person from elsewhere stamped on it
     /// (from the key it took them by, whatever the app said); on this computer, the handle
@@ -394,7 +474,7 @@ impl ArmadaEngine {
                 drop(pending);
                 // (Each source's state as it is now laid over them, as `PinList` lays it: its
                 // lock taken with nothing held. Nothing pushes holding it.)
-                self.broadcast(ServerPush::PinsUpdated { tree_id: tree.to_owned(), pins: self.sources_as_they_are(pins.to_vec()) });
+                self.broadcast(ServerPush::PinsUpdated { tree_id: tree.to_owned(), pins: self.pin_snapshot(pins.to_vec()) });
             }
         }
         if changed {
@@ -2393,6 +2473,78 @@ mod tests {
         // (An older app asks for what was sent as it did.)
         let Ok(ResponseData::Deliveries(sent)) = ask(&eng, &kim, Request::DeliveryList { tree_id: "site".into() }) else { panic!("no deliveries") };
         assert_eq!(sent.iter().map(|d| d.item_id.as_str()).collect::<Vec<_>>(), vec!["kept"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn pin_updates_reach_both_windows_and_hold_presses_until_publish_or_expiry() {
+        let (eng, dir) = test_engine();
+        site(&eng);
+        for handle in ["lead", "b-1", "b-2"] {
+            let mut agent = eng.db.get_agent("site", handle).unwrap();
+            agent.state = AgentState::Working;
+            eng.db.save_agent(&mut agent).unwrap();
+        }
+        let owner = agent_caller(&eng, "site", "b-1");
+        let lead = agent_caller(&eng, "site", "lead");
+        let peer = agent_caller(&eng, "site", "b-2");
+        let op = CallerContext::operator();
+        let set = |view, owner| Request::PinSet { tree_id: "site".into(), name: "build".into(), title: None, view, data: None, owner, wide: None, pictures: None, look: false, kind: None };
+        ask(&eng, &owner, set(Some(a_view()), None)).unwrap();
+        let report = |percent, clear| Request::PinUpdating { tree_id: "site".into(), name: "build".into(), note: None, percent, clear };
+        let listed = || {
+            let ResponseData::Pins(pins) = ask(&eng, &op, Request::PinList { tree_id: "site".into() }).unwrap() else { panic!() };
+            pins[0].updating.clone()
+        };
+        assert!(ask(&eng, &peer, report(Some(1), false)).is_err());
+        assert!(ask(&eng, &owner, report(Some(101), false)).is_err());
+        let windows = [eng.subscribe_push(), eng.subscribe_push()];
+        let pushed = |active| {
+            let until = Instant::now() + Duration::from_secs(10);
+            for window in &windows {
+                loop {
+                    if let ServerPush::PinsUpdated { pins, .. } = window.recv_timeout(until.saturating_duration_since(Instant::now())).unwrap()
+                        && pins[0].updating.is_some() == active
+                    {
+                        assert_eq!(pins[0].updating, listed());
+                        break;
+                    }
+                }
+            }
+        };
+        ask(&eng, &owner, report(Some(42), false)).unwrap();
+        pushed(true);
+        assert_eq!(listed().unwrap().percent, Some(42));
+        assert!(eng.db.get_pin("site", "build").unwrap().unwrap().updating.is_none());
+        let press = Request::PinAction { tree_id: "site".into(), name: "build".into(), action: "go".into(), values: serde_json::Value::Null, attached: None, grid: None, ticked: None };
+        assert!(ask(&eng, &op, press).unwrap_err().contains("pin_updating"));
+        assert!(ask(&eng, &owner, set(Some(serde_json::Value::Null), None)).is_err());
+        assert!(listed().is_some());
+        ask(&eng, &owner, Request::PinData { tree_id: "site".into(), name: "build".into(), data: serde_json::json!({"n":4}), merge: false, look: false }).unwrap();
+        pushed(false);
+        ask(&eng, &lead, report(None, false)).unwrap();
+        assert_eq!(listed().unwrap().by, "lead");
+        ask(&eng, &owner, report(None, true)).unwrap();
+        assert!(listed().is_none());
+        ask(&eng, &lead, report(None, false)).unwrap();
+        pushed(true);
+        // Move the deadline forward so both windows have to hear the expiry from the writer.
+        eng.pin_changes.pending.lock().unwrap().updating.values_mut().next().unwrap().until = Instant::now();
+        eng.pin_changes.woken.notify_all();
+        pushed(false);
+        for handle in ["lead", "b-1"] {
+            ask(&eng, &lead, report(None, false)).unwrap();
+            let mut agent = eng.db.get_agent("site", handle).unwrap();
+            agent.state = AgentState::Stopped;
+            eng.broadcast(ServerPush::AgentUpdated(eng.view_of(&agent)));
+            assert!(listed().is_none());
+        }
+        ask(&eng, &owner, report(None, false)).unwrap();
+        ask(&eng, &owner, set(Some(a_view()), None)).unwrap();
+        assert!(listed().is_none());
+        ask(&eng, &owner, report(None, false)).unwrap();
+        ask(&eng, &op, set(None, Some("b-2".into()))).unwrap();
+        assert!(listed().is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 

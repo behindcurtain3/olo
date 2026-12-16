@@ -338,6 +338,29 @@ mod tests {
         pin_request(eng, by, Request::PinSet { tree_id: "t".into(), name: name.into(), title: Some(name.into()), view: view(name), data: None, owner: owner.map(str::to_owned), wide: None, pictures: None, look: false, kind: None })
     }
 
+    #[test]
+    fn picture_and_file_uploads_keep_answers_paused_until_publication() {
+        let (eng, dir) = test_engine();
+        add(&eng, "lead", None);
+        add(&eng, "w", Some("lead"));
+        set(&eng, Some("w"), "maps", None).unwrap();
+        let mut owner = eng.db.get_agent("t", "w").unwrap();
+        owner.state = olo_armada_proto::AgentState::Working;
+        eng.db.save_agent(&mut owner).unwrap();
+        let caller = CallerContext { principal: agent(&eng, "w"), ..CallerContext::default() };
+        let request = Request::PinUpdating { tree_id: "t".into(), name: "maps".into(), percent: Some(90), note: None, clear: false };
+        let reply = eng.handle(RpcEnvelope { id: 9, caller, request });
+        assert!(reply.ok, "{:?}", reply.error);
+        let progress = || pin_request(&eng, None, Request::PinList { tree_id: "t".into() }).unwrap()[0].updating.as_ref().and_then(|u| u.percent);
+        assert!(picture(&eng, "w", "maps", "map.png", &png_head(4, 4, true, b"")).ok);
+        assert_eq!(progress(), Some(90));
+        assert!(pin_file(&eng, agent(&eng, "w"), "maps", "map.txt", b"Labels", "").ok);
+        assert_eq!(progress(), Some(90));
+        set(&eng, Some("w"), "maps", None).unwrap();
+        assert_eq!(progress(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// Files on a pin are its owner's (and its project lead's) to put, take off and get, and
     /// a person's to save: what an agent names is kept as a bare name, never opened; a pin
     /// pushed says each file and never its bytes, and is told as changed. The one place an

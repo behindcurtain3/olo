@@ -83,6 +83,7 @@ pub struct PinsPane {
     /// go when its project's pins come without it; another project's stay.
     pub(crate) sorts: std::collections::BTreeMap<String, (String, bool)>,
     scroll: ScrollHandle,
+    updates: ScrollHandle,
     /// The pins' pictures, fetched and made.
     pub(crate) pictures: PinPictures,
     /// This app's presses its host doesn't show yet, by a serial of their own: on their way,
@@ -352,6 +353,65 @@ const MOST_RUNS_SAID: usize = 56;
 const COPIED_FOR: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl PinsPane {
+    fn progress_bar(label: &str, figure: &str, fraction: Option<f32>) -> Element {
+        let (named, read): (SharedString, SharedString) = (label.to_owned().into(), figure.to_owned().into());
+        canvas(move |g, b| {
+            let p = theme::palette();
+            let slate = if p.mode == ThemeMode::Dark { [0x8C, 0x9D, 0xB3, 0xFF] } else { [0x5E, 0x6E, 0x84, 0xFF] };
+            let bar = style::snap(g, Bounds::from_corners(point(b.left(), b.center().y - px(4.0)), point(b.right(), b.center().y + px(4.0))));
+            if let Some(fraction) = fraction {
+                level_bar(g, bar, fraction, Some(style::c(slate)), &p);
+            } else {
+                olo_kit::widgets::status::busy_bar(g, bar, 0.0, Some(style::c(slate)), &p);
+            }
+            g.agent(olo_kit::agent::Node { role: "ProgressBar", name: Some(named.clone()), value: Some(read.clone()), bounds: b, enabled: true, ..Default::default() });
+        })
+        .paint_key(style::key(("pin-progress", fraction.map(f32::to_bits), &label, &figure)))
+        .flex_1()
+        .min_w(px(BAR_LEAST))
+        .h(px(m::LABEL_ROW))
+        .into_element()
+    }
+
+    // Keep one complete report above the board even in a horizontal third.
+    fn update_rows(&self, updates: &[(&PinInfo, &olo_armada_proto::PinUpdate)], width: f32, height: f32) -> Element {
+        let stacked = width < 600.0;
+        let row_h = if stacked { 2.0 * m::LABEL_ROW } else { m::LABEL_ROW } + m::TIGHT;
+        let visible = updates.len().min(((height * 0.32 / row_h) as usize).max(1));
+        let figure_w = f32::from(style::text_width("100%", style::PLAIN_SIZE, style::ui_font(FontWeight::NORMAL))).ceil() + 2.0;
+        let mut rows = div().flex().flex_col().w_full();
+        if updates.len() > visible {
+            rows = rows.px(px(m::STACK));
+        }
+        for (pin, update) in updates {
+            let title = format!("{} · {}", pin.title, update.by);
+            let note = update.note.as_deref().unwrap_or("");
+            let figure = update.percent.map(|n| format!("{n}%")).unwrap_or_else(|| olo_kit::tr!("Updating…").to_owned());
+            let bar = Self::progress_bar(&title, &figure, update.percent.map(|p| f32::from(p) / 100.0));
+            let mut line = div().flex().flex_row().items_center().w_full().gap(px(m::STACK)).child(div().flex_1().min_w_0().child(StringView::new(title.clone()).height(m::LABEL_ROW).cut(true)));
+            let detail = StringView::new(note.to_owned()).small(true).dim(true).beside(style::PLAIN_SIZE).height(m::LABEL_ROW).cut(true);
+            let mut row = div().flex().flex_col().w_full().flex_shrink_0().h(px(row_h));
+            if stacked {
+                row = row.child(line);
+                line = div().flex().flex_row().items_center().w_full().gap(px(m::STACK));
+            }
+            line = line.child(div().flex_1().min_w_0().child(detail)).child(div().w(px((width * 0.19).clamp(BAR_LEAST, 176.0))).flex_shrink_0().flex().child(bar));
+            let mut value = div().w(px(figure_w)).flex_shrink_0().flex().justify_end();
+            if update.percent.is_some() {
+                value = value.child(StringView::new(figure).height(m::LABEL_ROW));
+            }
+            line = line.child(value);
+            let tip = if note.is_empty() { title } else { format!("{title}\n{note}") };
+            rows = rows.child(olo_kit::tip::on(row.child(line).into_element(), format!("pin update {}", pin.name), tip));
+        }
+        if updates.len() > visible {
+            let h = visible as f32 * row_h + 4.0 + m::TIGHT;
+            div().w_full().flex_shrink_0().h(px(h)).child(ScrollView::new(&self.updates).margin(m::TIGHT, 0.0).child(rows)).into_element()
+        } else {
+            rows.flex_shrink_0().into_element()
+        }
+    }
+
     /// The pane as the window was left: its tables sorted as the person had them.
     pub(crate) fn sorted(sorts: std::collections::BTreeMap<String, (String, bool)>) -> PinsPane {
         PinsPane { sorts, ..Default::default() }
@@ -570,6 +630,9 @@ impl ArmadaApp {
                 cx.invalidate();
             }
             PinsMsg::Press { pin, action, row, button } => {
+                if self.pins.iter().any(|p| p.name == pin && p.updating.is_some()) {
+                    return;
+                }
                 self.pins_pane.enter_hint = None;
                 let Some(tree_id) = self.active_tree.clone() else { return };
                 // What the pin's controls hold, by their ids.
@@ -660,6 +723,9 @@ impl ArmadaApp {
                 cx.invalidate();
             }
             PinsMsg::Tick { pin, id, action, on } => {
+                if self.pins.iter().any(|p| p.name == pin && p.updating.is_some()) {
+                    return;
+                }
                 let Some(tree_id) = self.active_tree.clone() else { return };
                 // (One press at a time a pin, as its buttons' are.)
                 if self.pins_pane.sending_on(&pin).is_some() {
@@ -1085,9 +1151,32 @@ impl ArmadaApp {
         if self.back_in_page() {
             head = head.child(ArrowButton::back("Show Agents").on_click(cx.msg(Msg::ShowSidebar)));
         }
-        head = head.child(StringView::new("Agent Pins").bold(true).height(m::LABEL_ROW)).child(div().flex_1().min_w_0()).child(
-            div().flex_shrink_0().child(StringView::new(olo_kit::words::count(self.pins.len() as u64, "1 pin", "{n} pins")).small(true).beside(style::PLAIN_SIZE).dim(true).height(m::LABEL_ROW)),
-        );
+        let width = avail_w - self.page_insets();
+        let known = self.conn.is_some() && self.status.as_ref().is_some_and(|s| s.pins >= olo_armada_proto::PINS_UPDATING);
+        let updating: Vec<_> = self.pins.iter().filter_map(|pin| Some((pin, pin.updating.as_ref()?))).collect();
+        let status = if !known {
+            olo_kit::tr!("Update status unavailable").to_owned()
+        } else if updating.is_empty() {
+            olo_kit::tr!("No pins updating").to_owned()
+        } else {
+            olo_kit::words::count(updating.len() as u64, "1 pin updating", "{n} pins updating")
+        };
+        head = head.child(StringView::new("Agent Pins").bold(true).height(m::LABEL_ROW)).child(div().flex_1().min_w_0());
+        let status = StringView::new(status).small(true).beside(style::PLAIN_SIZE).dim(!known || updating.is_empty()).height(m::LABEL_ROW);
+        if width >= 480.0 {
+            head = head
+                .child(status)
+                .child(StringView::new("·").dim(true).height(m::LABEL_ROW))
+                .child(StringView::new(olo_kit::words::count(self.pins.len() as u64, "1 pin", "{n} pins")).small(true).beside(style::PLAIN_SIZE).dim(true).height(m::LABEL_ROW));
+        } else if width >= 340.0 {
+            head = head.child(status);
+        } else {
+            head = div().flex().flex_col().w_full().flex_shrink_0().child(head).child(status);
+        }
+        let mut top = div().flex().flex_col().w_full().flex_shrink_0().gap(px(m::TIGHT)).child(head);
+        if known && !updating.is_empty() {
+            top = top.child(self.pins_pane.update_rows(&updating, width, avail_h));
+        }
         if self.pins.is_empty() {
             let empty = armada_empty_well(
                 "presentation",
@@ -1095,7 +1184,7 @@ impl ArmadaApp {
                 "Ask an agent for a standup, a burn-down or anything else it can keep up to date, and it pins it here (oa pin set). What you press on a pin is said to the agent that made it.",
                 avail_h < 330.0,
             );
-            return div().size_full().flex().flex_col().gap(px(m::STACK)).child(head).child(div().flex_1().min_h_0().w_full().child(empty)).into_element();
+            return div().size_full().flex().flex_col().gap(px(m::STACK)).child(top).child(div().flex_1().min_h_0().w_full().child(empty)).into_element();
         }
 
         // The pins, each in a box under its title: those set wide across the whole tab,
@@ -1174,7 +1263,7 @@ impl ArmadaApp {
         }
         // (The drawing done: the sizes it asked for made, in turn.)
         self.pins_pane.make_pictures(cx);
-        div().size_full().flex().flex_col().gap(px(m::STACK)).child(head).child(div().flex_1().min_h_0().w_full().child(ScrollView::new(&self.pins_pane.scroll).child(all))).into_element()
+        div().size_full().flex().flex_col().gap(px(m::STACK)).child(top).child(div().flex_1().min_h_0().w_full().child(ScrollView::new(&self.pins_pane.scroll).child(all))).into_element()
     }
 
     /// Render a single pin box as Agent Pins draws it, for Activity's preview pane.
@@ -1848,7 +1937,7 @@ impl PinsPane {
                 {
                     return self.pressed_in_place(pin, words, at, true, width);
                 }
-                let enabled = self.conn.is_some() && !held && !sending;
+                let enabled = self.conn.is_some() && pin.updating.is_none() && !held && !sending;
                 let press = PinsMsg::Press { pin: pin.name.clone(), action, row: row.clone(), button: id.clone() };
                 if enabled && row.is_none() {
                     self.buttons.entry(pin.name.clone()).or_default().push(press.clone());
@@ -2134,18 +2223,7 @@ impl PinsPane {
     /// agents with its name and figure.
     fn bar_with_figure(&mut self, label: String, figure: String, fraction: f32, width: f32, name: &str) -> Element {
         let figure_w = f32::from(style::text_width(SharedString::from(figure.clone()), style::PLAIN_SIZE, style::ui_font(FontWeight::NORMAL))).ceil() + 2.0;
-        let (named, read): (SharedString, SharedString) = (label.clone().into(), figure.clone().into());
-        let bar = canvas(move |g, b| {
-            let p = theme::palette();
-            let slate = if p.mode == ThemeMode::Dark { [0x8C, 0x9D, 0xB3, 0xFF] } else { [0x5E, 0x6E, 0x84, 0xFF] };
-            let bar = style::snap(g, Bounds::from_corners(point(b.left(), b.center().y - px(4.0)), point(b.right(), b.center().y + px(4.0))));
-            level_bar(g, bar, fraction, Some(style::c(slate)), &p);
-            g.agent(olo_kit::agent::Node { role: "ProgressBar", name: Some(named.clone()), value: Some(read.clone()), bounds: b, enabled: true, ..Default::default() });
-        })
-        .paint_key(style::key(("pin-progress", fraction.to_bits(), &label, &figure)))
-        .flex_1()
-        .min_w(px(BAR_LEAST))
-        .h(px(m::LABEL_ROW));
+        let bar = Self::progress_bar(&label, &figure, Some(fraction));
         let mut col = div().flex().flex_col().w_full();
         if !label.is_empty() {
             let (label, said) = label_lines(label, width);
@@ -2653,6 +2731,48 @@ mod tests {
 
     pub(super) fn named<'a>(nodes: &'a [UiNode], role: &str, name: &str) -> Vec<&'a UiNode> {
         nodes.iter().filter(|n| n.role == role && n.name.as_deref() == Some(name)).collect()
+    }
+
+    #[test]
+    fn updating_one_pin_keeps_the_draft_and_the_other_pins_buttons() {
+        let _lint = olo_kit::lint::Lint::new();
+        let dir = host_dir("pin-report");
+        let sock = dir.join("d.sock");
+        let _host = pins_host(&sock, Vec::new(), 0);
+        let conn = conn_to(&sock);
+        let view = serde_json::json!({"type":"column","children":[{"type":"field","id":"note","label":"Note"},{"type":"button","label":"Approve","action":"approve"}]});
+        let board = |updating| {
+            let mut first = pin("plan", "Plan", false, view.clone(), Value::Null, 1);
+            first.updating = updating;
+            vec![first, pin("tests", "Tests", false, serde_json::json!({"type":"button","label":"Run tests","action":"test"}), Value::Null, 1)]
+        };
+        let initial = board(None);
+        let window = olo_kit::open_window(WindowOptions::new("Olo Agent Armada", 1060.0, 760.0), move |cx| {
+            let mut app = on_pins(initial.clone(), Some(conn), cx);
+            app.status = Some(olo_armada_proto::DaemonStatus { pins: olo_armada_proto::PINS_FEEDBACK, ..crate::projects::test_host::status(true) });
+            app
+        });
+        until_nodes(&window, "older host", |nodes| says(nodes, "Update status unavailable") && !named(nodes, "TextInput", "note").is_empty());
+        let next = board(Some(olo_armada_proto::PinUpdate { by: "b-x".into(), percent: Some(47), note: Some("Checking estimates".into()) }));
+        ask(&window, move |app, cx| {
+            app.status.as_mut().unwrap().pins = olo_armada_proto::PINS_UPDATING;
+            let field = app.pins_pane.fields.get(&("plan".to_owned(), "note".to_owned())).unwrap();
+            field.update(cx, |f, cx| f.set_text("Keep Friday", cx));
+            app.pins_came(next, cx);
+            cx.invalidate();
+        });
+        let nodes = until_nodes(&window, "the estimate", |nodes| says(nodes, "Checking estimates") && nodes.iter().any(|n| n.role == "ProgressBar" && n.value.as_deref() == Some("47%")));
+        assert!(!named(&nodes, "Button", "Approve")[0].enabled);
+        assert!(named(&nodes, "Button", "Run tests")[0].enabled);
+        let done = board(None);
+        ask(&window, move |app, cx| {
+            app.pins_came(done, cx);
+            cx.invalidate();
+        });
+        let nodes = until_nodes(&window, "ready", |nodes| says(nodes, "No pins updating"));
+        assert!(named(&nodes, "Button", "Approve")[0].enabled);
+        assert!(nodes.iter().any(|n| n.role == "TextInput" && n.value.as_deref() == Some("Keep Friday")));
+        window.close();
     }
 
     /// The pins tab with each new block draws clean in every look and scale, in one, two

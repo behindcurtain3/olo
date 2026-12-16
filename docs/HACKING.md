@@ -51243,6 +51243,14 @@ in it is a fixture, a demo or a painted stand-in):
   question) is drawn as it is told (`fleet_event`), its way under the
   ships and its lamp over them, and everything drawn is a place to go.
   Its timer runs only while something is passing.
+- **Pin updates.** At pins level 6 the daemon adds `PinInfo::updating` to
+  pin lists and pushes. The owner or lead calls `oa pin updating TREE NAME`
+  before changing a pin. The app keeps drafts and pauses that pin’s buttons
+  and action ticks. The daemon checks again when it records a press.
+  The pin writer wakes at the next five minute deadline. A new report
+  renews it. Publishing content, changing owners, removing the pin,
+  stopping either agent, restarting the daemon or passing `--clear` ends it.
+  File uploads and replies to earlier presses leave the report in place.
 - **Agent Pins** (`pins.rs`; the daemon's `pins` table, `oa pin`). A pin
   is a view (blocks) and its data, an agent's own; the app draws each
   block with the kit's controls and sends a press to the pin's owner as

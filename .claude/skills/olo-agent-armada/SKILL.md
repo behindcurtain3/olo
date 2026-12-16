@@ -618,6 +618,17 @@ When the person asks for something they will look at again (a standup, a burn-do
 the state of a deploy), **pin it** instead of printing it: a pin stays in the app's Agent Pins tab,
 is drawn with the app's own controls, and you keep it current by setting its data.
 
+Before changing a pin that someone might answer, tell them what you’re preparing.
+The pin’s owner or project lead can run
+`oa pin updating <TREE_ID> decisions --note "Checking the release dates" --percent 40`.
+Both flags are optional. Use a whole percentage from 0 to 100 and one line of up to
+160 characters. Agent Pins shows the update above the board and pauses answers on
+that pin. People can keep typing. Refresh the report within five minutes if work
+continues. Upload pictures and files while the report is active. Publish the
+content with `oa pin set` or `oa pin data` to reopen answers, or run
+`oa pin updating <TREE_ID> decisions --clear` if you cancel. For a button someone
+already pressed, use `oa pin answer --working`.
+
 A pin is two pieces of JSON: a **view** (a tree of blocks, set once) and its **data** (set as often
 as you like). A string of the view reads the data with `{{path.to.value}}`: alone, it is the value
 itself (a list for `items`, numbers for a chart); among other words, its text.

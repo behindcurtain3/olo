@@ -779,6 +779,14 @@ pub struct BoardEntry {
     pub updated_by_known: Option<KnownBy>,
 }
 
+/// An agent is preparing new content for this pin. Only the running daemon keeps this report.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinUpdate {
+    pub by: String,
+    pub percent: Option<u8>,
+    pub note: Option<String>,
+}
+
 /// An Agent Pin: a small window of an agent's own making, pinned in the app's Agent Pins
 /// tab (Ben, 2026-12-04: "agents themselves are able to generate custom widgets to pin
 /// e.g. a 'Standup' widget or a 'Burn Down' widget … build them up from primitives/
@@ -791,6 +799,8 @@ pub struct BoardEntry {
 /// button), and `data`, which the view's strings read with `{{path.to.value}}`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PinInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updating: Option<PinUpdate>,
     pub tree_id: String,
     /// Its name within its tree, of its owner's choosing ("standup"): how it is set again.
     pub name: String,

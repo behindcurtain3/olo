@@ -32353,3 +32353,13 @@ Supprimez la variable protégée ou en double. Gardez les secrets dans le coffre
 
 Free 512 MB of memory on this host before installing Claude Code.
 Libérez 512 Mo de mémoire sur cet hôte avant d’installer Claude Code.
+
+Update status unavailable
+État indisponible
+
+No pins updating
+Aucune épingle en cours de mise à jour
+
+{n} pins updating
+one: Mise à jour de {n} épingle
+other: Mise à jour de {n} épingles

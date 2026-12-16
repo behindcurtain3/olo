@@ -32352,3 +32352,13 @@ Remove the protected or duplicate variable. Keep secrets in the Vault.
 
 Free 512 MB of memory on this host before installing Claude Code.
 Claude Code इंस्टॉल करने से पहले इस होस्ट पर 512 MB मेमोरी खाली करें।
+
+Update status unavailable
+स्थिति उपलब्ध नहीं है
+
+No pins updating
+कोई पिन अपडेट नहीं हो रहा है
+
+{n} pins updating
+one: {n} पिन अपडेट हो रहा है
+other: {n} पिन अपडेट हो रहे हैं

@@ -32349,3 +32349,13 @@ Entfernen Sie die geschützte oder doppelte Variable. Speichern Sie Geheimnisse 
 
 Free 512 MB of memory on this host before installing Claude Code.
 Geben Sie vor der Installation von Claude Code 512 MB Arbeitsspeicher auf diesem Host frei.
+
+Update status unavailable
+Status nicht verfügbar
+
+No pins updating
+Keine Pin-Aktualisierungen
+
+{n} pins updating
+one: {n} Pin wird aktualisiert
+other: {n} Pins werden aktualisiert

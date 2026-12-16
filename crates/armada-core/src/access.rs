@@ -675,6 +675,7 @@ impl ArmadaEngine {
             Request::PinList { tree_id }
             | Request::PinSet { tree_id, .. }
             | Request::PinPlace { tree_id, .. }
+            | Request::PinUpdating { tree_id, .. }
             | Request::PinData { tree_id, .. }
             | Request::PinRemove { tree_id, .. }
             | Request::PinFold { tree_id, .. }

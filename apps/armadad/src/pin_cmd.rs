@@ -25,7 +25,7 @@ use olo_armada_proto::{PIN_PICTURE_MAX_BYTES, PIN_PICTURE_MAX_PIXELS, PIN_PICTUR
 pub fn asks_more(args: &[String]) -> bool {
     args.first().is_some_and(|a| a == "pin")
         && match args.get(1).map(String::as_str) {
-            Some("set" | "data" | "look" | "kinds" | "kind") => true,
+            Some("updating" | "set" | "data" | "look" | "kinds" | "kind") => true,
             // (A word of work, which a daemon older would take for the press's answer.)
             Some("answer") => args.iter().any(|a| a == "--working"),
             Some("collapse" | "expand" | "unfold") => args.iter().any(|a| a == "--section"),
@@ -114,7 +114,7 @@ pub fn set(args: &[String], json: bool) -> i32 {
 
 /// [`set`], of the daemon at `sock`.
 fn set_at(sock: &Path, args: &[String], json: bool) -> i32 {
-    let (rest, asked) = match pictures_asked(args) {
+    let (rest, asked) = match if args.get(1).is_some_and(|arg| arg == "updating") { Ok((args.to_vec(), Vec::new())) } else { pictures_asked(args) } {
         Ok(taken) => taken,
         Err(why) => {
             eprintln!("error: {why}");
@@ -122,7 +122,9 @@ fn set_at(sock: &Path, args: &[String], json: bool) -> i32 {
         }
     };
     let mut req = match crate::cli::parse_request(&rest) {
-        Ok(req @ (Request::PinSet { .. } | Request::PinData { .. } | Request::PinLook { .. } | Request::PinFold { .. } | Request::PinKinds | Request::PinAnswer { .. })) => req,
+        Ok(
+            req @ (Request::PinUpdating { .. } | Request::PinSet { .. } | Request::PinData { .. } | Request::PinLook { .. } | Request::PinFold { .. } | Request::PinKinds | Request::PinAnswer { .. }),
+        ) => req,
         Ok(_) => return 2,
         Err(e) => {
             eprintln!("error: {e}");
@@ -153,6 +155,10 @@ fn set_at(sock: &Path, args: &[String], json: bool) -> i32 {
             return 1;
         }
     };
+    if matches!(&req, Request::PinUpdating { .. }) && level < olo_armada_proto::PINS_UPDATING {
+        eprintln!("error: Update Olo on this host to report work on a pin. Answers are still open.");
+        return 1;
+    }
     // (A word of work, to a daemon older than it: it would take it for the press's answer.)
     if matches!(&req, Request::PinAnswer { working: true, .. }) && level < olo_armada_proto::PINS_FEEDBACK {
         eprintln!("error: olo-armadad here is older than a word of work on a press (`oa status` says its version): update Olo on this host, or answer the press (oa pin answer TREE NAME \"…\"). Nothing was said.");
@@ -357,6 +363,11 @@ pub fn print(pins: &[PinInfo]) {
             (false, _) => "",
         };
         println!("{:<20} {:<28} owner={}{place}", pin.name, pin.title, pin.owner);
+        if let Some(update) = &pin.updating {
+            let percent = update.percent.map(|n| format!(" {n}%")).unwrap_or_default();
+            let note = update.note.as_ref().map(|s| format!(" · {s}")).unwrap_or_default();
+            println!("  {} is updating this pin{percent}{note}", update.by);
+        }
         // (Its source, in a line: `oa pin source` says it whole. Or, in an answer alone, why
         // the source it had was taken off as it was asked.)
         match (&pin.source, pin.source_state.as_ref().and_then(|s| s.taken_off.as_deref())) {
@@ -797,6 +808,24 @@ mod tests {
             assert_eq!(set_at(&sock, &args, false), 1, "{asked:?} not refused");
             let told: Vec<String> = heard.try_iter().collect();
             assert!(told.len() == 1 && told[0].contains("daemon_status"), "{asked:?}: more than its status asked: {told:?}");
+        }
+    }
+
+    #[test]
+    fn pin_updates_stop_at_the_status_check_on_older_hosts() {
+        let dir = crate::test_dir::TestDir::new("pin-older-update");
+        let sock = dir.join("d.sock");
+        let heard = older_daemon(&sock, olo_armada_proto::PINS_FEEDBACK);
+        let args = ["pin", "updating", "site", "release", "--note", "Running tests", "--percent", "43"].map(String::from);
+        assert!(asks_more(&args));
+        assert!(matches!(crate::cli::parse_request(&args), Ok(Request::PinUpdating { percent: Some(43), note: Some(s), clear: false, .. }) if s == "Running tests"));
+        assert_eq!(set_at(&sock, &args, false), 1);
+        let requests: Vec<_> = heard.try_iter().collect();
+        assert!(requests.len() == 1 && requests[0].contains("daemon_status"));
+        for tail in [["--percent", "101"], ["--clear", "--percent"]] {
+            let mut invalid = args[..4].to_vec();
+            invalid.extend(tail.map(String::from));
+            assert!(crate::cli::parse_request(&invalid).is_err());
         }
     }
 

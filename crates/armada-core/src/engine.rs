@@ -1586,6 +1586,7 @@ impl ArmadaEngine {
                         Some(PtyEvent::Resized { pty_id, tree_id, handle, seq, cols, rows }) => send(ServerPush::PtyResized { tree_id, handle, pty_id, seq, cols, rows }),
                         Some(PtyEvent::Exited { pty_id, tree_id, handle, code }) => {
                             if !is_job && let Some(engine) = engine_weak.upgrade() {
+                                engine.end_pin_updates(&tree_id, &handle);
                                 engine.account_terminal_ended(&pty_id, code);
                             }
                             // (Its copy went with it: nothing more is offered of it.)
@@ -2013,6 +2014,11 @@ impl ArmadaEngine {
     }
 
     pub(crate) fn broadcast(&self, push: ServerPush) {
+        match &push {
+            ServerPush::AgentUpdated(a) if !a.state.is_live() => self.end_pin_updates(&a.tree_id, &a.handle),
+            ServerPush::AgentRemoved { tree_id, handle, .. } => self.end_pin_updates(tree_id, handle),
+            _ => {}
+        }
         let evicted = send_push_subs(&self.push_subs, &push, |_| true);
         if !evicted.is_empty() {
             self.evict_present(&evicted);
@@ -4000,6 +4006,9 @@ impl ArmadaEngine {
         }
         match done {
             Ok(mut data) => {
+                if let ResponseData::Pins(pins) = &mut data {
+                    self.show_pin_updates(pins);
+                }
                 self.narrow(&who, &mut data);
                 RpcReply::ok(id, data)
             }
@@ -5759,6 +5768,7 @@ impl ArmadaEngine {
             req @ (Request::PinList { .. }
             | Request::PinSet { .. }
             | Request::PinPlace { .. }
+            | Request::PinUpdating { .. }
             | Request::PinData { .. }
             | Request::PinRemove { .. }
             | Request::PinAction { .. }
@@ -6148,8 +6158,33 @@ impl ArmadaEngine {
         let dbe = |e: crate::db::DbError| e.refusal();
         // (A pin read and written again under one hold: `pin_writes`, let go before anything
         // waits: a set's look.)
-        let _writing = matches!(req, Request::PinSet { .. } | Request::PinPlace { .. } | Request::PinData { .. } | Request::PinRemove { .. } | Request::PinFold { .. }).then(|| self.pin_writes.lock().unwrap_or_else(|e| e.into_inner()));
+        let _writing = matches!(req, Request::PinSet { .. } | Request::PinPlace { .. } | Request::PinUpdating { .. } | Request::PinData { .. } | Request::PinRemove { .. } | Request::PinFold { .. })
+            .then(|| self.pin_writes.lock().unwrap_or_else(|e| e.into_inner()));
         match req {
+            Request::PinUpdating { tree_id, name, percent, note, clear } => {
+                let Some(pin) = self.db.get_pin(&tree_id, &name).map_err(dbe)? else {
+                    return Err(("no_such_pin".into(), format!("project `{tree_id}` has no pin `{name}`")));
+                };
+                let asking = self.resolve_caller_agent(caller)?;
+                let Some(agent) = &asking else {
+                    return Err(("pin_forbidden".into(), "Only an agent can report a pin update.".into()));
+                };
+                if !agent.state.is_live() || agent.manifest.tree_id != tree_id || (agent.manifest.handle != pin.owner && !self.is_tree_lead_or_operator(&tree_id, asking.as_ref())) {
+                    return Err(("pin_forbidden".into(), format!("Only {} or the project lead can report work on this pin while running.", pin.owner)));
+                }
+                if clear {
+                    if percent.is_some() || note.is_some() {
+                        return Err(("invalid_request".into(), "Use --clear alone.".into()));
+                    }
+                    self.clear_pin_update(&tree_id, &name);
+                } else {
+                    if percent.is_some_and(|n| n > 100) || note.as_ref().is_some_and(|n| n.trim().is_empty() || n.chars().count() > 160 || n.chars().any(char::is_control)) {
+                        return Err(("invalid_request".into(), "Use a percentage from 0 to 100 and a single line of up to 160 characters for the note.".into()));
+                    }
+                    self.report_pin_update(&pin, olo_armada_proto::PinUpdate { by: agent.manifest.handle.clone(), note, percent });
+                }
+                Ok(ResponseData::Ok)
+            }
             Request::PinList { tree_id } => Ok(ResponseData::Pins(self.sources_as_they_are(self.db.list_pins(&tree_id).map_err(dbe)?))),
 
             Request::PinSet { tree_id, name, title, view, data, owner, wide, pictures, look, kind } => {
@@ -6192,6 +6227,7 @@ impl ArmadaEngine {
                 let now = now_ms();
                 let existed = self.db.get_pin(&tree_id, &name).map_err(dbe)?;
                 let was = existed.clone();
+                let published = title.is_some() || view.is_some() || data.is_some() || kind.is_some() || pictures.is_some();
                 let view_given = view.is_some();
                 // (The pin given to another owner: its source, the former owner's command, as
                 // it was: (from, to).)
@@ -6262,6 +6298,7 @@ impl ArmadaEngine {
                             }
                         };
                         olo_armada_proto::PinInfo {
+                            updating: None,
                             tree_id: tree_id.clone(),
                             title: title.unwrap_or_else(|| name.clone()),
                             name: name.clone(),
@@ -6328,6 +6365,9 @@ impl ArmadaEngine {
                 let by = self.actor_of(caller, asking.as_ref());
                 let told = self.pin_waits_told(&tree_id, &mut pin, &by);
                 self.db.save_pin(&pin).map_err(dbe)?;
+                if published || was.as_ref().is_some_and(|old| old.owner != pin.owner) {
+                    self.clear_pin_update(&tree_id, &name);
+                }
                 // (Its files too: no set takes one. A file is the pin's, whoever owns it now.)
                 let named = files::pin_items(&pin);
                 let gone: Vec<String> = before.into_iter().filter(|id| !named.contains(id)).collect();
@@ -6548,6 +6588,7 @@ impl ArmadaEngine {
                 let by = self.actor_of(caller, asking.as_ref());
                 let told = self.pin_waits_told(&tree_id, &mut pin, &by);
                 self.db.save_pin(&pin).map_err(dbe)?;
+                self.clear_pin_update(&tree_id, &name);
                 self.pin_changed(&tree_id, &name, &pin.title, by.clone());
                 if let Some(ask) = told {
                     self.pin_asked(&tree_id, &by, &name, &pin.title, &ask);
@@ -6573,6 +6614,7 @@ impl ArmadaEngine {
                     return Err(("pin_forbidden".into(), format!("pin `{name}` is {}'s", pin.owner)));
                 }
                 self.db.remove_pin(&tree_id, &name).map_err(dbe)?;
+                self.clear_pin_update(&tree_id, &name);
                 if let Some(pin) = &there {
                     self.pin_told(&tree_id, &name, &pin.title, EventKind::PinRemoved, &self.actor_of(caller, asking.as_ref()));
                 }
@@ -6597,6 +6639,7 @@ impl ArmadaEngine {
                 let Some(pin) = self.db.get_pin(&tree_id, &name).map_err(dbe)? else {
                     return Err(("no_such_pin".into(), format!("project `{tree_id}` has no pin `{name}`")));
                 };
+                self.check_pin_ready(&tree_id, &name)?;
                 let action: String = action.chars().filter(|c| !c.is_control()).take(120).collect();
                 let envelope = self.verified_envelope(
                     caller,
@@ -6635,6 +6678,10 @@ impl ArmadaEngine {
                     let Some(mut now) = self.db.get_pin(&tree_id, &name).map_err(dbe)? else {
                         return Err(("no_such_pin".into(), format!("project `{tree_id}` has no pin `{name}`")));
                     };
+                    self.check_pin_ready(&tree_id, &name)?;
+                    if now.owner != pin.owner || now.updated_at != pin.updated_at || now.data_updated_at != pin.data_updated_at {
+                        return Err(("pin_changed".into(), "The pin changed. Check it before sending your answer.".into()));
+                    }
                     let row: Option<String> = values.get("row").and_then(|v| v.as_str()).map(|r| r.chars().filter(|c| !c.is_control()).take(120).collect());
                     now.presses.push(olo_armada_proto::PinPress {
                         id: pressed.clone(),

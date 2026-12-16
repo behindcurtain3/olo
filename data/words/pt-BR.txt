@@ -32354,3 +32354,13 @@ Remova a variável protegida ou duplicada. Guarde os segredos no Cofre.
 
 Free 512 MB of memory on this host before installing Claude Code.
 Libere 512 MB de memória neste host antes de instalar o Claude Code.
+
+Update status unavailable
+Status indisponível
+
+No pins updating
+Nenhum pin em atualização
+
+{n} pins updating
+one: Atualizando {n} pin
+other: Atualizando {n} pins

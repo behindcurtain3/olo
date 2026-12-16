@@ -359,6 +359,8 @@ AGENT PINS (small windows of an agent's own making, pinned in the app; the skill
                                                  once in 10 min, you 3 times in any 10 min, with 3
                                                  asking pins at most; it ends when they press it or
                                                  say Got It, or you say off
+  oa pin updating TREE NAME [--percent 0..100] [--note TEXT] | --clear
+                                               Pause answers while you prepare a pin update
   oa pin answer TREE NAME TEXT [--press ID]      Answer a press on your pin, shown at the button pressed
                                                  (the latest press, or ID's: oa pin list says them); it ends the press
   oa pin answer TREE NAME --working TEXT [--progress N/M] [--press ID]
@@ -2295,6 +2297,23 @@ pub(crate) fn parse_request(args: &[String]) -> Result<Request, String> {
             let tree_id = || a(2).map(str::to_owned).ok_or("missing TREE");
             let name = || a(3).map(str::to_owned).ok_or("missing NAME");
             match a(1) {
+                Some("updating") => {
+                    let (tree_id, name) = (tree_id()?, name()?);
+                    let mut percent = None;
+                    let mut note = None;
+                    let clear = a(4) == Some("--clear") && args.len() == 5;
+                    if !clear {
+                        let mut flags = args[4..].iter();
+                        while let Some(flag) = flags.next() {
+                            match flag.as_str() {
+                                "--percent" if percent.is_none() => percent = Some(flags.next().and_then(|s| s.parse::<u8>().ok()).filter(|n| *n <= 100).ok_or("Use --percent with a number from 0 to 100.")?),
+                                "--note" if note.is_none() => note = Some(flags.next().filter(|s| !s.starts_with("--")).ok_or("Give a short note after --note.")?.clone()),
+                                _ => return Err("Use oa pin updating TREE NAME [--percent 0..100] [--note TEXT] or --clear alone.".into()),
+                            }
+                        }
+                    }
+                    Ok(Request::PinUpdating { tree_id, name, percent, note, clear })
+                }
                 Some("list") => Ok(Request::PinList { tree_id: tree_id()?.to_owned() }),
                 Some("set") if args.iter().any(|x| x == "--kind") && args.iter().any(|x| x == "--view") => {
                     Err("a pin of a kind is given its data (--data), and its kind makes its view: --kind or --view, not both".into())
@@ -2402,7 +2421,7 @@ pub(crate) fn parse_request(args: &[String]) -> Result<Request, String> {
                         why => Some(why.to_owned()),
                     },
                 }),
-                _ => Err("usage: oa pin list TREE | set TREE NAME [--title T] [--view JSON|FILE|-] [--data JSON|FILE|-] [--owner H] [--wide on|off] [--picture KEY=PATH]… [--attention WHY|off] [--no-look] | data TREE NAME JSON|FILE|- [--merge] [--attention WHY|off] [--no-look] | look TREE NAME [--out FILE] | collapse|expand|unfold TREE NAME…|--all | attention TREE NAME WHY|off | answer TREE NAME TEXT|--working TEXT [--progress N/M] [--press ID] | press TREE NAME ACTION [--fields JSON] | rm TREE NAME | source TREE NAME [--every S [--cwd DIR] [--merge] [--always] -- COMMAND… | --pause | --resume | --run | --off]".into()),
+                _ => Err("usage: oa pin list TREE | updating TREE NAME [--percent 0..100] [--note TEXT] | --clear | set TREE NAME [--title T] [--view JSON|FILE|-] [--data JSON|FILE|-] [--owner H] [--wide on|off] [--picture KEY=PATH]… [--attention WHY|off] [--no-look] | data TREE NAME JSON|FILE|- [--merge] [--attention WHY|off] [--no-look] | look TREE NAME [--out FILE] | collapse|expand|unfold TREE NAME…|--all | attention TREE NAME WHY|off | answer TREE NAME TEXT|--working TEXT [--progress N/M] [--press ID] | press TREE NAME ACTION [--fields JSON] | rm TREE NAME | source TREE NAME [--every S [--cwd DIR] [--merge] [--always] -- COMMAND… | --pause | --resume | --run | --off]".into()),
             }
         }
         Some("board") => match a(1) {

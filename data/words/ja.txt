@@ -32061,3 +32061,12 @@ Remove the protected or duplicate variable. Keep secrets in the Vault.
 
 Free 512 MB of memory on this host before installing Claude Code.
 Claude Code のインストール前に、このホストで 512 MB のメモリを確保してください。
+
+Update status unavailable
+更新状況を取得できません
+
+No pins updating
+更新中のピンはありません
+
+{n} pins updating
+other: {n} 件のピンを更新中

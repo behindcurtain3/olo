@@ -6,6 +6,18 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Updates on Agent Pins
+
+*22:58* — The list above the board shows who is updating each pin. You can keep typing while that pin’s buttons are disabled and answer the other pins.
+
+![Updates on Agent Pins](2026-12-16/225814-updates-on-agent-pins.png)
+
+### Pin updates in a quarter window
+
+*22:58* — When several pins change at once, their progress list scrolls separately from the board.
+
+![Pin updates in a quarter window](2026-12-16/225813-pin-updates-in-a-quarter-window.png)
+
 ### Armada customizes Codex
 
 *22:16* — A changed command takes effect the next time an agent starts or resumes. The model, sandbox and review settings apply to new agents.

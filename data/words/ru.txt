@@ -32928,3 +32928,15 @@ Remove the protected or duplicate variable. Keep secrets in the Vault.
 
 Free 512 MB of memory on this host before installing Claude Code.
 Перед установкой Claude Code освободите на хосте 512 МБ памяти.
+
+Update status unavailable
+Статус недоступен
+
+No pins updating
+Нет обновляемых закрепов
+
+{n} pins updating
+one: Обновляется {n} закреп
+few: Обновляются {n} закрепа
+many: Обновляется {n} закрепов
+other: Обновляется {n} закрепа

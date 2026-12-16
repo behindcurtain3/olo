@@ -32061,3 +32061,12 @@ Remove the protected or duplicate variable. Keep secrets in the Vault.
 
 Free 512 MB of memory on this host before installing Claude Code.
 請先在此主機上釋出 512 MB 記憶體再安裝 Claude Code。
+
+Update status unavailable
+無法取得更新狀態
+
+No pins updating
+沒有正在更新的釘選項目
+
+{n} pins updating
+other: 正在更新 {n} 個釘選項目

@@ -32349,3 +32349,13 @@ Verwijder de beschermde of dubbele variabele. Bewaar geheimen in de kluis.
 
 Free 512 MB of memory on this host before installing Claude Code.
 Maak 512 MB geheugen vrij op deze host voordat u Claude Code installeert.
+
+Update status unavailable
+Status niet beschikbaar
+
+No pins updating
+Geen updates voor pins bezig
+
+{n} pins updating
+one: {n} pin wordt bijgewerkt
+other: {n} pins worden bijgewerkt
