@@ -3789,7 +3789,7 @@ fn main() -> std::process::ExitCode {
         if !demo() {
             resident::mail_on(&olo_mail::store::root());
         }
-        // Closing the window leaves Mail running, listed in Deskbar.
+        // Closing the window leaves Mail available to Background Applications.
         olo_kit::stay_resident();
         // (On the app's looper alone, as both of these are.)
         let window = Rc::new(std::cell::RefCell::new(open_startup_window(windowless)));

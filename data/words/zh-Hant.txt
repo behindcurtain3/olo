@@ -30957,3 +30957,33 @@ Tiles
 
 Preview unavailable
 無法顯示預覽
+
+Background Applications
+背景應用程式
+
+Background
+背景
+
+No background apps
+沒有背景應用程式
+
+Open Home
+打開個人資料夾
+
+Beside the tray
+系統匣旁
+
+Below the workspaces
+工作區下方
+
+Choose a widget and click Add. Select it in the list to change or remove it.
+選取小工具，然後按一下「新增」。若要更改或移除小工具，請在列表中選取它。
+
+Each display’s Deskbar keeps the workspace that display shows open. Use the arrow beside another workspace to show or hide its applications.
+每個顯示器的 Deskbar 會展開目前的工作區。按一下其他工作區旁的箭頭，即可顯示或隱藏其中的應用程式。
+
+Background lists running apps with no open windows. Choose an app from the menu to open a window. Removing this widget leaves the apps running.
+「背景」列出正在執行但未開啟視窗的應用程式。從選單中選取應用程式即可開啟視窗。移除小工具後，應用程式仍會繼續執行。
+
+Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
+「背景」列出正在執行但未開啟視窗的應用程式。按一下應用程式即可開啟視窗。移除小工具後，應用程式仍會繼續執行。

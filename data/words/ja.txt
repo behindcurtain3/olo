@@ -30957,3 +30957,33 @@ Tiles
 
 Preview unavailable
 プレビューを表示できません
+
+Background Applications
+バックグラウンドアプリ
+
+Background
+バックグラウンド
+
+No background apps
+バックグラウンドアプリなし
+
+Open Home
+ホームを開く
+
+Beside the tray
+トレイの横
+
+Below the workspaces
+ワークスペースの下
+
+Choose a widget and click Add. Select it in the list to change or remove it.
+ウィジェットを選び、「追加」をクリックします。変更や削除をするには、リストで対象のウィジェットを選びます。
+
+Each display’s Deskbar keeps the workspace that display shows open. Use the arrow beside another workspace to show or hide its applications.
+各画面の Deskbar では、表示中のワークスペースは常に展開されます。ほかのワークスペースの横にある矢印で、そのアプリの表示と非表示を切り替えられます。
+
+Background lists running apps with no open windows. Choose an app from the menu to open a window. Removing this widget leaves the apps running.
+「バックグラウンド」にはウィンドウを開かずに動作中のアプリが並びます。メニューでアプリを選ぶとウィンドウが開きます。ウィジェットを削除してもアプリは動作し続けます。
+
+Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
+「バックグラウンド」にはウィンドウを開かずに動作中のアプリが並びます。アプリをクリックするとウィンドウが開きます。ウィジェットを削除してもアプリは動作し続けます。

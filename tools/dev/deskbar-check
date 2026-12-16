@@ -1,0 +1,116 @@
+#!/usr/bin/python3
+"""Check Deskbar against a resident Mail and the desktop's own Tracker.
+Use --dev for debug builds. The test needs those three programs, app_server
+and olo-bus in the same target.
+"""
+import os
+from pathlib import Path
+import re
+import runpy
+import tempfile
+import time
+
+
+def wait(what, read):
+    end = time.monotonic() + 20
+    while time.monotonic() < end:
+        result = read()
+        if result:
+            return result
+        time.sleep(.05)
+    raise RuntimeError(f"Waiting for {what}")
+
+
+def check(lint, name):
+    def ts(op, *args):
+        return lint["sh"](op, name, *map(str, args), check=True)
+
+    def run(app, *args, env=()):
+        return int(re.search(r"\bpid (\d+)", ts("run", *env, "olo-" + app, *args))[1])
+
+    def ask(kind, **args):
+        return lint["ipc"](name, dict(type=kind, **args))
+
+    def place(spot, background):
+        settings = ask("get_settings")["settings"]
+        settings["deskbar"].update(place=spot, running_group=background)
+        assert ask("set_settings", settings=settings)["type"] == "ok"
+
+    def node(label, role="Button"):
+        trees = lint["ask_app"](bar, {"tree": True}) or []
+        return next((n for t in trees for n in t["nodes"] if n["role"] == role and n.get("name") == label), None)
+
+    def window(pid):
+        return next((w for w in lint["windows_of"](name, pid) if w.get("content") and not w.get("settling")), None)
+
+    home = Path(lint["session_env"](name)["HOME"])
+    for folder in ("Draft 11", "Draft 2", "Garden", ".private"):
+        (home / folder).mkdir()
+    (home / "Notes").touch()
+    bar = run("deskbar")
+    tracker = run("tracker", "--desktop")
+    wait("the desktop", lambda: any(a["pid"] == tracker for a in ask("list_apps")["apps"]))
+    mail = run("mail", env=("OLO_MAIL_DEMO=1",))
+    win = wait("Mail", lambda: node("Mail") and window(mail))
+    assert not node("Tracker") and not node("Background", "Heading"), "desktop alone put Tracker in the workspace"
+
+    place("top-right", True)
+    heading = wait("Background", lambda: node("Background", "Heading"))
+    assert node("Tracker")["y"] > heading["y"] > node("Mail")["y"]
+    assert ask("minimize", id=win["id"])["type"] == "ok"
+    wait("a minimized Mail window", lambda: any(w["id"] == win["id"] and w["minimized"] for w in lint["windows_of"](name, mail)))
+    assert node("Mail")["y"] < heading["y"]
+    assert ask("close", id=win["id"])["type"] == "ok"
+    wait("Mail below Background", lambda: (node("Mail") or {}).get("y", 0) > node("Background", "Heading")["y"])
+    place("top", True)
+    button = wait("the menu beside the tray", lambda: node("Background"))
+    assert not node("Mail") and not node("Tracker")
+    ts("click", int(button["x"] + 10), 15)
+    wait("Mail in the menu", lambda: node("Mail", "MenuItem"))
+    assert node("Tracker", "MenuItem")
+    ts("key", 1)
+    place("top", False)
+    wait("the widget to disappear", lambda: not node("Background") and node("Olo"))
+    assert not node("Mail") and not node("Tracker")
+    assert {mail, tracker} <= {a["pid"] for a in ask("list_apps")["apps"]}
+
+    ts("click", 20, 15)
+    item = wait("Home in the O menu", lambda: node("Home", "MenuItem"))
+    ts("move", 72, int(30 + item["y"] + item["height"] / 2))
+    wait("Garden", lambda: node("Garden", "MenuItem"))
+    first = node("Open Home", "MenuItem")
+    assert first and not node(".private", "MenuItem") and not node("Notes", "MenuItem")
+    assert node("Draft 2", "MenuItem")["y"] < node("Draft 11", "MenuItem")["y"]
+    garden = node("Garden", "MenuItem")
+    (home / "Archive").mkdir()
+    # The submenu starts opposite Home. Click Garden at its original position.
+    ts("click", int(item["width"] + 32), int(30 + item["y"] + garden["y"] - first["y"] + garden["height"] / 2))
+    win = wait("a Tracker window", lambda: node("Tracker") and window(tracker))
+    assert win["title"] == "Garden", win["title"]
+
+    place("top", True)
+    button = wait("Background beside the open folder", lambda: node("Background"))
+    ts("click", int(button["x"] + 10), 15)
+    item = wait("Mail in Background", lambda: node("Mail", "MenuItem"))
+    assert not node("Tracker", "MenuItem")
+    ts("click", int(button["x"] + 12), int(button["y"] + button["height"] + item["y"] + item["height"] / 2))
+    wait("Mail to reopen", lambda: node("Mail") and window(mail))
+    ts("scale", 2)
+    wait("the 320 pt row", lambda: any(t.get("layer") == "deskbar" and t["width"] == 320
+                                      for t in lint["ask_app"](bar, {"tree": True}) or []))
+    assert node("Tracker") and node("Mail") and node("Background"), "the widget displaced an open app"
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="db") as tmp:
+        os.environ["TSESSION_DIR"] = str(Path(tmp).resolve())
+        os.environ["OLO_LANGUAGE"] = "en"
+        os.environ.pop("TSESSION_SETTINGS", None)
+        lint = runpy.run_path(str(Path(__file__).with_name("ui-lint")))
+        name = "bar"
+        lint["sh"]("start", name, "640x960", "--light", "--scale", "1", "--owner", str(os.getpid()), check=True)
+        try:
+            check(lint, name)
+            print("Deskbar passed")
+        finally:
+            lint["sh"]("stop", name, check=True)

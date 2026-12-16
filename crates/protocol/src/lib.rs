@@ -158,11 +158,9 @@ pub enum Request {
         keys: Vec<(String, String)>,
     },
     ListWindows,
-    /// This connection's program is one of Olo's apps that runs on with
-    /// no windows (`olo_kit::stay_resident`), and is listed while the
-    /// connection is open: Deskbar shows it with or without windows, as
-    /// BeOS's Deskbar showed every application that wasn't a background
-    /// one. `app_id` is its id (`olo.mail`). The connection then takes
+    /// A resident app joins the roster for the life of this connection.
+    /// Deskbar’s Background Applications widget can list it when it has
+    /// no windows. `app_id` is its id (`olo.mail`). The connection takes
     /// [`Event::QuitRequested`] ([`Request::QuitApp`]). When it closes,
     /// the program leaves the list, however the program ended.
     Announce {

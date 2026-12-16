@@ -31243,3 +31243,33 @@ Mosaicos
 
 Preview unavailable
 Vista previa no disponible
+
+Background Applications
+Aplicaciones en segundo plano
+
+Background
+Segundo plano
+
+No background apps
+Sin apps en segundo plano
+
+Open Home
+Abrir la carpeta personal
+
+Beside the tray
+Junto a la bandeja
+
+Below the workspaces
+Bajo los espacios de trabajo
+
+Choose a widget and click Add. Select it in the list to change or remove it.
+Elige un widget y pulsa «Añadir». Selecciónalo en la lista para cambiarlo o quitarlo.
+
+Each display’s Deskbar keeps the workspace that display shows open. Use the arrow beside another workspace to show or hide its applications.
+En cada pantalla, la Deskbar mantiene desplegado el espacio de trabajo actual. Usa la flecha junto a otro espacio para mostrar u ocultar sus aplicaciones.
+
+Background lists running apps with no open windows. Choose an app from the menu to open a window. Removing this widget leaves the apps running.
+«Segundo plano» muestra las aplicaciones en ejecución sin ventanas abiertas. Elige una en el menú para abrir una ventana. Si quitas el widget, las aplicaciones siguen funcionando.
+
+Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
+«Segundo plano» muestra las aplicaciones en ejecución sin ventanas abiertas. Haz clic en una para abrir una ventana. Si quitas el widget, las aplicaciones siguen funcionando.

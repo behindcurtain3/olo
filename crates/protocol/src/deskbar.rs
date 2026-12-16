@@ -51,14 +51,9 @@ pub struct DeskbarSettings {
     /// a given display is the one expanded by default"). Its key is the
     /// one the other displays' rows had: a box ticked stays ticked.
     pub others_collapsed: bool,
-    /// The running applications with no windows open (Mail with its
-    /// window closed, Tracker with only the desktop) go under a heading
-    /// of their own, Running, after the workspaces. Off unless turned on:
-    /// by default each display's Deskbar lists them with the workspace
-    /// that display shows, as BeOS's Deskbar listed every running
-    /// application, wherever you were (Ben, 2026-12-14, on issue #89:
-    /// "Make BeOS style the default … and also offer the separate
-    /// "Running" group as an option in Preferences ▸ Deskbar").
+    /// The optional Background Applications widget. Keep the Running
+    /// choice on the wire so an existing opt-in enables one widget and
+    /// neither an absent key nor an explicit false enables it.
     pub running_group: bool,
     /// True when a client that predates `running_group` sent the whole
     /// settings without it: app_server keeps its current choice then,

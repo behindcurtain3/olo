@@ -1,7 +1,7 @@
-//! Mail with its window closed (issue #89). Closing the window closes
-//! only the window: Mail runs on with none, listed in Deskbar
-//! (`olo_kit::stay_resident`), while the session's service
-//! (`olo-mail --service`) keeps the mail in step and tells of new mail.
+//! Closing the window leaves Mail running (issue #89).
+//! `olo_kit::stay_resident` lets Deskbar’s optional Background
+//! Applications widget list it. The session’s `olo-mail --service`
+//! keeps the mail in step and tells of new mail.
 //! Quit (Mail ▸ Quit, Deskbar's Quit) ends Mail and stops receiving mail
 //! too: the service ends, and isn't started again at login until Mail is
 //! opened again. (After logging out and in, the service runs and Mail

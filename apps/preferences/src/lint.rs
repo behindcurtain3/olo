@@ -550,7 +550,9 @@ fn ui_lint_deskbar_widgets() {
     let (w, h) = Panel::Deskbar.size();
     let options = WindowOptions::new(Panel::Deskbar.title(), w as f32, h as f32).fits_content();
     let mut found = Vec::new();
-    for (i, widget) in widgets.iter().enumerate() {
+    settings.deskbar.running_group = true;
+    for i in 0..=widgets.len() {
+        let label = widgets.get(i).map_or_else(|| "Background Applications".to_owned(), |w| format!("{} ({:?})", w.measure.kind_name(), w.look));
         crate::set_for_tests(Prefs { settings: Some(settings.clone()), ..fresh_prefs() });
         let (s, sources) = (settings.clone(), sources.clone());
         for f in lint.window(&options, move |cx| {
@@ -560,7 +562,7 @@ fn ui_lint_deskbar_widgets() {
             }
             view
         }) {
-            found.push(olo_kit::lint::Found { text: format!("{} ({:?}): {}", widget.measure.kind_name(), widget.look, f.text), ..f });
+            found.push(olo_kit::lint::Found { text: format!("{label}: {}", f.text), ..f });
         }
     }
     assert_clean("Deskbar's widgets", &found);

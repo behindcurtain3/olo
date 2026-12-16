@@ -31242,3 +31242,33 @@ Vignettes
 
 Preview unavailable
 Aperçu indisponible
+
+Background Applications
+Apps en arrière-plan
+
+Background
+Arrière-plan
+
+No background apps
+Aucune app en arrière-plan
+
+Open Home
+Ouvrir le dossier personnel
+
+Beside the tray
+Près de la zone de notification
+
+Below the workspaces
+Sous les espaces de travail
+
+Choose a widget and click Add. Select it in the list to change or remove it.
+Choisissez un widget et cliquez sur « Ajouter ». Sélectionnez-le dans la liste pour le modifier ou le retirer.
+
+Each display’s Deskbar keeps the workspace that display shows open. Use the arrow beside another workspace to show or hide its applications.
+Sur chaque écran, la Deskbar garde l’espace de travail actif déplié. La flèche à côté d’un autre espace permet d’afficher ou de masquer ses applications.
+
+Background lists running apps with no open windows. Choose an app from the menu to open a window. Removing this widget leaves the apps running.
+« Arrière-plan » affiche les applications en cours sans fenêtre ouverte. Choisissez-en une dans le menu pour ouvrir une fenêtre. Si vous retirez ce widget, les applications restent actives.
+
+Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
+« Arrière-plan » affiche les applications en cours sans fenêtre ouverte. Cliquez sur une application pour ouvrir une fenêtre. Si vous retirez ce widget, les applications restent actives.

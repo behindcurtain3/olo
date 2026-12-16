@@ -1146,10 +1146,10 @@ pub fn message_handler(app: &mut AppCx, handler: impl FnMut(Box<dyn Any + Send>,
     }
 }
 
-/// Keeps the app running with no windows open, and listed in Deskbar
-/// while it has none, as BeOS's Deskbar listed every running application
-/// (Tracker, Mail): a click on its row opens a window, and its Quit asks
-/// the app to quit ([`on_quit_requested`](crate::roster::on_quit_requested)).
+/// Keeps the app running after its last window closes. Deskbar’s optional
+/// Background Applications widget lists it while it has no windows.
+/// Choosing the app opens a window. Quit on its row asks the app to quit
+/// ([`on_quit_requested`](crate::roster::on_quit_requested)).
 /// An app whose windows can ask before they close (a "save changes?"
 /// first) registers that handler and runs its own Quit: without one, a
 /// window that asks counts as one that said no, and the app runs on once
@@ -1160,11 +1160,8 @@ pub fn stay_resident() {
     crate::roster::listed();
 }
 
-/// Keeps the app running with no windows open, and off Deskbar's list
-/// of applications, as BeOS's `B_BACKGROUND_APP` kept one off it: a
-/// service that opens windows only when asked (Notifications, the polkit
-/// agent, Passwords, Deskbar itself). Its windows still show in Deskbar
-/// while they are open.
+/// Keeps a service running without listing it in Background Applications.
+/// Windows the service opens still appear in Deskbar.
 pub fn background_app() {
     crate::roster::set_background();
     olo_interface::stay_resident();

@@ -1,6 +1,6 @@
-//! An application listed in Deskbar with no windows open
-//! ([`stay_resident`](crate::stay_resident)), or kept off the list
-//! ([`background_app`](crate::background_app), BeOS's
+//! Deskbar’s Background Applications widget lists resident apps
+//! ([`stay_resident`](crate::stay_resident)) with no open windows.
+//! Services stay off that list ([`background_app`](crate::background_app), BeOS’s
 //! `B_BACKGROUND_APP`). A listed app announces itself to app_server
 //! (`Request::Announce`) on a connection of its own and keeps that
 //! connection open. When it closes, the app leaves the list, however the

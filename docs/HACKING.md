@@ -1645,10 +1645,11 @@ the Book: a worker with progress, a child view, a drawing, a menu.)
   is in (an alert, a panel, a window that belongs to another);
   `proxy()` gives a thread a `Proxy` whose messages
   `message_handler(app, f)` takes on the app's looper;
-  `stay_resident()` keeps it running with no windows, listed in
-  Deskbar while it has none, and `background_app()` keeps a service
-  running off that list; `on_quit_requested(app, f)` is what Deskbar's
-  Quit runs (Deskbar, "Applications with no windows");
+  `stay_resident()` keeps it running after its last window closes.
+  Deskbar’s optional Background Applications widget lists it then.
+  `background_app()` keeps a service running off that list.
+  Deskbar’s Quit calls `on_quit_requested(app, f)` (see “Applications
+  with no windows”).
   `on_upgrade(f)` and each window's `View::save_state` keep its state
   across an in-place upgrade
   (`restored_state` gives it back; see "In-place reload"), which is also
@@ -5006,12 +5007,11 @@ it.
   while an upgrade is due.
 - Tips are `olo_kit::tip` (the palette's tooltip colours, BeOS's pale
   yellow in light mode): see "Tips" above.
-- `olo_kit::stay_resident()`: the app keeps running with no windows
-  and keeps its row in Deskbar (Tracker, Mail); otherwise it quits when
-  its last window closes. `olo_kit::background_app()`: the same, off
-  Deskbar's list (a service that opens windows when asked: an agent,
-  Notifications). `olo_kit::on_quit_requested(app, f)`: what the app
-  does when Deskbar's Quit reaches it with no window open.
+- `olo_kit::stay_resident()` keeps an app such as Tracker or Mail running
+  after its last window closes. Users can find it in Deskbar’s optional
+  Background Applications widget. A service such as Notifications uses
+  `olo_kit::background_app()` and stays off that list. The app sets
+  `olo_kit::on_quit_requested(app, f)` to handle Quit from Deskbar.
 - `icons::paint(g, bounds, name)`: Olo's icon set (or a theme's,
   or a file's), from the bitmap made for the device size it's shown at,
   a texture pixel to a device pixel; decoded once, on a worker, the
@@ -30561,12 +30561,11 @@ Deskbar listed it as DBDelve with its icon and the window menu said
 
 ### Applications with no windows (`roster`; Preferences ▸ Deskbar)
 
-Issue #89; Ben, 2026-12-14: "Make BeOS style the default … and also
-offer the separate "Running" group as an option in Preferences ▸
-Deskbar", and "Keep Tracker always listed in Deskbar". BeOS's Deskbar
-listed running applications, not windows: an application with no
-windows kept its row, and its menu had Quit Application. Olo's does
-the same.
+By default Deskbar shows only apps with windows. This includes
+minimized windows. Tracker drawing the desktop alone does not count
+as an open window. PR #102 made that change for Tracker on the top
+and bottom edges. The same rule now applies to every app on every
+edge. The roster from #89 still lets people find apps they left running.
 
 - **The roster.** A kit app that calls `olo_kit::stay_resident()`
   announces itself to app_server (`Request::Announce { app_id }`) on a
@@ -30607,36 +30606,43 @@ the same.
   application off BeOS's list: Deskbar itself, Notifications, the
   polkit agent, Passwords, Token Pool, the portal, the palette, the
   emoji picker, Screenshot, the supervisor and Rescue. Their windows
-  still show while they are open. Tracker is listed, as it always was
-  in BeOS.
-- **Where the rows go.** Deskbar merges the roster with the windows
-  (`windowless_teams`): an announced app with no window anywhere gets a
-  row in the panel's ink, in the place it first had in the list
-  (`order`, `place`), so closing Mail's window leaves its row where it
-  was. By default each display's Deskbar lists it with the workspace
-  that display shows. With Preferences ▸ Deskbar ▸ Applications ▸
-  "Applications with no windows under “Running”"
-  (`DeskbarSettings::running_group`), they go under a Running heading
-  after the workspaces (`running_heading`), in the ink of a workspace
-  heading that isn't showing. That option has no note: with one, the
-  panel's left column ran past the smallest screen, and the right one
-  does too when a widget is chosen. A row along the top or the bottom
-  has no room for headings and puts them among the workspace's
-  applications by their place in the list, whatever the setting. The
-  row leaves out Tracker while only the desktop is open, because a
-  button that can't be quit looks like an app left open; a folder
-  window brings it back. The vertical bar always lists it. An
-  older client's whole-settings save that omits `running_group` keeps
-  the server's choice; an explicit false is kept. Deskbar against an
-  older app_server asks again with its explicit subscription kinds
-  without `Apps` (not the generic Subscribe, which leaves out
-  `PowerButton`), and clears its cached roster when `ListApps` is
-  refused.
-- **The menu.** A row with no windows has New Window (where the app
-  opens more than one) and Quit: no New Instance, as such an app (Mail,
-  Tracker) runs once, and no Show, Hide, Move or Close, with nothing to
-  show or move. The apps that run once (`runs_once`: Mail, Tracker,
-  Chrome) have no New Instance item with a window either, and a
+  still show while they are open.
+- **Background Applications.** In Preferences ▸ Deskbar ▸ Widgets,
+  choose Background Applications and click Add. A column shows a
+  Background section below the workspaces. A row shows a Background
+  menu beside the tray. Both say “No background apps” when empty.
+  On a narrow row the clock shows just the time. Open the clock menu
+  for the date. If the label still won’t fit, the Background button
+  shows an application icon and an arrow. Deskbar makes room for as
+  many open apps as will fit before giving the menu its full label.
+  Hover over a lone app icon to see its name.
+  `windowless_teams` checks all workspaces on all displays before
+  listing an app, once, in launch order. Choose Mail to open its
+  window. Close the last window and Mail returns to Background.
+  Removing the widget leaves every app running.
+- **Upgrades.** The widget uses `DeskbarSettings::running_group`.
+  An explicit Running choice enables it. Missing and false both start
+  with the widget off. There is no second copy among the meter widgets,
+  so loading the settings again cannot add a duplicate. When an older
+  client omits the field on save, app_server keeps its current value.
+  Against an older app_server, Deskbar asks again for its subscription
+  without `Apps` and clears the cached roster if `ListApps` fails.
+- **O ▸ Home.** Choose Open Home for the folder itself or choose a
+  visible subfolder to go straight there. The worker in `home.rs`
+  watches directory entries and sorts the names as Tracker does.
+  A menu keeps its own list until it closes. Adding a folder while
+  the menu is open cannot change the destination of a click.
+  `olo_kit::tracker::open` receives the selected path on a worker.
+  The menu works even with the widget off.
+- **Try it.** Run `tools/dev/deskbar-check --dev` after building
+  Deskbar, Tracker, Mail, app_server and olo-bus. It opens and closes
+  Mail on a private desktop, checks both layouts and opens a folder
+  from Home while the list of folders changes.
+- **The menu.** In a column, a Background row offers New Window if
+  the app supports it, and Quit unless the app is Tracker. With no
+  windows there is nothing to show, hide, move or close. Apps that run
+  once (`runs_once`, including Mail, Tracker and Chrome) have no New
+  Instance command even while their windows are open. A
   Command-click (or the palette's Command-Return) on one goes as a
   normal launch instead of `NewInstance`, so Mail never runs two copies
   beside one shared Quit marker and the desktop role stays one
@@ -30650,7 +30656,7 @@ the same.
   Close All.
 - **What a click does.** The row hands the app an empty launch
   (`instance::forward`), as starting it again would, and the app opens
-  a window. Every row's menu ends with Quit, after Close or Close All
+  a window. Except for Tracker, each row’s menu ends with Quit
   (`quit_app`). One of Olo's apps with a window runs its own Quit
   there, as the window menu's Quit does (`commands::invoke_in`), so
   Mail still asks about a message being written. An app with no window
@@ -33309,9 +33315,9 @@ every layout, light and dark.
   kept across an upgrade in place. A conversation at its end stays
   there as its words wrap again when its scroll bar comes (`chat_bar`).
 - **Closing and quitting** (issue #89, `resident.rs`). Closing the
-  main window closes only the window. Mail runs on with none
-  (`stay_resident`), listed in Deskbar, while the service keeps the
-  mail in step. The composers report to the main window, so before it
+  main window leaves Mail running (`stay_resident`). It appears in
+  Background if you added that widget. The service keeps the mail in
+  step. The composers report to the main window, so before it
   closes each is closed (asked to save its changes) and a reply being
   sent or a save is waited for, as Quit waits. A launch with no window
   open (Deskbar's row, Mail chosen again) opens one with the last

@@ -31238,3 +31238,33 @@ Tegels
 
 Preview unavailable
 Voorbeeld niet beschikbaar
+
+Background Applications
+Achtergrondapps
+
+Background
+Achtergrond
+
+No background apps
+Geen achtergrondapps
+
+Open Home
+Persoonlijke map openen
+
+Beside the tray
+Naast het systeemvak
+
+Below the workspaces
+Onder de werkbladen
+
+Choose a widget and click Add. Select it in the list to change or remove it.
+Kies een widget en klik op ‘Toevoegen’. Selecteer de widget in de lijst om die te wijzigen of te verwijderen.
+
+Each display’s Deskbar keeps the workspace that display shows open. Use the arrow beside another workspace to show or hide its applications.
+Op elk scherm blijft het huidige werkblad in de Deskbar uitgeklapt. Klik op het pijltje naast een ander werkblad om de apps te tonen of te verbergen.
+
+Background lists running apps with no open windows. Choose an app from the menu to open a window. Removing this widget leaves the apps running.
+‘Achtergrond’ toont actieve apps zonder open vensters. Kies een app uit het menu om een venster te openen. Als je de widget verwijdert, blijven de apps actief.
+
+Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
+‘Achtergrond’ toont actieve apps zonder open vensters. Klik op een app om een venster te openen. Als je de widget verwijdert, blijven de apps actief.

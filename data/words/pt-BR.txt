@@ -31243,3 +31243,33 @@ Blocos
 
 Preview unavailable
 Prévia indisponível
+
+Background Applications
+Aplicativos em segundo plano
+
+Background
+Segundo plano
+
+No background apps
+Sem apps em segundo plano
+
+Open Home
+Abrir Início
+
+Beside the tray
+Ao lado da bandeja
+
+Below the workspaces
+Abaixo das áreas de trabalho
+
+Choose a widget and click Add. Select it in the list to change or remove it.
+Escolha um widget e clique em “Adicionar”. Selecione-o na lista para editar ou remover.
+
+Each display’s Deskbar keeps the workspace that display shows open. Use the arrow beside another workspace to show or hide its applications.
+A Deskbar de cada tela mantém a área de trabalho atual expandida. Use a seta ao lado de outra área para mostrar ou ocultar os aplicativos dela.
+
+Background lists running apps with no open windows. Choose an app from the menu to open a window. Removing this widget leaves the apps running.
+“Segundo plano” lista os aplicativos em execução sem janelas abertas. Escolha um no menu para abrir uma janela. Remover o widget mantém os aplicativos em execução.
+
+Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
+“Segundo plano” lista os aplicativos em execução sem janelas abertas. Clique em um para abrir uma janela. Remover o widget mantém os aplicativos em execução.

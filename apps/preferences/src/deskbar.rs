@@ -17,7 +17,7 @@ use olo_kit::{
     Cx, ParentElement as _, SharedString, Styled as _, WindowCx, div, metrics as m,
     palette::Hue,
     px,
-    widgets::{BBox, Button, Column, ColumnListView, ListModel, MenuField},
+    widgets::{BBox, Button, Column, ColumnListView, ListModel, MenuField, StringView},
 };
 use olo_protocol::deskbar::Spot;
 use olo_protocol::{
@@ -148,11 +148,86 @@ fn shares(widgets: &[Widget], i: usize) -> bool {
     w.beside && w.place != Place::Tray && widgets[..i].iter().any(|o| o.place == w.place)
 }
 
+const BACKGROUND: &str = "Background Applications";
+const DIVIDER: f32 = 104.0;
+
+/// Background Applications has a fixed place on each edge. Keep its
+/// existing setting so a saved Running choice adds the widget just once.
+fn kinds(include_background: bool) -> Vec<SharedString> {
+    let mut names: Vec<_> = Measure::kinds().iter().map(|k| SharedString::from(k.kind_name())).collect();
+    if include_background {
+        names.push(BACKGROUND.into());
+    }
+    names
+}
+
+fn select_widget(list: &ListModel, at: usize, cx: &mut WindowCx) {
+    list.state_mut().select(at);
+    let list = list.clone();
+    cx.on_next_frame(move |cx| list.reveal(cx, at));
+}
+
+fn widget_kind(ui: &mut Ui, list: &ListModel, current: Option<&Widget>) {
+    let id = current.map(|w| w.id);
+    let regular = Measure::kinds();
+    let now = current.map_or(regular.len(), |w| regular.iter().position(|k| k.same_kind(&w.measure)).unwrap_or(0));
+    let list = list.clone();
+    let count = ui.s.deskbar.widgets.len();
+    let choices = kinds(!ui.s.deskbar.running_group || current.is_none());
+    let change = ui.edit(move |s, i: usize| {
+        let d = &mut s.deskbar;
+        let kind = Measure::kinds().into_iter().nth(i);
+        match (id, kind) {
+            (Some(id), Some(k)) => {
+                if let Some(w) = d.get_mut(id)
+                    && !k.same_kind(&w.measure)
+                {
+                    w.hue = (!k.is_divider()).then(|| k.hue());
+                    w.measure = k;
+                }
+            }
+            (Some(id), None) if !d.running_group => {
+                if let Some(at) = d.widgets.iter().position(|w| w.id == id) {
+                    d.widgets.remove(at);
+                    d.running_group = true;
+                }
+            }
+            (None, Some(k)) if d.running_group => {
+                d.running_group = false;
+                d.widgets.push(Widget::new(d.next_id(), k));
+            }
+            _ => {}
+        }
+    });
+    ui.add(MenuField::new("widget-kind", choices, now).label("Shows:").divider(DIVIDER).on_change(move |i, cx| {
+        change(i, cx);
+        if id.is_some() && *i == regular.len() {
+            select_widget(&list, count.saturating_sub(1), cx);
+        }
+    }));
+}
+
+fn background_editor(ui: &mut Ui, list: &ListModel) {
+    ui.bbox("Widget", |ui| {
+        widget_kind(ui, list, None);
+        let row = ui.s.deskbar.spot().is_row();
+        let place = if row { "Beside the tray" } else { "Below the workspaces" };
+        ui.add(div().flex().flex_row().items_center().child(div().w(px(DIVIDER)).child(StringView::new("Where:"))).child(div().flex_1().min_w_0().child(StringView::new(place).wrap(true))));
+        ui.note(if row {
+            "Background lists running apps with no open windows. Choose an app from the menu to open a window. Removing this widget leaves the apps running."
+        } else {
+            "Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running."
+        });
+    });
+}
+
 pub fn ui(ui: &mut Ui, st: &mut State) {
     let widgets = ui.s.deskbar.widgets.clone();
     let sources = st.sources.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
     let mail = st.mail_accounts.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let selected = st.list.state().single().filter(|i| *i < widgets.len());
+    let background = ui.s.deskbar.running_group;
+    let count = widgets.len();
+    let selected = st.list.state().single().filter(|i| *i < count + usize::from(background));
     let list_model = st.list.clone();
     let left = ui.collect(|ui| {
         // Where it is on each display, as BeOS's Deskbar could be put:
@@ -166,7 +241,10 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                 ui.note("Deskbar folds only at the top right, where it covers no window.");
             }
         });
-        let rows: Vec<String> = widgets.iter().enumerate().map(|(i, w)| summary(w, shares(&widgets, i), &sources)).collect();
+        let mut rows: Vec<String> = widgets.iter().enumerate().map(|(i, w)| summary(w, shares(&widgets, i), &sources)).collect();
+        if background {
+            rows.push(olo_kit::words::tr(BACKGROUND).to_owned());
+        }
         let n = rows.len();
         let list = ColumnListView::new(ui.cx, "deskbar-widgets", &list_model, vec![Column::new("Widget", 290.0)], n, move |_: &PanelView, cell, g| cell.text(g, rows[cell.row].clone()))
             .no_header()
@@ -174,7 +252,8 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
             .on_select(ui.cx.listener(|_: &mut PanelView, _: &(), cx| cx.notify()));
         // Add: one of the chosen kind, after the chosen widget (else at
         // the end), chosen.
-        let kinds: Vec<SharedString> = Measure::kinds().iter().map(|k| SharedString::from(k.kind_name())).collect();
+        let choices = kinds(true);
+        let add_background = st.add == choices.len() - 1;
         let pick = ui.on_view(|v, i: &usize, cx| {
             if let Some(st) = state_of(v) {
                 st.add = *i;
@@ -183,22 +262,22 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         });
         let add_kind = st.add;
         let (lm2, lm3, lm4) = (list_model.clone(), list_model.clone(), list_model.clone());
+        let at = if add_background { count } else { selected.map_or(count, |i| (i + 1).min(count)) };
         let add = ui.edit_click(move |s| {
-            let kind = Measure::kinds().into_iter().nth(add_kind).unwrap_or(Measure::Cpu { cores: false });
-            let w = Widget::new(s.deskbar.next_id(), kind);
-            let at = selected.map_or(s.deskbar.widgets.len(), |i| (i + 1).min(s.deskbar.widgets.len()));
-            s.deskbar.widgets.insert(at, w);
-        });
-        let select_after_add = {
-            let n = widgets.len();
-            move |_cx: &mut WindowCx| {
-                let at = selected.map_or(n, |i| i + 1);
-                lm2.state_mut().select(at);
+            if add_background {
+                s.deskbar.running_group = true;
+            } else if let Some(kind) = Measure::kinds().into_iter().nth(add_kind) {
+                let w = Widget::new(s.deskbar.next_id(), kind);
+                s.deskbar.widgets.insert(at.min(s.deskbar.widgets.len()), w);
             }
-        };
+        });
         let remove = ui.edit_click(move |s| {
-            if let Some(i) = selected.filter(|i| *i < s.deskbar.widgets.len()) {
-                s.deskbar.widgets.remove(i);
+            if let Some(i) = selected {
+                if i == count && background {
+                    s.deskbar.running_group = false;
+                } else if i < s.deskbar.widgets.len() {
+                    s.deskbar.widgets.remove(i);
+                }
             }
         });
         let up = ui.edit_click(move |s| {
@@ -211,16 +290,27 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                 s.deskbar.widgets.swap(i, i + 1);
             }
         });
-        let count = widgets.len();
+        let mut group = BBox::new("Widgets");
+        if n > 0 {
+            let lm = list_model.clone();
+            let reset = ui.edit_click(|s| {
+                s.deskbar.widgets.clear();
+                s.deskbar.running_group = false;
+            });
+            group = group.action("Reset", move |e, cx| {
+                reset(e, cx);
+                lm.state_mut().selected.clear();
+            });
+        }
         ui.add(
-            BBox::new("Widgets")
+            group
                 .child(div().h(px(116.0)).child(list))
-                .child(div().flex().flex_row().gap(px(m::SPACING)).child(MenuField::new("deskbar-add-kind", kinds, add_kind).width(140.0).on_change(pick)).child(Button::new("Add").on_click(
-                    move |window, cx| {
+                .child(div().flex().flex_row().gap(px(m::SPACING)).child(div().flex_1().min_w_0().child(MenuField::new("deskbar-add-kind", choices, add_kind).on_change(pick))).child(
+                    Button::new("Add").enabled(!add_background || !background).on_click(move |window, cx| {
                         add(window, cx);
-                        select_after_add(cx);
-                    },
-                )))
+                        select_widget(&lm2, at, cx);
+                    }),
+                ))
                 .child(
                     div()
                         .flex()
@@ -230,10 +320,10 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                             remove(window, cx);
                             lm3.state_mut().selected.clear();
                         }))
-                        .child(Button::new("Move Up").enabled(selected.is_some_and(|i| i > 0)).on_click(move |window, cx| {
+                        .child(Button::new("Move Up").enabled(selected.is_some_and(|i| i > 0 && i < count)).on_click(move |window, cx| {
                             up(window, cx);
                             if let Some(i) = selected.filter(|i| *i > 0) {
-                                lm4.state_mut().select(i - 1);
+                                select_widget(&lm4, i - 1, cx);
                             }
                         }))
                         .child(Button::new("Move Down").enabled(selected.is_some_and(|i| i + 1 < count)).on_click({
@@ -241,13 +331,13 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                             move |window, cx| {
                                 down(window, cx);
                                 if let Some(i) = selected.filter(|i| i + 1 < count) {
-                                    lm.state_mut().select(i + 1);
+                                    select_widget(&lm, i + 1, cx);
                                 }
                             }
                         })),
                 ),
         );
-        ui.note("Each shows in the Deskbar as it changes. A click on one there opens its app: Activity Monitor, Token Pool or the app it’s from.");
+        ui.note("Choose a widget and click Add. Select it in the list to change or remove it.");
         // Beside each application's name, one dot: blue for its
         // notifications (it drains as they fade); red in its place
         // while the app itself says something is unread or waiting.
@@ -259,17 +349,12 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
             // display shows behind an arrow on its heading.)
             let collapsed = ui.s.deskbar.others_collapsed;
             ui.check("Other workspaces’ applications start collapsed", collapsed, |s, v| s.deskbar.others_collapsed = v);
-            ui.note("Each display’s Deskbar keeps the workspace that display shows open; each other one is its heading, with an arrow that shows its applications and puts them away again, in that Deskbar alone.");
-            // (Tracker, and Mail with its window closed: with the workspace
-            // each display shows, as BeOS's Deskbar had them, or under a
-            // heading of their own. No note: with one, the panel ran past
-            // the smallest screen.)
-            let running = ui.s.deskbar.running_group;
-            ui.check("Applications with no windows under “Running”", running, |s, v| s.deskbar.running_group = v);
+            ui.note("Each display’s Deskbar keeps the workspace that display shows open. Use the arrow beside another workspace to show or hide its applications.");
         });
     });
     let right = ui.collect(|ui| match selected.and_then(|i| widgets.get(i)) {
-        Some(w) => editor(ui, w, selected.is_some_and(|i| widgets[..i].iter().any(|o| o.place == w.place)), &sources, &mail),
+        None if selected.is_some() => background_editor(ui, &list_model),
+        Some(w) => editor(ui, &list_model, w, selected.is_some_and(|i| widgets[..i].iter().any(|o| o.place == w.place)), &sources, &mail),
         None => ui.bbox("Widget", |ui| ui.note("Choose a widget to change it, or add one.")),
     });
     ui.add_columns(left, right);
@@ -277,7 +362,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
 
 /// The chosen widget's settings, each changing it (by id) at once
 /// (`after` one in its place: it can share that one's row).
-fn editor(ui: &mut Ui, w: &Widget, after: bool, sources: &Sources, mail: &[(String, String)]) {
+fn editor(ui: &mut Ui, list: &ListModel, w: &Widget, after: bool, sources: &Sources, mail: &[(String, String)]) {
     let id = w.id;
     // A change to the widget `id`, whatever its place in the list now.
     fn change(id: u32, f: impl Fn(&mut Widget) + 'static) -> impl Fn(&mut olo_protocol::Settings) + 'static {
@@ -287,27 +372,8 @@ fn editor(ui: &mut Ui, w: &Widget, after: bool, sources: &Sources, mail: &[(Stri
             }
         }
     }
-    const DIVIDER: f32 = 104.0;
     ui.bbox("Widget", |ui| {
-        // What it measures: its kind, and which of it.
-        let kinds: Vec<(usize, &str)> = Measure::kinds().iter().enumerate().map(|(i, k)| (i, k.kind_name())).collect();
-        let kind_now = Measure::kinds().iter().position(|k| k.same_kind(&w.measure)).unwrap_or(0);
-        ui.choose(
-            "widget-kind",
-            &kinds,
-            &kind_now,
-            |f| f.label("Shows:").divider(DIVIDER),
-            move |s, i| {
-                if let Some(w) = s.deskbar.get_mut(id)
-                    && let Some(k) = Measure::kinds().into_iter().nth(i)
-                    && !k.same_kind(&w.measure)
-                {
-                    // (A divider in the look's own line, unless given a hue.)
-                    w.hue = (!k.is_divider()).then(|| k.hue());
-                    w.measure = k;
-                }
-            },
-        );
+        widget_kind(ui, list, Some(w));
         measure_options(ui, w, sources, mail, DIVIDER);
         // Its own name (Ben, 2026-11-14: "let me provide a custom name for
         // the widget if i want to override/customize the name"), its name

@@ -31243,3 +31243,33 @@ Riquadri
 
 Preview unavailable
 Anteprima non disponibile
+
+Background Applications
+Applicazioni in background
+
+Background
+In background
+
+No background apps
+Nessuna app in background
+
+Open Home
+Apri Home
+
+Beside the tray
+Accanto all’area di notifica
+
+Below the workspaces
+Sotto le aree di lavoro
+
+Choose a widget and click Add. Select it in the list to change or remove it.
+Scegli un widget e fai clic su “Aggiungi”. Selezionalo nell’elenco per modificarlo o rimuoverlo.
+
+Each display’s Deskbar keeps the workspace that display shows open. Use the arrow beside another workspace to show or hide its applications.
+Su ogni schermo, la Deskbar tiene espansa l’area di lavoro attiva. Usa la freccia accanto a un’altra area per mostrarne o nasconderne le applicazioni.
+
+Background lists running apps with no open windows. Choose an app from the menu to open a window. Removing this widget leaves the apps running.
+“In background” elenca le applicazioni in esecuzione senza finestre aperte. Scegline una dal menu per aprire una finestra. Se rimuovi il widget, le applicazioni restano in esecuzione.
+
+Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
+“In background” elenca le applicazioni in esecuzione senza finestre aperte. Fai clic su una per aprire una finestra. Se rimuovi il widget, le applicazioni restano in esecuzione.
