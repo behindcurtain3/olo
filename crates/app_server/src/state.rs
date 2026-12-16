@@ -316,6 +316,8 @@ pub struct AnvilState<BackendData: Backend + 'static> {
     /// Idle, caffeinated mode, brightness (see `power`).
     pub power: crate::power::Power,
     pub saver: crate::saver::Saver,
+    /// Where the pointer was among the hot corners (hot_corners.rs).
+    pub hot_corner: crate::hot_corners::HotCorner,
     /// The lock screen (see `lock`).
     pub lock: crate::lock::Lock,
     /// Approving requests without asking, for a while (see `approve`).
@@ -1858,6 +1860,7 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
             pressing: Default::default(),
             power: crate::power::Power::new(BackendData::IS_SESSION),
             saver: Default::default(),
+            hot_corner: Default::default(),
             lock,
             auto_approve: None,
             approving: None,

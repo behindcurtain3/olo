@@ -31071,3 +31071,36 @@ Service recommended
 
 The battery lasts less time than when new.
 電池續航時間比新電池時短。
+
+Hot Corners
+熱點
+
+Top left corner
+左上角
+
+Top right corner
+右上角
+
+Bottom left corner
+左下角
+
+Bottom right corner
+右下角
+
+App Overview
+應用程式概覽
+
+Show Desktop
+顯示桌面
+
+Start Screen Saver
+啟動螢幕保護程式
+
+Don’t Start Screen Saver
+不啟動螢幕保護程式
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+按住 Shift 並將指標移入螢幕角落。螢幕保護程式的角落不需按 Shift，兩台顯示器相接處的角落則不起作用。
+
+The screen saver is turned off, so its corners do nothing.
+螢幕保護程式已關閉，因此它的角落不起作用。

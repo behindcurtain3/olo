@@ -2282,6 +2282,7 @@ impl<BackendData: Backend> AnvilState<BackendData> {
                 self.overview_pointer();
                 self.twitch_pointer();
                 self.spring_pointer();
+                self.hot_corner_followed();
             }
             S::Button { button, pressed } => {
                 let state = if pressed { wl_pointer::ButtonState::Pressed } else { wl_pointer::ButtonState::Released };
@@ -2687,6 +2688,7 @@ impl AnvilState<UdevData> {
         self.overview_pointer();
         self.twitch_pointer();
         self.spring_pointer();
+        self.hot_corner_moved();
 
         // If pointer is now in a constraint region, activate it
         // TODO Anywhere else pointer is moved needs to do this
@@ -2725,6 +2727,7 @@ impl AnvilState<UdevData> {
         self.overview_pointer();
         self.twitch_pointer();
         self.spring_pointer();
+        self.hot_corner_moved();
     }
 
     fn on_tablet_tool_axis<B: InputBackend>(&mut self, evt: B::TabletToolAxisEvent) {

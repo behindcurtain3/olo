@@ -7575,12 +7575,17 @@ above is of the days before). What met:
   `words missing` lists, check the code still says each
   (`grep -rF '"WORD"' apps crates`), and take out of `en.txt` what it
   doesn't.
-- **`en.txt` has no blocks** (2026-12-08): it is one key a line, in the
-  order of the keys' UTF-8 bytes (as `words gather --write` writes it),
-  where every other catalog is blocks (the key, then its words or its
-  `one:`/`other:` lines, a blank line after). A script that treats
-  `en.txt` as blocks appends the new keys at its end; put each at its
-  place in byte order instead, and check the order held.
+- **`en.txt` has no blocks** (2026-12-08): it is one key a line, where
+  every other catalog is blocks (the key, then its words or its
+  `one:`/`other:` lines, a blank line after). `words gather --write`
+  writes it in the order of the keys' UTF-8 bytes, but by 2026-12-16
+  merged branches had left it in about 40 sorted runs, the newest keys
+  appended at its end and at the end of each catalog. `words merge`
+  writes a catalog in `en.txt`'s order, so it also moves every entry that
+  has drifted (about 30 lines a catalog that day). For a small pull
+  request, append the keys to `en.txt` and the blocks to each catalog by
+  hand, then check with `words missing LANG` (empty) and `words
+  self-test`.
 - **`words gather --write` puts every word a draft's lint saw back in
   `en.txt`** (2026-12-08, B's rebase): on main's `en.txt` it added 648
   lines, not the branch's 8. To put a branch's words back after taking

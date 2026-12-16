@@ -31357,3 +31357,36 @@ Manutenção recomendada
 
 The battery lasts less time than when new.
 A bateria dura menos tempo do que quando era nova.
+
+Hot Corners
+Cantos ativos
+
+Top left corner
+Canto superior esquerdo
+
+Top right corner
+Canto superior direito
+
+Bottom left corner
+Canto inferior esquerdo
+
+Bottom right corner
+Canto inferior direito
+
+App Overview
+Visão geral do aplicativo
+
+Show Desktop
+Mostrar a área de trabalho
+
+Start Screen Saver
+Iniciar o protetor de tela
+
+Don’t Start Screen Saver
+Não iniciar o protetor de tela
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+Segure Shift enquanto leva o ponteiro a um canto. Os cantos do protetor de tela funcionam sem Shift, e um canto onde duas telas se encontram não faz nada.
+
+The screen saver is turned off, so its corners do nothing.
+O protetor de tela está desativado, então seus cantos não fazem nada.

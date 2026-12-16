@@ -164,7 +164,7 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
 
     /// Whether the window under the pointer holds it (a lock, a fence),
     /// and whether it's full screen.
-    fn pointer_held_and_over_fullscreen(&self) -> (bool, bool) {
+    pub(crate) fn pointer_held_and_over_fullscreen(&self) -> (bool, bool) {
         let Some(surface) = self.pointer.current_focus().and_then(|focus| focus.wl_surface().map(|s| s.into_owned())) else { return (false, false) };
         let held = with_pointer_constraint(&surface, &self.pointer, |constraint| constraint.is_some_and(|c| c.is_active()));
         let mut root = surface;

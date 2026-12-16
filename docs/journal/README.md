@@ -6,6 +6,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Preferences ▸ Hot Corners
+
+*19:24* — A new pane gives each corner of the screen one use: Overview, App Overview or Show Desktop while Shift is held, or the screen saver's two corners, which work without Shift. The monitor marks the corners in use. Only the desktop's outer corners count.
+
+![Preferences ▸ Hot Corners](2026-12-16/192436-preferences-hot-corners.png)
+
 ### The password box follows the main display
 
 *18:00* — The right display is main here. Both displays show the clock, and you type on the right. Choose Make Main on the other display and the password box and keyboard focus move together, on the login screen and the lock screen.

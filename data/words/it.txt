@@ -31357,3 +31357,36 @@ Manutenzione consigliata
 
 The battery lasts less time than when new.
 La batteria dura meno di quando era nuova.
+
+Hot Corners
+Angoli attivi
+
+Top left corner
+Angolo in alto a sinistra
+
+Top right corner
+Angolo in alto a destra
+
+Bottom left corner
+Angolo in basso a sinistra
+
+Bottom right corner
+Angolo in basso a destra
+
+App Overview
+Panoramica dell’applicazione
+
+Show Desktop
+Mostra la scrivania
+
+Start Screen Saver
+Avvia il salvaschermo
+
+Don’t Start Screen Saver
+Non avviare il salvaschermo
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+Tieni premuto Maiusc mentre porti il puntatore in un angolo. Gli angoli del salvaschermo funzionano senza Maiusc, e un angolo dove si incontrano due schermi non fa nulla.
+
+The screen saver is turned off, so its corners do nothing.
+Il salvaschermo è disattivato, quindi i suoi angoli non fanno nulla.

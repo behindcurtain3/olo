@@ -31071,3 +31071,36 @@ Service recommended
 
 The battery lasts less time than when new.
 배터리 사용 시간이 새 배터리보다 짧습니다.
+
+Hot Corners
+핫 코너
+
+Top left corner
+왼쪽 위 모서리
+
+Top right corner
+오른쪽 위 모서리
+
+Bottom left corner
+왼쪽 아래 모서리
+
+Bottom right corner
+오른쪽 아래 모서리
+
+App Overview
+응용 프로그램 개요
+
+Show Desktop
+데스크톱 보기
+
+Start Screen Saver
+화면 보호기 시작
+
+Don’t Start Screen Saver
+화면 보호기 시작 안 함
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+Shift 키를 누른 채 포인터를 모서리로 옮기세요. 화면 보호기 모서리는 Shift 없이도 작동하며, 두 디스플레이가 만나는 모서리에서는 아무 일도 일어나지 않습니다.
+
+The screen saver is turned off, so its corners do nothing.
+화면 보호기가 꺼져 있어 해당 모서리에서는 아무 일도 일어나지 않습니다.

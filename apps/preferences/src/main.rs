@@ -38,6 +38,7 @@ mod face_unlock;
 mod fastmail;
 mod form;
 mod google;
+mod hot_corners;
 mod imap;
 mod imap_dialog;
 mod integrations;

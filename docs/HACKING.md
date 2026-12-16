@@ -11652,6 +11652,57 @@ in the test process, where `start_rescue_app` and `ensure_locker` skip
 launching programs. A headless server can find the real programs
 beside its executable even with an empty PATH.
 
+## Hot corners (app_server hot_corners.rs)
+
+Preferences ▸ Hot Corners (issue #103) gives each corner of the screen
+one of five uses. Three are actions kept in `Settings::hot_corners`
+(`CornerAction`): Overview, App Overview and Show Desktop. The other
+two are the screen saver's corners, `screen_saver.fade_now` and
+`never_fade`, which the Screen Saver pane's two monitors set as well. A
+corner holds one use. `Settings::set_corner_use` clears whatever the
+corner did before, and `Settings::corner_use` reads a corner the way
+Preferences shows it, the screen saver's uses first.
+
+A corner counts only at the outer edge of the desktop
+(`hot_corners::corner_of`). The pointer must be within 3 points of a
+display's corner, and no other display may lie just beyond either edge
+there. Where two displays meet, the pointer passes on to the next one
+and nothing runs. The screen saver's corners follow the same rule.
+Before hot corners, every corner of every display started or held off
+the screen saver, including corners shared with another display.
+
+An action runs only while Shift is held on its own, without Ctrl, Alt
+or Super. Ben set this rule on the issue so that a move to Deskbar or
+across to another display does nothing. The screen saver's corners work
+without Shift, as they always have.
+
+`hot_corner_moved` runs after every move of the person's pointer
+(`on_pointer_move`, `on_pointer_move_absolute`). It returns at once when
+no corner has an action. When the pointer comes into a corner, it runs
+the action once through `run_shortcut`, the path the action's keyboard
+shortcut takes. It runs again only after the pointer has left that
+corner. Nothing runs while the pointer is busy (`pointer_busy`):
+
+- a button is held, or a window, a tab or a file is being dragged;
+- an overview's thumbnail is held;
+- a client has locked or confined the pointer;
+- the screen is locked or Olo Rescue is up;
+- the pointer is over a full-screen window.
+
+An agent's synthetic moves (`Input::Move`) only record where the
+pointer is (`hot_corner_followed`). An agent's move never runs a corner,
+and the person's next move inside that corner doesn't run it either.
+
+A client older than hot corners leaves `hot_corners` out when it saves
+its settings, and app_server keeps the corners it has
+(`keep_omitted_rex_settings`). An action written by a newer Olo that
+this build doesn't know reads as none, and the rest of the settings
+still load. `hot_corners::tests` drives two displays side by side: the
+outer corner runs and the shared one doesn't, Shift must be held alone,
+a held button blocks a corner, an agent's move runs nothing, and the
+screen saver's corner is an outer corner. `olo_protocol`'s
+`a_corner_holds_one_thing` checks the settings.
+
 ## Key repeat (app_server key_repeat.rs; Olo's smithay; the kit's Wayland client)
 
 A key held down repeats, and app_server makes the repeats for the
@@ -14388,7 +14439,9 @@ in `f64` for smooth motion even after several days.
 app_server starts `olo-screensaver` after `screen_saver.run_minutes`
 idle, from `Request::StartScreenSaver` (Test) or when the pointer enters
 the "Fade now" corner, on a private connection (`spawn_private`, like the
-lock screen); the "Don't fade" corner and caffeinated mode hold it off. Any
+lock screen); the "Don't fade" corner and caffeinated mode hold it off.
+Both corners count only at the outer edge of the desktop, as hot corners
+do ("Hot corners", above), and Preferences ▸ Hot Corners sets them too. Any
 input disconnects it (after 1.5 s grace for a deliberate start). With
 `screen_saver.lock` it locks underneath after the longer of
 `run_minutes` and `lock_minutes` has elapsed since the last input. It keeps
