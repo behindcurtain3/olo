@@ -37372,22 +37372,21 @@ made-up Arch (`OLO_PACMAN_ROOT`). No release upgrade: Arch has none.
   pacman's order and selects its default. The list scrolls and shows
   the full name of the selected package below it. Closing the window
   cancels the review.
-  An update also asks about a replacement libalpm misses. A package
-  coming in can replace or conflict with an installed one by a version
-  the installed one has outgrown only as a rebuild: CachyOS rebuilds
-  Arch's `3.26.4-5` as `3.26.4-5.1`, `5.2`, `5.3`, and a package naming
-  `geocode-glib-2<=3.26.4-5.1` doesn't match `3.26.4-5.3`. libalpm then
-  keeps both, and the commit fails on the files they share once every
-  package is downloaded (the update of 2026-12-16: 11 GB, then 29
-  conflicting files). After preparing, Olo looks at each package's
-  `replaces` and `conflicts` (`=`, `<=` or `<` a version) for an
-  installed package whose version has the same epoch, version and whole
-  release and a later rebuild (`alpm::rebuild_of`), and asks the usual
-  "Replace … with …?" for it. A package the update brings in itself, or
-  one `HoldPkg` holds, isn't asked about. The ones accepted are removed in the same
-  transaction, worked out again (libalpm takes a removal only before it
-  prepares); each question libalpm asks is answered once per
-  transaction (`Shared::answers`), so the second pass asks nothing again.
+  CachyOS sometimes rebuilds a package past the version that a
+  replacement names. For example, `geocode-glib` replaces
+  `geocode-glib-2<=3.26.4-5.1`, but the installed copy is
+  `3.26.4-5.3`. libalpm keeps both and discovers their shared files
+  only after downloading the update. OS Updates asks about that
+  replacement during planning. The incoming package must declare
+  `replaces` with `=`, `<=` or `<`. The epoch, version and whole release
+  must match and the installed rebuild number must be higher.
+  A conflict alone never qualifies. Olo skips packages already in the
+  plan, held removals and packages ignored in pacman.conf or the review.
+  If you agree, Olo releases the first transaction and prepares a new one
+  with the removals. A failed release stops the update. Only identical
+  planning questions share an answer, including the order of providers.
+  Olo checks each removal against the replacement's name, repository
+  and version in the new plan before it lets you commit.
   After libalpm resolves conflicts and replacements, Olo checks every
   removal against `HoldPkg`. If the plan would remove a held package,
   the review names it and the helper refuses to commit. This applies
@@ -37433,20 +37432,16 @@ made-up Arch (`OLO_PACMAN_ROOT`). No release upgrade: Arch has none.
   its replies. Done counts the packages libalpm said it
   changed, which match its log. The failures a person can act on (the
   lock taken, a download that failed, a key not trusted, no disk space)
-  are said plainly, in the person's language. A commit stopped by files
-  already on the disk says so in a few lines: each package coming and
-  whose files it would write over, with how many ("geocode-glib would
-  write over 17 files of geocode-glib-2 and 12 files of
-  geocode-glib-common."), at most six packages. Any other failure is
-  libalpm's lines, each once, without the mirrors it tried on the way,
-  at most six. Every commit writes
-  `[OLO] Running 'olo-updates: update'` (or `remove …`, `install …`) to
-  pacman's log, as pacman writes `[PACMAN] Running`, and a failure
-  writes `[OLO] failed: …` and each line behind it there, each
-  conflicting file as pacman names it (`exists in filesystem (owned by
-  …)`). OS Updates also puts every failure in the journal
-  (`os updates: … didn't finish: …`), where `olo-logs` finds it; the
-  helper's own output goes nowhere. The helper, still root,
+  appear in the language you chose. For a file conflict, OS Updates
+  names the two incoming packages that supply the same files or the
+  package that would overwrite files on disk. It gives a count for each
+  pair and names the owner when known. It shows up to four pairs or
+  four distinct lines of other diagnostics.
+  The helper records the caller and operation in pacman's log, such as
+  `[OLO] Running 'olo-updates: update'`. It logs each conflicting path
+  and the reason the commit failed. If libalpm reports a log error,
+  OS Updates says so. The review also sends failures to the journal.
+  The helper, still running as root,
   lists the services with an executable mapping of a deleted file (as
   `checkservices` does, login managers left out) before the commit and
   again after. It names only services running a file this update
@@ -37518,11 +37513,12 @@ made-up Arch (`OLO_PACMAN_ROOT`). No release upgrade: Arch has none.
   removed through the review, as `-Rns`), the cache
   (what `paccache -rk3` and `-ruk0` would take, removed by the helper
   only where it is a package's file directly in a `CacheDir`, never a
-  link; and what interrupted downloads left, untouched for an hour: a
-  package's `.part` file in a `CacheDir`, and the `download-XXXXXX`
-  folders libalpm's `DownloadUser` works in there and in the lists'
-  folder, `care::leftovers`, removed by the helper only while pacman's
-  lock is free, never through a link), services to restart (systemd's
+  link). Clean Package Cache holds pacman's database lock while it
+  checks and removes files. It also removes regular package `.part`
+  files directly in a cache folder if their last write was at least
+  an hour ago. It checks the age again under the lock and leaves
+  download directories and repository lists alone. Maintenance also
+  shows services to restart (systemd's
   `RestartUnit`, polkit asking),
   and cachy-update's own timer (`arch-update.timer`, a check two
   minutes after login and once a day, with a notice) turned off on
@@ -37572,7 +37568,7 @@ made-up Arch (`OLO_PACMAN_ROOT`). No release upgrade: Arch has none.
 
   ```sh
   jato test -p olo-system --lib -- --ignored undo_only_removes_what_doctor_installed
-  jato test -p olo-pacman --lib -- --ignored what_is_reviewed_is_what_is_committed pacman_applies_the_requested_sandbox_options a_rebuild_past_its_replacement_is_replaced
+  jato test -p olo-pacman --lib -- --ignored what_is_reviewed_is_what_is_committed pacman_applies_the_requested_sandbox_options a_rebuild_past_its_replacement_is_replaced a_conflict_or_a_hold_does_not_offer_to_replace_a_rebuild incoming_packages_claim_the_same_file
   jato test -p olo-updates --bin olo-updates -- --ignored the_preview_lists_what_is_replaced changes_wait_for_the_review
   ```
 

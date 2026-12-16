@@ -31589,7 +31589,7 @@ Ouvrez Gérer les hôtes… pour vous connecter.
 Terminal locked
 Terminal verrouillé
 
-What {n} interrupted downloads left is removed.
+Remove the partial files from {n} interrupted downloads.
 one: Ce qu’a laissé {n} téléchargement interrompu est supprimé.
 other: Ce qu’ont laissé {n} téléchargements interrompus est supprimé.
 
@@ -31602,3 +31602,27 @@ other: {n} téléchargements interrompus
 
 Clean pacman’s package cache?
 Vider le cache des paquets de pacman ?
+
+The replacement changed. Check for updates again.
+Le paquet de remplacement a changé. Relancez la recherche de mises à jour.
+
+File conflicts stopped the update. Nothing changed.
+Des conflits de fichiers ont arrêté la mise à jour. Rien n’a changé.
+
+{} and {} both supply {}.
+Les paquets {} et {} fournissent tous deux {}.
+
+{} would overwrite {} on disk.
+{} écraserait {} sur le disque.
+
+{} would overwrite {} from {}.
+{} écraserait {} du paquet {}.
+
+Only the first few details are shown.
+Seuls les premiers détails sont affichés.
+
+pacman couldn’t write the full log.
+pacman n’a pas pu écrire la totalité du journal.
+
+See pacman’s log for details.
+Consultez le journal de pacman pour plus de détails.

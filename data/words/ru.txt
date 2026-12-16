@@ -32158,7 +32158,7 @@ Open Manage Hosts… to connect.
 Terminal locked
 Терминал заблокирован
 
-What {n} interrupted downloads left is removed.
+Remove the partial files from {n} interrupted downloads.
 one: Удаляется то, что оставила {n} прерванная загрузка.
 few: Удаляется то, что оставили {n} прерванные загрузки.
 many: Удаляется то, что оставили {n} прерванных загрузок.
@@ -32175,3 +32175,27 @@ other: Прерванных загрузок: {n}
 
 Clean pacman’s package cache?
 Очистить кэш пакетов pacman?
+
+The replacement changed. Check for updates again.
+Пакет для замены изменился. Проверьте обновления ещё раз.
+
+File conflicts stopped the update. Nothing changed.
+Обновление остановлено из-за конфликтов файлов. Ничего не изменилось.
+
+{} and {} both supply {}.
+В пакеты {} и {} входят одни и те же файлы ({}).
+
+{} would overwrite {} on disk.
+{} перезапишет {} на диске.
+
+{} would overwrite {} from {}.
+{} перезапишет {} из пакета {}.
+
+Only the first few details are shown.
+Показаны только первые сообщения.
+
+pacman couldn’t write the full log.
+pacman не удалось записать журнал целиком.
+
+See pacman’s log for details.
+Подробности в журнале pacman.

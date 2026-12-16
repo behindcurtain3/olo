@@ -31588,7 +31588,7 @@ Open Manage Hosts… to connect.
 Terminal locked
 टर्मिनल लॉक है
 
-What {n} interrupted downloads left is removed.
+Remove the partial files from {n} interrupted downloads.
 one: {n} रुकी हुई डाउनलोड ने जो छोड़ा, वह हटा दिया जाता है।
 other: {n} रुकी हुई डाउनलोड ने जो छोड़ा, वह हटा दिया जाता है।
 
@@ -31601,3 +31601,27 @@ other: {n} रुकी हुई डाउनलोड
 
 Clean pacman’s package cache?
 pacman का पैकेज कैश साफ़ करें?
+
+The replacement changed. Check for updates again.
+बदलने वाला पैकेज बदल गया है। अपडेट फिर से जाँचें।
+
+File conflicts stopped the update. Nothing changed.
+फ़ाइलों के टकराव से अपडेट रुक गया। कुछ नहीं बदला।
+
+{} and {} both supply {}.
+{} और {} दोनों में {} हैं।
+
+{} would overwrite {} on disk.
+{} डिस्क पर {} को बदल देगा।
+
+{} would overwrite {} from {}.
+{0} पैकेज {2} की {1} को बदल देगा।
+
+Only the first few details are shown.
+सिर्फ़ शुरुआती जानकारी दिखाई गई है।
+
+pacman couldn’t write the full log.
+pacman पूरा लॉग नहीं लिख सका।
+
+See pacman’s log for details.
+ज़्यादा जानकारी के लिए pacman का लॉग देखें।

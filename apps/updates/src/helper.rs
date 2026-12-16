@@ -27,7 +27,9 @@
 //! it's from), an existing file never written over; a file taken away is
 //! a .repo file directly in the folder, not a link; a cached file is a
 //! package's (or its signature) directly in one of pacman.conf's cache
-//! folders, not a link. libalpm works on `/` with pacman.conf's settings.
+//! folders, or an incomplete package there. The helper holds pacman's
+//! lock while it checks and removes files. It skips fresh partial downloads
+//! and refuses links. libalpm works on `/` with pacman.conf's settings.
 //!
 //! Only from the person's own session at the computer, as Olo Doctor's
 //! helper. `OLO_UPDATES_HELPER=direct` does it as this user instead: in
@@ -77,6 +79,7 @@ enum Reply {
     Heard(Heard),
     Done(String),
     Failed(String),
+    PackageFailure(alpm::Failure),
 }
 
 /// What's sent to the helper after its request.
@@ -194,7 +197,7 @@ fn ask_hearing(request: Request, hear: &mut dyn FnMut(Said) -> i32, stop: &Stop)
         Way::Direct(dir) => match request {
             Request::Pacman(what) => {
                 let root = PathBuf::from(std::env::var_os("OLO_PACMAN_ROOT").unwrap_or_else(|| "/".into()));
-                carry_out_pacman(&root, what, hear, stop)
+                carry_out_pacman(&root, what, hear, stop).map_err(crate::review::failure_words)
             }
             r => match dir {
                 Some(dir) => carry_out(&dir, r),
@@ -273,6 +276,7 @@ fn ask_hearing(request: Request, hear: &mut dyn FnMut(Said) -> i32, stop: &Stop)
             match answer {
                 Some(Reply::Done(s)) => Ok(s),
                 Some(Reply::Failed(e)) => Err(e),
+                Some(Reply::PackageFailure(f)) => Err(crate::review::failure_words(f)),
                 // pkexec: 126 refused, 127 not authorized or cancelled.
                 _ if matches!(status.code(), Some(126 | 127)) => Err("Not allowed (authentication was refused or cancelled).".into()),
                 _ => Err("The helper didn’t answer.".into()),
@@ -284,42 +288,39 @@ fn ask_hearing(request: Request, hear: &mut dyn FnMut(Said) -> i32, stop: &Stop)
 /// Change the packages under `root` (`/`: this computer), as root: one
 /// libalpm transaction, its plan to `hear` (which says whether to commit
 /// it), and each step and question; `stop`, asked before then, drops it.
-fn carry_out_pacman(root: &Path, what: Pacman, hear: &mut dyn FnMut(Said) -> i32, stop: &Stop) -> Result<String, String> {
+fn carry_out_pacman(root: &Path, what: Pacman, hear: &mut dyn FnMut(Said) -> i32, stop: &Stop) -> Result<String, alpm::Failure> {
     let config = olo_pacman::Config::read(root).map_err(|e| format!("pacman.conf: {e}"))?;
     if let Pacman::Clean { files } = &what {
+        let _lock = CacheLock::take(&config.db_path)?;
         let mut freed = 0;
-        // (What a download left goes only while no transaction runs, which
-        // could be writing to it.)
-        let running = config.db_path.join("db.lck").symlink_metadata().is_ok();
         for f in files {
-            if let Some(leftover) = leftover(&config, f)? {
-                if running {
+            let p = Path::new(f);
+            let size = if olo_pacman::care::package_part(p) && p.parent().is_some_and(|d| config.cache_dirs.contains(&d.to_path_buf())) {
+                match olo_pacman::care::stale_part(p, std::time::SystemTime::now()) {
+                    Ok(Some(size)) => size,
+                    Ok(None) => continue,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(format!("{f}: {e}").into()),
+                }
+            } else {
+                if !in_cache(&config.cache_dirs, f)? {
                     continue;
                 }
-                let size = if leftover.is_dir() { dir_size(&leftover) } else { leftover.symlink_metadata().map_or(0, |m| m.len()) };
-                let removed = if leftover.is_dir() { std::fs::remove_dir_all(&leftover) } else { std::fs::remove_file(&leftover) };
-                removed.map_err(|e| format!("{f}: {e}"))?;
-                freed += size;
-                continue;
-            }
-            if !in_cache(&config.cache_dirs, f)? {
-                continue;
-            }
-            let p = Path::new(f);
-            let Ok(meta) = p.symlink_metadata() else { continue };
+                p.symlink_metadata().map_err(|e| format!("{f}: {e}"))?.len()
+            };
             std::fs::remove_file(p).map_err(|e| format!("{f}: {e}"))?;
-            freed += meta.len();
+            freed += size;
         }
-        return serde_json::to_string(&Ended { services: Vec::new(), freed }).map_err(|e| e.to_string());
+        return serde_json::to_string(&Ended { services: Vec::new(), freed }).map_err(|e| e.to_string().into());
     }
     if let Pacman::Install { files } = &what {
         if files.is_empty() {
-            return Err("Nothing to install.".into());
+            return Err("Nothing to install.".to_owned().into());
         }
         for f in files {
             // (A package, not its signature; there to install.)
             if f.ends_with(".sig") || !in_cache(&config.cache_dirs, f)? {
-                return Err(format!("{f} isn’t a package in pacman’s cache."));
+                return Err(format!("{f} isn’t a package in pacman’s cache.").into());
             }
         }
     }
@@ -337,7 +338,7 @@ fn carry_out_pacman(root: &Path, what: Pacman, hear: &mut dyn FnMut(Said) -> i32
         }
         Pacman::Remove { names } => {
             if names.is_empty() {
-                return Err("Nothing to remove.".into());
+                return Err("Nothing to remove.".to_owned().into());
             }
             t.remove(&names, &mut |h| hear(Said::Heard(h)))?
         }
@@ -349,42 +350,42 @@ fn carry_out_pacman(root: &Path, what: Pacman, hear: &mut dyn FnMut(Said) -> i32
     // The plan reviewed; dropped (and pacman's lock let go) unless it's to
     // be carried out.
     if hear(Said::Plan(planned)) != alpm::YES || !can || stop.asked() {
-        return Err(if can { alpm::STOPPED.into() } else { problems });
+        return Err(if can { alpm::STOPPED.to_owned() } else { problems }.into());
     }
-    t.commit(&mut |h| hear(Said::Heard(h)))?;
+    t.commit_update(&mut |h| hear(Said::Heard(h)))?;
     drop(t);
     let services = if here { olo_pacman::care::stale_since(&before, proc) } else { Vec::new() };
-    serde_json::to_string(&Ended { services, freed: 0 }).map_err(|e| e.to_string())
+    serde_json::to_string(&Ended { services, freed: 0 }).map_err(|e| e.to_string().into())
 }
 
-/// `f` as what an interrupted download left (`olo_pacman::care::
-/// leftover_name`), directly in one of pacman.conf's cache folders (a part
-/// file or a download folder) or in its lists' folder (a download
-/// folder), never a link: None where it isn't named as one, or is gone.
-/// A name like one somewhere else is refused.
-fn leftover(config: &olo_pacman::Config, f: &str) -> Result<Option<PathBuf>, String> {
-    let p = Path::new(f);
-    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    let (as_dir, as_file) = (olo_pacman::care::leftover_name(name, true), olo_pacman::care::leftover_name(name, false));
-    if !as_dir && !as_file {
-        return Ok(None);
-    }
-    let parent = p.parent().map(Path::to_path_buf).unwrap_or_default();
-    let in_cache = config.cache_dirs.contains(&parent);
-    if !in_cache && !(as_dir && parent == config.db_path.join("sync")) {
-        return Err(format!("{f} isn’t in pacman’s cache."));
-    }
-    let Ok(meta) = p.symlink_metadata() else { return Ok(None) };
-    if (as_dir && !meta.is_dir()) || (as_file && !meta.is_file()) {
-        return Err(format!("{f} isn’t what a download left."));
-    }
-    Ok(Some(p.to_path_buf()))
+/// pacman and libalpm take the database lock by creating this file
+/// exclusively. Keep it until the last removal, including on early returns.
+struct CacheLock {
+    path: PathBuf,
+    file: std::fs::File,
 }
 
-/// The bytes of the files directly in `dir` (a download folder holds no
-/// folders).
-fn dir_size(dir: &Path) -> u64 {
-    std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.path().symlink_metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum()
+impl CacheLock {
+    fn take(db: &Path) -> Result<Self, String> {
+        let path = db.join("db.lck");
+        let file = std::fs::File::create_new(&path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => alpm::LOCKED.to_owned(),
+            _ => format!("{}: {e}", path.display()),
+        })?;
+        Ok(Self { path, file })
+    }
+}
+
+impl Drop for CacheLock {
+    fn drop(&mut self) {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(held), Ok(here)) = (self.file.metadata(), self.path.symlink_metadata())
+            && (held.dev(), held.ino()) == (here.dev(), here.ino())
+            && let Err(e) = std::fs::remove_file(&self.path)
+        {
+            tracing::warn!("could not release {}: {e}", self.path.display());
+        }
+    }
 }
 
 /// Whether `f` is a package's file (or its signature) directly in one of
@@ -397,7 +398,11 @@ fn in_cache(cache_dirs: &[PathBuf], f: &str) -> Result<bool, String> {
     if !package || !p.parent().is_some_and(|d| cache_dirs.iter().any(|c| c == d)) {
         return Err(format!("{f} isn’t a package in pacman’s cache."));
     }
-    let Ok(meta) = p.symlink_metadata() else { return Ok(false) };
+    let meta = match p.symlink_metadata() {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(format!("{f}: {e}")),
+    };
     if !meta.file_type().is_file() {
         return Err(format!("{f} isn’t a plain file."));
     }
@@ -520,13 +525,14 @@ pub fn serve() -> std::process::ExitCode {
                 },
                 &stop,
             )
+            .map_err(Reply::PackageFailure)
         }
-        Ok(r) => carry_out(Path::new(REPOS_DIR), r),
-        Err(e) => Err(format!("Not a request: {e}")),
+        Ok(r) => carry_out(Path::new(REPOS_DIR), r).map_err(Reply::Failed),
+        Err(e) => Err(Reply::Failed(format!("Not a request: {e}"))),
     };
     send(&match result {
         Ok(s) => Reply::Done(s),
-        Err(e) => Reply::Failed(e),
+        Err(reply) => reply,
     });
     std::process::ExitCode::SUCCESS
 }
@@ -582,7 +588,7 @@ mod tests {
                 },
                 &Stop::default(),
             );
-            (r, plans)
+            (r.map_err(|e| e.message), plans)
         };
         let cache = root.join("var/cache/pacman/pkg");
         std::fs::create_dir_all(&cache).unwrap();
@@ -620,17 +626,13 @@ mod tests {
         let cache = root.join("var/cache/pacman/pkg");
         std::fs::create_dir_all(&cache).unwrap();
         let path = |n: &str| cache.join(n).display().to_string();
-        let run = |what| carry_out_pacman(root, what, &mut |_| panic!("unexpected transaction"), &Stop::default());
+        let run = |what| carry_out_pacman(root, what, &mut |_| panic!("unexpected transaction"), &Stop::default()).map_err(|e| e.message);
         // The cache: a package's file in it goes; anything else is refused.
         let elsewhere = root.join("etc/pacman.conf");
         std::fs::write(cache.join("bash-5.2-1-x86_64.pkg.tar.zst"), "12345").unwrap();
         std::fs::write(cache.join("notes.txt"), "keep").unwrap();
         std::os::unix::fs::symlink(&elsewhere, cache.join("evil-1-1-x86_64.pkg.tar.zst")).unwrap();
         std::fs::write(cache.join("bash-5.2-1-x86_64.pkg.tar.zst.sig"), "sig").unwrap();
-        assert!(run(Pacman::Clean { files: vec![path("notes.txt")] }).is_err());
-        assert!(run(Pacman::Clean { files: vec![elsewhere.display().to_string()] }).is_err());
-        assert!(run(Pacman::Clean { files: vec![path("evil-1-1-x86_64.pkg.tar.zst")] }).is_err(), "a link");
-        assert!(elsewhere.exists());
         // Installing from the cache (Undo, Reinstall): only its packages,
         // never a file elsewhere, a link or a signature.
         for f in [elsewhere.display().to_string(), path("evil-1-1-x86_64.pkg.tar.zst"), path("bash-5.2-1-x86_64.pkg.tar.zst.sig"), path("gone-1-1-x86_64.pkg.tar.zst")] {
@@ -639,15 +641,18 @@ mod tests {
             assert_eq!(r, Err(format!("{f} {why}")));
         }
         assert_eq!(run(Pacman::Install { files: vec![] }), Err("Nothing to install.".into()));
-        let r = run(Pacman::Clean { files: vec![path("bash-5.2-1-x86_64.pkg.tar.zst")] });
-        assert_eq!(serde_json::from_str::<Ended>(&r.unwrap()).unwrap().freed, 5);
-        assert!(!cache.join("bash-5.2-1-x86_64.pkg.tar.zst").exists() && cache.join("notes.txt").exists());
-        // What interrupted downloads left goes too, but only while no
-        // transaction holds pacman's lock; never a link to a folder
-        // elsewhere, nor a name like one outside the cache.
+        // A database path that isn't a directory cannot be locked.
+        let clean = || run(Pacman::Clean { files: vec![path("bash-5.2-1-x86_64.pkg.tar.zst")] });
+        assert!(clean().is_err());
         std::fs::write(root.join("etc/pacman.conf"), "[options]\nDBPath = /var/lib/pacman\n").unwrap();
         let lock = root.join("var/lib/pacman/db.lck");
         std::fs::create_dir_all(root.join("var/lib/pacman/sync")).unwrap();
+        assert!(run(Pacman::Clean { files: vec![path("notes.txt")] }).is_err());
+        assert!(run(Pacman::Clean { files: vec![elsewhere.display().to_string()] }).is_err());
+        assert!(run(Pacman::Clean { files: vec![path("evil-1-1-x86_64.pkg.tar.zst")] }).is_err(), "a link");
+        assert!(elsewhere.exists());
+        assert_eq!(serde_json::from_str::<Ended>(&clean().unwrap()).unwrap().freed, 5);
+        assert!(!cache.join("bash-5.2-1-x86_64.pkg.tar.zst").exists() && cache.join("notes.txt").exists());
         let download = cache.join("download-Xa2Akl");
         std::fs::create_dir_all(&download).unwrap();
         std::fs::write(download.join("firefox-162.0.1-1-x86_64.pkg.tar.zst.part"), "123").unwrap();
@@ -656,16 +661,25 @@ mod tests {
         std::fs::create_dir_all(&kept).unwrap();
         std::os::unix::fs::symlink(&kept, cache.join("download-lnk123")).unwrap();
         std::fs::write(root.join("etc/x-1-1-any.pkg.tar.zst.part"), "1").unwrap();
-        let left = vec![download.display().to_string(), path("cursor-bin-3.33.23-1-x86_64.pkg.tar.zst.part")];
-        assert!(run(Pacman::Clean { files: vec![path("download-lnk123")] }).is_err(), "a link");
-        assert!(run(Pacman::Clean { files: vec![root.join("etc/x-1-1-any.pkg.tar.zst.part").display().to_string()] }).is_err());
-        std::fs::write(&lock, "").unwrap();
-        let r = run(Pacman::Clean { files: left.clone() });
-        assert_eq!(serde_json::from_str::<Ended>(&r.unwrap()).unwrap().freed, 0);
-        assert!(download.exists(), "a transaction may be writing to it");
+        for f in [path("download-lnk123"), download.display().to_string(), root.join("etc/x-1-1-any.pkg.tar.zst.part").display().to_string()] {
+            assert!(run(Pacman::Clean { files: vec![f] }).is_err());
+        }
+        assert!(download.exists() && kept.exists() && !lock.exists());
+        let part = cache.join("cursor-bin-3.33.23-1-x86_64.pkg.tar.zst.part");
+        let old = std::time::SystemTime::now() - olo_pacman::care::LEFTOVER_AGE * 2;
+        let age = || std::fs::File::open(&part).unwrap().set_modified(old).unwrap();
+        let remove = || run(Pacman::Clean { files: vec![part.display().to_string()] });
+        age();
+        std::fs::write(&lock, "taken").unwrap();
+        assert!(remove().is_err());
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), "taken");
         std::fs::remove_file(&lock).unwrap();
-        let r = run(Pacman::Clean { files: left });
-        assert_eq!(serde_json::from_str::<Ended>(&r.unwrap()).unwrap().freed, 7);
-        assert!(!download.exists() && !cache.join("cursor-bin-3.33.23-1-x86_64.pkg.tar.zst.part").exists() && kept.exists());
+        // The download resumed after Maintenance showed it.
+        std::fs::write(&part, "resumed").unwrap();
+        assert_eq!(serde_json::from_str::<Ended>(&remove().unwrap()).unwrap().freed, 0);
+        assert!(part.exists() && !lock.exists());
+        age();
+        assert_eq!(serde_json::from_str::<Ended>(&remove().unwrap()).unwrap().freed, 7);
+        assert!(!part.exists() && !lock.exists());
     }
 }

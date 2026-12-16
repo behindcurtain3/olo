@@ -2855,7 +2855,7 @@ There isn’t enough USB bandwidth for {}.
 Timer
 Timer:
 Video
-What {n} interrupted downloads left is removed.
+Remove the partial files from {n} interrupted downloads.
 Clean pacman’s package cache?
 Your account can’t read {}.
 can't reach the sound server
@@ -10435,3 +10435,11 @@ Auto Approve off
 Auto Approve on
 Open Manage Hosts… to connect.
 Terminal locked
+The replacement changed. Check for updates again.
+File conflicts stopped the update. Nothing changed.
+{} and {} both supply {}.
+{} would overwrite {} on disk.
+{} would overwrite {} from {}.
+Only the first few details are shown.
+pacman couldn’t write the full log.
+See pacman’s log for details.

@@ -31585,7 +31585,7 @@ Open Manage Hosts… to connect.
 Terminal locked
 Terminal gesperrt
 
-What {n} interrupted downloads left is removed.
+Remove the partial files from {n} interrupted downloads.
 one: Was {n} abgebrochener Download hinterlassen hat, wird entfernt.
 other: Was {n} abgebrochene Downloads hinterlassen haben, wird entfernt.
 
@@ -31598,3 +31598,27 @@ other: {n} abgebrochene Downloads
 
 Clean pacman’s package cache?
 Paket-Cache von pacman leeren?
+
+The replacement changed. Check for updates again.
+Das Ersatzpaket hat sich geändert. Suchen Sie erneut nach Updates.
+
+File conflicts stopped the update. Nothing changed.
+Dateikonflikte haben das Update gestoppt. Es wurde nichts geändert.
+
+{} and {} both supply {}.
+{} und {} liefern beide {}.
+
+{} would overwrite {} on disk.
+{} würde {} auf dem Datenträger überschreiben.
+
+{} would overwrite {} from {}.
+{} würde {} aus dem Paket {} überschreiben.
+
+Only the first few details are shown.
+Nur die ersten Einträge werden angezeigt.
+
+pacman couldn’t write the full log.
+pacman konnte das Protokoll nicht vollständig schreiben.
+
+See pacman’s log for details.
+Details finden Sie im Protokoll von pacman.

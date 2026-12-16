@@ -88,6 +88,31 @@ pub struct Planned {
     pub ok: bool,
 }
 
+/// The helper sends the package names separately so the window can
+/// describe a conflict in the user's language.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Collision {
+    pub package: String,
+    pub other: String,
+    pub both_incoming: bool,
+    pub files: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Failure {
+    pub message: String,
+    pub conflicts: Vec<Collision>,
+    pub more: bool,
+    /// None for failures before commit.
+    pub logged: Option<bool>,
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self { message, conflicts: Vec::new(), more: false, logged: None }
+    }
+}
+
 /// A step of a transaction as it goes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Step {
@@ -120,7 +145,7 @@ pub enum Step {
 /// A question libalpm asks, which only the person can answer. Each is
 /// answered with [`YES`] or [`NO`], but [`Question::Provider`], which is
 /// answered with the place of the package chosen in its list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Question {
     /// A packager's key to import into pacman's keyring.
     Key { fingerprint: String, owner: String },
@@ -159,6 +184,7 @@ pub type Hear<'a> = dyn FnMut(Heard) -> i32 + 'a;
 
 /// The failures a person can act on, said plainly (OS Updates translates
 /// them: each is in its catalogs).
+pub const PLAN_CHANGED: &str = "The replacement changed. Check for updates again.";
 pub const LOCKED: &str = "Another program is changing packages (pacman, perhaps in a terminal). Try again once it’s done.";
 pub const NOT_DOWNLOADED: &str = "Some packages couldn’t be downloaded: the mirrors couldn’t be reached, or are behind. Try again later.";
 pub const UNTRUSTED: &str = "A package’s signing key wasn’t trusted, so nothing was changed.";
@@ -369,7 +395,6 @@ alpm! {
     fn alpm_pkg_get_isize(*mut c_void) -> i64;
     fn alpm_pkg_download_size(*mut c_void) -> i64;
     fn alpm_pkg_get_replaces(*mut c_void) -> *mut List;
-    fn alpm_pkg_get_conflicts(*mut c_void) -> *mut List;
     fn alpm_dep_compute_string(*const Depend) -> *mut c_char;
     fn alpm_list_free(*mut List);
     fn alpm_depmissing_free(*mut c_void);
@@ -571,9 +596,8 @@ struct Shared {
     /// Each file's bytes downloaded, and the packages' total.
     downloaded: HashMap<String, u64>,
     total: u64,
-    /// Each question answered, so a transaction worked out again asks
-    /// nothing twice.
-    answers: HashMap<String, i32>,
+    /// Only while planning one upgrade. A provider's order is part of the question.
+    answers: Option<HashMap<Question, i32>>,
 }
 
 impl Shared {
@@ -589,13 +613,17 @@ impl Shared {
 
     /// `q` put to whoever hears, or answered as it was before.
     fn ask(&mut self, q: Question) -> i32 {
-        let key = format!("{q:?}");
-        if let Some(a) = self.answers.get(&key) {
-            return *a;
+        if self.answers.is_none() || matches!(q, Question::Key { .. } | Question::Corrupted { .. }) {
+            return self.hear(Heard::Asked(q));
         }
-        let a = self.hear(Heard::Asked(q));
-        self.answers.insert(key, a);
-        a
+        if let Some(answer) = self.answers.as_ref().and_then(|answers| answers.get(&q)) {
+            return *answer;
+        }
+        let answer = self.hear(Heard::Asked(q.clone()));
+        if let Some(answers) = &mut self.answers {
+            answers.insert(q, answer);
+        }
+        answer
     }
 }
 
@@ -787,7 +815,7 @@ impl Transaction {
     /// Every package updated, but those in `held` (`pacman -Syu
     /// --ignore`), worked out. (libalpm asks about replacements here.)
     ///
-    /// A package coming in can replace or conflict with an installed
+    /// A package coming in can replace an installed
     /// package by a version the installed one has outgrown only as a
     /// rebuild: CachyOS's `geocode-glib-2 3.26.4-5.3` is its rebuild of
     /// Arch's `3.26.4-5`, but `geocode-glib` names `<=3.26.4-5.1`. libalpm
@@ -801,6 +829,13 @@ impl Transaction {
         }
         self.what = if held.is_empty() { "update".to_owned() } else { format!("update, holding back {}", held.join(" ")) };
         self.begin(0)?;
+        self.state().answers = Some(HashMap::new());
+        let plan = self.plan_upgrade(hear);
+        self.state().answers = None;
+        plan
+    }
+
+    fn plan_upgrade(&mut self, hear: &mut Hear<'_>) -> Result<Planned, String> {
         self.sysupgrade(hear)?;
         let plan = self.prepare(hear)?;
         if !plan.ok {
@@ -808,34 +843,49 @@ impl Transaction {
         }
         let mut accepted = Vec::new();
         for (old, new, repo) in self.outgrown_replacements() {
-            let q = Question::Replace { old: old.clone(), new: new.clone(), repo };
+            let q = Question::Replace { old: old.clone(), new: new.clone(), repo: repo.clone() };
             if self.hearing(hear, |t| t.state().ask(q)) == YES {
-                accepted.push((old, new));
+                accepted.push((old, new, repo));
             }
         }
         if accepted.is_empty() {
             return Ok(plan);
         }
-        // libalpm takes a removal only before it prepares: begun again,
-        // with the same answers to what it asks again.
-        // SAFETY: the handle we own, its transaction begun.
-        unsafe { (self.lib.alpm_trans_release)(self.handle) };
+        // libalpm takes removals only before prepare. Rebuild the plan and
+        // check it again before offering it for review.
+        // SAFETY: our handle has a prepared transaction.
+        if unsafe { (self.lib.alpm_trans_release)(self.handle) } != 0 {
+            return Err(self.error());
+        }
         self.begun = false;
+        self.state().replaced.clear();
+        self.state().conflicted.clear();
         self.begin(0)?;
         self.sysupgrade(hear)?;
-        // SAFETY: the handle we own.
+        // SAFETY: the handle owns the database and its packages.
         let local = unsafe { (self.lib.alpm_get_localdb)(self.handle) };
-        for (old, new) in accepted {
-            // SAFETY: the local database, a NUL-terminated name; the handle
-            // we own, its transaction begun, and a package of its local
-            // database.
-            let p = unsafe { (self.lib.alpm_db_get_pkg)(local, cstring(&old).as_ptr()) };
+        for (old, new, _) in &accepted {
+            // SAFETY: a NUL-terminated name and our active transaction.
+            let p = unsafe { (self.lib.alpm_db_get_pkg)(local, cstring(old).as_ptr()) };
             if p.is_null() || unsafe { (self.lib.alpm_remove_pkg)(self.handle, p) } < 0 {
                 return Err(format!("{old}: {}", self.error()));
             }
-            self.state().replaced.insert(old, new);
+            self.state().replaced.insert(old.clone(), new.clone());
         }
-        self.prepare(hear)
+        let mut final_plan = self.prepare(hear)?;
+        if final_plan.ok
+            && !accepted.iter().all(|(old, new, repo)| {
+                let replaces = |c: &Change| c.action != Action::Remove && c.name == *new && c.repo == *repo;
+                let first = plan.changes.iter().find(|c| replaces(c));
+                final_plan.changes.iter().any(|c| replaces(c) && first.is_some_and(|p| p.version == c.version))
+                    && final_plan.changes.iter().any(|c| c.name == *old && c.action == Action::Remove && matches!(&c.reason, Reason::ReplacedBy(by) if by == new))
+            })
+        {
+            self.held_removal = Some(PLAN_CHANGED.to_owned());
+            final_plan.ok = false;
+            final_plan.problems.push(PLAN_CHANGED.to_owned());
+        }
+        Ok(final_plan)
     }
 
     fn sysupgrade(&mut self, hear: &mut Hear<'_>) -> Result<(), String> {
@@ -847,7 +897,7 @@ impl Transaction {
     }
 
     /// The installed packages a package of the prepared transaction
-    /// replaces or conflicts with by a version they have outgrown only as
+    /// explicitly replaces by a version they have outgrown only as
     /// a rebuild ([`rebuild_of`]), which libalpm leaves installed: each
     /// with the package and repository that take its place. (Not one the
     /// update brings in itself, nor one pacman.conf holds: `HoldPkg`.)
@@ -866,7 +916,7 @@ impl Transaction {
                 let new = text((l.alpm_pkg_get_name)(p));
                 let db = (l.alpm_pkg_get_db)(p);
                 let repo = if db.is_null() { String::new() } else { text((l.alpm_db_get_name)(db)) };
-                for d in items((l.alpm_pkg_get_replaces)(p)).into_iter().chain(items((l.alpm_pkg_get_conflicts)(p))) {
+                for d in items((l.alpm_pkg_get_replaces)(p)) {
                     let dep = d.cast::<Depend>();
                     if dep.is_null() || !matches!((*dep).modifier, DEP_MOD_EQ | DEP_MOD_LE | DEP_MOD_LT) {
                         continue;
@@ -876,7 +926,11 @@ impl Transaction {
                         continue;
                     }
                     let installed = (l.alpm_db_get_pkg)(local, cstring(&old).as_ptr());
-                    if !installed.is_null() && rebuild_of(&text((l.alpm_pkg_get_version)(installed)), &text((*dep).version)) {
+                    if !installed.is_null()
+                        && (l.alpm_pkg_should_ignore)(self.handle, installed) == 0
+                        && (l.alpm_pkg_should_ignore)(self.handle, p) == 0
+                        && rebuild_of(&text((l.alpm_pkg_get_version)(installed)), &text((*dep).version))
+                    {
                         out.push((old, new.clone(), repo.clone()));
                     }
                 }
@@ -1108,90 +1162,89 @@ impl Transaction {
     /// goes to `hear`. Once begun, it runs to its end: nothing stops a
     /// commit, its downloads included.
     pub fn commit(&mut self, hear: &mut Hear<'_>) -> Result<(), String> {
+        self.commit_for("olo", hear).map_err(|failure| failure.message)
+    }
+
+    /// OS Updates can show the details in the session's language.
+    pub fn commit_update(&mut self, hear: &mut Hear<'_>) -> Result<(), Failure> {
+        self.commit_for("olo-updates", hear)
+    }
+
+    fn commit_for(&mut self, caller: &str, hear: &mut Hear<'_>) -> Result<(), Failure> {
         if let Some(why) = &self.held_removal {
-            return Err(why.clone());
+            return Err(why.clone().into());
         }
         if self.preview {
-            return Err("A preview isn’t carried out.".into());
+            return Err("A preview isn’t carried out.".to_owned().into());
         }
-        self.log(&format!("Running 'olo-updates: {}'", self.what));
+        let mut logged = self.log(&format!("Running '{caller}: {}'", self.what));
         self.state().problems.clear();
         let mut data: *mut List = std::ptr::null_mut();
         // SAFETY: the handle we own, its transaction prepared.
         let r = self.hearing(hear, |t| unsafe { (t.lib.alpm_trans_commit)(t.handle, &mut data) });
-        if r < 0 {
-            let errno = self.errno();
-            let why = if errno == ERR_FILE_CONFLICTS {
-                self.file_conflicts(data)
-            } else {
-                let mut said = self.failed_with(data);
-                said.extend(std::mem::take(&mut self.state().problems));
-                for line in &said {
-                    self.log(line);
-                }
-                plain(errno, &said).unwrap_or_else(|| briefly(&said))
-            };
-            self.log(&format!("failed: {}", why.replace('\n', " ")));
-            return Err(why);
+        if r >= 0 {
+            return Ok(());
         }
-        Ok(())
+        let errno = self.errno();
+        let mut failure = Failure::from(self.error());
+        if errno == ERR_FILE_CONFLICTS {
+            self.file_conflicts(data, &mut failure, &mut logged);
+        } else {
+            let mut said = self.failed_with(data);
+            said.extend(std::mem::take(&mut self.state().problems));
+            for line in &said {
+                logged &= self.log(line);
+            }
+            if let Some(reason) = plain(errno, &said) {
+                failure.message = reason;
+            } else {
+                (failure.message, failure.more) = briefly(&said);
+            }
+        }
+        logged &= self.log(&format!("failed: {}", failure.message));
+        failure.logged = Some(logged);
+        Err(failure)
     }
 
-    /// `line` in pacman's log, as `[OLO] line`. (A preview's log is
-    /// nowhere.)
-    fn log(&self, line: &str) {
-        // SAFETY: the handle we own; a prefix, a format taking one string,
-        // and that string, each NUL-terminated.
-        unsafe { (self.lib.logaction)(self.handle, c"OLO".as_ptr(), c"%s\n".as_ptr(), cstring(line).as_ptr()) };
+    fn log(&self, line: &str) -> bool {
+        let line = cstring(line.replace(char::is_control, " "));
+        // SAFETY: our handle, fixed prefix and format, one NUL-terminated argument.
+        unsafe { (self.lib.logaction)(self.handle, c"OLO".as_ptr(), c"%s\n".as_ptr(), line.as_ptr()) == 0 }
     }
 
-    /// Why a commit stopped on files already on the disk (`data`, the
-    /// conflicts libalpm handed back, freed here), said by package: whose
-    /// files each would write over, and how many. Each file goes to
-    /// pacman's log, as pacman lists them.
-    fn file_conflicts(&self, data: *mut List) -> String {
-        let l = self.lib;
-        // Each package coming, and the packages it would write over ("" for
-        // files no package owns) with how many of their files.
-        let mut by: Vec<(String, Vec<(String, usize)>)> = Vec::new();
-        // SAFETY: the list libalpm handed back for ERR_FILE_CONFLICTS, of
-        // file conflicts; each item and the list freed once.
+    /// Bound the number of pairs in the window even if a package
+    /// conflicts with many owners. Write every filename to pacman's log.
+    fn file_conflicts(&self, data: *mut List, failure: &mut Failure, logged: &mut bool) {
+        const FILECONFLICT_TARGET: c_int = 1;
+        // SAFETY: libalpm gave us a list of file conflicts. Copy the
+        // strings before freeing each record, then free the list once.
         unsafe {
             for item in items(data) {
                 let c = item.cast::<FileConflict>();
-                let (target, file, owner) = (text((*c).target), text((*c).file), text((*c).ctarget));
-                self.log(&if owner.is_empty() { format!("{target}: {file} exists in filesystem") } else { format!("{target}: {file} exists in filesystem (owned by {owner})") });
-                let at = match by.iter().position(|(t, _)| *t == target) {
-                    Some(i) => i,
-                    None => {
-                        by.push((target, Vec::new()));
-                        by.len() - 1
-                    }
-                };
-                let owners = &mut by[at].1;
-                match owners.iter_mut().find(|(o, _)| *o == owner) {
-                    Some((_, n)) => *n += 1,
-                    None => owners.push((owner, 1)),
+                let (package, file, other) = (text((*c).target), text((*c).file), text((*c).ctarget));
+                let both_incoming = (*c).kind == FILECONFLICT_TARGET;
+                *logged &= self.log(&if both_incoming {
+                    format!("{package} and {other} both include {file}")
+                } else if other.is_empty() {
+                    format!("{package}: {file} exists in filesystem")
+                } else {
+                    format!("{package}: {file} exists in filesystem (owned by {other})")
+                });
+                if let Some(pair) = failure.conflicts.iter_mut().find(|p| p.package == package && p.other == other && p.both_incoming == both_incoming) {
+                    pair.files += 1;
+                } else if failure.conflicts.len() < SHOWN {
+                    failure.conflicts.push(Collision { package, other, both_incoming, files: 1 });
+                } else {
+                    failure.more = true;
                 }
-                (l.alpm_fileconflict_free)(item);
+                (self.lib.alpm_fileconflict_free)(item);
             }
-            (l.alpm_list_free)(data);
+            (self.lib.alpm_list_free)(data);
         }
-        let files = |n: usize| if n == 1 { "1 file".to_owned() } else { format!("{n} files") };
-        let mut out = vec!["Nothing was changed: the update would write over files already on the disk.".to_owned()];
-        for (target, owners) in by.iter().take(SHOWN) {
-            let whose: Vec<String> = owners.iter().map(|(o, n)| if o.is_empty() { format!("{} no package owns", files(*n)) } else { format!("{} of {o}", files(*n)) }).collect();
-            let whose = match whose.split_last() {
-                Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-                _ => whose.concat(),
-            };
-            out.push(format!("{target} would write over {whose}."));
+        for pair in &mut failure.conflicts {
+            pair.package = clipped(&pair.package, 40);
+            pair.other = clipped(&pair.other, 40);
         }
-        if by.len() > SHOWN {
-            out.push(format!("And {} more packages.", by.len() - SHOWN));
-        }
-        out.push("pacman’s log lists each file.".to_owned());
-        out.join("\n")
     }
 
     /// What libalpm said went wrong, and what it handed back of it
@@ -1253,31 +1306,36 @@ impl Transaction {
     }
 }
 
-/// How many lines of a failure are shown: the rest are in pacman's log.
-const SHOWN: usize = 6;
+const SHOWN: usize = 4;
 
-/// What libalpm said of a failure it has no plainer words for, shown: each
-/// line once, without the mirrors it tried on the way (a download that
-/// failed for good is [`NOT_DOWNLOADED`]), and at most [`SHOWN`] lines.
-fn briefly(said: &[String]) -> String {
-    let mut lines: Vec<&str> = Vec::new();
-    for l in said.iter().map(|l| l.trim()) {
-        let mirror = l.starts_with("failed retrieving file") || l.starts_with("too many errors from");
-        if !l.is_empty() && !mirror && !lines.contains(&l) {
-            lines.push(l);
+fn clipped(text: &str, limit: usize) -> String {
+    let mut chars = text.chars().map(|c| if c.is_control() { ' ' } else { c });
+    let mut out: String = chars.by_ref().take(limit).collect();
+    if chars.next().is_some() {
+        out.push('…');
+    }
+    out
+}
+
+/// Show distinct diagnostic lines. Mirror attempts are already in the log.
+fn briefly(said: &[String]) -> (String, bool) {
+    let mut lines = Vec::new();
+    for line in said.iter().flat_map(|s| s.lines()).map(str::trim) {
+        if line.is_empty() || line.starts_with("failed retrieving file") || line.starts_with("too many errors from") {
+            continue;
+        }
+        let line = clipped(line, 140);
+        if !lines.contains(&line) {
+            if lines.len() == SHOWN {
+                return (lines.join("\n"), true);
+            }
+            lines.push(line);
         }
     }
-    let more = lines.len().saturating_sub(SHOWN);
-    let mut out: Vec<String> = lines.into_iter().take(SHOWN).map(str::to_owned).collect();
-    if let Some(first) = out.first_mut()
-        && let Some(c) = first.chars().next()
-    {
-        *first = format!("{}{}", c.to_uppercase(), &first[c.len_utf8()..]);
+    if lines.is_empty() {
+        return (NOT_DOWNLOADED.to_owned(), false);
     }
-    if more > 0 {
-        out.push(format!("And {more} more lines in pacman’s log."));
-    }
-    out.join("\n")
+    (lines.join("\n"), false)
 }
 
 /// Whether the installed `version` has outgrown `named` only as a rebuild
@@ -1287,8 +1345,10 @@ fn briefly(said: &[String]) -> String {
 fn rebuild_of(version: &str, named: &str) -> bool {
     let ((e1, v1, r1), (e2, v2, r2)) = (crate::evr(version), crate::evr(named));
     let (Some(r1), Some(r2)) = (r1, r2) else { return false };
-    let whole = |r: &str| r.split('.').next().unwrap_or(r).to_owned();
-    e1 == e2 && v1 == v2 && whole(r1) == whole(r2) && crate::vercmp(version, named) == std::cmp::Ordering::Greater
+    let numeric = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let Some((release, rebuild)) = r1.split_once('.') else { return false };
+    let (base, threshold) = r2.split_once('.').unwrap_or((r2, "0"));
+    e1 == e2 && v1 == v2 && release == base && numeric(release) && numeric(rebuild) && numeric(threshold) && crate::vercmp(version, named) == std::cmp::Ordering::Greater
 }
 
 /// libalpm's error `errno` (with what it said) in plainer words, where
@@ -1748,7 +1808,7 @@ mod tests {
         );
         depends(&root, "gnome-clocks", "49.0-1", &["geocode-glib-2"]);
         depends(&root, "geocode-glib-2", "3.26.4-5.3", &["geocode-glib-common"]);
-        let relations = "provides geocode-glib-2=3.26.4-6\nconflicts geocode-glib-2<=3.26.4-5.1\nconflicts geocode-glib-common<=3.26.4-5.1\nreplaces geocode-glib-2<=3.26.4-5.1";
+        let relations = "provides geocode-glib-2=3.26.4-6\nconflicts geocode-glib-2<=3.26.4-5.1\nconflicts geocode-glib-common<=3.26.4-5.1\nreplaces geocode-glib-2<=3.26.4-5.1\nreplaces geocode-glib-common<=3.26.4-5.1";
         repository(&root, &[("gnome-calendar", "51.0-2", "depends geocode-glib", &["usr/bin/gnome-calendar"]), ("geocode-glib", "3.26.4-6", relations, &[lib, icon])]);
         let config = Config::read(&root).unwrap();
         let replaced = |old: &str| Question::Replace { old: old.into(), new: "geocode-glib".into(), repo: "core".into() };
@@ -1766,12 +1826,13 @@ mod tests {
             .unwrap();
         assert_eq!(asked, [replaced("geocode-glib-2"), replaced("geocode-glib-common")]);
         assert!(plan.ok && plan.changes.iter().all(|c| c.action != Action::Remove), "{plan:?}");
-        let why = t.commit(&mut |_| NO).unwrap_err();
+        let failure = t.commit_update(&mut |_| NO).unwrap_err();
         drop(t);
-        assert_eq!(
-            why,
-            "Nothing was changed: the update would write over files already on the disk.\ngeocode-glib would write over 1 file of geocode-glib-2 and 1 file of geocode-glib-common.\npacman’s log lists each file."
-        );
+        assert_eq!(failure.logged, Some(true));
+        assert_eq!(failure.conflicts.len(), 2);
+        assert!(failure.conflicts.iter().all(|c| !c.both_incoming && c.package == "geocode-glib" && c.files == 1));
+        assert!(failure.conflicts.iter().any(|c| c.other == "geocode-glib-2"));
+        assert!(failure.conflicts.iter().any(|c| c.other == "geocode-glib-common"));
         let log = std::fs::read_to_string(&config.log_file).unwrap();
         assert!(log.contains("[OLO] Running 'olo-updates: update'") && log.contains(&format!("[OLO] geocode-glib: {}/{lib} exists in filesystem (owned by geocode-glib-2)", root.display())), "{log}");
         assert_eq!(versions(&config), ["geocode-glib-2 3.26.4-5.3", "geocode-glib-common 3.26.4-5.3", "gnome-calendar 50.0-1", "gnome-clocks 49.0-1"]);
@@ -1796,5 +1857,52 @@ mod tests {
         drop(t);
         assert_eq!(versions(&config), ["geocode-glib 3.26.4-6", "gnome-calendar 51.0-2", "gnome-clocks 49.0-1"]);
         assert!(std::fs::read_to_string(root.join(lib)).unwrap().contains("geocode-glib 3.26.4-6"));
+    }
+
+    #[test]
+    #[ignore = "live: needs libalpm (Arch guest)"]
+    fn a_conflict_or_a_hold_does_not_offer_to_replace_a_rebuild() {
+        let tmp = scratch("held");
+        let root = tmp.path();
+        installed(root, &[("editor", "1-1", &[]), ("old", "1-2.3", &[]), ("fixed", "1-2.3", &[]), ("pinned", "1-2.3", &[]), ("kept", "1-2.3", &[]), ("other", "1-2.3custom", &[])]);
+        repository(root, &[("editor", "2-1", "conflicts old<=1-2.1\nreplaces fixed<=1-2.1\nreplaces pinned<=1-2.1\nreplaces kept<=1-2.1\nreplaces other<=1-2.1", &["usr/bin/editor"])]);
+        let mut config = Config::read(root).unwrap();
+        config.hold.push("fix*".into());
+        config.ignore.push("pin*".into());
+        let mut t = Transaction::open(root, &config).unwrap();
+        t.sync(&mut |_| NO).unwrap();
+        let mut asked = Vec::new();
+        let plan = t
+            .upgrade(&["kept".into()], &mut |h| {
+                if let Heard::Asked(q) = h {
+                    asked.push(q);
+                }
+                YES
+            })
+            .unwrap();
+        assert!(asked.is_empty(), "{asked:?}");
+        assert!(plan.ok && plan.changes.len() == 1 && plan.changes[0].name == "editor", "{plan:?}");
+    }
+
+    #[test]
+    #[ignore = "live: needs libalpm (Arch guest)"]
+    fn incoming_packages_claim_the_same_file() {
+        let tmp = scratch("collision");
+        let root = tmp.path();
+        installed(root, &[("writer", "1-1", &[]), ("reader", "1-1", &[])]);
+        repository(root, &[("writer", "2-1", "", &["usr/bin/shared"]), ("reader", "2-1", "", &["usr/bin/shared"])]);
+        let config = Config::read(root).unwrap();
+        // The log cannot be opened. The summary must stand on its own.
+        std::fs::create_dir(&config.log_file).unwrap();
+        let mut t = Transaction::open(root, &config).unwrap();
+        t.sync(&mut |_| NO).unwrap();
+        assert!(t.upgrade(&[], &mut |_| NO).unwrap().ok);
+        let failure = t.commit_update(&mut |_| NO).unwrap_err();
+        assert_eq!(failure.logged, Some(false));
+        assert_eq!(failure.conflicts.len(), 1);
+        let pair = &failure.conflicts[0];
+        assert!(pair.both_incoming && pair.files == 1);
+        assert!(matches!((pair.package.as_str(), pair.other.as_str()), ("writer", "reader") | ("reader", "writer")));
+        assert!(!root.join("usr/bin/shared").exists());
     }
 }

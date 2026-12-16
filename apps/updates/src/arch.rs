@@ -156,7 +156,7 @@ pub fn load(fresh: bool, progress: &mut dyn FnMut(String, Option<f32>)) -> Resul
         pacnew: care::pacnew(&root, &config.db_path),
         orphans: care::orphans(&installed),
         cache: care::cache_to_clean(&config.cache_dirs, &installed, CACHE_KEEPS),
-        leftovers: care::leftovers(&config.cache_dirs, &config.db_path, std::time::SystemTime::now()),
+        leftovers: care::leftovers(&config.cache_dirs, std::time::SystemTime::now()),
         kernel_replaced: kernel_replaced(),
         cachy_timer: real() && olo_system::systemd::user_unit_enabled(CACHY_TIMER).unwrap_or(false),
     };
@@ -587,7 +587,7 @@ pub fn reviewed(root: &Path, plan: &pac::alpm::Planned) -> dnf::Resolved {
         };
         items.push(dnf::Item { object: "Package".into(), action: action.into(), reason, package: package(&p, c.action == Action::Remove), group: None, replaces: Vec::new() });
     }
-    dnf::Resolved { items, result: if plan.ok { u32::from(!plan.problems.is_empty()) } else { 2 }, problems: plan.problems.clone() }
+    dnf::Resolved { items, result: if plan.ok { u32::from(!plan.problems.is_empty()) } else { 2 }, problems: plan.problems.iter().cloned().map(crate::review::plainly).collect() }
 }
 
 /// Packages that need the computer started again: the kernel, its

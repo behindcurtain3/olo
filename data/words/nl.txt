@@ -31585,7 +31585,7 @@ Open Hosts beheren… om verbinding te maken.
 Terminal locked
 Terminal vergrendeld
 
-What {n} interrupted downloads left is removed.
+Remove the partial files from {n} interrupted downloads.
 one: Wat {n} onderbroken download achterliet, wordt verwijderd.
 other: Wat {n} onderbroken downloads achterlieten, wordt verwijderd.
 
@@ -31598,3 +31598,27 @@ other: {n} onderbroken downloads
 
 Clean pacman’s package cache?
 Pakketcache van pacman opschonen?
+
+The replacement changed. Check for updates again.
+Het vervangende pakket is gewijzigd. Zoek opnieuw naar updates.
+
+File conflicts stopped the update. Nothing changed.
+Bestandsconflicten hebben de update gestopt. Er is niets gewijzigd.
+
+{} and {} both supply {}.
+{} en {} leveren allebei {}.
+
+{} would overwrite {} on disk.
+{} zou {} op de schijf overschrijven.
+
+{} would overwrite {} from {}.
+{} zou {} van {} overschrijven.
+
+Only the first few details are shown.
+Alleen de eerste meldingen worden getoond.
+
+pacman couldn’t write the full log.
+pacman kon het logboek niet volledig schrijven.
+
+See pacman’s log for details.
+Bekijk het logboek van pacman voor meer informatie.

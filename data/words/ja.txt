@@ -31300,7 +31300,7 @@ Open Manage Hosts… to connect.
 Terminal locked
 ターミナルはロック中
 
-What {n} interrupted downloads left is removed.
+Remove the partial files from {n} interrupted downloads.
 other: 中断された{n}件のダウンロードが残したものを削除します。
 
 Leftovers
@@ -31311,3 +31311,27 @@ other: 中断されたダウンロード{n}件
 
 Clean pacman’s package cache?
 pacmanのパッケージキャッシュを消去しますか？
+
+The replacement changed. Check for updates again.
+置き換え先のパッケージが変わりました。もう一度アップデートを確認してください。
+
+File conflicts stopped the update. Nothing changed.
+ファイルが競合したため、アップデートを停止しました。変更はありません。
+
+{} and {} both supply {}.
+{} と {} の両方に {} が含まれています。
+
+{} would overwrite {} on disk.
+{} がディスク上の {} を上書きしようとしています。
+
+{} would overwrite {} from {}.
+{0} が {2} の {1} を上書きしようとしています。
+
+Only the first few details are shown.
+最初の数件のみ表示しています。
+
+pacman couldn’t write the full log.
+pacman はログの一部を書き込めませんでした。
+
+See pacman’s log for details.
+詳しくは pacman のログをご覧ください。

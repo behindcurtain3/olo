@@ -31300,7 +31300,7 @@ Open Manage Hosts… to connect.
 Terminal locked
 終端機已鎖定
 
-What {n} interrupted downloads left is removed.
+Remove the partial files from {n} interrupted downloads.
 other: {n} 個中斷的下載留下的檔案會被刪除。
 
 Leftovers
@@ -31311,3 +31311,27 @@ other: {n} 個中斷的下載
 
 Clean pacman’s package cache?
 清理 pacman 的套件快取？
+
+The replacement changed. Check for updates again.
+替代套件已變更。請重新檢查更新。
+
+File conflicts stopped the update. Nothing changed.
+檔案衝突導致更新停止。未做任何變更。
+
+{} and {} both supply {}.
+{} 和 {} 都提供了{}。
+
+{} would overwrite {} on disk.
+{} 將覆寫磁碟上的{}。
+
+{} would overwrite {} from {}.
+{0} 將覆寫 {2} 中的{1}。
+
+Only the first few details are shown.
+僅顯示前幾筆詳細資訊。
+
+pacman couldn’t write the full log.
+pacman 無法寫入完整的日誌。
+
+See pacman’s log for details.
+詳情請查看 pacman 日誌。

@@ -31590,7 +31590,7 @@ Apri Gestisci host… per connetterti.
 Terminal locked
 Terminale bloccato
 
-What {n} interrupted downloads left is removed.
+Remove the partial files from {n} interrupted downloads.
 one: Viene rimosso ciò che ha lasciato {n} download interrotto.
 other: Viene rimosso ciò che hanno lasciato {n} download interrotti.
 
@@ -31603,3 +31603,27 @@ other: {n} download interrotti
 
 Clean pacman’s package cache?
 Pulire la cache dei pacchetti di pacman?
+
+The replacement changed. Check for updates again.
+Il pacchetto sostitutivo è cambiato. Cerca di nuovo gli aggiornamenti.
+
+File conflicts stopped the update. Nothing changed.
+L’aggiornamento si è fermato per conflitti tra file. Nessuna modifica apportata.
+
+{} and {} both supply {}.
+{} e {} forniscono entrambi {}.
+
+{} would overwrite {} on disk.
+{} sovrascriverebbe {} sul disco.
+
+{} would overwrite {} from {}.
+{} sovrascriverebbe {} di {}.
+
+Only the first few details are shown.
+Sono mostrati solo i primi dettagli.
+
+pacman couldn’t write the full log.
+pacman non ha potuto scrivere il registro completo.
+
+See pacman’s log for details.
+Per i dettagli, consulta il registro di pacman.

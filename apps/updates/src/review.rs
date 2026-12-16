@@ -216,11 +216,13 @@ impl Asked {
     }
 }
 
+type Resolution = (Arc<Session>, Arc<Resolved>, Vec<(String, String)>);
+
 #[derive(Clone)]
 pub enum Msg {
     /// The session, what it comes to, and what dnf wouldn't take (each
     /// argument and why), left out.
-    Resolved(Result<(Arc<Session>, Arc<Resolved>, Vec<(String, String)>), String>),
+    Resolved(Result<Resolution, String>),
     Event(Box<Event>),
     Ran(Result<(), String>),
     /// On Arch: what libalpm works out, and each step as it runs.
@@ -799,9 +801,37 @@ impl Review {
 
 /// libalpm's failure `e` in the person's language, where it's one of the
 /// plain ones.
-fn plainly(e: String) -> String {
+pub(crate) fn plainly(e: String) -> String {
     use olo_pacman::alpm;
-    [alpm::LOCKED, alpm::NOT_DOWNLOADED, alpm::UNTRUSTED, alpm::NO_SPACE, alpm::STOPPED, "Nothing to change."].into_iter().find(|w| *w == e).map_or(e, |w| olo_kit::words::tr(w).to_owned())
+    [alpm::PLAN_CHANGED, alpm::LOCKED, alpm::NOT_DOWNLOADED, alpm::UNTRUSTED, alpm::NO_SPACE, alpm::STOPPED, "Nothing to change."]
+        .into_iter()
+        .find(|w| *w == e)
+        .map_or(e, |w| olo_kit::words::tr(w).to_owned())
+}
+
+/// The privileged helper has no access to the session's language choice.
+pub(crate) fn failure_words(failure: alpm::Failure) -> String {
+    use olo_kit::{tr, words};
+    let mut lines = if failure.conflicts.is_empty() { vec![plainly(failure.message)] } else { vec![words::tr("File conflicts stopped the update. Nothing changed.").to_owned()] };
+    for pair in failure.conflicts {
+        let files = words::count(pair.files, "1 file", "{n} files");
+        lines.push(if pair.both_incoming {
+            tr!("{} and {} both supply {}.", pair.package, pair.other, files)
+        } else if pair.other.is_empty() {
+            tr!("{} would overwrite {} on disk.", pair.package, files)
+        } else {
+            tr!("{} would overwrite {} from {}.", pair.package, files, pair.other)
+        });
+    }
+    if failure.more {
+        lines.push(words::tr("Only the first few details are shown.").to_owned());
+    }
+    match failure.logged {
+        Some(false) => lines.push(words::tr("pacman couldn’t write the full log.").to_owned()),
+        Some(true) if failure.more || lines.len() > 1 => lines.push(words::tr("See pacman’s log for details.").to_owned()),
+        _ => {}
+    }
+    lines.join("\n")
 }
 
 /// What a run changed, said when it's done: each package by the
