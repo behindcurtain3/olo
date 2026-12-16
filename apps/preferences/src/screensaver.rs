@@ -26,11 +26,12 @@ pub struct State {
     /// What "Turn off screen" goes back to when ticked again.
     last_display_off: [Option<u32>; 2],
     scroll: ScrollHandle,
+    revealed: Option<&'static str>,
 }
 
 impl State {
     pub fn new(_: &mut Cx<PanelView>) -> State {
-        State { tab: 0, preview: Rc::default(), last_display_off: [None; 2], scroll: ScrollHandle::new() }
+        State { tab: 0, preview: Rc::default(), last_display_off: [None; 2], scroll: ScrollHandle::new(), revealed: None }
     }
 }
 
@@ -77,6 +78,7 @@ pub fn ui(ui: &mut Ui, server: &Server, st: &mut State, battery: bool) {
     let pick = ui.on_view(|v, i: &usize, cx| {
         if let Some(st) = state_of(v) {
             st.tab = *i;
+            st.revealed = None;
         }
         cx.notify();
     });
@@ -233,6 +235,12 @@ fn modules(ui: &mut Ui, server: &Server, st: &mut State) {
     let ss = ui.s.screen_saver.clone();
     let info = olo_screensavers::find(&ss.module).unwrap_or(&MODULES[0]);
     let options = ss.module_options();
+    let moving = ss.show_time
+        || match info.name {
+            "Blackness" => false,
+            "BuyNow" => olo_screensavers::get_bool(&options, "flash", false),
+            _ => true,
+        };
 
     // The preview monitor: its screen draws the module, a frame each time
     // the display shows one, while the tab is open.
@@ -267,17 +275,27 @@ fn modules(ui: &mut Ui, server: &Server, st: &mut State) {
             let canvas = KitCanvas::new(g, rect, None);
             module.draw(&Frame { canvas: &canvas, rect, dt });
             canvas.finish();
-            g.paint_again_within(1.0 / 120.0);
+            if moving {
+                g.paint_again_within(1.0 / 120.0);
+            }
         }
     })
     .w(px(LIST_W))
-    .h(px(110.0))
+    // The 100 pt case and its edge leave six whole rows below.
+    .h(px(102.0))
     .flex_shrink_0();
 
     // The module list.
     let p = theme::palette();
-    let rows = MODULES.iter().map(|module| {
+    let rows = MODULES.iter().enumerate().map(|(i, module)| {
         let chosen = module.name == info.name;
+        if chosen && st.revealed != Some(info.name) {
+            // Open with the next choices in view too. Once the list is
+            // open, leave it where the user scrolled to pick a row.
+            let end = (i + if st.revealed.is_none() { 3 } else { 1 }).min(MODULES.len());
+            st.scroll.reveal_span(px(i as f32 * m::LIST_ROW), px(end as f32 * m::LIST_ROW));
+            st.revealed = Some(info.name);
+        }
         let name = module.name;
         let pick = ui.bind_click(chosen, move |s| s.screen_saver.module = name.to_owned());
         div()
@@ -360,5 +378,36 @@ fn option_ui(ui: &mut Ui, module: &'static str, opt: &Opt, opts: &Options) {
             let control = ui.control_of(&id);
             ui.add(control);
         }
+    }
+}
+
+#[test]
+fn a_still_preview_rests_until_it_has_something_to_animate() {
+    use std::{sync::mpsc, time::Duration};
+
+    const HANG_GUARD: Duration = Duration::from_secs(75);
+    let _lint = olo_kit::lint::Lint::new();
+    let panel = panel::Panel::ScreenSaver;
+    let (w, h) = panel.design();
+    for (module, clock, flash, moving) in
+        [("Blackness", false, false, false), ("Blackness", true, false, true), ("BuyNow", false, false, false), ("BuyNow", false, true, true), ("Orrery", false, false, true)]
+    {
+        let mut settings = Settings::default();
+        settings.screen_saver.module = module.into();
+        settings.screen_saver.show_time = clock;
+        if flash {
+            set_option(&mut settings, module, "flash", "true".into());
+        }
+        crate::set_for_tests(crate::Prefs { settings: Some(settings.clone()), ..crate::lint::fresh_prefs() });
+        let window = olo_kit::open_window(olo_kit::WindowOptions::new(panel.window_title(), w, h).fits_content(), move |cx| {
+            let mut view = PanelView::new(panel, settings, cx);
+            state_of(&mut view).unwrap().tab = 1;
+            view
+        });
+        let (tx, rx) = mpsc::channel();
+        window.with(move |cx| cx.flush_then(move |cx| tx.send(cx.headless_paint_asked()).unwrap()));
+        let next = rx.recv_timeout(HANG_GUARD).unwrap();
+        window.close();
+        assert_eq!(next.is_some(), moving, "{module}, clock {clock}, flash {flash}, next frame {next:?}");
     }
 }
