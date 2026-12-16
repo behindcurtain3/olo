@@ -1,0 +1,282 @@
+#!/usr/bin/python3
+"""Prove a direct upgrade from the tenth preceding Olo release before publishing.
+
+The older downloads rotate off GitHub. Their release tags stay. Rebuild that
+tag's updater, desktop and one editor, then let that updater install the
+candidate archive under a disposable home while the old programs are open.
+"""
+import argparse
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+DISTANCE = 10
+# The launcher, its window server, and a document that must survive their handoff.
+PROGRAMS = ("session", "app-server", "wlproxy", "styled-edit", "release", "bus")
+PACKAGES = ("olo-session", "app_server", "olo-wlproxy", "olo-styled-edit", "olo-release", "olo-bus")
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def number(tag):
+    match = re.fullmatch(r"v(20[0-9]{2}\.[0-9]{2}\.[0-9]{2})(?:\.([1-9][0-9]*))?", tag)
+    if match:
+        day, suffix = match.groups()
+        return datetime.datetime.strptime(day, "%Y.%m.%d").date(), int(suffix or "1")
+
+
+def predecessor(listing, upcoming):
+    cutoff = number(upcoming)
+    require(cutoff, f"Unexpected release name {upcoming}")
+    choices = {}
+    for line in listing.splitlines():
+        oid, ref = line.split()
+        if not ref.startswith("refs/tags/"):
+            continue
+        tag = ref.removeprefix("refs/tags/")
+        key = number(tag)
+        if key and key < cutoff:
+            require(key not in choices, f"Ambiguous release name {tag}")
+            choices[key] = tag, oid
+    require(len(choices) >= DISTANCE, f"Need {DISTANCE} previous release tags, found {len(choices)}")
+    return choices[sorted(choices)[-DISTANCE]]
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True).strip()
+
+
+def prepare(upcoming, source):
+    # Query the publishing remote. A shallow clone or a handful of local
+    # tags must never silently shorten the jump.
+    tag, oid = predecessor(git("ls-remote", "--tags", "--refs", "origin", "refs/tags/v20*"), upcoming)
+    require(re.fullmatch("[a-f0-9]{40}", oid), f"Invalid object for {tag}")
+    if subprocess.run(["git", "cat-file", "-e", oid]).returncode:
+        git("fetch", "--no-tags", "origin", "refs/tags/" + tag)
+    commit = git("rev-parse", "--verify", oid + "^{commit}")
+    require(commit != git("rev-parse", "HEAD"), "The old release and the candidate are the same commit")
+    git("merge-base", "--is-ancestor", commit, "HEAD")
+    with source.open("xb") as stream:
+        subprocess.run(["git", "archive", "--format=tar", commit],
+                       check=True, env=dict(os.environ, GIT_LFS_SKIP_SMUDGE="1"), stdout=stream)
+    print(tag, commit)
+
+
+def build(source, target, tag, commit):
+    """In the build container. Never mix the old tree or target with the candidate."""
+    version = f"{tag[1:11]}-{commit[:8]}"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        with tarfile.open(source) as tree:
+            require(tree.pax_headers.get("comment") == commit, "Wrong source for the old release")
+            tree.extractall(root, filter="data")
+        args = ["build", "--release", "--locked"]
+        for package in PACKAGES:
+            args.extend(["-p", package])
+        env = dict(os.environ, CARGO_TARGET_DIR=str(root / "target"), OLO_RELEASE_TAG=tag,
+                   OLO_RELEASE_VERSION=version, JATO_DIRECT_EXEC="0", JATO_DIRECT_TEST="0")
+        subprocess.run(["jato", *args], cwd=root, env=env, check=True)
+        binary = target / "bin"
+        binary.mkdir(parents=True)
+        for name in PROGRAMS:
+            path = root / "target/release" / ("olo-" + name)
+            subprocess.run(["strip", "--strip-debug", "-o", binary / path.name, path], check=True)
+        data = target / "share/olo"
+        for folder in ("fonts", "brand", "icons", "themes", "words"):
+            shutil.copytree(root / "data" / folder, data / folder)
+        (data / "version").write_text(version + "\n")
+    print("Rebuilt", tag, commit, version, flush=True)
+
+
+def request(path, **query):
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(10)
+        client.connect(str(path))
+        client.sendall((json.dumps(query) + "\n").encode())
+        with client.makefile() as stream:
+            reply = json.loads(stream.readline())
+    if isinstance(reply, dict) and reply.get("type") == "error":
+        raise RuntimeError(reply["message"])
+    return reply
+
+
+def running(process, executable):
+    require(process.poll() is None, f"{executable.name} exited ({process.returncode})")
+    return Path(f"/proc/{process.pid}/exe").samefile(executable)
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def wait_for(what, check, timeout=60):
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            result = check()
+            if result:
+                return result
+        except (FileNotFoundError, ConnectionRefusedError, ConnectionResetError, BrokenPipeError):
+            pass
+        if time.monotonic() >= end:
+            raise RuntimeError(f"Timed out waiting for {what}")
+        time.sleep(.05)
+
+
+def desktop(home, prefix, archive, version, tag):
+    runtime = home / "r"
+    # Linux reserves the last byte of the Unix socket address for NUL.
+    require(len(os.fsencode(runtime / "olo-menus-4194304.sock")) < 108,
+            "Use a shorter private TMPDIR for the upgrade check's desktop sockets")
+    runtime.mkdir(mode=0o700)
+    binary = prefix / "bin"
+    share = prefix / "share/olo"
+    old = (share / "version").read_text().strip()
+    require(old != version and old.startswith(tag[1:11] + "-"), f"Unexpected old version {old}")
+    # Only private sockets, a private home and software graphics. No inherited
+    # display, login bus, agent state or per-user services.
+    mesa = Path("/usr/share/glvnd/egl_vendor.d/50_mesa.json")
+    require(mesa.is_file(), "Missing Mesa EGL vendor manifest")
+    env = dict(HOME=str(home), TMPDIR=str(home), PATH=f"{binary}:/usr/bin:/bin", LANG="C.UTF-8",
+               XDG_RUNTIME_DIR=str(runtime), XDG_CONFIG_HOME=str(home / ".config"),
+               XDG_STATE_HOME=str(home / ".local/state"), XDG_DATA_HOME=str(prefix / "share"),
+               XDG_CACHE_HOME=str(home / ".cache"), OLO_DATA=str(share), OLO_LANGUAGE="en",
+               OLO_TEST_DESKTOP="upgrade", OLO_TEST_DESKTOP_ID=secrets.token_hex(16),
+               OLO_HEADLESS_RENDERER="software", GALLIUM_DRIVER="llvmpipe", LP_NUM_THREADS="2",
+               LIBGL_ALWAYS_SOFTWARE="1", VK_LOADER_DRIVERS_SELECT="lvp*",
+               __EGL_VENDOR_LIBRARY_FILENAMES=str(mesa), VK_IMPLICIT_LAYER_PATH=str(runtime),
+               DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus", PULSE_SERVER=f"unix:{runtime}/no-sound")
+    children = []
+
+    def launch(*cmd):
+        process = subprocess.Popen(cmd, cwd=home, env=env, stdin=subprocess.DEVNULL,
+                                   stdout=sys.stderr, start_new_session=True)
+        children.append(process)
+        return process
+
+    try:
+        bus = launch(binary / "olo-bus", env["DBUS_SESSION_BUS_ADDRESS"])
+        wait_for("private bus", lambda: running(bus, binary / "olo-bus") and (runtime / "bus").is_socket())
+        session = launch(binary / "olo-session", "--headless", "1280x800", "--no-shell")
+
+        def server():
+            # Only this test session's own child counts.
+            require(session.poll() is None, "Session stopped during the upgrade check")
+            for thread in Path(f"/proc/{session.pid}/task").iterdir():
+                for child in (thread / "children").read_text().split():
+                    if Path(f"/proc/{child}/exe").samefile(binary / "olo-app-server"):
+                        return int(child)
+
+        before = wait_for("previous window server", server)
+        path = wait_for("the private desktop socket", lambda: next(runtime.glob("olo-wayland-*.sock"), None))
+        display = path.stem.removeprefix("olo-")
+        env.update(WAYLAND_DISPLAY=display, OLO_SOCKET=str(path), OLO_SESSION_PID=str(session.pid), OLO_SESSION="1")
+
+        def settings():
+            return request(path, type="get_settings")["settings"]
+
+        data = wait_for("old settings", settings)
+        data["screen_saver"].update(module="Blackness", run_minutes=15)
+        request(path, type="set_settings", settings=data)
+
+        def choices():
+            saver = settings()["screen_saver"]
+            return saver["module"] == "Blackness" and saver["run_minutes"] == 15
+
+        wait_for("chosen settings", choices)
+        document = home / "Across releases.txt"
+        document.write_text("Saved text")
+        editor = launch(binary / "olo-styled-edit", document)
+        menus = runtime / f"olo-menus-{editor.pid}.sock"
+
+        def open_document():
+            windows = request(path, type="list_windows")["windows"]
+            return any(w["title"] == document.name and w.get("focused") and not w.get("settling")
+                       for w in windows) and menus.is_socket()
+
+        wait_for("document on the old desktop", open_document)
+        require(running(session, binary / "olo-session") and running(editor, binary / "olo-styled-edit"),
+                "The previous desktop did not open the document")
+        draft = "Edited before the upgrade " + secrets.token_hex(8)
+        request(path, type="synthetic", events=[dict(type="key", key=key, pressed=p)
+                for key, p in ((29, True), (30, True), (30, False), (29, False))])
+        request(path, type="insert_text", text=draft)
+        request(menus, tree=True)
+        require(document.read_text() == "Saved text", "The draft was already saved")
+        print(f"Opened {document.name} on {old}, session {session.pid}, server {before}, editor {editor.pid}", flush=True)
+        install = subprocess.run([binary / "olo-release", "install", "--prefix", prefix, "--from", archive],
+                                 cwd=home, env=env, check=True, timeout=600, stdout=subprocess.PIPE, text=True)
+        receipt = json.loads(install.stdout.splitlines()[-1])
+        require(receipt.get("version") == version and (share / "version").read_text().strip() == version,
+                f"Expected the updater to install {version}")
+        require(not running(session, binary / "olo-session") and not running(editor, binary / "olo-styled-edit"),
+                "Expected the archive to replace the session and editor binaries")
+        session.send_signal(signal.SIGHUP)
+        wait_for("upgraded session", lambda: running(session, binary / "olo-session"))
+        after = wait_for("new window server", lambda: child if (child := server()) and child != before else None)
+        wait_for("upgraded editor", lambda: running(editor, binary / "olo-styled-edit") and open_document())
+        require(choices(), "The upgrade lost the person's screen saver settings")
+        require(document.read_text() == "Saved text", "The upgrade wrote the unsaved document")
+        require(request(menus, invoke="save").get("ok"), "StyledEdit didn't accept Save")
+        wait_for("the exact unsaved edit after the upgrade", lambda: document.read_text() == draft)
+        print(f"Session {session.pid} and editor {editor.pid} kept running, new server {after}. "
+              "Verified settings and saved the unsaved edit.", flush=True)
+    finally:
+        for process in reversed(children):
+            stop(process)
+
+
+def run(previous, archive, version, tag):
+    require(os.geteuid() != 0, "The upgrade test must run as an ordinary account")
+    require(archive.name == f"olo-{version}-x86_64.tar.zst", f"Unexpected archive: {archive}")
+    with tempfile.TemporaryDirectory(prefix="olo-jump-") as tmp:
+        home = Path(tmp)
+        prefix = home / ".local"
+        shutil.copytree(previous, prefix)
+        desktop(home, prefix, archive.resolve(strict=True), version, tag)
+    print(f"PASS direct upgrade {tag} -> {version}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest="action", required=True)
+    select = actions.add_parser("prepare")
+    select.add_argument("upcoming")
+    select.add_argument("source", type=Path)
+    compile_old = actions.add_parser("build")
+    compile_old.add_argument("source", type=Path)
+    compile_old.add_argument("target", type=Path)
+    compile_old.add_argument("tag")
+    compile_old.add_argument("commit")
+    check = actions.add_parser("run")
+    check.add_argument("previous", type=Path)
+    check.add_argument("archive", type=Path)
+    check.add_argument("version")
+    check.add_argument("tag")
+    args = vars(parser.parse_args())
+    action = args.pop("action")
+    {"prepare": prepare, "build": build, "run": run}[action](**args)
+
+
+if __name__ == "__main__":
+    main()

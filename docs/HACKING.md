@@ -21930,6 +21930,20 @@ names it `vYYYY.MM.DD`, "Olo YYYY.MM.DD" (a second on a day
 `.2`, "(update 2)"); publishes it at HEAD's full hash as the latest,
 VERSION in the notes put in as the release's own; sends again what
 didn't go up whole (three tries) and checks GitHub's size of each.
+An installation can skip any number of releases. Step 4b of every
+publication, including a dry run, tests one such jump. The tenth previous
+release comes from the publishing remote's dated tags, ordered by day
+and numeric update number. The old downloads rotate away, so
+`tools/dev/release-upgrade` builds that tag's locked sources in the
+release container with a separate target. It starts a private session
+with software graphics, sets screen saver preferences, and leaves an
+edit unsaved in StyledEdit. The old updater installs the candidate
+archive directly. The session and editor must load their new executables
+in place, the window server must come back, the preferences must survive
+and Save must write exactly the original draft. Missing history or a
+failed or incomplete check stops publication. Keep tests for each older
+format affected by a change as well.
+
 To update the pins in `tools/release-image/pinned-download.sh`, take
 rustup-init's SHA-256 from its Rust release archive's `.sha256` file
 and each AppImage runtime's SHA-256 from the asset digest of its tagged

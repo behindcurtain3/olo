@@ -115,6 +115,8 @@
 #     agents (tools/dev/rex-carried-check: an installed Olo's own agents
 #     run it).
 #  4. Unpacks them as Setup does (olo-release's a_real_release_unpacks).
+#  4b. The tenth preceding release installs this archive while a document
+#     is open. The settings, running editor and unsaved text must survive.
 #  5. Unpacks Olo in plain Fedora 44 and Fedora 45 containers and asks
 #     every program what it can't find (ldd): none may lack a library.
 #     There olo-armada and olo-armadad from the bundle, and olo-armadad
@@ -479,7 +481,7 @@ say "HEAD $SHA, $on, checked out in $ROOT"
 # machine and its suite's runner. For a release they are the commit's own,
 # so that what is published was made as the commit says; a dry run may try
 # them as they are here, against an older commit, and says so.)
-TOOLS=(tools/publish-release.sh tools/readme-changelog.py tools/dev/armada-vm tools/dev/test-budget tools/dev/release-rust)
+TOOLS=(tools/publish-release.sh tools/readme-changelog.py tools/dev/armada-vm tools/dev/test-budget tools/dev/release-rust tools/dev/release-upgrade)
 if ! git -C "$REPO" diff --quiet "$SHA" -- "${TOOLS[@]}"; then
     changed=$(git -C "$REPO" diff --name-only "$SHA" -- "${TOOLS[@]}" | tr '\n' ' ')
     [ "$DRY" = 1 ] || fail "the release's tools here aren't the commit's (${changed% }): commit them first, or try them with --dry-run"
@@ -1106,6 +1108,32 @@ IN="jato test --release -p olo-release a_real_release -- --ignored --nocapture" 
 grep -q "test tests::a_real_release_unpacks ... ok" "$LOG" || fail "the unpacking test didn't run"
 say "$(grep -E '^version .* unpacked' "$LOG" | tail -1)"
 lap "unpacked"
+
+step "4b. upgrade a running desktop from ten releases back"
+# Tags outlive the download rotation. Build the older programs in a
+# separate target, then let the old updater install this exact archive
+# under a disposable home, as the same user who runs the suite.
+direct_upgrade() (
+    area=$(mktemp -d "$WORK/upgrade.XXXXXXXX") || exit 1
+    trap 'rm -r -- "$area"' EXIT
+    cp "$REPO/tools/dev/release-upgrade" "$area/check" || exit 1
+    selected=$(/usr/bin/python3 -I "$area/check" prepare "$TAG" "$area/source.tar") || exit 1
+    read -r previous commit <<< "$selected" || exit 1
+    echo "Direct upgrade from $previous at $commit to $VERSION"
+    IN='python3 -I -u /upgrade/check build /upgrade/source.tar /upgrade/previous "$OLD_TAG" "$OLD_COMMIT"' \
+        in_image -v "$area:/upgrade" -e "OLD_TAG=$previous" -e "OLD_COMMIT=$commit" \
+            -e "OLO_RELEASE_REPO=$PUBLISH_REPO" -e TMPDIR=/home/builder || exit 1
+    check=(/usr/bin/python3 -I -u "$area/check" run "$area/previous"
+           "$ARCHIVE" "$VERSION" "$previous")
+    if [ -n "$MACHINE" ]; then
+        check=(guest "${check[@]}")
+    fi
+    "${check[@]}" | tee "$area/result" || exit 1
+    grep -Fxq "PASS direct upgrade $previous -> $VERSION" "$area/result"
+)
+direct_upgrade >> "$LOG" 2>&1 || fail "the live upgrade from ten releases back didn't pass (see $LOG)"
+say "$(grep -F 'PASS direct upgrade ' "$LOG" | tail -1)"
+lap "direct upgrade"
 
 step "5. every program's libraries, on Fedora 44 and 45"
 cat > "$WORK/ldd-check.sh" <<'EOF'

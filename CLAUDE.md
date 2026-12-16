@@ -362,7 +362,10 @@ are universal and non-negotiable:
   data, choices and security settings. When changing an upgrade path, test
   a direct jump from each affected older format as well as from the latest
   release. Include a jump that skips releases and keep regression coverage.
-  A broken direct upgrade blocks the release.
+  Every publication must run `tools/dev/release-upgrade` through
+  `tools/publish-release.sh`. Install the candidate directly from the
+  tenth previous release and verify settings and unsaved work in the
+  running desktop. A missing check or a broken upgrade blocks release.
 - **Survive in-place reload.** Apps reconnect when app_server restarts and
   re-exec after an upgrade; implement `View::save_state` (and
   `olo_kit::on_upgrade` for several windows) / `olo_kit::restored_state()`
