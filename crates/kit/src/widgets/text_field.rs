@@ -1576,15 +1576,19 @@ mod whole_words_tests {
 
 #[cfg(test)]
 mod input_method_tests {
-    use std::{sync::mpsc, time::Duration};
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
 
     use olo_interface::{Child, Cx, Element, TextInputEvent, View, WindowHandle};
 
-    use super::{TextField, text_field};
+    use super::{TextField, TextFieldEvent, text_field};
 
     /// A window with one field.
     struct Form {
         field: Child<TextField>,
+        changes: usize,
     }
 
     impl View for Form {
@@ -1596,13 +1600,17 @@ mod input_method_tests {
     }
 
     /// `f` on the window's looper, what it changed shown, and what it gave.
-    fn on<R: Send + 'static>(window: &WindowHandle<Form>, f: impl FnOnce(&mut Form, &mut Cx<Form>) -> R + Send + 'static) -> R {
+    fn on<R: Send + 'static>(window: &WindowHandle<Form>, deadline: Instant, f: impl FnOnce(&mut Form, &mut Cx<Form>) -> R + Send + 'static) -> R {
         let (tx, rx) = mpsc::channel();
         window.update(move |form, cx| {
             let _ = tx.send(f(form, cx));
         });
-        window.with(|cx| assert!(cx.flush_now()));
-        rx.recv_timeout(Duration::from_secs(10)).expect("the window answers")
+        let (flushed, done) = mpsc::channel();
+        window.with(move |cx| {
+            let _ = flushed.send(cx.flush_now());
+        });
+        assert!(done.recv_timeout(deadline.saturating_duration_since(Instant::now())).expect("the window draws"));
+        rx.try_recv().expect("the window answers")
     }
 
     /// An input method's replacement round the caret (app_server putting
@@ -1611,25 +1619,40 @@ mod input_method_tests {
     /// on both sides of its caret: never half of one, which would panic.
     #[test]
     fn an_input_method_replaces_whole_letters_round_the_caret() {
+        const INITIAL: &str = "Ærøe";
+        const HANG_GUARD: Duration = Duration::from_secs(75);
+        let deadline = Instant::now() + HANG_GUARD;
         let _lint = crate::lint::Lint::new();
-        let window = crate::open_window(crate::WindowOptions::new("Field", 240.0, 80.0), |cx| Form { field: text_field(cx, |f| f.with_text("Ærøe")) });
-        on(&window, |form, cx| form.field.focus(cx));
+        let window = crate::open_window(crate::WindowOptions::new("Field", 240.0, 80.0), |cx| {
+            let field = text_field(cx, |f| f.with_text(INITIAL));
+            cx.subscribe(&field, |form: &mut Form, event: &TextFieldEvent, _| {
+                if matches!(event, TextFieldEvent::Changed) {
+                    form.changes += 1;
+                }
+            });
+            Form { field, changes: 0 }
+        });
+        on(&window, deadline, |form, cx| form.field.focus(cx));
         let replaced = |caret: usize, before: usize, after: usize, text: &str| {
             let text = text.to_owned();
-            on(&window, move |form, cx| {
+            on(&window, deadline, move |form, cx| {
                 form.field.update(cx, |f, cx| f.set_selection(caret..caret, cx));
                 cx.headless_text_input(TextInputEvent::ReplaceSurrounding { before, after, text });
             });
-            on(&window, |form, cx| form.field.read(cx).text().to_owned())
+            on(&window, deadline, |form, cx| form.field.read(cx).text().to_owned())
         };
-        // The e held at the end: its accent in its place, after three
-        // letters of two bytes.
-        assert_eq!(replaced(7, 1, 0, "é"), "Ærøé");
+        // Replace the final e after two multibyte letters and an ASCII r.
+        assert_eq!(replaced(INITIAL.len(), 1, 0, "é"), "Ærøé");
         // After Æ: Æ's two bytes before the caret and r's one after it.
         assert_eq!(replaced(2, 2, 1, "A"), "Aøé");
         // After ø: a byte before it and one after it, each inside a
         // letter, take ø and é whole.
         assert_eq!(replaced(3, 1, 1, "o"), "Ao");
+        // An empty edit adds neither a notification nor an undo step.
+        assert_eq!(replaced(2, 0, 0, ""), "Ao");
+        assert_eq!(on(&window, deadline, |form, _| form.changes), 3);
+        on(&window, deadline, |form, cx| form.field.update(cx, |f, cx| f.undo_step(cx)));
+        assert_eq!(on(&window, deadline, |form, cx| form.field.read(cx).text().to_owned()), "Aøé");
         window.close();
     }
 }

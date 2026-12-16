@@ -2989,6 +2989,7 @@ impl<B: Backend + 'static> AnvilState<B> {
 
     fn apply_mirroring_after(&mut self, cleared: Option<&Output>) {
         if self.remap_mirrors(cleared) {
+            self.accents_dismiss();
             self.follow_main_output();
             self.windows_back_home();
             self.lock_outputs_changed();
@@ -3320,6 +3321,7 @@ impl<B: Backend + 'static> AnvilState<B> {
     /// displays placed again, tiled and zoomed windows fitted to its new
     /// size and the rest kept in reach on it, and everyone told.
     pub fn outputs_resized(&mut self) {
+        self.accents_dismiss();
         let pointer = self.pointer.current_location();
         fixup_positions(&mut self.space, &self.settings.display, pointer);
         self.rehome_windows();
@@ -3509,6 +3511,7 @@ impl<B: Backend + 'static> AnvilState<B> {
             self.switch_workspace_on(o, last);
         }
         if scale_changed {
+            self.accents_dismiss();
             for o in self.space.outputs().cloned().collect::<Vec<_>>() {
                 self.apply_output_settings(&o);
             }

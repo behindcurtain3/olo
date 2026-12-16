@@ -74,6 +74,9 @@ pub trait TextInputActivation {
     /// Code to run after text input is activated
     fn activated(&mut self, _content_type: Option<(ContentHint, ContentPurpose)>) {}
 
+    /// The active input committed another update without enabling or disabling.
+    fn text_input_updated(&mut self) {}
+
     /// Code to run after text input is deactivated
     fn deactivated(&mut self) {}
 }

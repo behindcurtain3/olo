@@ -259,6 +259,7 @@ impl TextInputHandle {
             .find(|instance| instance.instance.id() == active)
         {
             found = Some(ActiveTextInput {
+                id: active,
                 surface,
                 content_type: instance.committed.content_type,
                 cursor_rectangle: instance.committed.cursor_rectangle,
@@ -430,8 +431,9 @@ where
                             return;
                         }
 
-                        // Drop the guard before calling to other subsystems later on.
+                        // Let the compositor read the new state without holding the lock.
                         drop(guard);
+                        state.text_input_updated();
                     }
                 }
 
@@ -542,8 +544,10 @@ impl Committed {
 
 /// (Olo) The active text-input of the focused surface, as its client last
 /// committed it: see [`TextInputHandle::active_state`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ActiveTextInput {
+    /// The text input object that owns this state.
+    pub id: ObjectId,
     /// The surface it types into.
     pub surface: WlSurface,
     /// Its content hint and purpose, if it said them.

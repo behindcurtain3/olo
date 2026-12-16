@@ -1433,7 +1433,7 @@ impl<BackendData: Backend> AnvilState<BackendData> {
 
     fn on_pointer_axis<B: InputBackend>(&mut self, evt: B::PointerAxisEvent) {
         // A held letter's accents go: the field may scroll from under them.
-        self.accents_close();
+        self.accents_dismiss();
         // Nothing under the overview scrolls.
         if self.overview.as_ref().is_some_and(|o| !o.leaving()) {
             return;
@@ -1726,7 +1726,7 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             return;
         };
         // A touch elsewhere puts them away, as a click does.
-        self.accents_close();
+        self.accents_dismiss();
         self.touch_screens.begin(source, raw, touch_slot, output, Route::Native);
         let serial = SCOUNTER.next_serial();
         self.update_keyboard_focus(touch_location, serial);
@@ -2329,6 +2329,9 @@ impl<BackendData: Backend> AnvilState<BackendData> {
                 }
             }
             S::Wheel { dx, dy } => {
+                if dx != 0 || dy != 0 {
+                    self.accents_dismiss();
+                }
                 // As libinput reports a wheel: 15° and 120 a notch.
                 self.repoint();
                 self.stop_glide();
@@ -2399,6 +2402,7 @@ impl<BackendData: Backend> AnvilState<BackendData> {
                     self.pacer.lifted(now);
                 } else {
                     self.repoint();
+                    self.accents_dismiss();
                     let out = self.pacer.fingers(now, dx, dy);
                     self.send_paced(out);
                 }

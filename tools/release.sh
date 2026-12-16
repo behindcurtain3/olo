@@ -90,11 +90,11 @@ for theme in data/themes/*/; do
     theme=${theme%/}
     if [ -d "$theme/icons" ]; then drawings "$theme/icons" "$SHARE/themes/${theme##*/}/icons"; fi
 done
-# The lists of accents a held letter shows, the brand's pictures, the
+# The word catalogs, the accent lists, the brand's pictures, the
 # fonts, the models that read the text in pictures and that know a face
 # (both were left out: a released Olo read no text and had no face
 # unlock).
-cp -r data/accents data/brand data/fonts data/ocr data/face "$SHARE/"
+cp -r data/accents data/brand data/fonts data/ocr data/face data/words "$SHARE/"
 # The wallpaper pack has its own archive to stay under GitHub's 2 GiB
 # limit. Use the last wallpaper commit time for the whole pack. For an
 # exported tree, set OLO_RELEASE_VERSION and SOURCE_DATE_EPOCH.

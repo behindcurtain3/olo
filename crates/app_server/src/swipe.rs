@@ -451,7 +451,7 @@ impl<B: Backend + 'static> AnvilState<B> {
     pub fn swipe_begin(&mut self, fingers: u32, time: InputTime, hand: Hand) {
         self.stop_glide();
         // (A held letter's accents go: what they're over may move.)
-        self.accents_close();
+        self.accents_dismiss();
         if self.swipe.is_some() {
             self.call_off_swipe(time);
         }

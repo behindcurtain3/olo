@@ -74,7 +74,7 @@ use smithay::{
             timer::{TimeoutAction, Timer},
         },
         wayland_protocols::wp::text_input::zv3::server::zwp_text_input_v3::{ContentHint, ContentPurpose},
-        wayland_server::protocol::wl_surface::WlSurface,
+        wayland_server::{Resource, protocol::wl_surface::WlSurface},
     },
     utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform},
     wayland::{
@@ -251,9 +251,40 @@ struct Held {
     /// typed.
     key: u32,
     letter: char,
-    /// The field's surface.
-    surface: WlSurface,
+    field: ActiveTextInput,
+    inserted: bool,
     timer: RegistrationToken,
+}
+
+impl Held {
+    // The key goes to the client first. Allow its insertion once, including
+    // replacement of a selection. The kit sends the rectangle and text in
+    // separate commits and can trim context at either end of a long line.
+    fn update(&mut self, next: ActiveTextInput) -> bool {
+        let old = &self.field;
+        if old.id != next.id || old.surface != next.surface || old.content_type != next.content_type {
+            return false;
+        }
+        if old.surrounding_text == next.surrounding_text {
+            return true;
+        }
+        let Some((text, cursor, anchor)) = &next.surrounding_text else { return false };
+        let Some(left) = text.get(..*cursor as usize).and_then(|s| s.strip_suffix(self.letter)) else { return false };
+        if self.inserted || cursor != anchor {
+            return false;
+        }
+        if let Some((before, at, end)) = &old.surrounding_text {
+            let right = &text[*cursor as usize..];
+            let Some(prefix) = before.get(..*at.min(end) as usize) else { return false };
+            let Some(suffix) = before.get(*at.max(end) as usize..) else { return false };
+            if !prefix.ends_with(left) || !right.starts_with(suffix) || (text == before && at == end) {
+                return false;
+            }
+        }
+        self.field = next;
+        self.inserted = true;
+        true
+    }
 }
 
 /// The strip showing.
@@ -262,8 +293,9 @@ struct Strip {
     letter: char,
     choices: Vec<String>,
     chosen: Option<usize>,
-    surface: WlSurface,
+    field: ActiveTextInput,
     output: Output,
+    geometry: Rectangle<i32, Logical>,
     /// The caret it shows over (global logical), and the display's scale
     /// it was drawn at.
     caret: Rectangle<f64, Logical>,
@@ -409,6 +441,7 @@ impl<B: Backend> AnvilState<B> {
     pub(crate) fn accents_settings_changed(&mut self) {
         let layout = self.settings.keyboard.layout.clone();
         if self.accents.asked.as_deref() != Some(layout.as_str()) {
+            self.accents_dismiss();
             self.accents.asked = Some(layout.clone());
             let read = match &self.accents.read {
                 Some(read) => read.clone(),
@@ -430,8 +463,7 @@ impl<B: Backend> AnvilState<B> {
         }
         self.input_method_settle();
         if !self.settings.keyboard.accents() {
-            self.accents_cancel();
-            self.accents_close();
+            self.accents_dismiss();
         }
     }
 
@@ -494,7 +526,7 @@ impl<B: Backend> AnvilState<B> {
         }) else {
             return;
         };
-        self.accents.held = Some(Held { key, letter, surface: active.surface, timer });
+        self.accents.held = Some(Held { key, letter, field: active, inserted: false, timer });
     }
 
     /// The field with the keyboard, if accents may go into it: its
@@ -519,6 +551,27 @@ impl<B: Backend> AnvilState<B> {
         Some(active)
     }
 
+    /// A new field, input method or display arrangement ends both stages.
+    /// Keep swallowing releases for the keys we already took.
+    pub(crate) fn accents_dismiss(&mut self) {
+        self.accents_cancel();
+        self.accents_close();
+    }
+
+    /// Text input can change without a key or a click, even in the same window.
+    pub(crate) fn accents_updated(&mut self) {
+        if self.accents.held.is_some() {
+            let active = self.accent_field();
+            if let Some(held) = &mut self.accents.held
+                && !active.is_some_and(|next| held.update(next))
+            {
+                self.accents_cancel();
+            }
+        } else {
+            self.accents_stale();
+        }
+    }
+
     /// The wait for a letter to be held ends (it was let go, another key
     /// came, the keyboard went elsewhere).
     pub(crate) fn accents_cancel(&mut self) {
@@ -537,7 +590,15 @@ impl<B: Backend> AnvilState<B> {
         if self.accents.strip.is_some() || self.lock.locked() || self.rescue.is_some() || !self.accents_wanted() {
             return;
         }
-        let Some(active) = self.accent_field().filter(|a| a.surface == held.surface) else { return };
+        let Some(active) = self.accent_field().filter(|a| {
+            a.id == held.field.id
+                && a.surface == held.field.surface
+                && a.content_type == held.field.content_type
+                && a.surrounding_text == held.field.surrounding_text
+                && (held.inserted || a.surrounding_text.is_none() || a.cursor_rectangle == held.field.cursor_rectangle)
+        }) else {
+            return;
+        };
         // A field that says what is before its caret: the letter is there
         // (not refused, nor changed by the program), and nothing is
         // selected after it (the rest of a word the field completed).
@@ -551,7 +612,7 @@ impl<B: Backend> AnvilState<B> {
         self.client_key_release(Keycode::from(held.key + 8));
         self.accents.letter_up = Some(held.key);
         let caret = self.accent_caret(&active);
-        self.accents_show(held.letter, choices, None, held.surface, caret);
+        self.accents_show(held.letter, choices, None, active, caret);
     }
 
     /// Where the field's caret is (global logical): the rectangle its
@@ -601,7 +662,7 @@ impl<B: Backend> AnvilState<B> {
     /// Show `choices` for `letter` over `caret` (global logical), `chosen`
     /// lit: above it, its first cell over the caret, or under it where
     /// there's no room above; kept on the display.
-    fn accents_show(&mut self, letter: char, choices: Vec<String>, chosen: Option<usize>, surface: WlSurface, caret: Rectangle<f64, Logical>) {
+    fn accents_show(&mut self, letter: char, choices: Vec<String>, chosen: Option<usize>, field: ActiveTextInput, caret: Rectangle<f64, Logical>) {
         let middle = caret.loc + Point::from((caret.size.w / 2.0, caret.size.h / 2.0));
         let Some(output) = self.space.output_under(middle).next().or_else(|| self.space.outputs().next()).cloned() else { return };
         let Some(geo) = self.space.output_geometry(&output) else { return };
@@ -631,17 +692,22 @@ impl<B: Backend> AnvilState<B> {
             *slot(&old).0.lock().unwrap() = None;
         }
         *slot(&output).0.lock().unwrap() = Some((buffer, at, (w, h), s));
-        self.accents.strip = Some(Strip { letter, choices, chosen, surface, output, caret, scale: s, frame: Rectangle::new(origin, (pw, ph).into()), cells });
+        self.accents.strip = Some(Strip { letter, choices, chosen, field, output, geometry: geo, caret, scale: s, frame: Rectangle::new(origin, (pw, ph).into()), cells });
         self.backend_data.wake(None);
         let info = self.accents_info();
         self.ipc.broadcast(olo_protocol::Event::Accents { accents: info });
     }
 
-    /// Whether the strip showing was drawn for a scale its display no
-    /// longer has (changed while it showed): put away, then, as it no
-    /// longer shows.
+    /// A choice applies only to the insertion point and display it was
+    /// drawn for. Check again before handling a key or pointer press.
     fn accents_stale(&mut self) -> bool {
-        let stale = self.accents.strip.as_ref().is_some_and(|s| s.scale != s.output.current_scale().fractional_scale());
+        let stale = self.accents.strip.as_ref().is_some_and(|s| {
+            !self.accents_wanted()
+                || self.accent_field().as_ref() != Some(&s.field)
+                || self.accent_caret(&s.field) != s.caret
+                || self.space.output_geometry(&s.output) != Some(s.geometry)
+                || s.scale != s.output.current_scale().fractional_scale()
+        });
         if stale {
             self.accents_close();
         }
@@ -661,8 +727,7 @@ impl<B: Backend> AnvilState<B> {
     /// would. As the lock screen covers the screen, Olo Rescue comes, or
     /// text is put into a field for someone (`insert`, `screen_fill`).
     pub(crate) fn accents_reset(&mut self) {
-        self.accents_cancel();
-        self.accents_close();
+        self.accents_dismiss();
         self.accents.taken.clear();
         self.accents.button = None;
     }
@@ -676,10 +741,10 @@ impl<B: Backend> AnvilState<B> {
     /// The keyboard went to `surface` (or nowhere): a strip or a wait for
     /// another field ends.
     pub(crate) fn accents_focus(&mut self, surface: Option<&WlSurface>) {
-        if self.accents.held.as_ref().is_some_and(|h| Some(&h.surface) != surface) {
+        if self.accents.held.as_ref().is_some_and(|h| Some(&h.field.surface) != surface) {
             self.accents_cancel();
         }
-        if self.accents.strip.as_ref().is_some_and(|s| Some(&s.surface) != surface) {
+        if self.accents.strip.as_ref().is_some_and(|s| Some(&s.field.surface) != surface) {
             self.accents_close();
         }
     }
@@ -688,12 +753,12 @@ impl<B: Backend> AnvilState<B> {
     /// goes.
     fn accents_pick(&mut self, i: usize) {
         let Some(strip) = self.accents.strip.as_ref() else { return };
-        let (Some(text), letter, surface) = (strip.choices.get(i).cloned(), strip.letter, strip.surface.clone()) else { return };
+        let (Some(text), letter, id) = (strip.choices.get(i).cloned(), strip.letter, strip.field.id.clone()) else { return };
         self.accents_close();
         let input = self.seat.text_input().clone();
         let mut sent = false;
-        input.with_active_text_input(|field, owner| {
-            if *owner == surface {
+        input.with_active_text_input(|field, _| {
+            if field.id() == id {
                 field.delete_surrounding_text(letter.len_utf8() as u32, 0);
                 field.commit_string(Some(text.clone()));
                 sent = true;
@@ -757,8 +822,8 @@ impl<B: Backend> AnvilState<B> {
                     (Some(c), true) => (c + 1) % n,
                     (Some(c), false) => (c + n - 1) % n,
                 };
-                let (letter, choices, surface, caret) = (strip.letter, strip.choices.clone(), strip.surface.clone(), strip.caret);
-                self.accents_show(letter, choices, Some(chosen), surface, caret);
+                let (letter, choices, field, caret) = (strip.letter, strip.choices.clone(), strip.field.clone(), strip.caret);
+                self.accents_show(letter, choices, Some(chosen), field, caret);
                 true
             }
             KEY_ENTER | KEY_KPENTER => match strip.chosen {
@@ -796,6 +861,7 @@ impl<B: Backend> AnvilState<B> {
             }
             return false;
         }
+        self.accents_cancel();
         if self.accents_stale() {
             return false;
         }

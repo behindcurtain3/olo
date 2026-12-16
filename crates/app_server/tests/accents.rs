@@ -34,10 +34,13 @@ use headless::{Server, pump_until};
 
 use std::{
     fs::File,
-    os::{fd::AsFd, unix::net::UnixStream},
+    os::{
+        fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
+        unix::net::UnixStream,
+    },
     path::Path,
-    process::Command,
-    time::{Duration, Instant},
+    process::{Child, Command},
+    time::Instant,
 };
 
 use olo_protocol::{AccentsInfo, Event, EventKind, Reply, Request, SyntheticEvent, screen_fill::SecretText};
@@ -383,8 +386,10 @@ impl App {
     /// `key` held until it repeats, in a field that shows no accents for
     /// it, and let go.
     fn repeats(&mut self, server: &Server, key: u32, why: &str) {
+        self.sync();
+        let start = self.client.keys.len();
         server.key(key, true);
-        self.until(why, |c| c.keys.contains(&Heard::Repeated(key)));
+        self.until(why, |c| c.keys[start..].contains(&Heard::Repeated(key)));
         server.key(key, false);
         self.sync();
     }
@@ -540,10 +545,67 @@ fn keys_that_are_no_pick_close_the_accents_and_reach_the_program() {
 
 #[test]
 #[ignore = "live: headless app_server with a Wayland client"]
+fn an_accent_stays_with_the_field_and_caret_that_typed_the_letter() {
+    let server = Server::start();
+    let mut app = App::focused(&server);
+    let mut changes = server.accents_changes();
+
+    // The first field does not accept the letter. A second field that
+    // already ends in e must not inherit the key while it is down.
+    app.field(ContentPurpose::Normal, "");
+    app.forget();
+    server.key(KEY_E, true);
+    app.until("the first field heard e", |c| c.keys.contains(&Heard::Pressed(KEY_E)));
+    app.field(ContentPurpose::Normal, "e");
+    app.until("a repeat or the picker taking the key", |c| c.keys.iter().any(|k| matches!(k, Heard::Repeated(KEY_E) | Heard::Released(KEY_E))));
+    assert_eq!(server.accents(), None);
+    server.key(KEY_E, false);
+    app.sync();
+
+    for change in ["next field", "caret", "selection", "purpose", "edited text", "scroll", "wheel", "touchpad", "swipe", "layout"] {
+        app.field(ContentPurpose::Normal, "ee");
+        app.forget();
+        held(&server, &mut changes, KEY_E);
+        // The next field has the same surface, text, caret and text input
+        // object. The client can switch to it without a key or click.
+        match change {
+            "next field" => app.field(ContentPurpose::Normal, "ee"),
+            "caret" => app.field.set_surrounding_text("ee".into(), 1, 1),
+            "selection" => app.field.set_surrounding_text("ee".into(), 2, 1),
+            "purpose" => app.field.set_content_type(ContentHint::SensitiveData, ContentPurpose::Password),
+            "edited text" => app.field.set_surrounding_text("be".into(), 2, 2),
+            "scroll" => app.field.set_cursor_rectangle(CARET.0, CARET.1 - 20, CARET.2, CARET.3),
+            "wheel" => server.ask(Request::Synthetic { events: vec![SyntheticEvent::Wheel { dx: 0, dy: 1 }] }),
+            "touchpad" => server.ask(Request::Synthetic { events: vec![SyntheticEvent::Scroll { dx: 1.0, dy: 0.0, at_us: None }] }),
+            "swipe" => server.ask(Request::Synthetic { events: vec![SyntheticEvent::Swipe { fingers: 3, dx: 0.0, dy: 0.0 }] }),
+            "layout" => {
+                let Reply::Settings { mut settings } = server.request(&Request::GetSettings) else { panic!("no settings") };
+                settings.keyboard.layout = "de".into();
+                server.ask(Request::SetSettings { settings });
+            }
+            _ => unreachable!(),
+        }
+        app.field.commit();
+        app.sync();
+        let visible = server.accents();
+        server.tap(KEY_2);
+        server.key(KEY_E, false);
+        app.sync();
+        assert_eq!((app.client.deleted, app.client.committed.as_deref()), (None, None), "{change} must not receive a replacement");
+        assert_eq!(visible, None, "{change} must close the strip before the next key");
+        assert_eq!(changes.next(change), None);
+        assert!(app.client.keys.contains(&Heard::Pressed(KEY_2)), "{change} gets the digit");
+    }
+}
+
+#[test]
+#[ignore = "live: headless app_server with a Wayland client"]
 fn an_input_method_of_the_persons_own_takes_the_fields_over_and_hands_them_back() {
     let server = Server::start();
     let mut app = App::focused(&server);
     app.field(ContentPurpose::Normal, "e");
+    let mut changes = server.accents_changes();
+    held(&server, &mut changes, KEY_E);
     let (enters, leaves) = (app.client.enters, app.client.leaves);
 
     // An input method bound (as IBus binds): the field hears it leave and
@@ -555,6 +617,11 @@ fn an_input_method_of_the_persons_own_takes_the_fields_over_and_hands_them_back(
     pump_until(server.deadline, &mut im_queue, &mut im, "the input method bound", |c| c.synced == 2);
     app.until("the field handed to the input method", |c| c.leaves == leaves + 1 && c.enters == enters + 1);
     assert!(app.client.entered);
+    assert_eq!(server.accents(), None);
+    assert_eq!(changes.next("the input method taking over"), None);
+    server.key(KEY_E, false);
+    app.sync();
+    assert_eq!((app.client.deleted, app.client.committed.as_deref()), (None, None));
     app.field(ContentPurpose::Normal, "e");
     pump_until(server.deadline, &mut im_queue, &mut im, "the input method told of the field", |c| c.activated > 0);
 
@@ -582,6 +649,38 @@ fn an_input_method_of_the_persons_own_takes_the_fields_over_and_hands_them_back(
     server.key(KEY_E, false);
 }
 
+// Reap the helper even if the test fails while the helper is waiting for IPC.
+struct Asker(Child);
+
+impl Drop for Asker {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Asker {
+    fn finish(mut self, deadline: Instant) {
+        // SAFETY: This child has not been reaped. A successful call returns a new descriptor.
+        let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, self.0.id(), 0u32) };
+        assert!(raw >= 0, "open helper pidfd: {}", std::io::Error::last_os_error());
+        let fd = unsafe { OwnedFd::from_raw_fd(raw as i32) };
+        let mut poll = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(!left.is_zero(), "hit the helper hang guard");
+            // SAFETY: poll covers one live descriptor.
+            let n = unsafe { libc::poll(&mut poll, 1, left.as_millis().max(1) as i32) };
+            if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            assert!(n > 0 && poll.revents & libc::POLLIN != 0, "the helper failed to exit");
+            assert!(self.0.wait().unwrap().success(), "app_server refused the text");
+            return;
+        }
+    }
+}
+
 /// Not a test of its own: `text_put_in_and_a_fill_go_into_the_field_with_accents_on`
 /// runs this binary again for it, to ask app_server to put text in from
 /// another program, as the emoji picker does (app_server puts none into
@@ -590,7 +689,7 @@ fn an_input_method_of_the_persons_own_takes_the_fields_over_and_hands_them_back(
 #[ignore = "a helper the accents tests run in a process of their own"]
 fn put_in_from_another_program() {
     let (Some(socket), Ok(text)) = (std::env::var_os("OLO_ACCENTS_IPC"), std::env::var("OLO_ACCENTS_TEXT")) else { return };
-    let mut client = olo_protocol::Client::connect_to(Path::new(&socket)).expect("app_server's IPC").answers_within(Duration::from_secs(60));
+    let mut client = olo_protocol::Client::connect_to(Path::new(&socket)).expect("app_server's IPC");
     let reply = client.request(&Request::InsertText { text }).expect("an answer");
     assert!(matches!(reply, Reply::Ok), "{reply:?}");
 }
@@ -624,17 +723,22 @@ fn text_put_in_and_a_fill_go_into_the_field_with_accents_on() {
     app.field(ContentPurpose::Normal, "e");
     app.forget();
     held(&server, &mut changes, KEY_E);
-    let mut asker = Command::new(std::env::current_exe().expect("the test's own program"))
-        .args(["put_in_from_another_program", "--exact", "--ignored", "--quiet"])
-        .env("OLO_ACCENTS_IPC", server.ipc_path())
-        .env("OLO_ACCENTS_TEXT", "naïve ☕")
-        .spawn()
-        .expect("the test's program again, to ask");
+    let asker = Asker(
+        Command::new(std::env::current_exe().expect("the test's own program"))
+            .args(["put_in_from_another_program", "--exact", "--ignored", "--quiet"])
+            .env_clear()
+            .env("HOME", server.dir.path().join("h"))
+            .env("TMPDIR", server.dir.path())
+            .env("OLO_ACCENTS_IPC", server.ipc_path())
+            .env("OLO_ACCENTS_TEXT", "naïve ☕")
+            .spawn()
+            .expect("the test's program again, to ask"),
+    );
     assert_eq!(changes.next("the text put in to put the accents away"), None);
     server.key(KEY_E, false);
     app.until("the text in the field", |c| c.committed.is_some());
     assert_eq!((app.client.deleted, app.client.committed.as_deref()), (None, Some("naïve ☕")));
-    assert!(asker.wait().expect("the asker ends").success(), "app_server said the text went in");
+    asker.finish(server.deadline);
 }
 
 #[test]

@@ -684,6 +684,10 @@ impl<BackendData: Backend> TabletSeatHandler for AnvilState<BackendData> {
 }
 
 impl<BackendData: Backend> InputMethodHandler for AnvilState<BackendData> {
+    fn input_method_bound(&mut self) {
+        self.accents_dismiss();
+    }
+
     fn new_popup(&mut self, surface: PopupSurface) {
         if let Err(err) = self.popups.track_popup(PopupKind::from(surface)) {
             warn!("Failed to track popup: {}", err);
@@ -808,14 +812,19 @@ impl<BackendData: Backend> PointerConstraintsHandler for AnvilState<BackendData>
 
 impl<BackendData: Backend> TextInputActivation for AnvilState<BackendData> {
     fn activated(&mut self, _content_type: Option<(ContentHint, ContentPurpose)>) {
+        // Two fields in one window can share the same text input object.
+        self.accents_dismiss();
         self.text_input_on();
+    }
+
+    fn text_input_updated(&mut self) {
+        self.accents_updated();
     }
 
     /// The field typed into is turned off (it lost the keyboard within its
     /// window): a letter's accents for it go.
     fn deactivated(&mut self) {
-        self.accents_cancel();
-        self.accents_close();
+        self.accents_dismiss();
     }
 }
 

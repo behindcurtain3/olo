@@ -27602,6 +27602,14 @@ enable, and nothing is kept for a field that was turned off or after
 `leave`. It never keeps the text round the caret of a field whose
 purpose is a password or a PIN, or whose hints say sensitive or hidden.
 
+The strip belongs to one field and insertion point. A fresh enable ends
+the hold even when two fields share a window and a text input object.
+While the key is down, the field can report the letter it inserted or
+the selection it replaced. Once the strip opens, a change to the text,
+selection, caret or purpose closes it. Before sending a replacement,
+app_server checks the field and its position again. A client that never
+reports surrounding text can still use the strip.
+
 **What puts it away.** The lock screen (`cover_screen`), Olo Rescue
 (`enter_rescue_from`), text put in for someone (`insert_text`) and a
 Vault fill (`screen_fill_begin`) call `accents_reset`. It ends the
@@ -27661,6 +27669,9 @@ text-input-v3 client:
 - A capital shows its small letter's accents in capitals, without ß.
   No strip comes, and the letter repeats, where the field says the
   letter isn't before its caret or that the rest of a word is selected.
+- Moving to another field in the same window cancels a pending hold.
+  A change of field, caret, selection, purpose, text or layout, a scroll
+  or a swipe closes an open strip. The next digit reaches the program.
 - An input method bound on IBus's protocol takes the field over (its
   client hears `leave` and `enter`, and the input method hears
   `activate`), and a held letter then repeats. Accents turned off and

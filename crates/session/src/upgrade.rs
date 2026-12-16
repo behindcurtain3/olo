@@ -1856,20 +1856,27 @@ mod tests {
 
     #[test]
     fn words_come_along() {
-        let base = std::env::temp_dir().join(format!("olo-words-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let scratch = crate::test_dir::new("olo-words-");
+        let base = scratch.path();
         let build = base.join("repo/target/release");
         std::fs::create_dir_all(&build).unwrap();
-        std::fs::create_dir_all(base.join("repo/data/words")).unwrap();
-        for name in ["en.txt", "de.txt", "notes.md"] {
-            std::fs::write(base.join("repo/data/words").join(name), name).unwrap();
+        let share = base.join("prefix/share/olo");
+        // An older installation has catalogs but no accent lists.
+        std::fs::create_dir_all(share.join("words")).unwrap();
+        for folder in ["words", "accents"] {
+            let data = base.join("repo/data").join(folder);
+            std::fs::create_dir_all(&data).unwrap();
+            for name in ["en.txt", "de.txt", "notes.md"] {
+                std::fs::write(data.join(name), folder).unwrap();
+            }
+            let to = share.join(folder);
+            assert_eq!(sync_texts(&build, folder, &to).unwrap(), 2);
+            for name in ["en.txt", "de.txt"] {
+                assert_eq!(std::fs::read_to_string(to.join(name)).unwrap(), folder);
+            }
+            assert!(!to.join("notes.md").exists() && !to.join("de.txt.new").exists());
+            assert_eq!(sync_texts(&build, folder, &to).unwrap(), 0);
         }
-        let to = base.join("prefix/share/olo/words");
-        assert_eq!(sync_texts(&build, "words", &to).unwrap(), 2);
-        assert!(to.join("en.txt").is_file() && to.join("de.txt").is_file() && !to.join("notes.md").exists() && !to.join("de.txt.new").exists());
-        // Nothing new: nothing copied.
-        assert_eq!(sync_texts(&build, "words", &to).unwrap(), 0);
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

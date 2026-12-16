@@ -93,6 +93,8 @@ pub use input_method_popup_surface::{PopupParent, PopupSurface};
 
 /// Adds input method popup to compositor state
 pub trait InputMethodHandler {
+    /// A client took over input for the seat.
+    fn input_method_bound(&mut self) {}
     /// Add a popup surface to compositor state.
     fn new_popup(&mut self, surface: PopupSurface);
 
@@ -188,7 +190,7 @@ where
 {
     fn request(
         &self,
-        _state: &mut D,
+        state: &mut D,
         _client: &Client,
         _: &ZwpInputMethodManagerV2,
         request: zwp_input_method_manager_v2::Request,
@@ -224,6 +226,7 @@ where
                 // `leave` and `enter`, so their field turns on for it.
                 if handle.is_active_instance(&instance) {
                     text_input_handle.set_input_method_bound(true);
+                    state.input_method_bound();
                 }
             }
             zwp_input_method_manager_v2::Request::Destroy => {
