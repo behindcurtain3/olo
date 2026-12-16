@@ -23,6 +23,7 @@ impl ArmadaApp {
     /// Whether terminal `pty_id` (`handle`'s in `tree_id`) is the one shown, on the Agent tab.
     pub(crate) fn shows_terminal(&self, tree_id: &str, handle: &str, pty_id: &str) -> bool {
         self.tab == MainTab::Agent
+            && !self.term_sync.denied()
             && self.active_tree.as_deref() == Some(tree_id)
             && self.current_agent().is_some_and(|agent| agent.handle == handle && agent.pty_id.as_deref() == Some(pty_id))
     }

@@ -683,3 +683,258 @@ fn a_jobs_terminal_shown_live_is_its_hosts_whatever_reached_the_window_first() {
     assert_eq!(host.attaches(2), 2, "a number missing asked nothing");
     window.close();
 }
+
+fn painted(window: &WindowHandle<ArmadaApp>) -> String {
+    ask(window, |app, cx| app.terminal.read(cx).painted_line())
+}
+
+/// The writer can pause indefinitely between writes. Advance the
+/// synchronized output deadline only when the test asks for it.
+fn hold_redraw(window: &WindowHandle<ArmadaApp>) {
+    ask(window, |app, cx| app.terminal.update(cx, |t, _| t.redraw_time = Some(Instant::now())));
+}
+
+/// A second attach can arrive after the program has begun erasing its screen.
+/// Its answer and the writes following it must leave a whole frame on screen.
+#[test]
+fn a_refresh_during_a_redraw_keeps_the_last_complete_screen() {
+    let _lint = olo_kit::lint::Lint::new();
+    let (window, mut host, _dir) = window("term-redraw", &["ana"]);
+    show(&window, "ana");
+    host.snapshot(0, "p1", "ready", 4);
+    assert_eq!(host.resizes(1, WAIT).len(), 1);
+    host.answer(false, 0, Ok(ResponseData::Ok));
+    assert_eq!(painted(&window), "ready");
+    hold_redraw(&window);
+    show(&window, "ana");
+    assert_eq!(host.attaches(2), 2);
+    push(&window, output("ana", "p1", 5, b"\x1b[?2026h\x1b[2J\x1b[Hpart"));
+    assert_eq!(painted(&window), "ready");
+    host.snapshot(1, "p1", "ready", 4);
+    answered_all(&window);
+    assert!(ask(&window, |app, _| app.term_sync.asked.is_none()));
+    assert_eq!(painted(&window), "ready", "another attach blanked the pane during synchronized output");
+    push(&window, output("ana", "p1", 6, b" two\x1b[?2026l"));
+    assert_eq!(painted(&window), "part two");
+
+    // A repeat answer from before a resize must leave the new grid
+    // and the scrollback the person is reading intact.
+    show(&window, "ana");
+    assert_eq!(host.attaches(3), 3);
+    push(&window, output("ana", "p1", 7, " history\r\n".repeat(80).as_bytes()));
+    push(&window, ServerPush::PtyResized { tree_id: "t".into(), handle: "ana".into(), pty_id: "p1".into(), seq: 8, cols: 80, rows: 24 });
+    let before = copy(&window);
+    assert!(before.0.starts_with("part two") && before.1 == (80, 24));
+    host.snapshot(2, "p1", "part two", 6);
+    answered_all(&window);
+    assert!(ask(&window, |app, _| app.term_sync.asked.is_none()));
+    assert_eq!(copy(&window), before);
+    window.close();
+}
+
+/// A slow display can get the end of one frame and the start of another
+/// together. It must show the completed one even if the writer pauses there.
+#[test]
+fn a_refresh_between_two_updates_shows_the_completed_one() {
+    let _lint = olo_kit::lint::Lint::new();
+    let (window, mut host, _dir) = window("term-between", &["ana"]);
+    hold_redraw(&window);
+    show(&window, "ana");
+    host.snapshot(0, "p1", "ready", 4);
+    assert_eq!(host.resizes(1, WAIT).len(), 1);
+    host.answer(false, 0, Ok(ResponseData::Ok));
+    assert_eq!(painted(&window), "ready");
+    // A program can print an example of the escape, or put it in
+    // its title. Only a real mode change starts another update.
+    let mut seen = Vec::new();
+    let mut seq = 5;
+    push(&window, output("ana", "p1", seq, b"\x1b[?2026h\x1b[2J\x1b[Hfirst\x1b[?20"));
+    assert_eq!(painted(&window), "ready");
+    for bytes in [
+        &b"26l\x1b[?2026h\x1b[2J\x1b[Hsecond ?2026h"[..],
+        b"\x1b[?2026l\x1b[?2026h\x1b[2J\x1b[Hthird ?2026l",
+        b"\x1b[?2026l\x1b[?2026h\x1b[2J\x1b[Hfourth\x1b]2;sample ?2026h\x07",
+        b"\x1b[?2026l\x1b[?25;02026h\x1b[2J\x1b[Hfifth",
+        b"\x1b[?2026l\x1b[?2026h\x1b[2J\x1b[?2026h\x1b[Hsixth",
+    ] {
+        seq += 1;
+        push(&window, output("ana", "p1", seq, bytes));
+        seen.push(painted(&window));
+    }
+    assert_eq!(seen, ["first", "second ?2026h", "third ?2026l", "fourth", "fifth"]);
+    push(&window, output("ana", "p1", seq + 1, b"\x1b[?2026l"));
+    assert_eq!(painted(&window), "sixth");
+    push(&window, output("ana", "p1", seq + 2, b"\x1b[?20"));
+    push(&window, output("ana", "p1", seq + 3, b"26h\x1b[H\x1b[2Jno end"));
+    assert_eq!(painted(&window), "sixth");
+    ask(&window, |app, cx| app.terminal.update(cx, |t, cx| {
+        t.redraw_time = Some(t.redraw_time.unwrap() + Duration::from_secs(2));
+        t.message(crate::terminal_view::TermMsg::Wake, cx);
+    }));
+    assert_eq!(painted(&window), "no end", "a missing end mark froze the pane");
+    window.close();
+}
+
+#[test]
+fn a_refresh_cannot_publish_a_broken_snapshot_or_rewind_a_new_run() {
+    let _lint = olo_kit::lint::Lint::new();
+    let (window, mut host, _dir) = window("term-run", &["ana"]);
+    show(&window, "ana");
+    host.snapshot(0, "p1", "ready", 4);
+    assert_eq!(host.resizes(1, WAIT).len(), 1);
+    host.answer(false, 0, Ok(ResponseData::Ok));
+    show(&window, "ana");
+    assert_eq!(host.attaches(2), 2);
+    let old = ask(&window, |app, _| app.term_sync.attachment());
+    let mut view = agent("ana", AgentState::Idle);
+    view.pty_id = Some("p2".into());
+    view.updated_at = 10;
+    push(&window, ServerPush::AgentUpdated(view));
+    assert_eq!(painted(&window), "", "the previous run was visible under the new one");
+    ask(&window, move |app, cx| {
+        let late = crate::AttachAnswer::Snapshot { pty_id: "p1".into(), seq: Some(5), bytes: b"old".to_vec() };
+        app.message(Msg::Attached(Arc::downgrade(app.conn.as_ref().unwrap()), old, "t".into(), "ana".into(), late), cx);
+        assert_eq!(app.current_agent_ref().unwrap().pty_id.as_deref(), Some("p2"));
+    });
+    host.snapshot(1, "p1", "old", 5);
+    assert_eq!(host.attaches(3), 3);
+    host.answer(true, 2, Ok(ResponseData::PtyAttached { pty_id: "p2".into(), snapshot: b"GHOSTSNP\x01\0".to_vec(), cols: 140, rows: 50, seq: Some(7) }));
+    answered_all(&window);
+    assert!(ask(&window, |app, _| app.term_sync.refused() && !app.term_sync.attached_to("p2")));
+    assert_eq!(painted(&window), "");
+    push(&window, output("ana", "p2", 8, b"!"));
+    host.snapshot(3, "p2", "new", 7);
+    assert_eq!(host.resizes(2, WAIT).len(), 2);
+    host.answer(false, 1, Ok(ResponseData::Ok));
+    assert_eq!(painted(&window), "new!");
+    window.close();
+}
+
+/// A new connection can deliver a snapshot from the middle of an update.
+/// The pane keeps the old frame only for the same host, agent and PTY.
+#[test]
+fn a_refresh_reconnecting_in_a_redraw_keeps_only_this_runs_screen() {
+    let _lint = olo_kit::lint::Lint::new();
+    let (window, mut host, _dir) = window("term-reconnect", &["ana"]);
+    hold_redraw(&window);
+    show(&window, "ana");
+    host.snapshot(0, "p1", "ready", 4);
+    assert_eq!(host.resizes(1, WAIT).len(), 1);
+    host.answer(false, 0, Ok(ResponseData::Ok));
+    ask(&window, |app, cx| {
+        app.term_sync.connected_again();
+        app.sync_terminal_for_selected(cx);
+    });
+    host.snapshot(1, "p1", "\x1b[?2026h\x1b[?1049h\x1b[Hstage", 8);
+    assert_eq!(host.resizes(2, WAIT).len(), 2);
+    host.answer(false, 1, Ok(ResponseData::Ok));
+    assert_eq!(painted(&window), "ready");
+    push(&window, output("ana", "p1", 9, b" one\x1b[?2026l"));
+    assert_eq!(painted(&window), "stage one");
+    push(&window, output("ana", "p1", 10, b"\x1b[?2026h\x1b[2J"));
+    assert_eq!(painted(&window), "stage one");
+    push(&window, output("ana", "p1", 11, b"\x1bc"));
+    assert_eq!(painted(&window), "", "a real reset was hidden");
+    push(&window, output("ana", "p1", 12, b"again"));
+    assert_eq!(painted(&window), "again");
+    ask(&window, |app, cx| {
+        app.agents[0].agent_id = "another".into();
+        app.sync_terminal_for_selected(cx);
+    });
+    assert_eq!(painted(&window), "");
+    host.snapshot(2, "p2", "hello", 1);
+    assert_eq!(host.resizes(3, WAIT).len(), 3);
+    host.answer(false, 2, Ok(ResponseData::Ok));
+    assert_eq!(painted(&window), "hello");
+
+    // The same PTY ID does not authorize another viewer to see a frame.
+    ask(&window, |app, cx| {
+        let Some(ArmadaConn::LocalUnix { sock_path, user, wait, .. }) = app.conn.as_deref() else { unreachable!() };
+        let mut other = user.clone();
+        other.handle = "jo".into();
+        app.conn = Some(Arc::new(ArmadaConn::LocalUnix { sock_path: sock_path.clone(), user: other, next_id: Arc::default(), wait: *wait }));
+        app.term_sync.connected_again();
+        app.sync_terminal_for_selected(cx);
+    });
+    assert_eq!(painted(&window), "");
+    host.answer(true, 3, Err("forbidden"));
+    answered_all(&window);
+    assert_eq!(painted(&window), "");
+    window.close();
+}
+
+/// Older hosts send ANSI and no sequence numbers. Once a numbered
+/// snapshot arrives, stray legacy output must not enter the new run.
+#[test]
+fn a_refresh_from_an_older_host_keeps_ansi_but_never_mixes_the_streams() {
+    let _lint = olo_kit::lint::Lint::new();
+    let (window, mut host, _dir) = window("term-legacy", &["ana"]);
+    let old = || ServerPush::PtyOutput { tree_id: "t".into(), handle: "ana".into(), bytes: b"!".to_vec(), pty_id: None, seq: None };
+    show(&window, "ana");
+    host.answer(true, 0, Err("snapshot_err"));
+    answered_all(&window);
+    assert!(ask(&window, |app, _| app.term_sync.refused()));
+    push(&window, old());
+    assert_eq!(host.attaches(2), 2);
+    host.answer(true, 1, Ok(ResponseData::PtyAttached { pty_id: "p1".into(), snapshot: b"\x1b[32mhello".to_vec(), cols: 80, rows: 25, seq: None }));
+    answered_all(&window);
+    push(&window, old());
+    assert_eq!(painted(&window), "hello!");
+    ask(&window, |app, cx| {
+        app.term_sync.connected_again();
+        app.sync_terminal_for_selected(cx);
+    });
+    host.snapshot(2, "p2", "ready", 1);
+    answered_all(&window);
+    push(&window, old());
+    assert_eq!(painted(&window), "ready");
+    push(&window, output("ana", "p2", 3, b"!"));
+    host.answer(true, 3, Ok(ResponseData::PtyAttached { pty_id: "p1".into(), snapshot: b"old".to_vec(), cols: 80, rows: 25, seq: None }));
+    answered_all(&window);
+    assert!(ask(&window, |app, _| app.term_sync.refused() && app.current_agent_ref().unwrap().pty_id.as_deref() == Some("p2")));
+    assert_eq!(painted(&window), "ready");
+    push(&window, output("ana", "p2", 4, b"?"));
+    host.snapshot(4, "p2", "new", 2);
+    answered_all(&window);
+    assert_eq!(painted(&window), "new!?");
+    window.close();
+}
+
+/// Permission can change while a window is open. Neither a held frame
+/// nor messages queued behind the denial can bring that terminal back.
+#[test]
+fn a_refresh_denied_by_the_host_revokes_the_open_terminal() {
+    let _lint = olo_kit::lint::Lint::new();
+    let (window, mut host, _dir) = window("term-denied", &["ana"]);
+    hold_redraw(&window);
+    show(&window, "ana");
+    host.snapshot(0, "p1", "ready", 1);
+    assert_eq!(host.resizes(1, WAIT).len(), 1);
+    host.answer(false, 0, Ok(ResponseData::Ok));
+    push(&window, output("ana", "p1", 2, b"\x1b[?2026h\x1b[2J"));
+    assert_eq!(painted(&window), "ready");
+    show(&window, "ana");
+    host.answer(true, 1, Err("forbidden"));
+    answered_all(&window);
+    assert_eq!(painted(&window), "", "the last complete frame survived loss of access");
+    push(&window, output("ana", "p1", 3, b"hidden\x1b[?2026l"));
+    ask(&window, |app, cx| {
+        let (tx, rx) = mpsc::channel();
+        app.pty_tx = tx;
+        let asks = app.resize_asks;
+        app.message(Msg::PtyBytes(b"queued".to_vec(), 1), cx);
+        app.message(Msg::PtyResized(80, 24), cx);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(app.resize_asks, asks);
+        assert!(!app.shows_terminal("t", "ana", "p1"));
+        assert!(!app.term_sync.attached_to("p1"));
+        assert_eq!(app.term_sync.attachment(), 2);
+        assert!(matches!(app.terminal.read(cx).lock(), crate::terminal_view::Lock::Ended { .. }));
+    });
+    assert_eq!(painted(&window), "");
+    assert_eq!(copy(&window).0, "");
+    show(&window, "ana");
+    host.snapshot(2, "p1", "allowed again", 4);
+    assert_eq!(copy_comes_to(&window, "allowed again"), "allowed again");
+    window.close();
+}

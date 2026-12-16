@@ -52,6 +52,19 @@ impl Frame {
         let retry = std::mem::replace(&mut self.retry_full, true);
         state.begin_update(term)?;
         state.end_update()?;
+        self.extract(state, retry)
+    }
+
+    /// Read an owned render state saved at a synchronized output boundary.
+    /// Several updates may have passed since the last paint. Check every
+    /// row against the frame, including changes from those skipped updates.
+    pub fn capture_updated(&mut self, state: &mut RenderState) -> Result<Vec<(u32, u64)>, VtError> {
+        let retry = std::mem::replace(&mut self.retry_full, true);
+        state.mark_full_dirty()?;
+        self.extract(state, retry)
+    }
+
+    fn extract(&mut self, state: &mut RenderState, retry: bool) -> Result<Vec<(u32, u64)>, VtError> {
         let colors = state.colors();
         let cursor = state.cursor();
         let dirty = state.dirty();
@@ -136,6 +149,33 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_redraw_shows_the_selected_rows_saved_before_the_alternate_screen() {
+        let mut t = GhosttyTerminal::new(40, 10).unwrap();
+        let mut s = RenderState::new().unwrap();
+        let mut frame = Frame::new();
+        t.vt_write(b"old\r\nold");
+        frame.capture(&mut s, &t).unwrap();
+        // The renderer missed two frames. The first row changed in
+        // the first one, and the program has since cleared both.
+        t.vt_write(b"\x1b[Hnew");
+        s.update(&t).unwrap();
+        t.vt_write(b"\x1b[2;1Htwo");
+        t.set_viewport_selection((0, 0), (2, 0), false).unwrap();
+        s.update(&t).unwrap();
+        t.vt_write(b"\x1b[?1049h\x1b[2J\x1b[Halt");
+        frame.capture_updated(&mut s).unwrap();
+        let text = |frame: &Frame, i: usize| {
+            frame.rows[&frame.order[i]].row.cells.iter().take(3).map(|c| char::from_u32(c.codepoint).unwrap()).collect::<String>()
+        };
+        assert_eq!(text(&frame, 0), "new");
+        assert_eq!(text(&frame, 1), "two");
+        assert!(frame.rows[&frame.order[0]].row.selection.is_some());
+        frame.capture(&mut s, &t).unwrap();
+        assert_eq!(text(&frame, 0), "alt");
+        assert!(frame.rows[&frame.order[0]].row.selection.is_none());
+    }
+
     #[test]
     fn deleting_the_last_placement_releases_its_generation() {
         let mut f = Frame::new();

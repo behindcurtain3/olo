@@ -252,6 +252,13 @@ pub struct TerminalView {
     /// Since when the program has been in the middle of an update of its screen
     /// (synchronized output): the last whole frame is shown meanwhile, for a second at most.
     updating_since: Option<Instant>,
+    #[cfg(test)]
+    pub(crate) redraw_time: Option<Instant>,
+    /// Only a snapshot of this same run may keep the old frame on screen.
+    run: Option<String>,
+    held_from_previous: bool,
+    /// A complete screen in the render state, awaiting its first paint.
+    staged: bool,
     lock: Lock,
     /// Its lock, said as it changes, for the window's menus
     /// ([`TerminalView::lock_flag`]), which never read this view.
@@ -338,6 +345,11 @@ impl TerminalView {
             laid: None,
             view_grid: None,
             updating_since: None,
+            #[cfg(test)]
+            redraw_time: None,
+            run: None,
+            held_from_previous: false,
+            staged: false,
             lock: Lock::Open,
             lock_said: Rc::new(RefCell::new(Lock::Open)),
             cursor_shown: true,
@@ -596,6 +608,22 @@ impl TerminalView {
         self.load(data, true, cx);
     }
 
+    /// The worker decoded the snapshot, including its history. An attach
+    /// in the middle of synchronized output has no complete frame yet.
+    /// Keep the last one only for the same numbered run in this view.
+    pub fn install_agent(&mut self, term: GhosttyTerminal, run: Option<&str>, cx: &mut Cx<Self>) {
+        let keep = run.is_some() && self.run.as_deref() == run && term.dec_mode(2026);
+        let previous = keep.then(|| (std::mem::take(&mut self.drawn.get_mut().frame), self.updating_since));
+        self.paths.forget();
+        self.install(term, run.is_some(), cx);
+        self.run = run.map(str::to_owned);
+        if let Some((frame, since)) = previous {
+            self.drawn.get_mut().frame = frame;
+            self.held_from_previous = true;
+            self.updating_since = since;
+        }
+    }
+
     /// Nothing shown: another terminal's copy is being asked for. (Kept meanwhile, its
     /// output was written over the last one's screen.)
     pub fn empty(&mut self, cx: &mut Cx<Self>) {
@@ -764,6 +792,9 @@ impl TerminalView {
         self.predict = Predictor::new(true);
         self.overlay = None;
         self.updating_since = None;
+        self.run = None;
+        self.staged = false;
+        self.held_from_previous = false;
         if let Some(theme) = &self.theme {
             let _ = term.apply_theme(theme);
         }
@@ -879,13 +910,22 @@ impl TerminalView {
     #[cfg(not(debug_assertions))]
     fn dump(&self) {}
 
+    /// The first row handed to the painter. The emulator may already
+    /// contain part of the next frame.
+    #[cfg(test)]
+    pub(crate) fn painted_line(&self) -> String {
+        let drawn = self.drawn.borrow();
+        let frame = &drawn.frame;
+        let Some(id) = frame.order.first() else { return String::new() };
+        frame.rows[id].row.cells.iter().map(|c| char::from_u32(c.codepoint).unwrap_or(' ')).collect::<String>().trim_end_matches([' ', '\0']).to_owned()
+    }
+
     /// The copy's text, its history's too, as plain text.
     #[cfg(test)]
     pub(crate) fn copy_text(&self) -> String {
         self.drawn.borrow().term.format(olo_rex_vt::FormatKind::Plain, false, true).unwrap_or_default()
     }
 
-    /// The copy's columns and rows.
     /// How many of the copy's top rows the last paint left out above the pane, at its
     /// history's foot.
     #[cfg(test)]
@@ -893,7 +933,7 @@ impl TerminalView {
         self.foot_left_out.get()
     }
 
-    #[cfg(test)]
+    /// The copy's columns and rows.
     pub(crate) fn copy_size(&self) -> (u16, u16) {
         (self.cols, self.rows)
     }
@@ -948,10 +988,43 @@ impl TerminalView {
         if bytes.is_empty() {
             return;
         }
-        self.drawn.borrow_mut().term.vt_write(bytes);
-        // (What the program writes may take the selection's text away.)
+        // A read can finish a redraw and start the next. Looking at
+        // mode 2026 only at paint time misses the completed screen.
+        // Split at most once, and let Ghostty decide whether the byte
+        // actually sets the mode (it could be text in a control string).
+        let mut started = false;
+        if let Some(i) = sync_start(bytes) {
+            let term = &mut self.drawn.get_mut().term;
+            term.vt_write(&bytes[..i]);
+            let held = term.dec_mode(2026);
+            term.vt_write(&bytes[i..=i]);
+            if !held && term.dec_mode(2026) {
+                // The render state owns its packed cells. Save them now,
+                // before more output arrives, but expand only what we paint.
+                let Drawn { term, render, .. } = self.drawn.get_mut();
+                let images = render.image_placements_generation();
+                self.staged = render.update(term).is_ok();
+                if self.staged && images != render.image_placements_generation() {
+                    // A later write can delete a Kitty image from the VT.
+                    self.capture(true, cx);
+                }
+                self.updating_since = Some(self.redraw_now());
+                started = true;
+            }
+            self.drawn.get_mut().term.vt_write(&bytes[i + 1..]);
+        } else {
+            self.drawn.get_mut().term.vt_write(bytes);
+        }
         if self.selected.get() {
             self.selection_changed();
+        }
+        if let Some(since) = self.updating_since {
+            if !self.drawn.get_mut().term.dec_mode(2026) {
+                self.updating_since = None;
+            } else if !started && self.redraw_now().saturating_duration_since(since) < UPDATE_LIMIT {
+                // The first write already asked for a paint and a deadline.
+                return;
+            }
         }
         cx.invalidate_at_frame();
     }
@@ -1387,6 +1460,14 @@ impl TerminalView {
         }
     }
 
+    fn redraw_now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(now) = self.redraw_time {
+            return now;
+        }
+        Instant::now()
+    }
+
     /// Before a paint: the colours and the text's size as they are now, the frame
     /// captured, and what the predictions draw over it.
     fn prepare(&mut self, cx: &mut Cx<Self>) {
@@ -1414,30 +1495,22 @@ impl TerminalView {
         // In the middle of a program's update of its screen (synchronized output, DEC
         // mode 2026) what the terminal holds is a piece of a frame: the last whole one
         // goes on being shown, for a second at most.
-        let now = Instant::now();
+        let now = self.redraw_now();
         let held = if self.drawn.borrow().term.dec_mode(2026) {
             let since = *self.updating_since.get_or_insert(now);
-            Duration::from_secs(1).checked_sub(now.saturating_duration_since(since)).filter(|left| !left.is_zero())
+            UPDATE_LIMIT.checked_sub(now.saturating_duration_since(since)).filter(|left| !left.is_zero())
         } else {
             self.updating_since = None;
             None
         };
-        match held {
-            Some(left) => self.wake_at(Some(now + left), cx),
-            None => {
-                let (missing, owner) = {
-                    let mut drawn = self.drawn.borrow_mut();
-                    let Drawn { term, render, frame, .. } = &mut *drawn;
-                    (frame.capture(render, term).unwrap_or_default(), frame.owner)
-                };
-                // Pictures the frame hasn't yet (a program drew one: Kitty's protocol),
-                // decoded on a worker and put in when they are ready.
-                for key in missing {
-                    let decoded = self.drawn.borrow().term.kitty_image_rgba(key.0).filter(|d| d.generation == key.1);
-                    let Some(decoded) = decoded else { continue };
-                    cx.work(move || terminal_pane::rgba_to_render_image(&decoded.rgba, decoded.width, decoded.height), move |image| TermMsg::Picture(owner, key, image));
-                }
-            }
+        if held.is_none() || self.staged {
+            self.capture(held.is_some(), cx);
+        }
+        let mut wake = held.map(|left| now + left);
+        #[cfg(test)]
+        if self.redraw_time.is_some() {
+            // The test delivers the wake when it advances the clock.
+            wake = None;
         }
         // What was typed here and is drawn ahead of the host's echo: shown this frame.
         self.overlay = if self.predict.wants_frames() {
@@ -1447,12 +1520,93 @@ impl TerminalView {
             }
             let (next, _) = self.predict.tick(now);
             let next = next.into_iter().chain(self.predict.stall_changes(now)).min();
-            self.wake_at(next, cx);
+            wake = wake.into_iter().chain(next).min();
             self.predict.overlay()
         } else {
             None
         };
+        if self.wake.is_some_and(|(due, _)| Some(due) != wake)
+            && let Some((_, timer)) = self.wake.take()
+        {
+            cx.cancel(timer);
+        }
+        self.wake_at(wake, cx);
     }
+
+    fn capture(&mut self, held: bool, cx: &mut Cx<Self>) {
+        let Drawn { term, render, frame, .. } = self.drawn.get_mut();
+        let mut read = |frame: &mut Frame| {
+            if !self.staged {
+                return frame.capture(render, term);
+            }
+            if !held {
+                // The update finished before the next paint.
+                render.update(term)?;
+            }
+            frame.capture_updated(render)
+        };
+        // A new terminal owns new rows and image IDs. Publish them together
+        // only after the first successful capture of the replacement.
+        let missing = if self.held_from_previous {
+            let mut fresh = Frame::new();
+            let Ok(missing) = read(&mut fresh) else { return };
+            *frame = fresh;
+            self.held_from_previous = false;
+            missing
+        } else {
+            let Ok(missing) = read(frame) else { return };
+            missing
+        };
+        self.staged = false;
+        let owner = frame.owner;
+        for key in missing {
+            let Some(decoded) = term.kitty_image_rgba(key.0).filter(|d| d.generation == key.1) else { continue };
+            cx.work(move || terminal_pane::rgba_to_render_image(&decoded.rgba, decoded.width, decoded.height), move |image| TermMsg::Picture(owner, key, image));
+        }
+    }
+}
+
+const UPDATE_LIMIT: Duration = Duration::from_secs(1);
+
+/// Find a possible final DECSET 2026, including a parameter list split
+/// across reads. This is only a hint for where to split the write. The
+/// terminal interprets every byte, including incomplete UTF-8 and escapes.
+fn sync_start(bytes: &[u8]) -> Option<usize> {
+    let suffix = matches!(bytes.first(), Some(b'h' | b'0'..=b'9' | b';'));
+    if !bytes.contains(&b'h') || (!suffix && !bytes.contains(&b'?')) {
+        return None;
+    }
+    let mut start = None;
+    for (i, &byte) in bytes.iter().enumerate().rev() {
+        if !matches!(byte, b'h' | b'l') {
+            continue;
+        }
+        let from = bytes[..i].iter().rposition(|b| !b.is_ascii_digit() && *b != b';');
+        if let Some(j) = from {
+            // A printed "?2026h" in text or a title is ordinary data.
+            // Accept a partial CSI prefix only at the start of a read.
+            if bytes[j] != b'?' || !b"\x1b[".ends_with(&bytes[j.saturating_sub(2)..j]) {
+                continue;
+            }
+            if j < 2 && start.is_some() {
+                break;
+            }
+            let mut params = bytes[j + 1..i].split(|&b| b == b';');
+            if !params.any(|p| p.strip_suffix(b"2026").is_some_and(|zeros| zeros.iter().all(|&b| b == b'0'))) {
+                continue;
+            }
+        } else if start.is_some() {
+            // A bare suffix could finish a split command. Never let
+            // that guess displace a complete prefix later in the read.
+            break;
+        }
+        if byte == b'l' {
+            break;
+        }
+        // Repeating DECSET while held does not begin another frame.
+        start = Some(i);
+    }
+    start
 }
 
 /// The rows of the frame's screen in use: its cursor's (none out of view), and the lowest

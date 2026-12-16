@@ -320,6 +320,8 @@ enum AttachAnswer {
     /// Its program in the middle of writing a sequence past the host's wait: asked again
     /// when it next writes.
     Refused,
+    /// The host has withdrawn access to the terminal.
+    Denied(String),
     /// No terminal to show: what is said in its place.
     Said(String),
     /// No answer at all, or a fault said on the status line.
@@ -2598,16 +2600,18 @@ impl ArmadaApp {
             });
             return;
         };
-        let lock = self.terminal_lock(&agent);
         // (Another agent's: its copy emptied while its own is asked for, never this one's
         // output written over the last one's screen.)
-        let another = self.term_sync.show(Some((agent.tree_id.clone(), agent.handle.clone())));
+        let another = self.term_sync.show_agent(self.host_key(), self.conn.as_deref(), &agent);
         if another {
             self.detach_agent_pty();
             self.resize_wanted = None;
         }
+        let lock = self.terminal_lock(&agent);
         self.terminal.update(cx, |t, cx| {
-            t.set_lock(lock, cx);
+            if !self.term_sync.denied() {
+                t.set_lock(lock, cx);
+            }
             if another {
                 t.set_waiting(None, cx);
                 t.empty(cx);
@@ -2643,6 +2647,8 @@ impl ArmadaApp {
         let from_conn = Arc::downgrade(&conn);
         let from = from_conn.clone();
         self.quick_attaching(agent, view_seq);
+        let decode = self.term_sync.decoder();
+        let grid = self.terminal.read(cx).copy_size();
         // (The host's terminal is made the size of this view; before the view has been
         // laid out, or while rows of it are lent to an alert, it is left as it is, and the
         // view says its size once the snapshot is in.)
@@ -2664,8 +2670,9 @@ impl ArmadaApp {
                     messenger.send(Msg::CallTrouble(from_conn, trouble));
                     AttachAnswer::Failed
                 }
-                Ok(Ok(ResponseData::PtyAttached { snapshot, pty_id, seq, .. })) => AttachAnswer::Snapshot { pty_id, seq, bytes: snapshot },
+                Ok(Ok(ResponseData::PtyAttached { snapshot, pty_id, seq, .. })) => decode.answer(pty_id, seq, snapshot, grid),
                 Ok(Ok(_)) => AttachAnswer::Failed,
+                Ok(Err((code, why))) if matches!(code.as_str(), "forbidden" | "denied" | "unauthorized" | "no_channel") => AttachAnswer::Denied(why),
                 // (One that has never run, or whose terminal went with a restart of its
                 // host, has no screen to show: said where its screen would be. It was
                 // the daemon's "agent `big/w1` has no live PTY", in red in the status
@@ -2693,9 +2700,13 @@ impl ArmadaApp {
                     cx.invalidate();
                     // (One whose program has ended, kept to show why: no cursor, which
                     // said it could be typed in.)
-                    let ended = self.current_agent().is_some_and(|a| !a.state.is_live());
+                    let ended = self.current_agent_ref().is_some_and(|a| !a.state.is_live());
+                    let ready = self.term_sync.take_ready();
+                    let run = self.term_sync.numbered_pty();
                     self.terminal.update(cx, |t, cx| {
-                        if numbered {
+                        if let Some(term) = ready {
+                            t.install_agent(term, run, cx);
+                        } else if numbered {
                             t.load_host(&bytes, cx);
                         } else {
                             t.load_content(&bytes, cx);
@@ -2716,7 +2727,11 @@ impl ArmadaApp {
             }
         }
         // (Refused, the pane says when it is shown, quietly, over the empty screen.)
-        let waiting = self.current_agent().filter(|_| self.term_sync.refused()).map(|a| olo_kit::tr!("{}’s screen is shown when its program next writes.", a.handle));
+        let waiting = if self.term_sync.refused() {
+            self.current_agent_ref().map(|a| olo_kit::tr!("{}’s screen is shown when its program next writes.", a.handle))
+        } else {
+            None
+        };
         self.terminal.update(cx, |t, cx| t.set_waiting(waiting, cx));
     }
 
@@ -6099,32 +6114,50 @@ impl ArmadaApp {
                 self.quick.finished(number, current, status);
                 cx.invalidate();
             }
-            Msg::Attached(from, _, _, _, _) if !self.still_connected_by(&from) => {}
+            Msg::Attached(from, n, _, _, _) if !self.still_connected_by(&from) || !self.term_sync.asking(n) => {}
             Msg::Attached(_, n, tree, handle, answer) => {
                 let answer = match answer {
-                    AttachAnswer::Snapshot { pty_id, seq, bytes } => {
-                        // (The terminal shown is this one: what is typed in it is for it.)
-                        if let Some(agent) = self.agents.iter_mut().find(|a| a.tree_id == tree && a.handle == handle)
-                            && agent.pty_id.as_ref() != Some(&pty_id)
-                        {
-                            agent.pty_id = Some(pty_id.clone());
-                            // A changed terminal retires the request's text view.
-                            // Redraw the card that owns it along with the terminal.
-                            cx.invalidate();
-                        }
-                        term_sync::Answer::Snapshot { pty_id, seq, bytes }
+                    AttachAnswer::Snapshot { pty_id, seq, bytes } => term_sync::Answer::Snapshot { pty_id, seq, bytes },
+                    AttachAnswer::Denied(why) => {
+                        self.term_sync.deny();
+                        self.detach_agent_pty();
+                        self.resizing = None;
+                        self.resize_wanted = None;
+                        self.unlocked_terminals.remove(&self.agent_key(&tree, &handle));
+                        self.say(why.clone(), true, cx);
+                        self.terminal.update(cx, |t, cx| {
+                            t.set_lock(Lock::Ended { why, was_live: true }, cx);
+                            t.set_waiting(None, cx);
+                            t.empty(cx);
+                        });
+                        cx.invalidate();
+                        return;
                     }
                     AttachAnswer::Refused => term_sync::Answer::Refused,
                     AttachAnswer::Said(words) => {
-                        if self.term_sync.asking(n) {
-                            self.terminal.update(cx, |t, cx| t.load_content(words.as_bytes(), cx));
-                        }
+                        self.term_sync.notice();
+                        self.terminal.update(cx, |t, cx| t.load_content(words.as_bytes(), cx));
                         term_sync::Answer::Failed
                     }
                     AttachAnswer::Failed => term_sync::Answer::Failed,
                 };
+                let numbered = matches!(answer, term_sync::Answer::Snapshot { seq: Some(_), .. });
+                let denied = self.term_sync.denied();
                 let dos = self.term_sync.answered(n, answer);
-                if dos.iter().any(|d| matches!(d, term_sync::Do::Load { numbered: true, .. })) {
+                if denied && !self.term_sync.denied() && let Some(agent) = self.current_agent_ref() {
+                    let lock = self.terminal_lock(agent);
+                    self.terminal.update(cx, |t, cx| t.set_lock(lock, cx));
+                }
+                // Only a complete copy can change the target of typed input.
+                if matches!(dos.first(), Some(term_sync::Do::Load { .. }))
+                    && let Some(pty) = self.term_sync.attached_pty()
+                    && let Some(agent) = self.agents.iter_mut().find(|a| a.tree_id == tree && a.handle == handle)
+                    && agent.pty_id.as_deref() != Some(pty)
+                {
+                    agent.pty_id = Some(pty.to_owned());
+                    cx.invalidate();
+                }
+                if numbered && self.term_sync.numbered_pty().is_some() {
                     self.quick.numbered(n);
                 }
                 self.apply_term(dos, cx);
@@ -6439,7 +6472,8 @@ impl ArmadaApp {
                         // (So is one whose start waited for Codex, as it runs: live all along.)
                         let waited = existing.start_waits.is_some();
                         let ran = waited && view.start_waits.is_none() && view.state.is_live();
-                        let started_shown = (was_live == Some(false) || ran)
+                        let new_pty = view.pty_id.is_some() && existing.pty_id != view.pty_id;
+                        let started_shown = (was_live == Some(false) || ran || new_pty)
                             && view.state.is_live()
                             && self.selected_agent.as_deref() == Some(view.handle.as_str())
                             && self.active_tree.as_deref() == Some(view.tree_id.as_str());
@@ -6450,6 +6484,10 @@ impl ArmadaApp {
                         *existing = view;
                         // (One stopped while its start waited had no terminal: said so again.)
                         if started_shown || (ended_shown && waited) {
+                            // An older host may give no PTY ID for the new run.
+                            if started_shown {
+                                self.term_sync.show(None);
+                            }
                             self.sync_terminal_for_selected(cx);
                         } else if ended_shown {
                             self.terminal.update(cx, |t, cx| t.write_vt(b"\x1b[?25l", cx));
@@ -6574,6 +6612,7 @@ impl ArmadaApp {
                     cx.invalidate();
                 }
             },
+            Msg::PtyBytes(..) | Msg::PtyKey(..) | Msg::PtyResized(..) | Msg::PtyColors { .. } | Msg::Terminal(_) if self.term_sync.denied() => {}
             Msg::PtyBytes(bytes, typed) => {
                 // (Keys typed, which are numbered: a mouse's report or the wheel's arrows,
                 // numbered 0, are no one typing.)
@@ -6581,14 +6620,14 @@ impl ArmadaApp {
                     self.typed(olo_armada_proto::presence::TypingInto::Terminal, cx);
                 }
                 if let Some(agent) = self.current_agent() {
-                    let _ = self.pty_tx.send(PtyWrite { tree_id: agent.tree_id, handle: agent.handle, bytes, typed, pty_id: agent.pty_id, host: self.host_key(), keys: Vec::new() });
+                    let _ = self.pty_tx.send(PtyWrite { tree_id: agent.tree_id, handle: agent.handle, bytes, typed, pty_id: agent.pty_id, host: self.host_key(), revoked: Some(self.term_sync.input()), keys: Vec::new() });
                 }
             }
             // (In order with what is typed, by the one writer: its key named beside its
             // bytes, for the host's terminal to put as its program asked.)
             Msg::PtyKey(bytes, key, typed) => {
                 if let Some(agent) = self.current_agent() {
-                    let _ = self.pty_tx.send(PtyWrite { tree_id: agent.tree_id, handle: agent.handle, bytes, typed, pty_id: agent.pty_id, host: self.host_key(), keys: vec![key] });
+                    let _ = self.pty_tx.send(PtyWrite { tree_id: agent.tree_id, handle: agent.handle, bytes, typed, pty_id: agent.pty_id, host: self.host_key(), revoked: Some(self.term_sync.input()), keys: vec![key] });
                 }
             }
             Msg::PtyCopied { tree_id, handle, pty_id, text } => self.program_copied(&tree_id, &handle, &pty_id, text, cx),
@@ -7476,6 +7515,8 @@ struct PtyWrite {
     /// The keys pressed among `bytes` (their spans in them), for the host's terminal to put
     /// as its program asked to be told them.
     keys: Vec<olo_armada_proto::PtyKey>,
+    /// Shared with the selected agent until the host denies access.
+    revoked: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// What the writer says of what was typed, for the terminal's predictions (a letter is
@@ -7570,6 +7611,7 @@ fn pty_writer_with(through: TypingConn, writer: String, give_up_after: std::time
         typed: u64,
         host: String,
         request: Request,
+        revoked: Option<Arc<std::sync::atomic::AtomicBool>>,
         started: Instant,
     }
 
@@ -7581,6 +7623,7 @@ fn pty_writer_with(through: TypingConn, writer: String, give_up_after: std::time
         typed: u64,
         host: String,
         request: Request,
+        revoked: Option<Arc<std::sync::atomic::AtomicBool>>,
         started: Instant,
         sent_at: Instant,
         opening: bool,
@@ -7621,6 +7664,7 @@ fn pty_writer_with(through: TypingConn, writer: String, give_up_after: std::time
                     typed: item.typed,
                     host: item.host,
                     request: item.request,
+                    revoked: item.revoked,
                     started: item.started,
                 });
             }
@@ -7683,6 +7727,9 @@ fn pty_writer_with(through: TypingConn, writer: String, give_up_after: std::time
                 *srtt = conn.round_trip();
             }
 
+            while pending.front().is_some_and(|item| item.revoked.as_ref().is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))) {
+                pending.pop_front();
+            }
             while pending.front().is_some_and(|item| item.host != host) {
                 let dropped = pending.pop_front().unwrap();
                 while pending.front().is_some_and(|item| item.host == dropped.host) {
@@ -7726,6 +7773,9 @@ fn pty_writer_with(through: TypingConn, writer: String, give_up_after: std::time
             }
 
             while let Some(item) = pending.pop_front() {
+                if item.revoked.as_ref().is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire)) {
+                    continue;
+                }
                 if item.host != host {
                     told(TypingTold::Lost(item.host));
                     continue;
@@ -7745,6 +7795,7 @@ fn pty_writer_with(through: TypingConn, writer: String, give_up_after: std::time
                             typed: item.typed,
                             host: item.host,
                             request: item.request,
+                            revoked: item.revoked,
                             started: item.started,
                             sent_at: Instant::now(),
                             opening,
@@ -7813,7 +7864,12 @@ fn pty_writer_with(through: TypingConn, writer: String, give_up_after: std::time
                 Some(WriterEvent::Input(mut write)) => {
                     while let Ok(next) = ev_rx.try_recv() {
                         match next {
-                            WriterEvent::Input(more) if more.tree_id == write.tree_id && more.handle == write.handle && more.pty_id == write.pty_id && more.host == write.host => {
+                            WriterEvent::Input(more) if more.tree_id == write.tree_id && more.handle == write.handle && more.pty_id == write.pty_id && more.host == write.host
+                                && match (&more.revoked, &write.revoked) {
+                                    (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                                    (None, None) => true,
+                                    _ => false,
+                                } => {
                                 let shift = write.bytes.len() as u32;
                                 write.keys.extend(more.keys.into_iter().map(|k| olo_armada_proto::PtyKey { at: k.at + shift, ..k }));
                                 write.bytes.extend_from_slice(&more.bytes);
@@ -7831,7 +7887,7 @@ fn pty_writer_with(through: TypingConn, writer: String, give_up_after: std::time
                     if typed > 0 {
                         told(TypingTold::Went(host.clone(), of_tree.clone(), of_handle.clone(), typed));
                     }
-                    pending.push_back(PendingWrite { seq, tree_id: of_tree, handle: of_handle, typed, host, request, started: Instant::now() });
+                    pending.push_back(PendingWrite { seq, tree_id: of_tree, handle: of_handle, typed, host, request, revoked: write.revoked, started: Instant::now() });
                     flush(&mut pipe, &mut pipe_id, &mut srtt, &mut last_progress, &mut in_flight, &mut pending, &mut retry_at, &mut consecutive_breaks);
                 }
                 Some(WriterEvent::Reply(from_pipe, reply)) => {
@@ -16179,8 +16235,44 @@ mod terminal_typing_and_status_tests {
             typed,
             pty_id: Some("pty-1".into()),
             host: "test-host".into(),
+            revoked: None,
             keys: Vec::new(),
         }
+    }
+
+    /// The first key reached the old connection but has no reply.
+    /// The second waits for a connection. Neither may go to the new one.
+    #[test]
+    fn a_denied_terminal_cannot_send_queued_or_retried_keys() {
+        use crate::transport::test_rpc::{MockRpcController, local_conn};
+
+        let dir = crate::test_dir::TestDir::new("keys-before");
+        let before = MockRpcController::new();
+        before.set_hold_replies(true);
+        let slot = TypingSlot::new();
+        slot.set(Some((local_conn(&dir, before.clone()), "test-host".into())));
+        let (events, heard) = mpsc::channel();
+        let tx = pty_writer_with(slot.clone(), "writer".into(), TEST_HANG_GUARD, move |ev| {
+            let _ = events.send(ev);
+        });
+        let mut copy = term_sync::TermSync::default();
+        let input = Some(copy.input());
+        tx.send(PtyWrite { revoked: input.clone(), ..key_write(b'a', 1) }).unwrap();
+        before.wait_until("the first key before any reply", TEST_HANG_GUARD, |c| c.bytes_on_stream(1) == b"a");
+        slot.set(None);
+        tx.send(PtyWrite { revoked: input, ..key_write(b'b', 2) }).unwrap();
+        while !matches!(heard.recv_timeout(TEST_HANG_GUARD).unwrap(), TypingTold::Went(_, _, _, 2)) {}
+        copy.deny();
+        before.set_hold_replies(false);
+
+        let next = crate::test_dir::TestDir::new("keys-after");
+        let after = MockRpcController::new();
+        slot.set(Some((local_conn(&next, after.clone()), "test-host".into())));
+        let ask = copy.ask().unwrap();
+        copy.answered(ask, term_sync::Answer::Snapshot { pty_id: "pty-1".into(), seq: Some(4), bytes: Vec::new() });
+        tx.send(PtyWrite { revoked: Some(copy.input()), ..key_write(b'c', 3) }).unwrap();
+        wait_acked(&heard, 3);
+        assert_eq!(after.bytes_on_stream(1), b"c");
     }
 
     /// Exercises pipelining (all N keys on stream #1 before reply #1 is sent), mid-stream

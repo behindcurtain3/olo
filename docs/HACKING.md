@@ -49959,18 +49959,26 @@ in it is a fixture, a demo or a painted stand-in):
   refuses), it is taken when the sequence ends, the attach waiting up to
   `SNAPSHOT_WAIT` (1 s) on its worker, then refused (`snapshot_err`); a
   program that ended in the middle of one has the sequence cut (CAN). The
-  app's `term_sync::TermSync` follows the numbers: a push for the
-  terminal shown before its snapshot is kept (8 MiB at most), the
-  snapshot loaded, what came after it applied in order, and a number
-  missing (or what was let go of past 8 MiB) asks the snapshot again,
-  one attach waiting at a time, again only once it is answered. A push
-  applied while an attach waits is kept as well (the same agent shown
-  again in step: its snapshot may hold less; past what is kept, the
-  copy has no place till it is asked again), and that attach refused
-  leaves a copy in step as it is, nothing said. The answer to an attach asked before the last is never loaded, and the
-  copy is emptied while another agent's is asked. Refused, the pane says
-  quietly that the screen is shown when its program next writes, and its
-  next push asks again. The copy is the host's size: another window's,
+  app's `term_sync::TermSync` applies consecutive writes and resizes
+  as they arrive, even during a repeat attach. An attach worker decodes
+  the agent's snapshot. If the copy already includes that change, the
+  pane keeps its screen and scroll position. Until it has a base, or
+  after a gap, it keeps up to 8 MiB of changes. It installs a snapshot
+  only if it can replay all later changes in order. Only one attach
+  waits at a time. If the host sends the same incomplete base again,
+  the next push triggers a retry.
+
+  During synchronized output (DEC mode 2026), `TerminalView` saves
+  the last complete screen in the render state and reads its rows at
+  paint time. One write can finish an update and start the next. The
+  pane shows the completed update even then. A missing end mark holds
+  the picture for at most one second. A reconnect can keep a frame for
+  the same host, viewer, project, agent and terminal run. An explicit
+  access denial clears the screen and cancels queued input and retries.
+  A temporary `snapshot_err` leaves a current copy alone. Without a
+  copy, the pane says it will try again when the program writes.
+
+  The copy is the host's size: another window's,
   it is drawn as much of it as the pane has (below: the rows with its
   input and cursor), said in a band at the pane's top ("At another
   window's size: click or type here to fit it"), and a press or a key
