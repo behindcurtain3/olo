@@ -5098,6 +5098,9 @@ La Deskbar solo se pliega arriba a la derecha, donde no tapa ninguna ventana.
 Deskbar shows: {}
 La Deskbar muestra: {}
 
+Deskbar stopped. Olo tried five times to restart it. In Services, select Deskbar to see its log or start it again.
+La Deskbar se detuvo. Olo intentó reiniciarla cinco veces. En Servicios, selecciona Deskbar para ver el registro o volver a iniciarla.
+
 Deskbar:
 Deskbar:
 
@@ -12771,6 +12774,9 @@ Abrir grupo guardado
 
 Open Screenshot
 Abrir captura
+
+Open Services
+Abrir Servicios
 
 Open Sign-In Page
 Abrir la página de inicio de sesión

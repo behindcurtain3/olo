@@ -5068,6 +5068,9 @@ Deskbar 只能在右上角折叠，那里不会遮挡窗口。
 Deskbar shows: {}
 Deskbar 显示：{}
 
+Deskbar stopped. Olo tried five times to restart it. In Services, select Deskbar to see its log or start it again.
+Deskbar 已停止。Olo 已尝试重新启动五次。在“服务”中选择 Deskbar 可查看日志或再次启动。
+
 Deskbar:
 Deskbar：
 
@@ -12723,6 +12726,9 @@ Open Saved Group
 
 Open Screenshot
 打开截图
+
+Open Services
+打开服务
 
 Open Sign-In Page
 打开登录页面

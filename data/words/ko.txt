@@ -5068,6 +5068,9 @@ Deskbar는 창을 가리지 않는 오른쪽 위에서만 접을 수 있습니�
 Deskbar shows: {}
 Deskbar 표시: {}
 
+Deskbar stopped. Olo tried five times to restart it. In Services, select Deskbar to see its log or start it again.
+Deskbar가 중지되었습니다. Olo가 다섯 번 다시 시작을 시도했습니다. 서비스에서 Deskbar를 선택하면 로그를 보거나 다시 시작할 수 있습니다.
+
 Deskbar:
 Deskbar:
 
@@ -12723,6 +12726,9 @@ Open Saved Group
 
 Open Screenshot
 스크린샷 열기
+
+Open Services
+서비스 열기
 
 Open Sign-In Page
 로그인 페이지 열기

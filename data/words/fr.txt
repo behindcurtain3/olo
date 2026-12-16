@@ -5098,6 +5098,9 @@ La Deskbar ne se replie qu’en haut à droite, où elle ne couvre aucune fenêt
 Deskbar shows: {}
 La Deskbar affiche : {}
 
+Deskbar stopped. Olo tried five times to restart it. In Services, select Deskbar to see its log or start it again.
+La Deskbar s’est arrêtée. Olo a tenté cinq fois de la relancer. Dans Services, sélectionnez Deskbar pour consulter son journal ou la relancer.
+
 Deskbar:
 Deskbar :
 
@@ -12771,6 +12774,9 @@ Ouvrir le groupe enregistré
 
 Open Screenshot
 Ouvrir la capture
+
+Open Services
+Ouvrir Services
 
 Open Sign-In Page
 Ouvrir la page de connexion

@@ -144,6 +144,7 @@ fn test_services() -> Vec<Service> {
         since: if state == Standing::Running { hours_ago } else { 0 },
         restarts: 0,
         state,
+        retry_pending: false,
         window_server: program == "olo-app-server",
     };
     vec![
@@ -206,6 +207,7 @@ fn row(s: &Service, clock: &olo_protocol::ClockSettings) -> Row {
         Standing::Running => (Light::On, words::tr("Running").into()),
         Standing::Stopped => (Light::Off, words::tr("Stopped").into()),
         Standing::NotWanted => (Light::Off, words::tr("Turned off").into()),
+        Standing::GaveUp if s.retry_pending => (Light::Waiting, words::tr("Starting…").into()),
         Standing::GaveUp => (Light::Down, words::tr("Stopped after ending too often").into()),
     };
     // (A dash where there's nothing to say: a blank read as a fault.)
@@ -272,10 +274,13 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         Some((Some(Light::Waiting), olo_kit::tr!("A newer version was installed after {} started. Restart it to use the new one.", r.name).into()))
     } else if s.window_server {
         Some((None, words::tr("The Window Server can’t be stopped, only restarted.").into()))
+    } else if (s.state == Standing::GaveUp && !s.retry_pending) || (s.state == Standing::Running && s.restarts > 0) {
+        // The Status column can cut off the reason or the restart count.
+        Some((None, r.said.clone()))
     } else {
         None
     };
-    let note = div().min_h(px(m::LABEL_ROW)).flex().flex_row().items_center().children(note.map(|(light, said)| {
+    let note = div().min_h(px(style::line_row(style::PLAIN_SIZE))).flex().flex_row().items_center().children(note.map(|(light, said)| {
         let lit = light.is_some();
         div().flex().flex_row().items_center().gap(px(m::TIGHT)).children(light.map(olo_kit::widgets::light)).child(if lit {
             StringView::new(said).wrap(true)
@@ -323,9 +328,10 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     });
     let program = s.program.clone();
     let running = s.state == Standing::Running;
+    let can_stop = running || s.retry_pending;
     let stop_start = ui.on_click_view(move |_, _| {
         let program = program.clone();
-        ask(if running { Ask::Stop { program } } else { Ask::Start { program } });
+        ask(if can_stop { Ask::Stop { program } } else { Ask::Start { program } });
     });
     // (Show Log only shows; the two after it change what runs: set
     // apart from them.)
@@ -335,7 +341,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         .flex_shrink_0()
         .gap(px(m::SPACING))
         .child(div().mr(px(m::SPACING)).child(Button::new("Show Log").id("services-log").on_click(show_log)))
-        .child(Button::new(if running { "Stop" } else { "Start" }).id("services-stop").enabled(!window_server).min_width(m::BUTTON_MIN_WIDTH).on_click(stop_start))
+        .child(Button::new(if can_stop { "Stop" } else { "Start" }).id("services-stop").enabled(!window_server).min_width(m::BUTTON_MIN_WIDTH).on_click(stop_start))
         // (A stopped one is started, not restarted.)
         .child(Button::new("Restart").id("services-restart").enabled(running).min_width(m::BUTTON_MIN_WIDTH).on_click(restart));
     ui.add(div().flex().flex_row().items_start().gap(px(m::SECTION)).child(about).child(buttons));

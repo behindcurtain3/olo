@@ -5068,6 +5068,9 @@ Deskbarを折りたためるのは、ウインドウを隠さない右上だけ�
 Deskbar shows: {}
 Deskbarの表示：{}
 
+Deskbar stopped. Olo tried five times to restart it. In Services, select Deskbar to see its log or start it again.
+Deskbar が停止しました。Olo は 5 回再起動を試みました。「サービス」で Deskbar を選ぶと、ログを確認したり、もう一度起動したりできます。
+
 Deskbar:
 Deskbar:
 
@@ -12723,6 +12726,9 @@ Open Saved Group
 
 Open Screenshot
 スクリーンショットを開く
+
+Open Services
+サービスを開く
 
 Open Sign-In Page
 サインインページを開く

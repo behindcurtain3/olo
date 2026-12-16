@@ -49,6 +49,9 @@ pub struct Service {
     #[serde(default)]
     pub restarts: u32,
     pub state: State,
+    /// After a failed launch, older readers see GaveUp until the service runs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retry_pending: bool,
     /// The window server: restarting it is the session's reload (every
     /// app reconnects), and it can't be stopped.
     #[serde(default)]
@@ -130,11 +133,19 @@ mod tests {
         let ask: Ask = serde_json::from_str(r#"{"do":"restart","program":"olo-pool"}"#).unwrap();
         assert_eq!(ask, Ask::Restart { program: "olo-pool".into() });
         assert_eq!(serde_json::to_string(&Ask::Watch).unwrap(), r#"{"do":"watch"}"#);
-        let said =
-            Said::Services { services: vec![Service { program: "olo-pool".into(), args: vec!["--service".into()], pid: 42, since: 1, restarts: 0, state: State::Running, window_server: false }] };
+        let said = Said::Services {
+            services: vec![Service { program: "olo-pool".into(), args: vec!["--service".into()], pid: 42, since: 1, restarts: 0, state: State::Running, retry_pending: false, window_server: false }],
+        };
         let line = serde_json::to_string(&said).unwrap();
         assert!(line.starts_with(r#"{"type":"services","services":[{"program":"olo-pool""#), "{line}");
+        assert!(!line.contains("retry_pending"));
         assert_eq!(serde_json::from_str::<Said>(&line).unwrap(), said);
+        let mut bar: Service = serde_json::from_str(r#"{"program":"olo-deskbar","pid":0,"state":"gave_up"}"#).unwrap();
+        assert!(!bar.retry_pending);
+        bar.retry_pending = true;
+        let line = serde_json::to_string(&bar).unwrap();
+        assert!(line.contains(r#""state":"gave_up""#));
+        assert_eq!(serde_json::from_str::<Service>(&line).unwrap(), bar);
     }
 
     #[test]

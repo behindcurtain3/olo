@@ -1683,6 +1683,7 @@ Deskbar
 Deskbar clock
 Deskbar folds only at the top right, where it covers no window.
 Deskbar shows: {}
+Deskbar stopped. Olo tried five times to restart it. In Services, select Deskbar to see its log or start it again.
 Deskbar:
 Deskbar: a {} widget measured “{}”, which this computer hasn't; it measures {} instead.
 Desktop
@@ -4235,6 +4236,7 @@ Open Power
 Open Pull Request #{}
 Open Saved Group
 Open Screenshot
+Open Services
 Open Sign-In Page
 Open Telegram
 Open There

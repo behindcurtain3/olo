@@ -5098,6 +5098,9 @@ Deskbar kan alleen rechtsboven inklappen, waar hij geen venster bedekt.
 Deskbar shows: {}
 Deskbar toont: {}
 
+Deskbar stopped. Olo tried five times to restart it. In Services, select Deskbar to see its log or start it again.
+Deskbar is gestopt. Olo heeft vijf keer geprobeerd Deskbar opnieuw te starten. Selecteer Deskbar in Diensten om het logboek te bekijken of Deskbar opnieuw te starten.
+
 Deskbar:
 Deskbar:
 
@@ -12771,6 +12774,9 @@ Bewaarde groep openen
 
 Open Screenshot
 Schermafdruk openen
+
+Open Services
+Diensten openen
 
 Open Sign-In Page
 Aanmeldpagina openen

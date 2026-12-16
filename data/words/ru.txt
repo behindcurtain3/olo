@@ -5158,6 +5158,9 @@ Deskbar сворачивается только в правом верхнем �
 Deskbar shows: {}
 В Deskbar: {}
 
+Deskbar stopped. Olo tried five times to restart it. In Services, select Deskbar to see its log or start it again.
+Deskbar остановился. Olo пять раз попыталась его перезапустить. В разделе «Службы» выберите Deskbar, чтобы посмотреть журнал или запустить его снова.
+
 Deskbar:
 Deskbar:
 
@@ -12867,6 +12870,9 @@ Open Saved Group
 
 Open Screenshot
 Открыть снимок экрана
+
+Open Services
+Открыть службы
 
 Open Sign-In Page
 Открыть страницу входа

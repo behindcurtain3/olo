@@ -377,6 +377,7 @@ pub fn table(services: &[Service], now: u64) -> String {
             State::Running => "running".to_owned(),
             State::Stopped => "stopped".to_owned(),
             State::NotWanted => "turned off".to_owned(),
+            State::GaveUp if s.retry_pending => "retry pending".to_owned(),
             State::GaveUp => "left stopped after ending too often".to_owned(),
         };
         let restarts = if s.restarts > 0 { format!(", started again {}×", s.restarts) } else { String::new() };
@@ -403,7 +404,7 @@ mod tests {
     use olo_protocol::services::State;
 
     fn service(program: &str, state: State, since: u64) -> Service {
-        Service { program: program.into(), args: Vec::new(), pid: if state == State::Running { 7 } else { 0 }, since, restarts: 0, state, window_server: false }
+        Service { program: program.into(), args: Vec::new(), pid: if state == State::Running { 7 } else { 0 }, since, restarts: 0, state, retry_pending: false, window_server: false }
     }
 
     #[test]
@@ -458,7 +459,10 @@ mod tests {
     fn a_table_for_a_terminal() {
         let mut s = service("olo-pool", State::Running, 940);
         s.restarts = 2;
-        let t = table(&[s, service("olo-passwords", State::NotWanted, 0)], 1000);
+        let mut bar = service("olo-deskbar", State::GaveUp, 0);
+        bar.retry_pending = true;
+        let t = table(&[s, service("olo-passwords", State::NotWanted, 0), bar], 1000);
+        assert!(t.contains("retry pending"), "{t}");
         assert!(t.starts_with("Token Pool           olo-pool         running for 1 minute, started again 2× (pid 7)\n"), "{t}");
         assert!(t.contains("SSH Agent            olo-passwords    turned off\n"), "{t}");
     }

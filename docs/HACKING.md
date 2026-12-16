@@ -6818,8 +6818,24 @@ for a 3-second `sleep`.
   their sizes), their documents/folders, view settings and
   selection, and reopen them in the same order. Tracker's `Saved` is the
   example.
-* app_server or a shell component that crashes is restarted (up to 5
-  times a minute). `olo-session quit` ends the session.
+* The session restarts app_server or a shell component after a crash,
+  up to five times a minute. `olo-session quit` ends the session.
+* If Deskbar exits unexpectedly, even with status 0, the session starts
+  it again immediately. If it cannot launch the program, it tries again
+  after two seconds. Both count toward the same limit. A compositor
+  reload normally keeps Deskbar’s PID and costs no restart. Stop in
+  Preferences ▸ Services cancels a pending retry and stays in effect
+  across upgrades. While a retry is pending, the session sends
+  `retry_pending: true` with `gave_up`. Services shows “Starting…”.
+  Older readers still see a stopped process.
+* On the local desktop, `olo-doctor --watch` follows the session’s
+  service list. When the session gives up on Deskbar, Doctor waits
+  for unlock and offers to open Services. Starting Deskbar again
+  closes the alert. Stopping Doctor turns off this warning. Doctor groups
+  Deskbar crashes less than a minute apart into one notification.
+  `olo-doctor --crashes` still lists each report. To try again, use
+  Start in Services or `olo-session start olo-deskbar`
+  from a terminal.
 * olo-session's watchdog (`crates/session/src/watchdog.rs`) pings
   app_server over IPC every 2 s. After 10 s without an answer it sends
   SIGABRT (so `coredumpctl debug` has the stack that hung), then SIGKILL

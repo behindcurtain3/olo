@@ -320,8 +320,12 @@ impl Child {
         Child { argv, pid, crashes: VecDeque::new(), since: if pid > 0 { now_secs() } else { 0 }, restarts: 0, held: None, restart_asked: false }
     }
 
+    fn deskbar(&self) -> bool {
+        self.argv.first().is_some_and(|p| Path::new(p).file_name().is_some_and(|n| n == "olo-deskbar"))
+    }
+
     /// The service as others are told of it.
-    fn service(&self, window_server: bool) -> olo_protocol::services::Service {
+    fn service(&self, window_server: bool, retry_pending: bool) -> olo_protocol::services::Service {
         use olo_protocol::services::State;
         let program = self.argv.first().map(|p| Path::new(p).file_name().map_or_else(|| p.clone(), |n| n.to_string_lossy().into_owned())).unwrap_or_default();
         let state = match (self.pid > 0, self.held) {
@@ -330,7 +334,7 @@ impl Child {
             (false, Some(Held::NotWanted)) => State::NotWanted,
             (false, _) => State::GaveUp,
         };
-        olo_protocol::services::Service { program, args: self.argv.iter().skip(1).cloned().collect(), pid: self.pid, since: self.since, restarts: self.restarts, state, window_server }
+        olo_protocol::services::Service { program, args: self.argv.iter().skip(1).cloned().collect(), pid: self.pid, since: self.since, restarts: self.restarts, state, retry_pending, window_server }
     }
 }
 
@@ -413,6 +417,8 @@ struct Session {
     /// The next app_server starts in Olo Rescue (`RESCUE_AFTER`).
     rescue_next: bool,
     shell: Vec<Child>,
+    /// A failed exec leaves no child to wake us with SIGCHLD.
+    deskbar_retry: Option<Instant>,
     /// Programs an upgrade may have left on the old version: looked at
     /// 20 s after (asked again) and 90 s after (stopped).
     stale_check: Option<(Instant, u8)>,
@@ -522,6 +528,7 @@ impl Session {
             server: Child::started(Vec::new(), 0),
             rescue_next: false,
             shell: Vec::new(),
+            deskbar_retry: None,
             stale_check: None,
             leftovers: Vec::new(),
             nudge_at: None,
@@ -605,6 +612,9 @@ impl Session {
             for argv in argvs {
                 let pid = spawn_child(&argv, &[], false, real.then_some(&mut s.links)).unwrap_or(0);
                 s.shell.push(Child::started(argv, pid));
+                if pid == 0 {
+                    s.launch_failed(s.shell.len() - 1, Instant::now());
+                }
             }
         }
         s
@@ -681,6 +691,7 @@ impl Session {
             server: r.server,
             rescue_next: false,
             shell: r.shell,
+            deskbar_retry: None,
             stale_check: r.stale.map(|(at, stage)| (Instant::now() - Duration::from_secs(now_secs().saturating_sub(at)), stage)),
             leftovers: Vec::new(),
             nudge_at: r.nudge_in_ms.map(|ms| Instant::now() + Duration::from_millis(ms)),
@@ -979,7 +990,9 @@ impl Session {
 
     fn run(mut self) -> ! {
         loop {
-            match wait_signal(Duration::from_secs(2)) {
+            let maintenance = Duration::from_secs(2);
+            let timeout = self.deskbar_retry.map_or(maintenance, |at| maintenance.min(at.saturating_duration_since(Instant::now())));
+            match wait_signal(timeout) {
                 Some(libc::SIGHUP | libc::SIGUSR1) => self.reload(),
                 Some(libc::SIGUSR2) => self.upgrade(),
                 Some(libc::SIGIO) => self.passwords_requests(),
@@ -1032,14 +1045,15 @@ impl Session {
     /// The services as others are told of them: the window server, then
     /// the shell's, in the order they were started.
     fn services(&self) -> Vec<olo_protocol::services::Service> {
-        std::iter::once(self.server.service(true)).chain(self.shell.iter().map(|c| c.service(false))).collect()
+        std::iter::once(self.server.service(true, false)).chain(self.shell.iter().map(|c| c.service(false, self.deskbar_retry.is_some() && c.deskbar()))).collect()
     }
 
     /// What's been asked about the services, answered; and the list, to
     /// those watching it, if it changed.
     fn serve_services(&mut self) {
-        let Some(control) = &mut self.control else { return };
-        control.receive();
+        if let Some(control) = &mut self.control {
+            control.receive();
+        }
         self.answer_services();
     }
 
@@ -1070,6 +1084,10 @@ impl Session {
             if let Some(control) = &mut self.control {
                 control.answer(i, &said, matches!(asked, Ok(Ask::Watch)));
             }
+        }
+        // Process a queued Stop before a retry, and tell watchers its result.
+        if self.deskbar_retry.is_some() {
+            self.retry_deskbar(Instant::now());
         }
         let now = self.control.as_ref().is_some_and(services::Control::watched).then(|| self.services());
         if let Some(control) = &mut self.control {
@@ -1120,6 +1138,9 @@ impl Session {
         }
         let i = self.service_index(program)?;
         let c = &mut self.shell[i];
+        if c.deskbar() {
+            self.deskbar_retry = None;
+        }
         c.held = Some(Held::Stopped);
         c.restart_asked = false;
         if c.pid > 0 {
@@ -1142,10 +1163,11 @@ impl Session {
         log(format!("starting {}, as asked", c.argv[0]));
         c.crashes.clear();
         c.held = None;
-        c.pid = spawn_child(&c.argv, &[], false, self.real.then_some(&mut self.links)).unwrap_or(0);
-        c.since = now_secs();
-        if c.pid <= 0 {
-            c.held = Some(Held::GaveUp);
+        self.launch(i, false, Instant::now());
+        if self.shell[i].pid <= 0 {
+            if !self.shell[i].deskbar() {
+                self.shell[i].held = Some(Held::GaveUp);
+            }
             return Err(format!("{program} couldn't be started"));
         }
         Ok(())
@@ -1354,8 +1376,11 @@ impl Session {
                 log(format!("{name} (pid {pid}) is still the old version; left alone (it finishes the requests under way first)"));
             } else if let Some(by) = upgrade::started_by_another(pid) {
                 log(format!("{name} (pid {pid}) is still the old version; left alone (started by {by}, which wouldn't start it again)"));
-            } else if self.shell.iter().any(|c| c.pid == pid) {
+            } else if let Some(child) = self.shell.iter_mut().find(|c| c.pid == pid) {
                 log(format!("{name} (pid {pid}) is still the old version 90 s after the upgrade; restarting it"));
+                if child.deskbar() && child.held.is_none() {
+                    child.restart_asked = true;
+                }
                 // SAFETY: SIGTERM to our own child.
                 unsafe { libc::kill(pid, libc::SIGTERM) };
             } else {
@@ -1684,8 +1709,7 @@ impl Session {
                 }
                 if std::mem::take(&mut c.restart_asked) {
                     log(format!("{} ended; starting it again, as asked", c.argv[0]));
-                    c.pid = spawn_child(&c.argv, &[], false, self.real.then_some(&mut self.links)).unwrap_or(0);
-                    c.since = now_secs();
+                    self.launch(i, false, Instant::now());
                 } else if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == olo_xdg::SERVICE_NOT_WANTED {
                     log(format!("{} isn't wanted (turned off); not started again", c.argv[0]));
                     c.pid = 0;
@@ -1694,13 +1718,9 @@ impl Session {
                 } else {
                     log(format!("{} exited ({}); restarting it", c.argv[0], describe(status)));
                     if restart_service(c, self.real, status, Instant::now()) {
-                        c.pid = spawn_child(&c.argv, &[], false, self.real.then_some(&mut self.links)).unwrap_or(0);
-                        c.since = now_secs();
-                        c.restarts += 1;
+                        self.launch(i, true, Instant::now());
                     } else {
-                        log(format!("{} keeps exiting; leaving it stopped", c.argv[0]));
-                        c.pid = 0;
-                        c.held = Some(Held::GaveUp);
+                        self.give_up(i);
                     }
                 }
                 // A new bus: the services on the old one (its portal and
@@ -1726,13 +1746,67 @@ impl Session {
         }
     }
 
-    /// Start again the services left stopped for crashing, their crashes
-    /// forgotten.
+    /// A Deskbar that cannot start gets the same five retries as one
+    /// that exits. Space out failed execs even if other children exit.
+    fn launch(&mut self, i: usize, automatic: bool, now: Instant) {
+        let c = &mut self.shell[i];
+        if c.deskbar() {
+            self.deskbar_retry = None;
+        }
+        c.pid = spawn_child(&c.argv, &[], false, self.real.then_some(&mut self.links)).unwrap_or(0);
+        if c.pid > 0 || !c.deskbar() {
+            c.since = now_secs();
+            c.restarts += u32::from(automatic);
+        } else {
+            self.launch_failed(i, now);
+        }
+    }
+
+    fn launch_failed(&mut self, i: usize, now: Instant) {
+        let c = &mut self.shell[i];
+        if c.deskbar() {
+            if note_crash(c, now) {
+                self.deskbar_retry = Some(now + Duration::from_secs(2));
+            } else {
+                self.give_up(i);
+            }
+        }
+    }
+
+    fn retry_deskbar(&mut self, now: Instant) {
+        if self.deskbar_retry.is_some_and(|at| now >= at) {
+            self.deskbar_retry = None;
+            if let Ok(i) = self.service_index("olo-deskbar")
+                && self.shell[i].pid == 0
+                && self.shell[i].held.is_none()
+            {
+                self.launch(i, true, now);
+            }
+        }
+    }
+
+    fn give_up(&mut self, i: usize) {
+        let c = &mut self.shell[i];
+        log(format!("{} failed too often; leaving it stopped", c.argv[0]));
+        c.pid = 0;
+        c.held = Some(Held::GaveUp);
+    }
+
+    /// A new build may fix a crash. Keep Deskbar off if asked.
     fn restart_stopped(&mut self) {
-        for c in self.shell.iter_mut().filter(|c| c.pid == 0) {
+        for i in 0..self.shell.len() {
+            let c = &mut self.shell[i];
+            if c.pid != 0 || (c.deskbar() && matches!(c.held, Some(Held::Stopped | Held::NotWanted))) {
+                continue;
+            }
             log(format!("starting {} again", c.argv[0]));
             c.crashes.clear();
-            c.pid = spawn_child(&c.argv, &[], false, self.real.then_some(&mut self.links)).unwrap_or(0);
+            if c.deskbar() {
+                c.held = None;
+                self.launch(i, false, Instant::now());
+            } else {
+                c.pid = spawn_child(&c.argv, &[], false, self.real.then_some(&mut self.links)).unwrap_or(0);
+            }
         }
     }
 
@@ -2172,19 +2246,10 @@ mod retire_tests {
 mod service_restart_tests {
     use super::*;
 
-    /// A service stopped in Preferences stays stopped when Mail opens.
-    /// An explicit Restart still starts the same program.
-    #[test]
-    fn restart_requests_dispatch_conditionally_and_unconditionally() {
-        use olo_protocol::services::State;
-        let dir = test_dir::with_limit("services-", 85);
-        let path = |name: &str| dir.path().join(name);
+    fn with_service(dir: &Path, service: Child) -> Session {
+        let path = |name: &str| dir.join(name);
         let socket = |name: &str| UnixListener::bind(path(name)).unwrap();
-        // Use the test executable in list mode so the stand-in exits on its own.
-        std::os::unix::fs::symlink(std::env::current_exe().unwrap(), path("olo-mail")).unwrap();
-        let mut mail = Child::started(vec![path("olo-mail").to_string_lossy().into_owned(), "--list".into(), "--exact".into(), "unused".into()], 0);
-        mail.held = Some(Held::Stopped);
-        let mut session = Session {
+        Session {
             links: passwords::Links::default(),
             display: String::new(),
             wayland: socket("wayland"),
@@ -2194,7 +2259,8 @@ mod service_restart_tests {
             backend: Vec::new(),
             server: Child::started(Vec::new(), 0),
             rescue_next: false,
-            shell: vec![mail],
+            shell: vec![service],
+            deskbar_retry: None,
             stale_check: None,
             leftovers: Vec::new(),
             nudge_at: None,
@@ -2215,7 +2281,72 @@ mod service_restart_tests {
             starting: false,
             greeter: false,
             control: Some(services::Control::new(path("services"), socket("services"))),
-        };
+        }
+    }
+
+    fn missing_bar(dir: &Path) -> Session {
+        let bar = dir.join("olo-deskbar");
+        with_service(dir, Child::started(vec![bar.to_string_lossy().into_owned(), "--list".into(), "--exact".into(), "unused".into()], 0))
+    }
+
+    #[test]
+    fn an_upgrade_respects_a_deskbar_stop() {
+        let dir = test_dir::with_limit("services-", 85);
+        let mut session = missing_bar(dir.path());
+        assert!(session.start_service("olo-deskbar").is_err());
+        session.stop_service("olo-deskbar").unwrap();
+        std::os::unix::fs::symlink(std::env::current_exe().unwrap(), dir.path().join("olo-deskbar")).unwrap();
+        session.retry_deskbar(Instant::now() + CRASH_WINDOW);
+        session.restart_stopped();
+        let service = &session.services()[1];
+        if service.pid > 0 {
+            wait_status(service.pid, Duration::from_secs(30));
+        }
+        assert_eq!(service.state, olo_protocol::services::State::Stopped);
+        assert!(!service.retry_pending);
+    }
+
+    #[test]
+    fn deskbar_can_start_on_the_fifth_retry_but_gets_no_sixth() {
+        for misses in [4, 5] {
+            let dir = test_dir::with_limit("services-", 85);
+            let mut session = missing_bar(dir.path());
+            let mut now = Instant::now();
+            session.launch(0, false, now);
+            assert!(session.services()[1].retry_pending);
+            for _ in 0..misses {
+                now += Duration::from_secs(3);
+                session.retry_deskbar(now);
+                // A signal at the same instant must not spend another try.
+                session.retry_deskbar(now);
+            }
+            std::os::unix::fs::symlink(std::env::current_exe().unwrap(), dir.path().join("olo-deskbar")).unwrap();
+            session.retry_deskbar(now + Duration::from_secs(3));
+            let service = &session.services()[1];
+            if service.pid > 0 {
+                assert_eq!(wait_status(service.pid, Duration::from_secs(30)), Some(0));
+            }
+            assert_eq!(service.pid > 0, misses == 4);
+            assert!(!service.retry_pending);
+            if misses == 5 {
+                session.start_service("olo-deskbar").unwrap();
+                assert_eq!(wait_status(session.services()[1].pid, Duration::from_secs(30)), Some(0));
+            }
+        }
+    }
+
+    /// A service stopped in Preferences stays stopped when Mail opens.
+    /// An explicit Restart still starts the same program.
+    #[test]
+    fn restart_requests_dispatch_conditionally_and_unconditionally() {
+        use olo_protocol::services::State;
+        let dir = test_dir::with_limit("services-", 85);
+        let path = |name: &str| dir.path().join(name);
+        // Use the test executable in list mode so the stand-in exits on its own.
+        std::os::unix::fs::symlink(std::env::current_exe().unwrap(), path("olo-mail")).unwrap();
+        let mut mail = Child::started(vec![path("olo-mail").to_string_lossy().into_owned(), "--list".into(), "--exact".into(), "unused".into()], 0);
+        mail.held = Some(Held::Stopped);
+        let mut session = with_service(dir.path(), mail);
         for (request, expected) in [
             (r#"{"do":"restart_if_wanted","program":"olo-mail"}"#, State::Stopped),
             (r#"{"do":"restart","program":"olo-mail"}"#, State::Running),

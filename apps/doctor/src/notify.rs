@@ -163,13 +163,158 @@ fn look(notes: &Notifier, suggestions: bool) -> bool {
     true
 }
 
+const DESKBAR_ALERT: &str = "olo.doctor.deskbar";
+
+fn services_socket() -> PathBuf {
+    olo_protocol::services::socket_path(&olo_xdg::runtime_dir(), &olo_xdg::display_name())
+}
+
+/// The initial list and every change, including a fresh list after a session upgrade.
+fn deskbar_failures(path: &std::path::Path) -> std::io::Result<impl Iterator<Item = bool> + use<>> {
+    use olo_protocol::services::{Said, State};
+    use std::io::{BufRead, BufReader, Write};
+    let mut stream = std::os::unix::net::UnixStream::connect(path)?;
+    stream.write_all(b"{\"do\":\"watch\"}\n")?;
+    Ok(BufReader::new(stream).lines().map_while(Result::ok).map_while(|line| {
+        let Said::Services { services } = serde_json::from_str(&line).ok()? else { return None };
+        Some(services.iter().any(|s| s.program == "olo-deskbar" && s.state == State::GaveUp && !s.retry_pending))
+    }))
+}
+
+/// Start one alert on entering GaveUp, even if Doctor started after Deskbar failed.
+/// Use our own executable. An older Doctor would take an unknown flag for a launch.
+fn watch_deskbar(path: PathBuf, mut stopped: bool, mut alert: impl FnMut()) {
+    loop {
+        let mut watch = match deskbar_failures(&path) {
+            Ok(watch) => watch,
+            Err(_) => {
+                // Older sessions replace the socket at upgrade. Subscribe before
+                // trying again so a new socket cannot escape notice.
+                let (tx, rx) = mpsc::channel();
+                let Some(_watch) = olo_kit_base::watch::watch([path.clone()], move |_| {
+                    let _ = tx.send(());
+                }) else {
+                    return;
+                };
+                let Ok(watch) = deskbar_failures(&path) else {
+                    if rx.recv().is_err() {
+                        return;
+                    }
+                    continue;
+                };
+                watch
+            }
+        };
+        // A peer that does not understand Watch cannot tell us about Deskbar.
+        let Some(first) = watch.next() else { return };
+        for failed in std::iter::once(first).chain(watch) {
+            if failed && !stopped {
+                alert();
+            }
+            stopped = failed;
+        }
+    }
+}
+
+/// This window must work without Deskbar, even if Doctor is already open.
+pub(crate) fn deskbar_stopped() {
+    if !olo_xdg::session::real() {
+        return;
+    }
+    // An upgrade can leave the previous watcher's alert on this
+    // display. restore::claim reaps it. Give it a chance to close
+    // before checking whether this display still needs a warning.
+    if let Some(pid) = olo_kit::instance::running_pid(DESKBAR_ALERT) {
+        let (done, wait) = mpsc::channel();
+        std::thread::spawn(move || {
+            olo_kit::instance::wait_for_exit(pid);
+            let _ = done.send(());
+        });
+        if wait.recv_timeout(Duration::from_secs(5)).is_err() {
+            return;
+        }
+    }
+    let Ok(mut watch) = deskbar_failures(&services_socket()) else { return };
+    if watch.next() != Some(true) {
+        return;
+    }
+    let Some(listener) = olo_kit::instance::Listener::new(DESKBAR_ALERT) else { return };
+    olo_kit::run(DESKBAR_ALERT, move |app| {
+        listener.listen(olo_kit::proxy());
+        // A manual start, an upgrade or logout cancels the warning,
+        // including one still waiting for the screen to unlock.
+        std::thread::spawn(move || {
+            for stopped in watch {
+                if !stopped {
+                    break;
+                }
+            }
+            olo_kit::quit();
+        });
+        struct Unlocked;
+        let proxy = olo_kit::proxy();
+        std::thread::spawn(move || {
+            if olo_protocol::Client::connect().is_ok_and(unlocked) {
+                proxy.send(Unlocked);
+            } else {
+                olo_kit::quit();
+            }
+        });
+        olo_kit::message_handler(app, |msg, _| {
+            if msg.is::<Unlocked>() {
+                let text = olo_kit::tr!("Deskbar stopped. Olo tried five times to restart it. In Services, select Deskbar to see its log or start it again.");
+                olo_kit::widgets::open_app_alert("Olo Doctor", "warning", text, &["Close", olo_kit::tr!("Open Services")], |choice| {
+                    if choice == Some(1)
+                        && let Some(program) = olo_xdg::find_program("olo-preferences")
+                    {
+                        let _ = olo_xdg::open::spawn_app(&[program.into(), "services".into()], "olo.preferences");
+                    }
+                });
+            }
+        });
+    });
+}
+
+fn unlocked(mut c: olo_protocol::Client) -> bool {
+    use olo_protocol::{Event, EventKind, Reply, Request};
+    // Subscribe before asking so an unlock cannot slip between the two.
+    if c.subscribe_to(&[EventKind::Power]).is_err() && c.subscribe().is_err() {
+        return false;
+    }
+    loop {
+        // An unlock in the queue may already have been followed by another lock.
+        let Ok(Reply::Power { status }) = c.request(&Request::PowerStatus) else { return false };
+        if !status.locked {
+            return true;
+        }
+        loop {
+            match c.read() {
+                Ok(Reply::Event { event: Event::PowerChanged { status } }) if !status.locked => break,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+    }
+}
+
 /// Crashes at most told one by one in a look; more are one note.
 const CRASHES_AT_ONCE: usize = 3;
 
 /// The crashes to tell of (not told before), what's told then (those
 /// still there).
 fn new_crashes(all: &[crate::crashes::Crash], told: &Told) -> (Vec<crate::crashes::Crash>, BTreeSet<String>) {
-    let new = all.iter().filter(|c| !told.crashes.contains(&c.file)).cloned().collect();
+    // One notification for a burst. Keep every report in --crashes. The Services watch handles repeated failures.
+    let mut previous = None;
+    let mut new = Vec::new();
+    for crash in all.iter().rev() {
+        if crash.program == "olo-deskbar" && previous.replace(crash.at_ms).is_some_and(|at| crash.at_ms.saturating_sub(at) < 60_000) {
+            continue;
+        }
+        if !told.crashes.contains(&crash.file) {
+            new.push(crash.clone());
+        }
+    }
+    new.reverse();
     (new, all.iter().map(|c| c.file.clone()).collect())
 }
 
@@ -241,6 +386,24 @@ pub fn watch() -> ! {
     olo_kit_base::restore::claim();
     // (What it has told is on disk: the new version tells nothing again.)
     olo_kit_base::restore::exec_on_upgrade();
+    if olo_xdg::session::real() {
+        // Keep reading Services while the previous window closes. One
+        // pending alert suffices. It checks again whether Deskbar is down.
+        let (alert, pending) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            // An alert can survive our upgrade. Counting the initial
+            // list as another failure would reopen it on Close.
+            let open = olo_kit::instance::running(DESKBAR_ALERT);
+            watch_deskbar(services_socket(), open, || {
+                let _ = alert.try_send(());
+            });
+        });
+        std::thread::spawn(move || {
+            for () in pending {
+                let _ = std::process::Command::new("/proc/self/exe").arg("--deskbar-stopped").status();
+            }
+        });
+    }
     let (tx, rx) = mpsc::channel();
     let notes = Notifier::with_events("Olo Doctor", "olo-doctor", move |e| {
         let _ = tx.send(e);
@@ -306,6 +469,83 @@ pub fn run() {
 mod tests {
     use super::*;
     use crate::checks::Severity;
+
+    #[test]
+    fn deskbar_alerts_once_per_failure_across_service_lists() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        // Doctor starts after a failure, with or without an alert
+        // from the previous version. A new Watch connection alone
+        // must not repeat it. A later failure must still raise one.
+        for (open, expected) in [(false, 2), (true, 1)] {
+            let dir = crate::test_dir::with_limit("services-", 90);
+            let path = dir.path().join("services");
+            let listener = UnixListener::bind(&path).unwrap();
+            let guard = Duration::from_secs(75);
+            let (done, wait) = mpsc::channel();
+            std::thread::spawn(move || {
+                let mut alerts = 0;
+                watch_deskbar(path, open, || alerts += 1);
+                done.send(alerts).unwrap();
+            });
+            let server = std::thread::spawn(move || {
+                let down = ("gave_up", false);
+                let retry = ("gave_up", true);
+                for states in [&[down, down][..], &[down, ("stopped", false), retry], &[retry, ("running", false), down, down], &[]] {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    stream.set_read_timeout(Some(guard)).unwrap();
+                    let line = BufReader::new(&stream).lines().next().unwrap().unwrap();
+                    assert_eq!(serde_json::from_str::<olo_protocol::services::Ask>(&line).unwrap(), olo_protocol::services::Ask::Watch);
+                    for &(state, pending) in states {
+                        let mut bar = serde_json::json!({"program":"olo-deskbar", "pid":0, "state":state});
+                        if pending {
+                            bar["retry_pending"] = true.into();
+                        }
+                        writeln!(stream, "{}", serde_json::json!({"type":"services", "services":[bar]})).unwrap();
+                    }
+                }
+            });
+            assert_eq!(wait.recv_timeout(guard).expect("Doctor never finished reading service changes"), expected);
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn the_deskbar_alert_waits_through_a_second_lock() {
+        use olo_protocol::{Client, Event, PowerStatus, Reply, Request};
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        let dir = crate::test_dir::with_limit("power-", 90);
+        let path = dir.path().join("ipc");
+        let listener = UnixListener::bind(&path).unwrap();
+        let guard = Duration::from_secs(75);
+        let client = Client::connect_to(&path).unwrap().answers_within(guard);
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(guard)).unwrap();
+            let mut requests = BufReader::new(stream.try_clone().unwrap()).lines();
+            let mut ask = || serde_json::from_str::<Request>(&requests.next().unwrap().unwrap()).unwrap();
+            let mut send = |reply: Reply| writeln!(stream, "{}", serde_json::to_string(&reply).unwrap()).unwrap();
+            // An older server only knows the subscription to all events.
+            assert!(matches!(ask(), Request::SubscribeTo { .. }));
+            send(Reply::Error { message: "unknown request".into() });
+            assert!(matches!(ask(), Request::Subscribe));
+            send(Reply::Ok);
+            let power = |locked| PowerStatus { locked, ..Default::default() };
+            let change = |locked| Reply::Event { event: Event::PowerChanged { status: power(locked) } };
+            assert!(matches!(ask(), Request::PowerStatus));
+            send(Reply::Power { status: power(true) });
+            send(change(false));
+            send(change(true));
+            assert!(matches!(ask(), Request::PowerStatus));
+            send(Reply::Power { status: power(true) });
+            send(change(false));
+            assert!(matches!(ask(), Request::PowerStatus));
+            send(Reply::Power { status: power(false) });
+        });
+        assert!(unlocked(client));
+        server.join().unwrap();
+    }
 
     fn finding(id: &str, severity: Severity) -> Finding {
         Finding { id: id.into(), severity, title: id.into(), detail: String::new(), fix: None }
@@ -385,5 +625,14 @@ mod tests {
         let (new, remember) = new_crashes(&[crash("b.json"), crash("c.json")], &told);
         assert_eq!(new.iter().map(|c| c.file.as_str()).collect::<Vec<_>>(), ["c.json"], "b was told");
         assert_eq!(remember, ["b.json".to_owned(), "c.json".to_owned()].into(), "a's report went: forgotten");
+
+        let bar = |file, at_ms| crate::crashes::Crash { program: "olo-deskbar".into(), at_ms, ..crash(file) };
+        let burst = [bar("second", 2000), bar("first", 1000)];
+        let (new, crashes) = new_crashes(&burst, &Told::default());
+        assert_eq!(new.len(), 1);
+        let more = [bar("later", 63000), crash("viewer"), bar("third", 3000), burst[0].clone()];
+        let (new, remembered) = new_crashes(&more, &Told { crashes, ..Told::default() });
+        assert_eq!(new.iter().map(|c| c.file.as_str()).collect::<Vec<_>>(), ["later", "viewer"]);
+        assert_eq!(remembered.len(), more.len());
     }
 }

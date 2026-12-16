@@ -1188,6 +1188,7 @@ pub fn run() {
         Some("--helper") => helper::serve(),
         Some("--notify") => return notify::run(),
         Some("--watch") => notify::watch(),
+        Some("--deskbar-stopped") => return notify::deskbar_stopped(),
         Some("--report") => {
             println!("{}", serde_json::to_string_pretty(&checks::look()).unwrap_or_default());
             return;

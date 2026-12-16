@@ -5098,6 +5098,9 @@ Deskbar केवल ऊपर दाईं ओर ही सिमटता ह
 Deskbar shows: {}
 Deskbar पर: {}
 
+Deskbar stopped. Olo tried five times to restart it. In Services, select Deskbar to see its log or start it again.
+Deskbar बंद हो गया। Olo ने इसे पाँच बार फिर से शुरू करने की कोशिश की। लॉग देखने या इसे फिर से शुरू करने के लिए सेवाएँ में Deskbar चुनें।
+
 Deskbar:
 Deskbar:
 
@@ -12771,6 +12774,9 @@ Open Saved Group
 
 Open Screenshot
 स्क्रीनशॉट खोलें
+
+Open Services
+सेवाएँ खोलें
 
 Open Sign-In Page
 लॉगिन पेज खोलें
