@@ -9,10 +9,18 @@ mod watch;
 pub(super) use watch::{Book, Watch};
 #[path = "helm_table.rs"]
 mod table;
+#[path = "helm_tiles_view.rs"]
+mod grid;
+#[path = "helm_stream.rs"]
+mod stream;
+#[path = "helm_tiles.rs"]
+mod tiles;
 
 #[derive(Clone)]
 pub(super) enum Message {
     Switch(bool),
+    Tiles(bool),
+    Frames(u64),
     Received(String, u64),
     Search,
     Host(Option<String>),
@@ -51,6 +59,10 @@ pub(super) struct ViewState {
     projects: table::Position,
     requests: table::Position,
     search_focus: bool,
+    #[serde(default)]
+    tiles: bool,
+    #[serde(default)]
+    position: tiles::Position,
 }
 
 pub(super) struct Helm {
@@ -58,22 +70,24 @@ pub(super) struct Helm {
     pub search: Child<olo_kit::search::SearchField>,
     view: ViewState,
     table: table::Table,
+    pub(super) deck: tiles::Deck,
 }
 
 impl Helm {
-    pub fn new(cx: &mut Cx<ArmadaApp>) -> Self {
+    pub fn new(tiles: bool, cx: &mut Cx<ArmadaApp>) -> Self {
         let search = olo_kit::search::search_field(cx, "Filter projects or agents…");
         cx.subscribe(&search, |app, ev: &olo_kit::search::SearchEvent, cx| {
             if let olo_kit::search::SearchEvent::Changed = ev {
                 app.helm_message(Message::Search, cx);
             }
         });
-        Self { active: false, search, table: Default::default(), view: Default::default() }
+        Self { active: false, search, table: Default::default(), deck: Default::default(), view: ViewState { tiles, ..Default::default() } }
     }
 
     pub fn saved(&self, cx: &Cx<ArmadaApp>) -> ViewState {
         let mut state = self.view.clone();
         self.table.save(&mut state, cx);
+        state.position = self.deck.position(cx);
         state.search_focus = self.search.read(cx).is_focused(cx);
         state
     }
@@ -88,6 +102,7 @@ impl Helm {
             }
         });
         self.table.restore(&state, cx);
+        self.deck.restore(state.position.clone());
         self.view = state;
         cx.invalidate();
     }
@@ -105,6 +120,12 @@ impl ArmadaApp {
     }
 
     pub(super) fn helm_message(&mut self, msg: Message, cx: &mut Cx<Self>) {
+        if let Message::Frames(id) = msg {
+            if self.active_tiles() && self.helm.deck.received(id) {
+                cx.invalidate();
+            }
+            return;
+        }
         if !matches!(msg, Message::Received(..) | Message::Switch(_)) {
             self.helm.table.cancel_restore();
         }
@@ -117,6 +138,15 @@ impl ArmadaApp {
             }
             Message::Switch(on) => return self.switch_helm(on, cx),
             _ if !self.helm.active => return,
+            Message::Frames(_) => return,
+            Message::Tiles(tiles) => {
+                self.helm.view.tiles = tiles;
+                self.config.helm_tiles = tiles;
+                self.keep_settings(cx);
+                if !tiles {
+                    self.helm.deck.hide(cx);
+                }
+            }
             Message::Fold => self.helm.view.folded = !self.helm.view.folded,
             Message::Search => self.helm.view.query = self.helm.search.read(cx).text(cx).to_owned(),
             Message::Needs(on) => self.helm.view.needs = on,
@@ -150,6 +180,10 @@ impl ArmadaApp {
         }
         self.navigation.cancel_visit();
         cx.invalidate();
+    }
+
+    fn active_tiles(&self) -> bool {
+        self.helm.active && self.helm.view.tiles
     }
 
     pub(super) fn still_in_helm(&self, key: &Key) -> bool {

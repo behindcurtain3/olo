@@ -860,6 +860,7 @@ mod tests {
                     account_holds: Vec::new(),
                     ordered_views: true,
                     helm: 0,
+                    helm_preview: 0,
                     change_harness: false,
                     files: true,
                     path_limits_unkept: Vec::new(),

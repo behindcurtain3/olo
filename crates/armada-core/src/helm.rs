@@ -90,6 +90,22 @@ impl ArmadaEngine {
         }
     }
 
+    pub(crate) fn preview_socket(self: &Arc<Self>, user: UserIdentity, reader: std::io::BufReader<UnixStream>) {
+        struct Subscription<'a>(&'a ArmadaEngine, u64);
+        impl Drop for Subscription<'_> {
+            fn drop(&mut self) {
+                self.0.unsubscribe_push(self.1);
+            }
+        }
+        let caller = CallerContext { user: Some(user), ..CallerContext::operator() };
+        let _ = self.serve_helm_preview(caller, reader, |wake| {
+            let id = push_sub_id();
+            let sub = PushSub { id, tx: PushSink::Preview(wake), present: None, scoped_pty: true, on_full: None };
+            self.push_subs.lock().unwrap_or_else(|e| e.into_inner()).push(sub);
+            Ok(Subscription(self, id))
+        });
+    }
+
     pub(crate) fn serve_helm(&self, header: &str, mut out: UnixStream) {
         let Ok(user) = serde_json::from_str::<UserIdentity>(header) else { return };
         if !user.handle.is_empty() && !olo_armada_proto::presence::presents(&user.handle) {
@@ -245,6 +261,7 @@ impl Row {
         if full || !parts.changed.is_empty() {
             if let Some(lead) = &mut row.lead {
                 lead.clone_from(&self.members[&lead.id].lead);
+                lead.spawn = e.ptys.get(tree, &lead.handle).filter(|pty| pty.is_alive() && !pty.personal && pty.job.is_none() && lead.run.as_ref() == Some(&pty.pty_id)).map(|pty| pty.run);
             }
             (row.working, row.idle, row.blocked, row.stopped) = (0, 0, 0, 0);
             for member in self.members.values() {
@@ -418,7 +435,7 @@ impl Member {
                 _ => State::Working,
             }
         };
-        let lead = Lead { id: view.agent_id.clone(), handle: view.handle.clone(), run: view.pty_id.clone(), state, note: view.status_note.as_deref().map(excerpt).unwrap_or_default() };
+        let lead = Lead { id: view.agent_id.clone(), handle: view.handle.clone(), run: view.pty_id.clone(), spawn: None, state, note: view.status_note.as_deref().map(excerpt).unwrap_or_default() };
         Self { lead, need }
     }
 }

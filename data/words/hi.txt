@@ -31214,3 +31214,9 @@ Update: {}
 
 {} working · {} idle · {} blocked · {} stopped · {} jobs running
 काम कर रहे: {} · निष्क्रिय: {} · बाधित: {} · बंद: {} · चल रहे जॉब: {}
+
+Tiles
+टाइलें
+
+Preview unavailable
+पूर्वावलोकन उपलब्ध नहीं है

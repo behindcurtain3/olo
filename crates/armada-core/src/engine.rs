@@ -126,12 +126,19 @@ pub(crate) const PUSH_QUEUE_CAP: usize = 512;
 pub(crate) enum PushSink {
     Stream(mpsc::SyncSender<ServerPush>),
     Helm(helm::Watch),
+    Preview(crate::helm_preview::PreviewWake),
 }
 
 impl PushSink {
     fn deliver(&self, push: &ServerPush) -> bool {
         match self {
             Self::Stream(tx) => tx.try_send(push.clone()).is_ok(),
+            Self::Preview(wake) => {
+                if matches!(push, ServerPush::TreesUpdated(_) | ServerPush::AgentUpdated(_) | ServerPush::AgentRemoved { .. } | ServerPush::PtyExited { .. }) {
+                    wake.changed();
+                }
+                true
+            }
             Self::Helm(watch) => {
                 watch.pushed(push);
                 true
@@ -8939,6 +8946,7 @@ impl ArmadaEngine {
             monitor_at_rest: self.monitor_at_rest.load(Ordering::Relaxed),
             ordered_views: true,
             helm: olo_armada_proto::helm::VERSION,
+            helm_preview: olo_armada_proto::helm_preview::VERSION,
             change_harness: true,
             files: true,
             projects: true,

@@ -8,6 +8,7 @@ use std::sync::{Condvar, Mutex};
 
 #[derive(Default)]
 pub(crate) struct Book {
+    pub epoch: String,
     pub live: bool,
     pub failed: bool,
     pub last: i64,
@@ -19,6 +20,7 @@ impl Book {
     fn apply(&mut self, change: Batch) {
         if change.replace {
             self.projects.clear();
+            self.epoch = change.epoch;
         }
         if let Some(host) = change.host {
             self.host = host;
@@ -60,6 +62,7 @@ impl Book {
 
 #[derive(Default)]
 struct Batch {
+    epoch: String,
     queued: bool,
     replace: bool,
     lost: bool,
@@ -72,6 +75,7 @@ struct Batch {
 impl Batch {
     fn include(&mut self, frame: Frame) {
         if frame.cursor == 0 {
+            self.epoch = frame.epoch;
             self.replace = true;
             self.rows.clear();
         }

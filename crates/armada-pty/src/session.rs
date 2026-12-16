@@ -13,6 +13,9 @@ use olo_armada_proto::{PTY_COPY_KEPT, PTY_COPY_MOST, PtyKey, ResourceStats, new_
 use olo_rex_vt::{Copied, FormatKind, GhosttyTerminal, KeyEncoder, KeyMods, KeyPress};
 use olo_sync::{Condvar, Mutex};
 
+#[path = "preview.rs"]
+pub mod preview;
+
 use crate::job::{JobHandoff, JobTerm};
 use crate::proc_stats::{ProcSnapshot, ProcTable};
 use crate::pty::{Checked, HandoffEntry, LaunchFailure, PtyError, PtySpawnConfig, SpawnedPty};
@@ -214,7 +217,7 @@ pub struct PtySession {
     pub handle: String,
     pub pid: u32,
     pty: Arc<SpawnedPty>,
-    term: Arc<Mutex<GhosttyTerminal>>,
+    term: Arc<Mutex<preview::Screen>>,
     /// Dedicated channel guaranteeing strictly in-order writes into the PTY master.
     input_tx: mpsc::Sender<Input>,
     alive: Arc<AtomicBool>,
@@ -346,7 +349,7 @@ impl PtySession {
         // (A copy by kitty's protocol no larger than one kept: the terminal holds it as it
         // comes, 64 MiB by its own default.)
         term.limit_copies(PTY_COPY_MOST);
-        let term = Arc::new(Mutex::new(term));
+        let term = Arc::new(Mutex::new(preview::Screen::new(term)));
         let typist = Arc::new(Mutex::new((None, 0)));
         let copy: Arc<Mutex<Option<Kept>>> = Arc::new(Mutex::new(None));
         let handing_over = Arc::new((Mutex::new(Hand::Reading), Condvar::new()));
@@ -476,6 +479,7 @@ impl PtySession {
                 if dup_fd < 0 {
                     reader_lifetime.reader_done(false);
                     reader_alive.store(false, Ordering::Relaxed);
+                    reader_term.lock().unwrap_or_else(|e| e.into_inner()).ended();
                     return;
                 }
                 let mut reader = unsafe {
@@ -530,6 +534,7 @@ impl PtySession {
                                     let answered = t.vt_write_answering(&chunk, PTY_COPY_MOST);
                                     reader_drawn.fetch_add(1, Ordering::AcqRel);
                                     let seq = reader_seq.fetch_add(1, Ordering::AcqRel) + 1;
+                                    t.changed();
                                     broadcast(&reader_subs, PtyEvent::Output { pty_id: r_id.clone(), tree_id: r_tree.clone(), handle: r_handle.clone(), seq, bytes: chunk });
                                     // (A snapshot asked in the middle of a sequence, or a
                                     // hand-over reading on to the end of one: done at the
@@ -633,6 +638,7 @@ impl PtySession {
                 }
                 reader_exited.notify_all();
                 reader_alive.store(false, Ordering::Relaxed);
+                reader_term.lock().unwrap_or_else(|e| e.into_inner()).ended();
                 drop(handing);
                 // (What it copied goes with it.)
                 *reader_copy.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -962,6 +968,7 @@ impl PtySession {
             let (c, r) = (cols.max(20), rows.max(5));
             if t.resize(c, r, cell_w as u32, cell_h as u32).is_ok() {
                 let seq = self.seq.fetch_add(1, Ordering::AcqRel) + 1;
+                t.changed();
                 broadcast(&self.subscribers, PtyEvent::Resized { pty_id: self.pty_id.clone(), tree_id: self.tree_id.clone(), handle: self.handle.clone(), seq, cols: c, rows: r });
             }
         }
@@ -982,7 +989,9 @@ impl PtySession {
             *slot = rgb(*color);
         }
         let mut term = self.term.lock().map_err(|_| io::Error::other("the terminal's lock is poisoned"))?;
-        term.apply_theme(&theme).map_err(|e| io::Error::other(e.to_string()))
+        term.apply_theme(&theme).map_err(|e| io::Error::other(e.to_string()))?;
+        term.changed();
+        Ok(())
     }
 
     /// Its screen and history as they stand, a lossless `GHOSTSNP` snapshot, with the
@@ -1028,6 +1037,7 @@ impl PtySession {
         if t.encode_snapshot().is_err() {
             t.vt_write(CANCEL);
             let seq = self.seq.fetch_add(1, Ordering::AcqRel) + 1;
+            t.changed();
             broadcast(&self.subscribers, PtyEvent::Output { pty_id: self.pty_id.clone(), tree_id: self.tree_id.clone(), handle: self.handle.clone(), seq, bytes: CANCEL.to_vec() });
         }
         let bytes = t.encode_snapshot().map_err(|e| io::Error::other(e.to_string()))?;
@@ -2199,6 +2209,96 @@ mod tests {
             inherit: Default::default(),
             job: None,
             gate: None,
+        }
+    }
+
+    #[test]
+    fn preview_waits_for_complete_sequences_without_answering_or_cutting_them() {
+        let script = "stty -echo; printf 'one \\033[3'; read a; printf '1mR\\033[0m \\347\\225'; read b; printf '\\214!'; read c";
+        let (session, output) = preview_session(script);
+        let mut state = olo_rex_vt::RenderState::new().unwrap();
+        for suffix in [&b"\x1b[3"[..], b"\xe7\x95"] {
+            through(&output, suffix);
+            assert!(preview::read(&session.0, &mut state, &AtomicBool::new(true)).unwrap().is_none(), "published half a terminal write");
+            session.0.write_input(b"\n".to_vec()).unwrap();
+        }
+        let end = through(&output, b"!");
+        let screen = preview::read(&session.0, &mut state, &AtomicBool::new(true)).unwrap().unwrap();
+        assert_eq!(screen.seq, end);
+        let line = &screen.rows[0].cells;
+        assert_eq!(line[4].codepoint, 'R' as u32);
+        assert!(line[4].fg.is_some());
+        assert_eq!(line[6].codepoint, '界' as u32);
+        assert_eq!(line[6].wide, olo_rex_vt::CellWide::Wide);
+        assert_eq!(line[7].wide, olo_rex_vt::CellWide::SpacerTail);
+        assert_eq!(line[8].codepoint, '!' as u32);
+        assert_eq!(session.0.human_input(), 0);
+        assert_eq!(state.size(), (100, 30));
+    }
+
+    #[test]
+    fn preview_blanks_concealed_text_and_drops_packed_cells() {
+        let (session, output) = preview_session("printf 'A\\033[8mpáss界\\033[0mZ'; read hold");
+        through(&output, b"Z");
+        let screen = preview::read(&session.0, &mut olo_rex_vt::RenderState::new().unwrap(), &AtomicBool::new(true)).unwrap().unwrap();
+        let row = &screen.rows[0];
+        assert_eq!(row.cells[0].codepoint, 'A' as u32);
+        assert_eq!(row.cells[7].codepoint, 'Z' as u32);
+        assert!(row.cells[1..7].iter().all(|cell| cell.codepoint == 0 && cell.grapheme.is_empty()), "concealed text in preview");
+        assert!(row.raw.cells.is_empty());
+    }
+
+    #[test]
+    fn preview_coalesces_writes_but_still_wakes_a_slow_reader_when_the_lead_exits() {
+        let (session, output) = preview_session("stty -echo; printf A; read a; printf B; read b; printf C; read c; printf D; read d; printf E; read e");
+        let wakes = || session.0.term.lock().unwrap().wakes.load(Ordering::Relaxed);
+        let advance = |suffix: &[u8]| {
+            session.0.write_input(b"\n".to_vec()).unwrap();
+            through(&output, suffix);
+        };
+        through(&output, b"A");
+        assert_eq!(wakes(), 0);
+        let mut watch = preview::Preview::subscribe(&session.0).unwrap();
+        watch.capture(1, 0, 1, 38, 5).unwrap().unwrap();
+        advance(b"B");
+        advance(b"C");
+        assert_eq!(wakes(), 1);
+        drop(watch);
+        advance(b"D");
+        assert_eq!(wakes(), 1, "unsubscribed worker woke");
+        let mut slow = preview::Preview::subscribe(&session.0).unwrap();
+        slow.capture(2, 0, 2, 38, 5).unwrap().unwrap();
+        advance(b"E");
+        assert_eq!(wakes(), 2);
+        session.0.write_input(b"\n".to_vec()).unwrap();
+        assert!(matches!(output.recv_timeout(Duration::from_secs(15)).expect("PTY exit hang guard"), PtyEvent::Exited { .. }));
+        assert_eq!(wakes(), 3, "a pending frame hid the exit wake");
+    }
+
+    struct Live(Arc<PtySession>);
+
+    impl Drop for Live {
+        fn drop(&mut self) {
+            self.0.terminate(Duration::from_millis(300));
+        }
+    }
+
+    fn preview_session(script: &str) -> (Live, mpsc::Receiver<PtyEvent>) {
+        let (tx, events) = mpsc::channel();
+        let mut cfg = run_of(script);
+        cfg.cwd = std::env::temp_dir();
+        (Live(PtyManager::new().spawn("site".into(), "lead".into(), &cfg, Some(tx)).unwrap()), events)
+    }
+
+    fn through(events: &mpsc::Receiver<PtyEvent>, suffix: &[u8]) -> u64 {
+        let end = Instant::now() + Duration::from_secs(15);
+        let mut seen = Vec::new();
+        loop {
+            let PtyEvent::Output { bytes, seq, .. } = events.recv_timeout(end.saturating_duration_since(Instant::now())).expect("preview output hang guard") else { panic!("unexpected PTY event") };
+            seen.extend(bytes);
+            if seen.ends_with(suffix) {
+                return seq;
+            }
         }
     }
 

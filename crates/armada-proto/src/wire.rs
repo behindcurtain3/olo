@@ -229,6 +229,9 @@ pub struct DaemonStatus {
     /// Version of the read-only summary stream on the operator socket.
     #[serde(default)]
     pub helm: u8,
+    /// Read-only terminal cells on a separate operator stream.
+    #[serde(default)]
+    pub helm_preview: u8,
     /// The host can preview and apply a harness or model change.
     #[serde(default)]
     pub change_harness: bool,

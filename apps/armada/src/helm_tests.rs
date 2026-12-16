@@ -21,7 +21,10 @@ use olo_armada_proto::helm::{Frame, Host, Lead, Need, Project, State, Target};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::mpsc;
 
+type Preview = (std::io::Lines<std::io::BufReader<UnixStream>>, UnixStream);
+
 struct HostFixture {
+    previews: mpsc::Receiver<Preview>,
     entry: HostEntry,
     listings: mpsc::Receiver<UnixStream>,
     marks: mpsc::Receiver<()>,
@@ -32,6 +35,11 @@ impl HostFixture {
     // Keep the answers to Project independent of Helm. A row may be out
     // of date by the time the person chooses it.
     fn new(id: &'static str, lead: &'static str, path: &std::path::Path) -> Self {
+        Self::serving(id, lead, path, false)
+    }
+
+    fn serving(id: &'static str, lead: &'static str, path: &std::path::Path, supports: bool) -> Self {
+        let (preview, previews) = mpsc::channel();
         let listener = UnixListener::bind(path).unwrap();
         let (tx, listings) = mpsc::channel();
         let (read, marks) = mpsc::channel();
@@ -42,6 +50,11 @@ impl HostFixture {
                 let Some(Ok(first)) = lines.next() else { continue };
                 if first == "end" {
                     break;
+                }
+                if first.starts_with("HELM_PREVIEW ") {
+                    stream.set_read_timeout(Some(WAIT)).unwrap();
+                    let _ = preview.send((lines, stream));
+                    continue;
                 }
                 let (tx, read, record) = (tx.clone(), read.clone(), record.clone());
                 std::thread::spawn(move || {
@@ -58,6 +71,7 @@ impl HostFixture {
                     let mut status = crate::projects::test_host::status(true);
                     status.presence_channel = true;
                     status.helm = 1;
+                    status.helm_preview = u8::from(supports);
                     let mut tree = project("t", "Site", 2);
                     tree.lead = Some(lead.into());
                     for line in std::iter::once(first).chain(lines.map_while(Result::ok)) {
@@ -93,7 +107,7 @@ impl HostFixture {
                 });
             }
         });
-        Self { entry: local(id, path), listings, marks, private }
+        Self { entry: local(id, path), listings, marks, private, previews }
     }
 
     fn listing(&self, epoch: &str, lead: &str, note: &str) -> UnixStream {
@@ -103,7 +117,7 @@ impl HostFixture {
             name: "Site".into(),
             working: 1,
             handles: vec![lead.into()],
-            lead: Some(Lead { id: lead.into(), handle: lead.into(), run: None, state: State::Working, note: note.into() }),
+            lead: Some(Lead { id: lead.into(), handle: lead.into(), run: Some("pty-1".into()), spawn: Some(7), state: State::Working, note: note.into() }),
             requests: vec![Need { at: 1, by: None, text: "Keep the old build?".into(), target: Target::Pin { name: "release".into(), created: 1 } }],
             ..Default::default()
         };
@@ -317,5 +331,96 @@ fn helm_replaces_only_the_interrupted_hosts_rows_and_jumps_once() {
     let opened: Vec<_> = b.private.try_iter().collect();
     assert!(opened.contains(&"VaultList") && opened.contains(&"ProviderList"), "Project did not load its own details");
     assert!(a.private.try_recv().is_err(), "a visit to Studio opened Office");
+    window.close();
+}
+
+fn open_tiles(host: &HostFixture) -> (WindowHandle<ArmadaApp>, UnixStream) {
+    let window = window_of(vec![host.entry.clone()]);
+    let listing = host.listing("office", "a", "Testing");
+    assert!(comes_saying(&window, "a", "Office", || ()));
+    ask(&window, |app, cx| app.command("helm", cx));
+    assert!(comes_to_show(&window, "Testing"));
+    ask(&window, |app, cx| app.message(Msg::Helm(helm::Message::Tiles(true)), cx));
+    assert!(comes_to_show(&window, "Site · Office · a"));
+    (window, listing)
+}
+
+#[test]
+fn helm_tiles_share_a_preview_only_while_a_window_shows_it() {
+    use olo_armada_proto::helm_preview::{Frame, Reply, Request, Row};
+    let _lint = olo_kit::lint::Lint::new();
+    let dir = crate::test_dir::TestDir::new("helm");
+    let host = HostFixture::serving("Office", "a", &dir.join("office.sock"), true);
+    let (first, _a) = open_tiles(&host);
+    let (mut lines, mut out) = host.previews.recv_timeout(WAIT).expect("a preview stream");
+    let mut read = || serde_json::from_str::<Request>(&lines.next().expect("still connected").unwrap()).unwrap();
+    let Request::Watch { watch, tiles } = read() else { panic!("missing watch") };
+    assert_eq!(tiles.len(), 1);
+    assert_eq!(tiles[0].run, 7);
+    let (second, _b) = open_tiles(&host);
+    let table = |window: &WindowHandle<ArmadaApp>| ask(window, |app, cx| app.message(Msg::Helm(helm::Message::Tiles(false)), cx));
+    table(&first);
+    assert!(comes_to_show(&first, "Testing"));
+    out.write_all(&Reply::Watching { watch }.encode().unwrap()).unwrap();
+    let frame =
+        Frame { watch, tile: 0, revision: 1, seq: 8, frame_base: None, source_cols: 1, source_rows: 1, top: 0, cols: 1, rows: 1, omitted_right: false, changed: vec![Row { y: 0, runs: vec![] }] };
+    out.write_all(&Reply::Frame(frame.clone()).encode().unwrap()).unwrap();
+    assert!(matches!(read(), Request::Consumed { watch: w, revision: 1, applied: true, .. } if w == watch));
+    // A patch against the wrong base must leave revision 1 intact. The
+    // next patch can still update that screen without a blank in between.
+    for (revision, base, expected) in [(2, 99, false), (3, 1, true)] {
+        let patch = Frame { revision, frame_base: Some(base), seq: 8 + revision, ..frame.clone() };
+        out.write_all(&Reply::Frame(patch).encode().unwrap()).unwrap();
+        assert!(matches!(read(), Request::Consumed { watch: w, revision: r, applied, .. } if w == watch && r == revision && applied == expected));
+    }
+    ask(&second, |_, cx| cx.headless_suspended(true));
+    assert!(matches!(read(), Request::Watch { watch: w, tiles } if w > watch && tiles.is_empty()));
+    assert!(lines.next().is_none());
+    assert!(host.previews.try_recv().is_err());
+    ask(&second, |_, cx| cx.headless_suspended(false));
+    let (mut resumed, _out) = host.previews.recv_timeout(WAIT).expect("preview after restore");
+    let mut next = || serde_json::from_str::<Request>(&resumed.next().unwrap().unwrap()).unwrap();
+    assert!(matches!(next(), Request::Watch { tiles, .. } if tiles.len() == 1));
+    table(&second);
+    assert!(matches!(next(), Request::Watch { tiles, .. } if tiles.is_empty()));
+    first.close();
+    second.close();
+}
+
+#[test]
+fn helm_tiles_on_a_summary_only_host_still_open_the_lead_and_restore_focus() {
+    let _lint = olo_kit::lint::Lint::new();
+    let dir = crate::test_dir::TestDir::new("helm");
+    let host = HostFixture::new("Office", "a", &dir.join("office.sock"));
+    let (window, mut watch) = open_tiles(&host);
+    let other = Project { tree: "z".into(), name: "Tools".into(), ..Default::default() };
+    send(&mut watch, Frame { epoch: "office".into(), cursor: 1, host: None, projects: vec![other], removed: vec![] });
+    assert!(comes_to_show(&window, "Tools · Office"));
+    let tile = |name: &str| olo_kit::lint::nodes(&window).into_iter().find(|n| n.name.as_deref().is_some_and(|s| s.starts_with(name))).unwrap();
+    let press = |key: &'static str| {
+        ask(&window, move |_, cx| cx.headless_key(key)).recv_timeout(WAIT).unwrap();
+        ask(&window, |_, _| ());
+    };
+    let site = "Site · Office · a";
+    for _ in 0..32 {
+        if tile(site).focused {
+            break;
+        }
+        press("tab");
+    }
+    assert!(tile(site).focused);
+    press("right");
+    assert_eq!(tile("Tools · Office").selected, Some(true));
+    press("left");
+    assert_eq!(tile(site).selected, Some(true));
+    let button = tile(site);
+    let at = point(px(button.x + button.width / 2.), px(button.y + button.height / 2.));
+    ask(&window, move |_, cx| cx.headless_click(at));
+    assert!(comes_saying(&window, "a", "Office", || ()));
+    ask(&window, |_, cx| cx.resize_window(olo_kit::size(px(640.), px(400.))));
+    ask(&window, |app, cx| app.message(Msg::Go(-1), cx));
+    assert!(comes_to_show(&window, "Site · Office · a"));
+    assert_eq!(tile(site).selected, Some(true));
+    assert!(host.previews.try_recv().is_err());
     window.close();
 }

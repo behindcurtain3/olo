@@ -14,6 +14,7 @@ pub mod endpoints;
 pub mod folder_brings;
 pub mod engine;
 pub mod harness;
+pub mod helm_preview;
 pub mod holds;
 pub mod host_sync;
 pub mod jobs;

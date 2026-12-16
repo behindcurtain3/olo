@@ -16,6 +16,7 @@ pub mod handover;
 pub mod harness_change;
 pub mod files;
 pub mod folders;
+pub mod helm_preview;
 pub mod holds;
 pub mod integrations;
 pub mod job_log;

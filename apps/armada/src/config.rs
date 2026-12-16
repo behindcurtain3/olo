@@ -215,6 +215,8 @@ pub struct ClientConfig {
     /// closed by this person: each by host, project and the update's time (said once).
     #[serde(default)]
     pub vault_notices_closed: Vec<String>,
+    #[serde(default)]
+    pub helm_tiles: bool,
 }
 
 /// The terminals' look as the file keeps it, its text's size the nearest of those Bigger and

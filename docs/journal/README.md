@@ -4,6 +4,14 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 (images are stored with Git LFS; run `git lfs pull` after cloning).
 `tools/journal_html.py` builds the whole of it as one page to share.
 
+## 2026-12-16
+
+### Live terminal previews in Armada’s Helm
+
+*00:07* — Choose Tiles to see each project’s lead terminal. Open a tile to work with the lead, then use Back to return to the same tile.
+
+![Live terminal previews in Armada’s Helm](2026-12-16/000725-live-terminal-previews-in-armada-s-helm.png)
+
 ## 2026-12-15
 
 ### Deskbar returns to its display

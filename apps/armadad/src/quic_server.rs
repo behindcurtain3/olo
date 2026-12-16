@@ -162,14 +162,15 @@ async fn serve(endpoint: quinn::Endpoint, token: String, identity: UserIdentity,
                     // header on the next line, the person in it this bridge's, whatever the
                     // app said; then the bytes both ways.)
                     use olo_armada_proto::{account_login, files, folders, helm, ports};
-                    if mode == files::FILES_HEADER || mode == folders::FOLDERS_HEADER || mode == ports::HEADER || mode == account_login::HEADER || mode == helm::HEADER {
+                    let helm_stream = mode == helm::HEADER || mode == olo_armada_proto::helm_preview::HELM_PREVIEW_HEADER;
+                    if mode == files::FILES_HEADER || mode == folders::FOLDERS_HEADER || mode == ports::HEADER || mode == account_login::HEADER || helm_stream {
                         let most = if mode == account_login::HEADER { account_login::MAX_HEADER } else if mode == files::FILES_HEADER { files::MAX_FILES_HEADER } else { folders::MAX_ASK };
                         let mut said = String::new();
                         if !matches!(tokio::time::timeout(AUTH_WAIT, bounded_line(&mut reader, most as u64, &mut said)).await, Ok(Some(()))) {
                             let _ = send.finish();
                             return;
                         }
-                        let json = if mode == helm::HEADER {
+                        let json = if helm_stream {
                             serde_json::to_string(&ident).ok()
                         } else if mode == files::FILES_HEADER {
                             serde_json::from_str::<files::FileHeader>(said.trim()).ok().and_then(|mut h| {

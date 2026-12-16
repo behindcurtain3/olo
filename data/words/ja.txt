@@ -30930,3 +30930,9 @@ Update: {}
 
 {} working · {} idle · {} blocked · {} stopped · {} jobs running
 作業中 {} · 待機 {} · ブロック中 {} · 停止中 {} · 実行中のジョブ {}
+
+Tiles
+タイル
+
+Preview unavailable
+プレビューを表示できません

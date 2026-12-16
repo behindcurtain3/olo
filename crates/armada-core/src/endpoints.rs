@@ -1731,6 +1731,13 @@ fn serve_counted(engine: &Arc<ArmadaEngine>, stream: UnixStream, principal: Prin
             }
             return;
         }
+        if let Some(header) = trimmed.strip_prefix(olo_armada_proto::helm_preview::HELM_PREVIEW_HEADER).and_then(|rest| rest.strip_prefix(' ')) {
+            if people && matches!(principal, Principal::Operator) && let Ok(user) = serde_json::from_str(header) {
+                // The first Watch may already be buffered behind the header.
+                engine.preview_socket(user, reader);
+            }
+            return;
+        }
         if let Some(header) = trimmed.strip_prefix(olo_armada_proto::helm::HEADER).and_then(|rest| rest.strip_prefix(' ')) {
             if people && matches!(principal, Principal::Operator) && reader.buffer().is_empty() {
                 engine.serve_helm(header, out);

@@ -31776,3 +31776,9 @@ Update: {}
 
 {} working · {} idle · {} blocked · {} stopped · {} jobs running
 Работают: {} · Простаивают: {} · Заблокированы: {} · Остановлены: {} · Заданий в работе: {}
+
+Tiles
+Плитки
+
+Preview unavailable
+Предпросмотр недоступен

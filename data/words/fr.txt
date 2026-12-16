@@ -31215,3 +31215,9 @@ Mise à jour : {}
 
 {} working · {} idle · {} blocked · {} stopped · {} jobs running
 Au travail : {} · Au repos : {} · Bloqués : {} · Arrêtés : {} · Tâches en cours : {}
+
+Tiles
+Vignettes
+
+Preview unavailable
+Aperçu indisponible

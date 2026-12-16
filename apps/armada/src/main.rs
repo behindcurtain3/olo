@@ -1053,6 +1053,7 @@ impl ArmadaApp {
     /// its settings and Activity's places in `files`.
     fn with_files(saved: Option<SavedWindowState>, settings: Settings, files: AppFiles, cx: &mut Cx<Self>) -> Self {
         let Settings { config, unread: settings_unread } = settings;
+        let helm_tiles = config.helm_tiles;
         let typing_conn = TypingSlot::new();
         let typing_lost = cx.messenger();
         let pty_tx = pty_writer(typing_conn.clone(), move |told| {
@@ -1162,7 +1163,7 @@ impl ArmadaApp {
             messenger: cx.messenger(),
             connected_host_id: None,
             connected_host: None,
-            helm: helm::Helm::new(cx),
+            helm: helm::Helm::new(helm_tiles, cx),
             navigation: navigation::Navigation::new(saved.as_ref().filter(|_| settings_unread.is_none()).and_then(|s| s.navigation.clone())),
             connections: Default::default(),
             connect_generation: 0,
@@ -4890,6 +4891,7 @@ impl View for ArmadaApp {
         if self.helm.active {
             return self.helm_body(cx);
         }
+        self.helm.deck.hide(cx);
         self.refresh_details();
         let win_w = f32::from(cx.viewport_size().width).max(MIN_WIDTH);
         let win_h = f32::from(cx.viewport_size().height).max(MIN_HEIGHT);
@@ -5137,7 +5139,16 @@ impl View for ArmadaApp {
             .into_element()
     }
 
+    fn window_shown(&mut self, shown: bool, cx: &mut Cx<Self>) {
+        if !shown {
+            self.helm.deck.hide(cx);
+        } else if self.helm.active {
+            cx.invalidate();
+        }
+    }
+
     fn window_closing(&mut self, cx: &mut Cx<Self>) {
+        self.helm.deck.hide(cx);
         self.close_hosts(cx);
     }
 

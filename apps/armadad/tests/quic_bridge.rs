@@ -642,3 +642,100 @@ fn quick_answers_cross_the_quic_bridge_as_its_person() {
     let _ = bridge.wait();
     served.join().unwrap();
 }
+
+#[test]
+fn helm_preview_bridges_stamp_the_operator_and_preserve_the_watch() {
+    use olo_armada_proto::helm_preview::{HELM_PREVIEW_HEADER, Reply, Request};
+    const GUARD: Duration = Duration::from_secs(30);
+    let dir = test_dir::TestDir::within("preview", 107 - "/d.sock".len());
+    let sock = dir.join("d.sock");
+    let daemon = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+    let served = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut socket, _) = daemon.accept().unwrap();
+            socket.set_read_timeout(Some(GUARD)).unwrap();
+            let mut input = BufReader::new(&socket).lines();
+            let header = input.next().unwrap().unwrap();
+            let user: olo_armada_proto::UserIdentity =
+                serde_json::from_str(header.strip_prefix("HELM_PREVIEW ").unwrap()).unwrap();
+            assert_eq!(user.handle, "sam");
+            let watch: Request = serde_json::from_str(&input.next().unwrap().unwrap()).unwrap();
+            assert!(matches!(watch, Request::Watch { watch: 9, tiles } if tiles.is_empty()));
+            socket
+                .write_all(&Reply::Watching { watch: 9 }.encode().unwrap())
+                .unwrap();
+        }
+    });
+    let start = |mode| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_olo-armadad"))
+            .args(["bridge", mode, "--sock"])
+            .arg(&sock)
+            .env("HOME", &*dir)
+            .env("XDG_RUNTIME_DIR", &*dir)
+            .env("OLO_ARMADA_STATE_DIR", &*dir)
+            .env("OLO_ARMADA_SOCK", &sock)
+            .env("OLO_ARMADA_QUIC_BIND", "127.0.0.1:0")
+            .env_remove("OLO_ARMADA_KEY_FP")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(hello("sam", "sam@example.org", "Sam", None).as_bytes())
+            .unwrap();
+        child
+    };
+    let request = serde_json::to_string(&Request::Watch {
+        watch: 9,
+        tiles: vec![],
+    })
+    .unwrap();
+    let body = format!("{{\"handle\":\"other\"}}\n{request}\n");
+    let expected = Reply::Watching { watch: 9 }.encode().unwrap();
+    let mut ssh = start("helm-preview");
+    ssh.stdin
+        .take()
+        .unwrap()
+        .write_all(body.as_bytes())
+        .unwrap();
+    assert_eq!(ssh.wait_with_output().unwrap().stdout, expected);
+    let mut quic = start("quic");
+    let ready: serde_json::Value = serde_json::from_str(
+        &BufReader::new(quic.stdout.take().unwrap())
+            .lines()
+            .next()
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let (_endpoint, conn) = connected(
+                ready["port"].as_u64().unwrap() as u16,
+                ready["cert_sha384"].as_str().unwrap().to_owned(),
+            )
+            .await;
+            let token = ready["token"].as_str().unwrap();
+            let (mut send, mut recv) = conn.open_bi().await.unwrap();
+            send.write_all(format!("AUTH {token} {HELM_PREVIEW_HEADER}\n{body}").as_bytes())
+                .await
+                .unwrap();
+            send.finish().unwrap();
+            assert_eq!(
+                tokio::time::timeout(GUARD, recv.read_to_end(4096))
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                expected
+            );
+        });
+    drop(quic.stdin.take());
+    quic.wait().unwrap();
+    served.join().unwrap();
+}

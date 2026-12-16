@@ -30930,3 +30930,9 @@ Update: {}
 
 {} working · {} idle · {} blocked · {} stopped · {} jobs running
 工作中 {} · 空闲 {} · 受阻 {} · 已停止 {} · 运行中的作业 {}
+
+Tiles
+平铺
+
+Preview unavailable
+预览不可用

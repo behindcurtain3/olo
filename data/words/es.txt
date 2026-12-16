@@ -31216,3 +31216,9 @@ Es posible que {} esté esperando una entrada
 
 {} working · {} idle · {} blocked · {} stopped · {} jobs running
 En actividad: {} · En reposo: {} · Bloqueados: {} · Detenidos: {} · Trabajos en curso: {}
+
+Tiles
+Mosaicos
+
+Preview unavailable
+Vista previa no disponible

@@ -272,6 +272,7 @@ fn age(at: i64, now: i64) -> String {
 #[derive(Default)]
 struct Rows {
     requests: Vec<Row>,
+    cards: Vec<tiles::Card>,
     projects: Vec<Row>,
     shown: usize,
     waiting: bool,
@@ -371,7 +372,15 @@ impl ArmadaApp {
                         *sum += count;
                     }
                 }
-                if expanded {
+                if view.tiles {
+                    rows.cards.push(tiles::Card {
+                        key: project.key,
+                        host: name.clone(),
+                        project: p.clone(),
+                        status: project.main,
+                        live: book.live,
+                    });
+                } else if expanded {
                     rows.projects.push(project);
                 }
                 for need in &p.requests {
@@ -381,7 +390,7 @@ impl ArmadaApp {
                     }
                 }
             }
-            if matches != 0 || (query.is_empty() && !view.needs && !view.active_only) {
+            if !view.tiles && (matches != 0 || (query.is_empty() && !view.needs && !view.active_only)) {
                 group.second = if matches == 0 && book.live { tr("No projects").into() } else { String::new() };
                 rows.projects.insert(start, group);
             }
@@ -516,8 +525,9 @@ fn draw(row: &Row, fields: &[Field], cell: &mut Cell, g: &mut Painter, now: i64,
             (top, bottom)
         };
         if !bottom.is_empty() {
-            cell.bounds.size.height = px(m::LABEL_ROW);
-            cell.bounds.origin.y = bounds.center().y - px(m::LABEL_ROW + 1.);
+            // Both lines share the row evenly, including any pixel
+            // added to centre the action button at a fractional scale.
+            cell.bounds.size.height = bounds.size.height / 2.;
         }
         if marked && let Some(mark) = mark {
             board::paint_marked(cell, g, mark, top, p);
@@ -525,7 +535,7 @@ fn draw(row: &Row, fields: &[Field], cell: &mut Cell, g: &mut Painter, now: i64,
             cell.text_with(g, top.to_owned(), if strong { bold.clone() } else { regular.clone() }, cell.text_color);
         }
         if !bottom.is_empty() {
-            cell.bounds.origin.y = bounds.center().y + px(1.);
+            cell.bounds.origin.y = bounds.center().y;
             if marked {
                 cell.bounds.origin.x += px(12.);
                 cell.bounds.size.width -= px(12.);
@@ -656,16 +666,20 @@ impl ArmadaApp {
         let needs = CheckBox::new("Needs You Only", view.needs).height(m::CONTROL_HEIGHT).on_toggle(cx.msg_with(|v: &bool| Msg::Helm(Message::Needs(*v))));
         let active = CheckBox::new("Active Only", view.active_only).height(m::CONTROL_HEIGHT).on_toggle(cx.msg_with(|v: &bool| Msg::Helm(Message::Active(*v))));
         let field = div().flex_1().min_w_0().child(&self.helm.search);
-        let bar = || div().flex().flex_row().items_center().flex_shrink_0().w_full().gap(px(m::TIGHT)).h(px(m::CONTROL_HEIGHT));
+        // Round the whole row's gaps up to device pixels so the checkboxes
+        // keep their spacing when the labels snap to different edges.
+        let scale = olo_kit::scale_factor();
+        let gap = (m::TIGHT * scale).ceil() / scale;
+        let bar = || div().flex().flex_row().items_center().flex_shrink_0().w_full().gap(px(gap)).h(px(m::CONTROL_HEIGHT));
         let mut first = bar().child(self.arrows(cx)).child(picker);
         let controls = olo_kit::widgets::check_box_width("Needs You Only") + olo_kit::widgets::check_box_width("Active Only");
-        let buttons = navigation + 148. + hosts.natural_width() + 6. * m::TIGHT;
+        let buttons = navigation + 148. + hosts.natural_width() + 6. * gap;
         if width > buttons {
             first = first.child(hosts);
         }
         let one_line = width > buttons + controls + 142.;
         let combined = width < controls + 205.;
-        let search_room = if one_line { 220f32.min(width - buttons - controls) } else { width - if combined { 152. } else { controls + 2. * m::TIGHT } };
+        let search_room = if one_line { 220f32.min(width - buttons - controls) } else { width - if combined { 152. } else { controls + 2. * gap } };
         let hint = "Filter projects or agents…";
         let full = f32::from(style::text_width(tr(hint), style::PLAIN_SIZE, style::ui_font(FontWeight::NORMAL))) + 40.;
         self.helm.search.update(cx, |search, cx| {
@@ -711,7 +725,13 @@ impl ArmadaApp {
         let compact = tall <= 265.;
         let slot = if compact { m::CONTROL_HEIGHT + 4. } else { 2. * m::LABEL_ROW + 4. };
         let project_height = if compact { m::LABEL_ROW + m::TIGHT } else { slot };
-        let folded = self.helm.view.folded;
+        // Keep the action button and its neighbours on the same baseline.
+        // At 1.25x a 36 pt row leaves 7.5 pixels on each side of the button.
+        let scale = olo_kit::scale_factor();
+        let inset = ((slot - m::CONTROL_HEIGHT) * scale / 2.).round();
+        let slot = m::CONTROL_HEIGHT + 2. * inset / scale;
+        let tiles = self.helm.view.tiles;
+        let folded = self.helm.view.folded || (tiles && compact);
         let count = rows.requests.len();
         self.helm.table.projects.arrange(&rows.projects, project_height, !rows.waiting, cx);
         self.helm.table.requests.arrange(&rows.requests, slot, !rows.waiting, cx);
@@ -745,18 +765,30 @@ impl ArmadaApp {
             let toggle = PaneSwitch::new(olo_kit::tr!("Needs You ({})", count), !folded).id("helm-fold").bold(true).on_toggle(cx.msg_with(|_: &bool| Msg::Helm(Message::Fold)));
             body = body.child(header(toggle.into_element(), tr("Most urgent first").to_owned()));
             if !folded {
-                let head = !short;
+                let head = !short && (!tiles || tall > 420.);
                 // Keep complete rows on screen, including the buttons.
                 let frame = olo_kit::widgets::list_height(0, slot, head);
                 let visible = ((tall * 0.4 - 48. - frame) / slot).floor().max(1.) as usize;
+                let visible = if tiles {
+                    if tall < 420. { 2 } else if width < 800. { 3 } else { visible.min(5) }
+                } else { visible };
                 let height = olo_kit::widgets::list_height(count.min(visible), slot, head);
                 body = body.child(div().w_full().flex_shrink_0().h(px(height)).child(self.helm.table.requests.element(rows.requests, room, now, true, head, cx)));
             }
         }
         let title = StringView::new(olo_kit::tr!("Projects ({})", rows.shown)).bold(true).height(m::LABEL_ROW);
-        body = body.child(header(title.into_element(), tr("Open a row to go to its lead").into()));
-        let projects = self.helm.table.projects.element(rows.projects, room, now, false, true, cx);
-        body = body.child(div().min_h_0().w_full().flex_1().child(projects));
+        let switch = SegmentedControl::new("helm-layout", ["Table", "Tiles"], usize::from(tiles)).on_choose(cx.msg_with(|i: &usize| Msg::Helm(Message::Tiles(*i == 1))));
+        let mut heading = div().flex().w_full().h(px(m::CONTROL_HEIGHT)).flex_shrink_0().items_center().gap(px(m::SPACING)).child(title);
+        let projects = if tiles {
+            let (element, range) = self.helm.deck.body(rows.cards, &self.connections, !rows.waiting, cx);
+            heading = heading.child(switch).child(div().flex_1().min_w_0().child(StringView::new(range).dim(true).right(true).cut_words(true)));
+            element
+        } else {
+            self.helm.deck.hide(cx);
+            heading = heading.child(switch).child(div().flex_1().min_w_0().child(StringView::new("Open a row to go to its lead").dim(true).right(true).cut_words(true)));
+            self.helm.table.projects.element(rows.projects, room, now, false, true, cx)
+        };
+        body = body.child(heading).child(div().min_h_0().w_full().flex_1().child(projects));
         if !short && width >= 640. {
             let [work, idle, blocked, stopped, jobs] = rows.totals;
             let line = olo_kit::tr!("{} working · {} idle · {} blocked · {} stopped · {} jobs running", work, idle, blocked, stopped, jobs);

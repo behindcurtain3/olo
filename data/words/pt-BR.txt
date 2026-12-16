@@ -31216,3 +31216,9 @@ Atualização: {}
 
 {} working · {} idle · {} blocked · {} stopped · {} jobs running
 Trabalhando: {} · Ociosos: {} · Bloqueados: {} · Parados: {} · Jobs em execução: {}
+
+Tiles
+Blocos
+
+Preview unavailable
+Prévia indisponível

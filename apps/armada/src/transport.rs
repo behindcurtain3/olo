@@ -935,12 +935,19 @@ impl ArmadaConn {
     }
 
     pub(super) fn open_helm(&self) -> Result<std::os::unix::net::UnixStream, String> {
-        use olo_armada_proto::helm::HEADER;
+        self.helm_stream(olo_armada_proto::helm::HEADER, "helm")
+    }
+
+    pub(super) fn open_helm_preview(&self) -> Result<std::os::unix::net::UnixStream, String> {
+        self.helm_stream(olo_armada_proto::helm_preview::HELM_PREVIEW_HEADER, "helm-preview")
+    }
+
+    fn helm_stream(&self, word: &str, mode: &str) -> Result<std::os::unix::net::UnixStream, String> {
         let header = serde_json::to_string(self.user()).map_err(|e| e.to_string())?;
         match self {
-            Self::LocalUnix { sock_path, .. } => local_stream(sock_path, format!("{HEADER} {header}\n")),
-            Self::RemoteQuic { rt, conn, token, .. } => quic_stream(rt, conn, format!("AUTH {token} {HEADER}\n{header}\n")),
-            Self::RemoteSshStdio { rt, ssh, user, key_fp, older, .. } => bridge_stream(rt, ssh, "helm", user, key_fp.as_deref(), older, format!("{header}\n").as_bytes()),
+            Self::LocalUnix { sock_path, .. } => local_stream(sock_path, format!("{word} {header}\n")),
+            Self::RemoteQuic { rt, conn, token, .. } => quic_stream(rt, conn, format!("AUTH {token} {word}\n{header}\n")),
+            Self::RemoteSshStdio { rt, ssh, user, key_fp, older, .. } => bridge_stream(rt, ssh, mode, user, key_fp.as_deref(), older, format!("{header}\n").as_bytes()),
         }
     }
 

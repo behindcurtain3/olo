@@ -30930,3 +30930,9 @@ Update: {}
 
 {} working · {} idle · {} blocked · {} stopped · {} jobs running
 작업 중 {} · 유휴 {} · 막힘 {} · 중지됨 {} · 실행 중인 작업 {}
+
+Tiles
+타일
+
+Preview unavailable
+미리보기를 사용할 수 없습니다

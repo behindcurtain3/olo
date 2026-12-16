@@ -127,7 +127,7 @@ fn relay(mut daemon: std::os::unix::net::UnixStream) -> Result<(), String> {
 }
 
 /// The modes of a stdio bridge.
-pub const MODES: [&str; 10] = ["helm", "login", "port", "rpc", "push", "present", "keys", "files", "folders", "joblog"];
+pub const MODES: [&str; 11] = ["helm", "helm-preview", "login", "port", "rpc", "push", "present", "keys", "files", "folders", "joblog"];
 
 pub(crate) fn support(version: u8, bridge: Option<u16>) -> olo_armada_proto::ports::Support {
     let ssh = std::env::var("SSH_CONNECTION").ok().and_then(|value| value.split_whitespace().nth(3)?.parse().ok());
@@ -317,6 +317,10 @@ pub fn run_stdio_bridge(sock_path: PathBuf, mode: &str, user_handle: String, use
             let header = Open::forwarded(&line, &identity).ok_or("Invalid login header.")?;
             stream_to_daemon(&sock_path, HEADER, &header)
         }
+        "helm-preview" => {
+            let _ = header_line(4096).map_err(|_| "No Helm preview header.")?;
+            stream_to_daemon(&sock_path, olo_armada_proto::helm_preview::HELM_PREVIEW_HEADER, &identity)
+        }
         "helm" => {
             let _ = header_line(4096).map_err(|_| "No Helm header.")?;
             stream_to_daemon(&sock_path, olo_armada_proto::helm::HEADER, &identity)
@@ -330,6 +334,6 @@ pub fn run_stdio_bridge(sock_path: PathBuf, mode: &str, user_handle: String, use
         }
         "folders" => folders_channel(&sock_path, identity),
         "joblog" => job_log_channel(&sock_path),
-        other => Err(format!("unknown stdio-bridge mode `{other}` (expected `rpc`, `push`, `present`, `keys`, `files`, `folders`, `port`, `login`, `helm` or `joblog`)")),
+        other => Err(format!("unknown stdio-bridge mode `{other}` (expected `rpc`, `push`, `present`, `keys`, `files`, `folders`, `port`, `login`, `helm`, `helm-preview` or `joblog`)")),
     }
 }

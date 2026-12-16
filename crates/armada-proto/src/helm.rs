@@ -47,7 +47,10 @@ pub struct Project {
 pub struct Lead {
     pub id: String,
     pub handle: String,
+    /// The PTY ID. A preview also needs the endpoint generation.
     pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawn: Option<u64>,
     pub state: State,
     pub note: String,
 }
