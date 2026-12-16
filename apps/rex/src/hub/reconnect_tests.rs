@@ -89,12 +89,12 @@ struct Steer {
     /// What a terminal's stream brings at most, in bytes a second (none:
     /// as fast as it comes): a narrow link.
     throttle: std::sync::atomic::AtomicU64,
-    /// The answer to the app's next claim of a pane (`session.own_block`)
-    /// is held (`held_answer`: its request's id, until it comes;
-    /// `answers_held`: held now) until `answer_release` is said, and what
-    /// the server sends after it goes by meanwhile.
+    /// The backgrounds Rex was asked to use, in wire order.
+    themes: std::sync::Mutex<Vec<String>>,
+    /// Let other replies pass while the next theme or ownership reply
+    /// waits for the test to release it.
+    hold_theme_answer: std::sync::atomic::AtomicBool,
     hold_own_answer: std::sync::atomic::AtomicBool,
-    held_answer: std::sync::Mutex<Option<String>>,
     answers_held: AtomicUsize,
     answer_release: tokio::sync::Notify,
 }
@@ -218,6 +218,8 @@ impl Link {
                     let (mut ar, mut aw) = app.into_split();
                     let (mut sr, mut sw) = server.into_split();
                     let stream = std::sync::atomic::AtomicBool::new(false);
+                    // Different connections can use the same request id.
+                    let held_answer = std::sync::Mutex::new(None::<String>);
                     // What the app sends: its upgrade's request, then frames.
                     // A size request may be held (and what comes after it
                     // with it, in order); a stream that takes over a held
@@ -250,11 +252,22 @@ impl Link {
                             loop {
                                 let (wire, payload) = client_frame(&mut ar).await?;
                                 let mut hold = false;
-                                if let Some(own) = serde_json::from_slice::<Value>(&payload).ok().filter(|m| m.get("method").and_then(Value::as_str) == Some("session.own_block")) {
-                                    steer.owns.fetch_add(1, Ordering::SeqCst);
-                                    // (Its answer to be held, where the test asked so.)
-                                    if steer.hold_own_answer.swap(false, Ordering::SeqCst) {
-                                        *steer.held_answer.lock().unwrap() = own.get("id").and_then(Value::as_str).map(str::to_owned);
+                                let request = serde_json::from_slice::<Value>(&payload).ok();
+                                if let Some(message) = request {
+                                    let delay = match message["method"].as_str() {
+                                        Some("com.superlogical.terminal.set_theme") => {
+                                            steer.themes.lock().unwrap().push(message["payload"]["args"]["background"].as_str().unwrap().to_owned());
+                                            steer.changed.notify_one();
+                                            steer.hold_theme_answer.swap(false, Ordering::SeqCst)
+                                        }
+                                        Some("session.own_block") => {
+                                            steer.owns.fetch_add(1, Ordering::SeqCst);
+                                            steer.hold_own_answer.swap(false, Ordering::SeqCst)
+                                        }
+                                        _ => false,
+                                    };
+                                    if delay {
+                                        *held_answer.lock().unwrap() = message["id"].as_str().map(str::to_owned);
                                     }
                                 }
                                 if let Some((cols, rows)) = size_asked(&payload) {
@@ -363,7 +376,7 @@ impl Link {
                                     pongs.fetch_add(1, Ordering::SeqCst);
                                 }
                                 let mut hold = false;
-                                let held_id = steer.held_answer.lock().unwrap().clone();
+                                let held_id = held_answer.lock().unwrap().clone();
                                 if h[0] & 15 == 1 && (omit.load(Ordering::SeqCst) || duplicate.load(Ordering::SeqCst) || held_id.is_some()) {
                                     let message: Value = serde_json::from_slice(&wire[start..])?;
                                     let kind = message.pointer("/payload/type").and_then(Value::as_str);
@@ -374,7 +387,7 @@ impl Link {
                                         return Ok(());
                                     }
                                     if message.get("type").and_then(Value::as_str) == Some("response") && held_id.is_some() && message.get("id").and_then(Value::as_str) == held_id.as_deref() {
-                                        steer.held_answer.lock().unwrap().take();
+                                        held_answer.lock().unwrap().take();
                                         hold = true;
                                     }
                                 }
@@ -399,6 +412,7 @@ impl Link {
                                         if hold {
                                             held.push(wire);
                                             steer.answers_held.fetch_add(1, Ordering::SeqCst);
+                                            steer.changed.notify_one();
                                         } else {
                                             aw.write_all(&wire).await?;
                                         }
@@ -709,37 +723,96 @@ fn shows(hub: &RexHub, key: &BlockKey, text: &str) -> bool {
     (0..u32::from(rows)).any(|row| g.terminal.viewport_row_text(row).contains(text))
 }
 
-/// A program in a pane that asks its terminal for its background is told
-/// the one the pane is drawn in, in a new pane and after the theme
-/// changes. Rex answers for the pane, and only once the app has told it
-/// the colours: a program left without an answer guesses, and draws for
-/// a dark window on a light one.
-async fn colours_told(hub: &Arc<RexHub>) {
-    let ctrl = until("connection", || control(hub)).await;
-    let theme = |background: &str| TerminalTheme { background: olo_rex_vt::parse_color(background).unwrap(), ..TerminalTheme::default() };
-    hub.recolour(theme("#fafbfc"));
-    let key = session(hub, &ctrl).await;
-    // (It asks until it is told `want`, as the app's word to the server
-    // may still be on its way, and shows the last answer if it never is.)
-    let script = PathBuf::from(std::env::var_os("HOME").unwrap()).join("ask.sh");
-    let ask = r#"want=$2; for i in {1..20}; do printf '\e]11;?\a'; IFS= read -rs -t 0.3 -d $'\a' said; said=${said#*rgb:}; [ "$said" = "$want" ] && break; sleep 0.1; done; echo "turn$1 ${said:-no answer}""#;
-    std::fs::write(&script, ask).unwrap();
-    for (turn, background, told) in [(1, None, "fafa/fbfb/fcfc"), (2, Some("#102030"), "1010/2020/3030")] {
-        if let Some(b) = background {
-            hub.recolour(theme(b));
+/// Ask once for each colour, as a program in the pane does. Only the
+/// fixture's hang guard can end a wait for a missing reply.
+async fn colours_told(hub: &Arc<RexHub>, link: &Link) {
+    let relay = &link.steer;
+    let ctrl = loop {
+        if let Some(ctrl) = control(hub) {
+            break ctrl;
         }
-        ctrl.terminal_write(&key.session_id, &key.block_id, &format!("bash '{}' {turn} {told}\r", script.display())).await.unwrap();
-        let said = until("the pane's answer", || answer(hub, &key, &format!("turn{turn} "))).await;
-        assert_eq!(said, told, "turn {turn}: the background a program in the pane was told");
+        relay.changed.notified().await;
+    };
+    let theme = |fg: &str, bg: &str| TerminalTheme { foreground: olo_rex_vt::parse_color(fg).unwrap(), background: olo_rex_vt::parse_color(bg).unwrap(), ..TerminalTheme::default() };
+    hub.update_settings(Settings::default(), theme("#123456", "#fafbfc"));
+    let session = ctrl.session_create(Some("Amber"), None).await.unwrap();
+    let sid = session.payload["session_id"].as_str().unwrap();
+    let ready = || {
+        let st = hub.state.lock().unwrap();
+        st.blocks.iter().find_map(|(k, b)| (k.session_id == sid && b.lock().unwrap().input_ready).then(|| k.clone()))
+    };
+    let key = loop {
+        if let Some(key) = ready() {
+            break key;
+        }
+        relay.changed.notified().await;
+    };
+    // The shell sees the command, never the expected answers. The final
+    // dot distinguishes a complete line from part of a reply.
+    let script = r#"for n in 10 11; do
+    printf '\e]%s;?\a' "$n"
+    IFS= read -rs -d $'\a' said
+    printf 'turn%s.%s %s.\n' "$1" "$n" "${said#*rgb:}"
+done
+"#;
+    std::fs::write(PathBuf::from(std::env::var_os("HOME").unwrap()).join("ask.sh"), script).unwrap();
+    let ask = async |turn: u8, fg: &str, bg: &str| {
+        ctrl.terminal_write(sid, &key.block_id, &format!("bash \"$HOME/ask.sh\" {turn}\r")).await.unwrap();
+        for (n, expected) in [(10, fg), (11, bg)] {
+            let mark = format!("turn{turn}.{n} ");
+            loop {
+                if let Some(answer) = answer(hub, &key, &mark) {
+                    assert_eq!(answer, expected, "{mark}");
+                    break;
+                }
+                relay.changed.notified().await;
+            }
+        }
+    };
+    // A later control request fences the requests sent at attachment.
+    ctrl.server_status().await.unwrap();
+    assert_eq!(relay.themes.lock().unwrap().as_slice(), ["#fafbfc"], "no colours on the first screen");
+    ask(1, "1212/3434/5656", "fafa/fbfb/fcfc").await;
+
+    // Hold the first change's reply. Further choices should supersede
+    // each other while the first one is in flight.
+    relay.hold_theme_answer.store(true, Ordering::SeqCst);
+    hub.update_settings(Settings::default(), theme("#aabbcc", "#222222"));
+    while relay.answers_held.load(Ordering::SeqCst) == 0 {
+        relay.changed.notified().await;
     }
+    // The server has applied the change. The pane still works while
+    // the reply on the control connection is held back.
+    ask(2, "aaaa/bbbb/cccc", "2222/2222/2222").await;
+    hub.update_settings(Settings::default(), theme("#eeeeee", "#333333"));
+    hub.update_settings(Settings::default(), theme("#fcfbfa", "#102030"));
+    relay.answer_release.notify_one();
+    while relay.themes.lock().unwrap().len() < 3 {
+        relay.changed.notified().await;
+    }
+    ctrl.server_status().await.unwrap();
+    ask(3, "fcfc/fbfb/fafa", "1010/2020/3030").await;
+    assert_eq!(relay.themes.lock().unwrap().as_slice(), ["#fafbfc", "#222222", "#102030"]);
+
+    // Cut only the stream. Once its replacement has shown a screen,
+    // the original control connection must have sent the colours again.
+    let opened = relay.terminals_opened.load(Ordering::SeqCst);
+    let count = link.cut_streams();
+    assert!(count > 0);
+    while relay.terminals_cut.load(Ordering::SeqCst) < count || relay.terminals_opened.load(Ordering::SeqCst) <= opened || ready().is_none() {
+        relay.changed.notified().await;
+    }
+    ctrl.server_status().await.unwrap();
+    assert_eq!(relay.themes.lock().unwrap().as_slice(), ["#fafbfc", "#222222", "#102030", "#102030"]);
+    ask(4, "fcfc/fbfb/fafa", "1010/2020/3030").await;
+    assert!(control(hub).is_some_and(|c| c.same_connection(&ctrl)));
 }
 
-/// What the pane shows after `turn`, on whichever line has it.
 fn answer(hub: &RexHub, key: &BlockKey, turn: &str) -> Option<String> {
     let block = hub.state.lock().unwrap().blocks.get(key)?.clone();
     let g = block.lock().unwrap();
     let (_, rows) = g.terminal.size();
-    (0..u32::from(rows)).find_map(|row| g.terminal.viewport_row_text(row).split_once(turn).map(|(_, said)| said.trim().to_owned()))
+    (0..u32::from(rows)).find_map(|row| g.terminal.viewport_row_text(row).split_once(turn)?.1.trim().strip_suffix('.').map(str::to_owned))
 }
 
 /// Wi-Fi left for Ethernet (Ben, 2026-11-28: "after i switch from wifi
@@ -1340,7 +1413,7 @@ fn fixture(case: &str) {
     let seen = clips.clone();
     let steer = link.steer.clone();
     let hub = RexHub::start(Settings::default(), TerminalTheme::default(), None, None, move |n| {
-        if matches!(n, HubNotice::StateChanged) {
+        if matches!(n, HubNotice::StateChanged | HubNotice::BlockOutput(_)) {
             steer.changed.notify_one();
         }
         if matches!(n, HubNotice::SetClipboard(_)) {
@@ -1355,7 +1428,7 @@ fn fixture(case: &str) {
                 "input_during_disconnect" => input(&hub, &link, &mut server).await,
                 "probe_on_remote_keys_only" => key_probe(&hub, &link, &server).await,
                 "streams_held_after_a_network_change" => half_open(&hub, &link, &server).await,
-                "programs_are_told_the_panes_colours" => colours_told(&hub).await,
+                "programs_are_told_the_panes_colours" => colours_told(&hub, &link).await,
                 "a_stream_lost_while_connected" => stream_lost(&hub, &link, &server).await,
                 "a_network_change_asks_at_once" => network_change(&hub, &server).await,
                 "sizes_in_a_row_end_at_the_last" => sizes_in_a_row(&hub, &link, &server).await,

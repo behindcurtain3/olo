@@ -2751,7 +2751,7 @@ pub struct HubState {
     /// kept`), each as it stands (`RexHubInner::keep`).
     pub kept: Vec<Kept>,
     pub settings: Settings,
-    pub active_theme: TerminalTheme,
+    active_theme: tokio::sync::watch::Sender<Arc<TerminalTheme>>,
     /// How each far host's Token Pool stands, by the host's key, as the
     /// host said when it was last asked (`pool::probe`), or why it
     /// couldn't be asked; not there: not asked yet.
@@ -2953,6 +2953,10 @@ impl HostRuntime {
 }
 
 impl HubState {
+    pub fn active_theme(&self) -> Arc<TerminalTheme> {
+        self.active_theme.borrow().clone()
+    }
+
     /// The tab in front of a window the person is at is looked at:
     /// everything its red dot stands for is seen, all of it. That is the
     /// pane with the keyboard, the panes beside it, and its child tabs'
@@ -3108,7 +3112,7 @@ impl HubState {
             kept_forward_errors: HashMap::new(),
             kept_forwards_starting: HashSet::new(),
             settings: Settings::default(),
-            active_theme: TerminalTheme::default(),
+            active_theme: tokio::sync::watch::channel(Arc::new(TerminalTheme::default())).0,
             pools: HashMap::new(),
             backups: HashMap::new(),
             repos: Vec::new(),
@@ -4738,7 +4742,7 @@ impl RexHub {
             kept_forward_errors: HashMap::new(),
             kept_forwards_starting: std::collections::HashSet::new(),
             settings,
-            active_theme,
+            active_theme: tokio::sync::watch::channel(Arc::new(active_theme)).0,
             pools: HashMap::new(),
             backups: HashMap::new(),
             repos: Vec::new(),
@@ -5078,7 +5082,7 @@ impl RexHub {
     fn populate_demo_workspace(&self) {
         use olo_rex_client::{LayerView, LayoutNode, SplitDirection, SplitNode, WindowView};
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let theme = st.active_theme.clone();
+        let theme = st.active_theme();
 
         let mk_block = |id: &str, label: &str| BlockInfo {
             block_id: id.to_owned(),
@@ -6257,46 +6261,31 @@ impl RexHub {
     }
 
     pub fn update_settings(&self, settings: Settings, new_theme: TerminalTheme) {
-        {
-            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            st.settings = settings;
-            st.settings.save();
-        }
-        self.recolour(new_theme);
+        self.recolour(|current| {
+            *current = settings;
+            current.save();
+            new_theme
+        });
         (self.notify)(HubNotice::StateChanged);
     }
 
-    /// Draws every pane in `new_theme`, if they aren't in it already, and
-    /// tells each one's Rex server, which answers the programs in the pane
-    /// that ask for its colours (OSC 10 and 11).
-    pub fn recolour(&self, new_theme: TerminalTheme) {
-        let mut terms_to_theme = Vec::new();
-        let mut live_blocks = Vec::new();
-        {
+    /// Publish the colours together with the settings that chose them.
+    /// Each live terminal stream tells its own Rex server about changes.
+    pub fn recolour(&self, choose: impl FnOnce(&mut Settings) -> TerminalTheme) {
+        let (blocks, latest) = {
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let theme_changed = st.active_theme != new_theme;
-            st.active_theme = new_theme.clone();
-            if theme_changed {
-                for (bk, br) in &st.blocks {
-                    terms_to_theme.push(br.clone());
-                    live_blocks.push(bk.clone());
-                }
+            let theme = choose(&mut st.settings);
+            if *st.active_theme() == theme {
+                return;
             }
-        }
-        for b in terms_to_theme {
-            let mut guard = b.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = guard.apply_theme(&new_theme);
-        }
-        if !live_blocks.is_empty() {
-            let (fg, bg, cur, pal, scheme) = themes::to_rex_theme_args(&new_theme);
-            for bk in live_blocks {
-                let (fg, bg, cur, pal, scheme) = (fg.clone(), bg.clone(), cur.clone(), pal.clone(), scheme.to_owned());
-                let sid = bk.session_id.clone();
-                let bid = bk.block_id.clone();
-                self.with_control(&bk.host_key, move |ctrl, _, _| async move {
-                    let _ = ctrl.terminal_set_theme(&sid, &bid, &fg, &bg, cur.as_deref(), &pal, &scheme).await;
-                });
-            }
+            st.active_theme.send_replace(Arc::new(theme));
+            (st.blocks.values().cloned().collect::<Vec<_>>(), st.active_theme.clone())
+        };
+        for block in blocks {
+            let mut pane = block.lock().unwrap_or_else(|e| e.into_inner());
+            // A second change may have reached this pane first.
+            let theme = latest.borrow().clone();
+            let _ = pane.apply_theme(&theme);
         }
     }
 
@@ -12222,7 +12211,7 @@ usage: olo sync PATH [--from-host | --to-host | --two-way] [--mirror] [--shallow
                     target.apply(view);
                 }
             }
-            let theme = st.active_theme.clone();
+            let theme = st.active_theme();
             let live_ids: HashSet<String> = blocks.iter().map(|b| b.block_id.clone()).collect();
             st.retain_blocks(|bk| !(bk.host_key == host_key && bk.session_id == session_id && !live_ids.contains(&bk.block_id)));
             st.bump_topology();
@@ -12271,22 +12260,27 @@ usage: olo sync PATH [--from-host | --to-host | --two-way] [--mirror] [--shallow
         // (What the person sees first: its streams asked for, and the one
         // opened beforehand taken, before a session's thirty others.)
         to_attach.sort_by_key(|(bk, ..): &(BlockKey, _, _)| in_front.get(&bk.block_id).copied().unwrap_or(u8::MAX));
-        // (Each pane's Rex server is told the colours the pane is drawn in.
-        // Until it is, a program that asks for them gets no answer.)
-        let (fg, bg, cur, pal, scheme) = themes::to_rex_theme_args(&self.state.lock().unwrap_or_else(|e| e.into_inner()).active_theme);
         for (bk, br, pre_ticket) in to_attach {
-            {
-                let (ctrl, bk) = (ctrl.clone(), bk.clone());
-                let (fg, bg, cur, pal) = (fg.clone(), bg.clone(), cur.clone(), pal.clone());
-                tokio::spawn(async move {
-                    let _ = ctrl.terminal_set_theme(&bk.session_id, &bk.block_id, &fg, &bg, cur.as_deref(), &pal, scheme).await;
-                });
-            }
             self.spawn_block_data_stream(ctrl.clone(), ep.clone(), bk, br, pre_ticket);
         }
         self.write_palette_index();
         self.screens_service.refresh_owner_labels(Some(host_key));
         (self.notify)(HubNotice::StateChanged);
+    }
+
+    /// Send the initial colours before asking for the stream. While Rex
+    /// answers, keep reading the pane and retain only the latest change.
+    async fn tell_colours(ctrl: &ControlClient, key: &BlockKey, mut colours: tokio::sync::watch::Receiver<Arc<TerminalTheme>>) {
+        loop {
+            let theme = colours.borrow_and_update().clone();
+            let (fg, bg, cursor, palette, scheme) = themes::to_rex_theme_args(&theme);
+            if let Err(error) = ctrl.terminal_set_theme(&key.session_id, &key.block_id, &fg, &bg, cursor.as_deref(), &palette, scheme).await {
+                tracing::debug!("Rex: could not set pane colours: {error}");
+            }
+            if colours.changed().await.is_err() {
+                return;
+            }
+        }
     }
 
     fn spawn_block_data_stream(self: &Arc<Self>, ctrl: ControlClient, ep: RexEndpoint, bk: BlockKey, br: Arc<Mutex<BlockRuntime>>, pre_ticket: Option<String>) {
@@ -12296,20 +12290,24 @@ usage: olo sync PATH [--from-host | --to-host | --two-way] [--mirror] [--shallow
         // offered back to this host and this client only. And this task's
         // number: what a task of the pane's that ends after a later one
         // began leaves, or forgets, never touches the later one's.)
-        let (owner, task) = {
+        let (owner, task, colours) = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(host) = st.hosts.get(&bk.host_key).filter(|h| h.control.as_ref().is_some_and(|c| c.same_connection(&ctrl))) else { return };
             if !st.blocks.get(&bk).is_some_and(|b| Arc::ptr_eq(b, &br)) {
                 return;
             }
             let mut g = br.lock().unwrap_or_else(|e| e.into_inner());
-            if g.data_connected {
+            if g.data_connected || !g.is_terminal {
                 return;
             }
             g.data_connected = true;
             g.input_ready = false;
             g.data_cancel = Some(tx);
-            (StreamOwner { host_instance: host.host_instance_id, client: ctrl.client_id().map(str::to_owned) }, self.stream_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1)
+            (
+                StreamOwner { host_instance: host.host_instance_id, client: ctrl.client_id().map(str::to_owned) },
+                self.stream_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1,
+                st.active_theme.subscribe(),
+            )
         };
         let inner = self.clone();
         // (One opened beforehand for this connection, where the host is
@@ -12325,10 +12323,13 @@ usage: olo sync PATH [--from-host | --to-host | --two-way] [--mirror] [--shallow
             // session next changed, which may be never (a lead's tab idle
             // while its agents work in theirs).
             'attach: loop {
+                let tell = Self::tell_colours(&ctrl, &bk, colours.clone());
+                tokio::pin!(tell);
                 let got = tokio::select! {
                     biased;
                     _ = &mut rx => break 'attach,
                     _ = ctrl.disconnected() => break 'attach,
+                    _ = &mut tell => break 'attach,
                     got = inner.attach_terminal(&ctrl, &ep, &bk, &owner, pre_ticket.take(), spare.take()) => got,
                 };
                 let mut stream = match got {
@@ -12413,6 +12414,7 @@ usage: olo sync PATH [--from-host | --to-host | --two-way] [--mirror] [--shallow
                             let _ = tokio::time::timeout(Duration::from_secs(2), stream.close_clean()).await;
                             break StreamEnd::LetGo;
                         }
+                        _ = &mut tell => break StreamEnd::LetGo,
                         res=stream.next_frame()=>res,
                         _ = tokio::time::sleep_until(first_screen_by), if attachment.is_some() => {
                             tracing::info!("Rex: {}'s first screen brought nothing for {:?}: had again", bk.block_id, first_screen_quiet());
@@ -12593,17 +12595,16 @@ usage: olo sync PATH [--from-host | --to-host | --two-way] [--mirror] [--shallow
                     {
                         look_at = Some(tokio::time::Instant::now() + delay);
                     }
-                    let terminal = terminal.map(|mut t| {
-                        let theme = inner.state.lock().unwrap_or_else(|e| e.into_inner()).active_theme.clone();
-                        let _ = t.apply_theme(&theme);
-                        t
-                    });
                     let items = apc.push(&live);
                     let mut notices = Vec::new();
                     let restored = terminal.is_some();
                     let (applied, guess) = {
                         let mut g = br.lock().unwrap_or_else(|e| e.into_inner());
-                        let result = terminal.map_or(Ok(()), |t| g.restore_terminal(t));
+                        let result = terminal.map_or(Ok(()), |mut t| {
+                            let theme = colours.borrow().clone();
+                            let _ = t.apply_theme(&theme);
+                            g.restore_terminal(t)
+                        });
                         let mut guess = false;
                         if result.is_ok() {
                             for item in items {

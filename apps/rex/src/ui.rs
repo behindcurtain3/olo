@@ -4978,18 +4978,14 @@ impl RexWindow {
         let look = theme::palette();
         if !self.last_look.as_ref().is_some_and(|(mode, id)| *mode == look.mode && *id == look.terminal.id) {
             self.last_look = Some((look.mode, look.terminal.id.clone()));
-            let new_theme = {
-                let st = hub.state.lock().unwrap_or_else(|e| e.into_inner());
-                themes::resolve_theme(&st.settings, &look)
-            };
-            hub.recolour(new_theme);
+            hub.recolour(|settings| themes::resolve_theme(settings, &look));
             if let Some(pv) = &self.panes_view {
                 pv.update(cx, |_, cx| cx.invalidate());
             }
         }
 
         let settings = hub.state.lock().unwrap_or_else(|e| e.into_inner()).settings.clone();
-        let active_theme = hub.state.lock().unwrap_or_else(|e| e.into_inner()).active_theme.clone();
+        let active_theme = hub.state.lock().unwrap_or_else(|e| e.into_inner()).active_theme();
         if let Some((hk, sid)) = &self.created_session {
             let ready = hub.state.lock().unwrap_or_else(|e| e.into_inner()).hosts.get(hk).is_some_and(|h| h.sessions.contains_key(sid));
             if ready {
@@ -8014,7 +8010,7 @@ impl View for PanesView {
             let st = hub.state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(h) = st.hosts.get(hk) else { return div() };
             let Some(sess) = h.sessions.get(sid) else { return div() };
-            (st.settings.clone(), st.active_theme.clone(), hk.clone(), h.label.clone(), h.is_local, sess.clone())
+            (st.settings.clone(), st.active_theme(), hk.clone(), h.label.clone(), h.is_local, sess.clone())
         };
         let Some(win_view) = sess.active_window().or_else(|| sess.windows.first()).cloned() else { return div() };
 

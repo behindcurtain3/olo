@@ -37913,9 +37913,12 @@ palettes and an importer of theme files), and with "Auto Approve" and
   followed (`RexHub::follow_shared`, `follow_look`; `shared::look_of`
   and `take_look` are the two ways between the app's own `Settings` and
   a `TermLook`), the file keeping a copy so the app starts with them.
-  A pane's Rex server is told its colours as the pane's stream is opened
-  and whenever they change (`RexHub::recolour`): it is Rex that answers
-  a program in the pane that asks for them (OSC 10 and 11).
+  Rex answers programs that ask for the foreground (OSC 10) or
+  background (OSC 11). Olo sends the pane's colours when it opens or
+  reopens a terminal stream and when the look changes. While a reply is
+  pending, the stream keeps the latest choice. Opening the pane does
+  not wait for the reply. A program that asks before the server gets
+  the colours may get no answer.
 - *What a window shows* is Rex's own file (settings.rs) and its View
   menu: Show Sidebar, Show Pane Headers, Sessions or Activity, Show Idle
   Panes in Activity; and Bigger Text, Smaller Text, Default Text Size,
