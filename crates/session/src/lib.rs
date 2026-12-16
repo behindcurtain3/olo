@@ -1485,9 +1485,11 @@ impl Session {
         // (NUDGE_AFTER_RELOAD) also fits within the offer.
         let mut offer = retained.and_then(passwords::offer);
         if old > 0 {
+            let reload = olo_protocol::services::reload::mark(&runtime_dir(), &self.display);
             // SAFETY: signalling our own child.
             unsafe { libc::kill(old, libc::SIGTERM) };
             let status = wait_status(old, Duration::from_secs(5));
+            drop(reload);
             if status.is_none() {
                 log("app_server did not stop; killing it");
                 // SAFETY: as above.

@@ -996,6 +996,11 @@ message). Each was a fault, not a line to hide:
   `set_output_brightness` a day before (not seen since: its writes are
   on a worker).
 
+A slow timer warning names the source file and line that set the
+timer. Its duration includes time spent waiting inside the callback.
+Deskbar keeps one wake per bar for shaking unread dots, even when
+several counts arrive before that wake.
+
 **A second day's logs** (2026-11-20, the same command a day and a half
 after the first pass's fixes; 24,933 lines, 9,791 of them a container
 of the person's, not Olo's). What the first pass fixed stayed fixed
@@ -1009,6 +1014,12 @@ errors, no "surface missing from known popups"). What this one found:
   broken pipe inside the loop's wrapped error; any other error is still
   a warning), and the connection's going is a warning only where nobody
   is told who would say what's done about it. One line a program.
+  During a planned reload, `olo-session` locks the first byte of its
+  display's PID file while it stops the old server. The kit logs the
+  reconnect at Info only if the session PID, display, socket and lock
+  owner agree. An unexpected disconnect still gets a warning. Protocol
+  errors and GPU faults keep their own diagnostics and retry limits.
+  None of these checks decides whether to reconnect.
 - *"frame called without prior events"* (Smithay's touch, 36 in one
   minute of a finger on the touch screen): a finger that is the pointer
   (on a tab, on Olo's own apps) hands the seat's touch nothing, and

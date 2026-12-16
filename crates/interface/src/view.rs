@@ -673,6 +673,7 @@ impl<'a, 'b, V: View> Cx<'a, 'b, V> {
 
     /// Sends this view `message` after `delay` (unless the view has
     /// ended): BeOS's `BMessageRunner`, once.
+    #[track_caller]
     pub fn after(&mut self, delay: Duration, message: V::Message) {
         let (window, view) = (self.window.core.id, self.view);
         self.window.looper.after(delay, move |looper| deliver_to_view::<V>(looper, window, view, |v, cx| v.message(message, cx)));
@@ -682,6 +683,7 @@ impl<'a, 'b, V: View> Cx<'a, 'b, V> {
     /// ended or the timer is cancelled (`cx.cancel(timer)`): for what a
     /// view has due at a time it works out as it goes (the kit's `Due`),
     /// where a message of its own would say no more.
+    #[track_caller]
     pub fn after_do(&mut self, delay: Duration, f: impl FnOnce(&mut V, &mut Cx<V>) + 'static) -> olo_app::TimerId {
         let (window, view) = (self.window.core.id, self.view);
         self.window.looper.after(delay, move |looper| deliver_to_view::<V>(looper, window, view, f))
@@ -690,6 +692,7 @@ impl<'a, 'b, V: View> Cx<'a, 'b, V> {
     /// Sends this view a message every `interval` until the view ends
     /// or the timer is cancelled (`cx.cancel(timer)`). Not for looking
     /// for changes: a clock's tick, a caret's blink.
+    #[track_caller]
     pub fn every(&mut self, interval: Duration, message: impl Fn() -> V::Message + 'static) -> olo_app::TimerId {
         let (window, view) = (self.window.core.id, self.view);
         let timer = self.window.looper.every(interval, move |looper| deliver_to_view::<V>(looper, window, view, |v, cx| v.message(message(), cx)));

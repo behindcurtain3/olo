@@ -180,9 +180,30 @@ struct Slot {
 pub struct TimerId(u64);
 
 struct Timer {
+    site: TimerSite,
     due: Instant,
     id: u64,
     every: Option<Duration>,
+}
+
+/// Keep the call site cheap to record. Only a slow turn needs the
+/// source file, and the build machine's directories stay out of the log.
+#[derive(Clone, Copy)]
+struct TimerSite(&'static std::panic::Location<'static>);
+
+impl std::fmt::Display for TimerSite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let file = self.0.file();
+        fn name(s: &str) -> &str {
+            s.rsplit('/').next().unwrap_or(s)
+        }
+        if let Some((package, source)) = file.rsplit_once("/src/") {
+            write!(f, "{}/src/{}", name(package), source)?;
+        } else {
+            f.write_str(name(file))?;
+        }
+        write!(f, ":{}:{}", self.0.line(), self.0.column())
+    }
 }
 
 impl PartialEq for Timer {
@@ -382,7 +403,7 @@ impl Looper {
         slot.handler.as_mut()?.downcast_mut()
     }
 
-    fn note_slow(&self, started: Instant, what: &str) {
+    fn note_slow(&self, started: Instant, what: impl std::fmt::Display) {
         if let Some(limit) = slow() {
             let took = started.elapsed();
             if took > limit {
@@ -423,6 +444,7 @@ impl Looper {
 
     /// Runs `f` once, `delay` from now: BeOS's `BMessageRunner` with a
     /// count of one.
+    #[track_caller]
     pub fn after(&mut self, delay: Duration, f: impl FnOnce(&mut Looper) + 'static) -> TimerId {
         let mut f = Some(f);
         self.timer(delay, None, move |looper| {
@@ -434,14 +456,16 @@ impl Looper {
 
     /// Runs `f` every `interval` until [`Self::cancel`]led. A turn that
     /// comes late isn't made up for: the next is `interval` after it.
+    #[track_caller]
     pub fn every(&mut self, interval: Duration, f: impl FnMut(&mut Looper) + 'static) -> TimerId {
         self.timer(interval, Some(interval), f)
     }
 
+    #[track_caller]
     fn timer(&mut self, delay: Duration, every: Option<Duration>, f: impl FnMut(&mut Looper) + 'static) -> TimerId {
         let id = self.next_timer;
         self.next_timer += 1;
-        self.timers.push(Timer { due: Instant::now() + delay, id, every });
+        self.timers.push(Timer { site: TimerSite(std::panic::Location::caller()), due: Instant::now() + delay, id, every });
         self.timer_fns.insert(id, Box::new(f));
         TimerId(id)
     }
@@ -474,12 +498,12 @@ impl Looper {
             self.running_timer = Some((timer.id, false));
             f(self);
             let cancelled = self.running_timer.take().is_some_and(|(_, cancelled)| cancelled);
-            self.note_slow(started, "a timer");
+            self.note_slow(started, format_args!("a timer set at {}", timer.site));
             if let Some(every) = timer.every
                 && !cancelled
             {
                 self.timer_fns.insert(timer.id, f);
-                self.timers.push(Timer { due: Instant::now() + every, id: timer.id, every: Some(every) });
+                self.timers.push(Timer { due: Instant::now() + every, ..timer });
             }
             return true;
         }

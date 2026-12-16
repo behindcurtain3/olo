@@ -316,7 +316,11 @@ fn lost_compositor(binary: &Binary) {
     if gpu {
         tracing::warn!("the GPU device is lost: re-executing to start anew, with the state saved");
     } else {
-        tracing::warn!("the compositor is gone: re-executing to reconnect, with the state saved");
+        if errors.is_none() && olo_protocol::services::reload::in_progress() {
+            tracing::info!("the session is reloading app_server. Saving state and reconnecting");
+        } else {
+            tracing::warn!("the compositor is gone: re-executing to reconnect, with the state saved");
+        }
         // An app that hands its work over (`on_upgrade_due`: Token Pool's
         // gateway, whose connections aren't the compositor's) does so now
         // as for an upgrade, and what is under way finishes first.

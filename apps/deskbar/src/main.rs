@@ -3015,6 +3015,7 @@ fn open_bar(model: Model, output: Option<String>) -> WindowHandle<BarView> {
             row_clock: None,
             spot,
             scroll: 0.0,
+            shake: None,
             fading: false,
             shelf,
             layer,
@@ -3087,6 +3088,8 @@ struct BarView {
     spot: Spot,
     /// Wheel movement over the volume, towards the next 5% step.
     scroll: f32,
+    /// All the dots on this bar share the next animation step.
+    shake: Option<olo_kit::TimerId>,
     /// Drawn again once a dot has had time to drain a device pixel (one
     /// wait at a time).
     fading: bool,
@@ -3102,7 +3105,7 @@ struct BarView {
 
 /// What a bar is told.
 enum BarMsg {
-    /// The model changed (or a dot is shaking): drawn again.
+    /// The model changed.
     Changed,
     /// A reading came: the widgets drawn again, and this widget's tip
     /// made again if the pointer is on it.
@@ -3618,6 +3621,16 @@ fn open_menu(cx: &mut WindowCx, view: &ViewRef<BarView>, key: &str, r: Bounds<Pi
     }
 }
 
+/// An unread count can change many times before the next frame.
+/// Keep the first wake so a stream of changes can't postpone it.
+fn dot_frame<V: View>(pending: &mut Option<olo_kit::TimerId>, moving: bool, delay: Duration, cx: &mut Cx<V>, draw: impl FnOnce(&mut V, &mut Cx<V>) + 'static) {
+    if moving {
+        pending.get_or_insert_with(|| cx.after_do(delay, draw));
+    } else if let Some(timer) = pending.take() {
+        cx.cancel(timer);
+    }
+}
+
 impl View for BarView {
     type Message = BarMsg;
 
@@ -3717,10 +3730,10 @@ impl View for BarView {
         } else {
             self.width = width;
         }
-        // (A dot shaking: drawn again next frame.)
-        if drawing.animating {
-            cx.after(Duration::from_millis(16), BarMsg::Changed);
-        }
+        dot_frame(&mut self.shake, drawing.animating, Duration::from_millis(16), cx, |bar, cx| {
+            bar.shake = None;
+            cx.invalidate_at_frame();
+        });
         if drawing.fading && !self.fading {
             self.fading = true;
             cx.after(Duration::from_secs(20), BarMsg::Faded);
@@ -5933,6 +5946,41 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_burst_of_unread_counts_wakes_the_bar_once_and_clearing_it_cancels_the_wake() {
+        struct Row;
+        impl View for Row {
+            type Message = ();
+            fn body(&mut self, _: &mut Cx<Self>) -> Element {
+                div()
+            }
+        }
+        const HANG_GUARD: Duration = Duration::from_secs(75);
+        let _lint = olo_kit::lint::Lint::new();
+        let window = olo_kit::open_window(WindowOptions::new("Unread", WIDTH, ROW_H), |_| Row);
+        for clear in [false, true] {
+            let (tx, rx) = mpsc::channel();
+            window.update(move |_, cx| {
+                // All counts arrive in one turn. The last timer marks
+                // the end of the wakes due when that turn finishes.
+                let mut pending = None;
+                for count in 1..=53 {
+                    let tx = tx.clone();
+                    dot_frame(&mut pending, true, Duration::ZERO, cx, move |_, _| tx.send(count).unwrap());
+                }
+                if clear {
+                    dot_frame(&mut pending, false, Duration::ZERO, cx, |_, _| panic!("cleared"));
+                }
+                cx.looper().after(Duration::ZERO, move |_| tx.send(0).unwrap());
+            });
+            if !clear {
+                assert_eq!(rx.recv_timeout(HANG_GUARD).unwrap(), 1);
+            }
+            assert_eq!(rx.recv_timeout(HANG_GUARD).unwrap(), 0);
+        }
+        window.close();
+    }
 
     /// A connection to the test server within `guard` (never an unbounded
     /// accept: a Deskbar that never connects fails the test, not hangs it).
