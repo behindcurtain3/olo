@@ -14,6 +14,7 @@ use std::ffi::CStr;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Record {
     pub name: String,
+    pub home: std::path::PathBuf,
     pub shell: String,
 }
 
@@ -39,7 +40,7 @@ pub(crate) fn record(uid: libc::uid_t) -> Option<Record> {
             0 => {
                 // SAFETY: each a string getpwuid_r ended with a nul, in `buf`.
                 let text = |p: *const libc::c_char| if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() };
-                return Some(Record { name: text(pw.pw_name), shell: text(pw.pw_shell) });
+                return Some(Record { name: text(pw.pw_name), home: text(pw.pw_dir).into(), shell: text(pw.pw_shell) });
             }
             libc::EINTR => {}
             libc::ERANGE if size < MOST => size = (size * 2).min(MOST),

@@ -276,8 +276,9 @@ impl Terminal {
         }
     }
 
-    fn launch(&mut self, program: CliKind, bin: PathBuf, root: PathBuf, tx: SyncSender<Event>) -> io::Result<()> {
-        let cfg = crate::agy_auth::private_config(program, bin, root);
+    fn launch(&mut self, lease: &Lease, bin: PathBuf, root: PathBuf, tx: SyncSender<Event>) -> io::Result<()> {
+        let path = crate::account_path::path(&lease.engine.home_dir, Some(&bin), None);
+        let cfg = crate::agy_auth::private_config(lease.program, bin, root, path);
         let (input, pending) = mpsc::sync_channel::<Bytes>(4);
         let child = Child(SpawnedPty::spawn(&cfg).map_err(|_| io::ErrorKind::Other)?, input);
         let mut write = std::fs::File::from(child.0.master.try_clone()?);
@@ -320,7 +321,7 @@ impl Terminal {
         if stopped() { return Ok(NoAccount) }
         let retry = root.is_none();
         if let Some(root) = root {
-            self.launch(lease.program, bin, root, session.events.clone())?;
+            self.launch(lease, bin, root, session.events.clone())?;
         } else {
             self.state = Some(SaveFailed);
             self.send(SaveFailed, &[]);

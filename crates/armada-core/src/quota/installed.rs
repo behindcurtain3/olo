@@ -15,7 +15,7 @@ fn stamp(m: fs::Metadata) -> Stamp {
 }
 
 pub(super) struct Installed {
-    path: PathBuf,
+    pub(super) path: PathBuf,
     stamp: Stamp,
     file: File,
     pub version: Option<[u32; 3]>,

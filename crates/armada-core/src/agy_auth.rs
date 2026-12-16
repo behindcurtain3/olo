@@ -194,9 +194,8 @@ impl AgyAuthManager {
         env.insert("BROWSER".into(), shim_path.to_string_lossy().to_string());
         env.insert("TERM".into(), "xterm-256color".into());
         env.insert("NO_COLOR".into(), "1".into());
-        let base_path = std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into());
-        let local_bin = self.home_dir.join(".local/bin");
-        env.insert("PATH".into(), format!("{}:{}:{base_path}", bin_dir.display(), local_bin.display()));
+        let path = crate::account_path::path(&self.home_dir, Some(&bin_path), None);
+        env.insert("PATH".into(), format!("{}:{path}", bin_dir.display()));
 
         let cfg = login_config(cli, bin_path, staging_dir.clone(), env, Default::default());
 
@@ -307,10 +306,7 @@ impl AgyAuthManager {
         Ok(snap.clone())
     }
 
-    /// Where harness `cli`'s program is on this host, as the account would find it: on the
-    /// daemon's own PATH, then where each installs itself for one account (a service's
-    /// PATH has none of those folders, and Claude Code's own installer puts it in
-    /// `~/.local/bin`).
+    /// Use the configured program if present, otherwise search the account's PATH.
     pub fn find_cli_binary(&self, cli: CliKind) -> Option<PathBuf> {
         if let Some(custom) = self.cli_overrides.lock().unwrap_or_else(|e| e.into_inner()).get(&cli) {
             return custom.is_file().then(|| custom.clone());
@@ -319,24 +315,11 @@ impl AgyAuthManager {
     }
 }
 
-/// Harness `cli`'s program on this host for an account of home `home`: on `PATH`, else in the
-/// folders the account installs programs in, else `/usr/local/bin` or `/usr/bin`.
-pub fn find_program(home: &Path, cli: CliKind) -> Option<PathBuf> {
-    let bin = cli.as_str();
-    if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            let p = dir.join(bin);
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    account_bin_dirs(home).into_iter().chain([PathBuf::from("/usr/local/bin"), PathBuf::from("/usr/bin")]).map(|dir| dir.join(bin)).find(|p| p.is_file())
-}
+pub use crate::account_path::account_bin_dirs;
 
-/// The folders programs install themselves in for one account, under its home.
-pub fn account_bin_dirs(home: &Path) -> Vec<PathBuf> {
-    [".local/bin", ".cargo/bin", ".npm-global/bin", "bin"].iter().map(|dir| home.join(dir)).collect()
+/// Find a provider program on the same PATH its agent will use.
+pub fn find_program(home: &Path, cli: CliKind) -> Option<PathBuf> {
+    crate::account_path::find(home, cli.as_str())
 }
 
 pub fn cli_display_name(cli: CliKind) -> &'static str {
@@ -349,12 +332,12 @@ pub fn cli_display_name(cli: CliKind) -> &'static str {
     }
 }
 
-pub(crate) fn private_config(cli: CliKind, bin: PathBuf, root: PathBuf) -> PtySpawnConfig {
+pub(crate) fn private_config(cli: CliKind, bin: PathBuf, root: PathBuf, path: String) -> PtySpawnConfig {
     let mut env = BTreeMap::from([
         ("HOME".into(), root.to_string_lossy().into_owned()),
         ("DBUS_SESSION_BUS_ADDRESS".into(), "unix:path=/dev/null".into()),
         ("TERM".into(), "xterm-256color".into()),
-        ("PATH".into(), "/usr/local/bin:/usr/bin:/bin".into()),
+        ("PATH".into(), path),
         ("BROWSER".into(), "/bin/false".into()),
         ("DISABLE_AUTOUPDATER".into(), "1".into()),
         ("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into()),

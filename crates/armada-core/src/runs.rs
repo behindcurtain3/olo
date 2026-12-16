@@ -627,9 +627,8 @@ impl ArmadaEngine {
             env.remove(k);
         }
         env.entry("PATH".into()).or_insert_with(|| {
-            let mut dirs: Vec<String> = crate::agy_auth::account_bin_dirs(&self.home_dir).iter().map(|d| d.to_string_lossy().into_owned()).collect();
-            dirs.push(std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into()));
-            dirs.join(":")
+            let program = if agent.manifest.cli == olo_armada_proto::CliKind::Command { None } else { self.agy_auth.find_cli_binary(agent.manifest.cli) };
+            crate::account_path::path(&self.home_dir, program.as_deref(), None)
         });
         env.insert("HOME".into(), self.home_dir.to_string_lossy().into_owned());
         // (The daemon's own state folder, as its runs have it, and its screens' own.)

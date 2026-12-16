@@ -14,12 +14,8 @@
 //! ([`Probes::refused`]), and is started again without it, once.
 
 use std::collections::HashMap;
-use std::io::Read as _;
-use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 use std::os::unix::fs::MetadataExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -128,14 +124,11 @@ fn ask_in(program: &Path, path: &str, home: &Path, clock: &dyn Fn() -> Instant) 
         .env("PATH", path)
         .env("HOME", home)
         .env("CODEX_HOME", home)
-        .current_dir(home)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0);
-    let spawned = command.spawn();
-    let mut child = match spawned {
-        Ok(child) => child,
+        .current_dir(home);
+    let mut said = [0u8; YES.len()];
+    let (status, got) = match crate::probe::run(&mut command, &mut said, PROBE_TIME, clock) {
+        Ok(Some(result)) => result,
+        Ok(None) => return Answer::No,
         Err(e) => {
             return Answer::Unrun(match e.kind() {
                 std::io::ErrorKind::NotFound => "it, or what runs it, isn’t there".to_owned(),
@@ -144,100 +137,21 @@ fn ask_in(program: &Path, path: &str, home: &Path, clock: &dyn Fn() -> Instant) 
             });
         }
     };
-    let group = child.id() as libc::pid_t;
-    // (Its leader's end, known without reaping it: until it is reaped, its id, the group's,
-    // can be no other process's.)
-    // SAFETY: pidfd_open takes a number and no flags, and gives a descriptor of ours or -1.
-    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, group, 0) };
-    // SAFETY: the descriptor pidfd_open just gave, ours alone.
-    let pidfd = (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as i32) });
-    let mut said = [0u8; YES.len()];
-    let mut got = 0;
-    let ended = match (&pidfd, child.stdout.take()) {
-        (Some(pidfd), Some(out)) => read_till_end(pidfd, out, &mut said, &mut got, clock),
-        _ => false,
-    };
-    // (Its whole group ended, whatever it left (a program that hangs or forks is not kept),
-    // its leader still unreaped: the signal reaches the probe's own and nothing else.)
-    // SAFETY: a signal to the group this probe made, by its leader's id, which is still its.
-    unsafe {
-        libc::kill(-group, libc::SIGKILL);
-    }
-    let Some(status) = reap(child, pidfd.as_ref()) else { return Answer::No };
-    if ended && status.success() && got == YES.len() && said == YES {
+    if status.success() && got == YES.len() && said == YES {
         return Answer::Yes;
     }
     // (What runs it, missing from its PATH or not runnable: `env`'s and a shell's exits.)
-    match status.code().filter(|_| ended) {
+    match status.code() {
         Some(127) => Answer::Unrun("what runs it isn’t on its PATH".to_owned()),
         Some(126) => Answer::Unrun("what runs it can’t be run".to_owned()),
         _ => Answer::No,
     }
 }
 
-/// Reads into `said` (no more than it holds) what the probe writes, until its leader has
-/// ended or [`PROBE_TIME`] has passed by `clock`: whether it ended. (The engine's clock: on a
-/// host, the instant; held by a test, its bound passes only as the test turns it, and the
-/// wait looks at the clock again each `PROBE_TIME` meanwhile. By the instant, a probe of a
-/// test's stand-in that a loaded host was slow to run said no, and the agent started without
-/// its hooks.)
-fn read_till_end(pidfd: &OwnedFd, mut out: std::process::ChildStdout, said: &mut [u8], got: &mut usize, clock: &dyn Fn() -> Instant) -> bool {
-    let deadline = clock() + PROBE_TIME;
-    // SAFETY: the pipe's descriptor, ours, made not to block a read.
-    unsafe {
-        let flags = libc::fcntl(out.as_raw_fd(), libc::F_GETFL);
-        libc::fcntl(out.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK);
-    }
-    let mut open = true;
-    let mut ended = false;
-    loop {
-        // (What it wrote by now; after its end, all its leader wrote.)
-        while open && *got < said.len() {
-            match out.read(&mut said[*got..]) {
-                Ok(0) => open = false,
-                Ok(n) => *got += n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                Err(_) => open = false,
-            }
-        }
-        if ended {
-            return true;
-        }
-        let left = deadline.saturating_duration_since(clock());
-        if left.is_zero() {
-            return false;
-        }
-        let mut fds = [libc::pollfd { fd: pidfd.as_raw_fd(), events: libc::POLLIN, revents: 0 }, libc::pollfd { fd: out.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
-        let watched = if open && *got < said.len() { 2 } else { 1 };
-        // SAFETY: pollfds of ours, waited on for what is left of the deadline.
-        let n = unsafe { libc::poll(fds.as_mut_ptr(), watched, i32::try_from(left.as_millis()).unwrap_or(i32::MAX).max(1)) };
-        if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-            return false;
-        }
-        ended = fds[0].revents != 0;
-    }
-}
-
-/// The probe's leader, killed, reaped: its status. Where it hasn't ended a second after its
-/// kill (it can't be woken), it is left to a thread of its own to reap, and there is none.
-fn reap(mut child: Child, pidfd: Option<&OwnedFd>) -> Option<std::process::ExitStatus> {
-    if let Some(pidfd) = pidfd {
-        let mut fd = libc::pollfd { fd: pidfd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        // SAFETY: one pollfd of ours, waited on for a second at most.
-        if unsafe { libc::poll(&mut fd, 1, 1000) } <= 0 {
-            let _ = std::thread::Builder::new().name("armada-codex-probe".into()).spawn(move || {
-                let _ = child.wait();
-            });
-            return None;
-        }
-    }
-    child.wait().ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::fd::{FromRawFd as _, OwnedFd};
     use std::os::unix::fs::PermissionsExt;
 
     /// The `PATH` an agent of this host's daemon has, near enough: no folder of a test's.

@@ -26,7 +26,11 @@ pub struct ConversationProbe {
 
 /// The shell the daemon's account signs in to (its passwd entry's), `/bin/sh` when it has none
 /// or it isn't there to run.
-fn login_shell() -> String {
+pub(crate) fn login_shell() -> String {
+    #[cfg(test)]
+    if let Ok(shell) = std::env::var("OLO_ARMADA_TEST_SHELL") {
+        return shell;
+    }
     // (Its own copy of the record: `accounts` says why never `getpwuid`'s.)
     // SAFETY: getuid has no preconditions.
     let named = crate::accounts::record(unsafe { libc::getuid() }).map(|record| record.shell);

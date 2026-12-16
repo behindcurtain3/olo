@@ -4,7 +4,9 @@
 //! counted resource slots, remote Agent Screens, Token Pool management,
 //! privacy redaction, and multi-user profiles.
 
+mod account_path;
 mod accounts;
+mod probe;
 pub mod agent_keys;
 pub mod agy_auth;
 pub mod codex_flag;

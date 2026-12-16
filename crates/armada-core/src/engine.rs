@@ -7900,20 +7900,9 @@ impl ArmadaEngine {
         for k in &stored.manifest.env_strip {
             env.remove(k);
         }
-        // (What it runs finds the account's own programs too: a service's PATH has none of
-        // the folders they install themselves in.)
         env.entry("PATH".into()).or_insert_with(|| {
-            let daemons = std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into());
-            let mut dirs: Vec<String> =
-                crate::agy_auth::account_bin_dirs(&self.home_dir).iter().map(|d| d.to_string_lossy().into_owned()).filter(|d| !daemons.split(':').any(|have| have == d)).collect();
-            dirs.push(daemons);
-            // (And Olo's, once Agent Screens are set up here: `olo-screen`, which an agent
-            // drives its screen with, and what it runs on one. Last: nothing of the
-            // host's own is shadowed.)
-            if let Some(olo) = self.screens.bin_dir() {
-                dirs.push(olo.to_string_lossy().into_owned());
-            }
-            dirs.join(":")
+            let program = argv.first().filter(|_| stored.manifest.cli != CliKind::Command).map(std::path::Path::new);
+            crate::account_path::path(&self.home_dir, program, self.screens.bin_dir())
         });
         // (Its own sockets: the daemon's for it, which is how the daemon knows it, and its
         // SSH agent.)
@@ -10418,6 +10407,7 @@ pub(crate) mod tests {
     #[path = "codex_restart_resume_tests.rs"]
     mod codex_restart_resume_tests;
     mod tree_restore;
+    mod account_path;
     use super::*;
     use olo_armada_proto::{AuthLevel, BoardSection, CliKind, Effort, InboxKind, PresenceEntry, TreeManifest, UserIdentity, UserProfile, WaitState};
 

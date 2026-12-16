@@ -417,7 +417,8 @@ impl Target {
         let operation = format!("{:016x}", getrandom::u64().map_err(|_| Failure::Unknown)?);
         let selection = Selection { cli: self.program, generation: self.generation, id: &self.account, operation: &operation };
         let mut lease = CheckLease::open(&selection, pool, home, stop, candidates)?;
-        let mut cfg = crate::agy_auth::private_config(self.program, installed.executable(), lease.root.clone());
+        let path = crate::account_path::path(home, Some(&installed.path), None);
+        let mut cfg = crate::agy_auth::private_config(self.program, installed.executable(), lease.root.clone(), path);
         cfg.argv.extend(["usage".into(), "--json".into()]);
         let result = (|| {
             stop.wait(None)?;

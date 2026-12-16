@@ -43889,6 +43889,21 @@ Olo Agent Armada is the persistent agent-tree daemon
 client (`olo-armada`) running side-by-side with legacy Olo Rex without
 touching it:
 
+- **Finding agent programs.** The system service may find Pi but miss
+  the Node that runs it. `armada-core/src/account_path.rs` asks the
+  account's login shell for its PATH, using interactive startup for
+  Bash, Brush, Zsh and Fish. It waits up to two seconds for that shell and
+  one for a noninteractive login. It keeps only absolute directories
+  and caches the answer for a minute. A missing program can prompt a
+  fresh lookup after ten seconds.
+
+  Programs on the daemon's custom PATH come first. Armada also checks
+  the shell's directories, the program's own directory, the Node
+  installation behind an npm link, user installs and version manager
+  shims. System directories and Agent Screens come last. Agents and
+  their jobs keep an explicit manifest PATH. Sign-in and quota checks
+  use the same program search with their own private home.
+
 - **Port forwarding** (Status > Ports). The project lead runs
   `oa port forward TREE PORT --to PERSON`, `oa port list TREE`,
   `oa port edit TREE ID --port N` or `oa port remove TREE ID`. A person
@@ -48077,9 +48092,9 @@ in it is a fixture, a demo or a painted stand-in):
   `ExecStart`). **What that is:** a `sudo`, `podman` or `base64` a tool
   left in `~/.local/bin` isn't the one Set Up runs by accident. Where
   both are there, Set Up's own check of the account's podman service
-  asks it with the system's podman, the service's own; one only in
-  `~/.local/bin` is still found, last; what the agents run is the
-  daemon's PATH, as before. **What it is not: a wall.** Whatever runs
+  asks it with the system's podman. Set Up still finds a copy installed
+  only in `~/.local/bin`. Agents use the account PATH described under
+  Finding agent programs. **What it is not: a wall.** Whatever runs
   as the account can define a shell function named `sudo` in its
   `~/.bashrc`, change its login shell, or watch its session, and
   nothing run as that account can be kept from it. So it keeps no
