@@ -163,7 +163,6 @@ for theme in data/themes/*/; do
 done
 # The wallpaper pack (a reflink copy where the file system can).
 as_user cp -r --reflink=auto data/wallpapers "$PREFIX/share/olo/"
-echo "$TREE/target/release" | as_user tee "$PREFIX/share/olo/build-dir" > /dev/null
 if [ -n "$TOOLBOX" ]; then
     echo "$TOOLBOX" | as_user tee "$PREFIX/share/olo/toolbox" > /dev/null
 else
@@ -199,4 +198,13 @@ as_root udevadm trigger --subsystem-match=hidraw --action=change 2>/dev/null || 
 # (The input rule applies to receivers already plugged in.)
 as_root udevadm trigger --subsystem-match=usb --action=change 2>/dev/null || true
 as_root udevadm trigger --subsystem-match=iio --action=change 2>/dev/null || true
+# Record this build only after the installation succeeded.
+share="$PREFIX/share/olo"
+build=$(as_user mktemp "$share/build-dir.XXXXXXXX")
+receipt=$(as_user mktemp "$share/release.json.XXXXXXXX")
+printf '%s\n' "$TREE/target/release" | as_user tee "$build" > /dev/null
+printf '%s\n' '{"recorded":true}' | as_user tee "$receipt" > /dev/null
+as_user mv -T "$build" "$share/build-dir"
+as_user rm -f "$share/version" "$share/release.sha256"
+as_user mv -T "$receipt" "$share/release.json"
 echo "Installed to $PREFIX; Olo Desktop is on the login screen's session menu ($SESSIONS/olo.desktop)."

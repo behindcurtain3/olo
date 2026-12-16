@@ -1,25 +1,9 @@
-//! Upgrades, from a build tree and from Olo's releases on GitHub.
-//!
-//! An installed session (tools/install-session.sh) knows the tree it came
-//! from (`<prefix>/share/olo/build-dir`, or `OLO_UPGRADE_FROM`) and
-//! watches it: once a build has finished and left newer programs there,
-//! it lists them in a file Deskbar reads
-//! (`$XDG_RUNTIME_DIR/olo-upgrade-<display>.json`), which shows a tray
-//! icon. And the person's session (Setup's install too, which has no
-//! tree) asks GitHub, through `olo-release` beside it, two minutes after
-//! it starts and every hour (and at once when About Olo's Check Now asks),
-//! whether there's a release newer than
-//! what's installed, and offers that in the same file (`release`).
-//!
-//! Choosing to upgrade there signals us (SIGUSR2, or `olo-session
-//! upgrade [build|release]`), with which one where both are on offer
-//! (`choice_path`, Deskbar asks the person). A build: we install the new
-//! programs beside ours and reload in place; asked while a build is
-//! running, we say so (`waiting`) and upgrade as soon as it has finished.
-//! A release: `olo-release install` downloads, checks, unpacks and puts
-//! it in place, saying how far it has got (`installing`, Deskbar shows
-//! it); then we reload in place as for a build (`release_installed`).
+//! The session watches one source. It publishes the installed and chosen
+//! source beside the offer, including when there is nothing to install.
+//! About Olo sends a choice through the same file and signal as
+//! olo-session upgrade. New requests identify the offer they reviewed.
 
+use olo_protocol::updates::{self, Action, Request, Source, SourceState};
 use std::{
     io::BufRead as _,
     os::{
@@ -75,6 +59,10 @@ pub struct ReleaseOffer {
     /// "2026.11.17-4e8d72a5", and its title ("Olo 2026.11.17").
     pub version: String,
     pub title: String,
+    #[serde(default)]
+    pub tag: String,
+    #[serde(default)]
+    pub checksum: Option<String>,
     /// When what it holds was made (its commit's time).
     pub made: u64,
     /// What installing it downloads.
@@ -101,10 +89,12 @@ pub struct Installing {
 /// older one too).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice {
+    Offered,
     Build,
     Release,
     Check,
     Tag(String),
+    Request(Request),
 }
 
 impl Choice {
@@ -112,6 +102,8 @@ impl Choice {
     /// "release", "check", "release:TAG".
     pub fn said(&self) -> String {
         match self {
+            Choice::Offered => "offered".into(),
+            Choice::Request(r) => serde_json::to_string(r).expect("update request"),
             Choice::Build => "build".into(),
             Choice::Release => "release".into(),
             Choice::Check => "check".into(),
@@ -121,6 +113,8 @@ impl Choice {
 
     pub fn read(said: &str) -> Option<Choice> {
         match said.trim() {
+            s if s.starts_with('{') => serde_json::from_str(s).ok().map(Choice::Request),
+            "offered" => Some(Choice::Offered),
             "build" => Some(Choice::Build),
             "release" => Some(Choice::Release),
             "check" => Some(Choice::Check),
@@ -187,6 +181,34 @@ pub fn choice_path(display: &str) -> PathBuf {
     olo_xdg::state_runtime_dir().join(format!("upgrade-choice-{display}"))
 }
 
+/// A read or a failed write never sends the install signal. Write even
+/// the default choice so a second signal cannot reuse an earlier offer.
+pub fn submit(display: &str, args: &[String]) -> Result<bool, String> {
+    let state = || -> Result<SourceState, String> {
+        let bytes = std::fs::read(state_path(display).with_extension("source.json")).map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+    };
+    let choice = match args {
+        [] => Choice::Offered,
+        [cmd] if cmd == "source" => {
+            println!("{}", serde_json::to_string(&state()?).unwrap());
+            return Ok(false);
+        }
+        [cmd, name] if cmd == "use" => {
+            let source = match name.as_str() {
+                "official" => Source::official(),
+                path if Path::new(path).is_absolute() => Source::Folder(path.into()),
+                repo => Source::Repository(updates::parse_repo(repo).map_err(|e| e.message())?),
+            };
+            Choice::Request(Request { generation: state()?.generation, action: Action::Use(source) })
+        }
+        [arg] => Choice::read(arg).ok_or("unknown upgrade request")?,
+        _ => return Err("expected one upgrade choice".into()),
+    };
+    updates::write_atomic(&choice_path(display), choice.said().as_bytes()).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 /// The choice said for this upgrade, taken (read once).
 pub fn chosen(display: &str) -> Option<Choice> {
     take_choice(&choice_path(display))
@@ -223,6 +245,9 @@ struct Releases {
 }
 
 pub struct Watcher {
+    real: bool,
+    source: SourceState,
+    testing: Option<(String, mpsc::Receiver<serde_json::Value>)>,
     /// The build tree, for an install made from one.
     from: Option<PathBuf>,
     to: PathBuf,
@@ -251,55 +276,222 @@ impl Watcher {
 
     // Resolve the files only for a session that has something to watch.
     fn with_paths(to: &Path, releases: bool, paths: impl FnOnce() -> (PathBuf, PathBuf, PathBuf)) -> Option<Watcher> {
-        let from = std::env::var_os("OLO_UPGRADE_FROM").map(PathBuf::from).or_else(|| {
-            let file = to.parent()?.join("share/olo/build-dir");
-            Some(PathBuf::from(std::fs::read_to_string(file).ok()?.trim()))
-        });
-        // A development session runs from the build tree itself (or one
-        // the tree's own tools put in a folder of their own: no releases).
-        if from.as_deref().is_some_and(|f| same_dir(f, to)) || (from.is_none() && !to.parent().is_some_and(|p| p.join("share/olo").is_dir())) {
-            return None;
-        }
-        let releases = releases && std::env::var("OLO_UPGRADE_RELEASES").map_or(true, |v| v != "0");
-        if from.is_none() && !releases {
+        let policy = updates::sources(to, releases);
+        if policy.build.is_none() && !policy.releases {
             return None;
         }
         let (state, heard, settings) = paths();
-        if let Some(from) = &from {
-            crate::log(format!("watching {} for upgrades", from.display()));
-        }
-        if releases {
-            crate::log("asking GitHub for Olo's releases (two minutes after starting, then every hour)");
-            settle_heard(&heard, to);
-        }
-        let releases = releases.then(|| Releases { next: Instant::now() + RELEASES_FIRST, asking: None, offer: None, installing: None, failed: None, installed: None });
-        Some(Watcher { from, to: to.to_owned(), state, pending: Vec::new(), build_made: None, last: None, wanted: false, releases, heard, settings })
+        let mut w = Watcher {
+            real: releases,
+            source: SourceState::default(),
+            testing: None,
+            from: None,
+            to: to.to_owned(),
+            state,
+            pending: Vec::new(),
+            build_made: None,
+            last: None,
+            wanted: false,
+            releases: None,
+            heard,
+            settings,
+        };
+        w.select(policy.resolve(to, &w.settings, releases));
+        Some(w)
     }
 
-    /// The configured fork repository (`owner/name`), or `None` for official.
+    fn select(&mut self, mut source: SourceState) {
+        source.generation = updates::nonce().to_string();
+        self.from = source.selected.as_ref().and_then(Source::folder).map(PathBuf::from);
+        self.source = source;
+        self.testing = None;
+        self.last = None;
+        self.pending.clear();
+        self.build_made = None;
+        self.wanted = false;
+        // Dropping the old receiver discards even a late reply from the
+        // same repository after switching away and back.
+        self.releases = self.repository().map(|_| Releases { next: Instant::now() + RELEASES_FIRST, asking: None, offer: None, installing: None, failed: None, installed: None });
+        let heard = std::fs::read(&self.heard).ok().and_then(|bytes| serde_json::from_slice::<Heard>(&bytes).ok());
+        if self.releases.is_none() || heard.is_some_and(|h| h.asking || h.repo != self.configured_fork()) {
+            let _ = std::fs::remove_file(&self.heard);
+        } else {
+            settle_heard(&self.heard, &self.to);
+        }
+        self.publish();
+    }
+
+    fn repository(&self) -> Option<&str> {
+        self.source.selected.as_ref()?.repository()
+    }
+
     fn configured_fork(&self) -> Option<String> {
-        olo_protocol::updates::UpdateSettings::load_from(&self.settings).active_fork()
+        self.repository().filter(|s| !updates::is_official_repo(s)).map(str::to_owned)
+    }
+
+    fn resolve(&self) -> SourceState {
+        updates::sources(&self.to, self.real).resolve(&self.to, &self.settings, self.real)
+    }
+
+    fn refresh_source(&mut self) -> bool {
+        if !self.real || self.releases.as_ref().is_some_and(|r| r.installing.is_some()) {
+            return false;
+        }
+        let source = self.resolve();
+        if source.selected == self.source.selected && source.installation == self.source.installation {
+            return false;
+        }
+        self.select(source);
+        true
+    }
+
+    fn problem(&mut self, why: &str) {
+        self.source.problem = Some(why.to_owned());
+        self.publish();
+    }
+
+    fn request(&mut self, request: Request) -> Vec<String> {
+        if request.generation != self.source.generation || self.source.generation.is_empty() {
+            self.problem("changed");
+            return vec![];
+        }
+        match request.action {
+            Action::Use(next) => {
+                if !self.source.allows(&next, &self.to) {
+                    self.problem("save");
+                } else if let Some(repo) = next.repository().filter(|r| !updates::is_official_repo(r)) {
+                    // The first check doubles as the session's validation,
+                    // including for requests from the command line.
+                    if let Some(rx) = run_release(&self.to, &["latest", "--repo", repo, "--check-source"]) {
+                        self.testing = Some((repo.to_owned(), rx));
+                        self.source.problem = None;
+                        self.source.checking = true;
+                        self.publish();
+                    } else {
+                        self.problem("repo");
+                    }
+                } else if let Some(path) = next.folder()
+                    && updates::check_folder(path, &self.to).is_err()
+                {
+                    self.problem("folder");
+                } else if self.save(next) {
+                    self.install(Some(Choice::Check));
+                }
+            }
+            Action::Build(key) => {
+                if let Some(from) = self.from.clone()
+                    && self.source.build.as_ref() == Some(&key)
+                    && !self.pending.is_empty()
+                    && !building(&from)
+                    && updates::check_folder(&from, &self.to).is_ok()
+                    && let Some(programs) = self.candidates(&from)
+                    && programs == self.pending
+                    && build_key(&from, &programs).as_ref() == Some(&key)
+                {
+                    return self.put_build(&from, programs);
+                }
+                self.last = None;
+                self.problem("changed");
+            }
+            Action::Release { tag, version, checksum } => {
+                if !is_tag(&tag) || version.is_empty() || checksum.is_none() || self.repository().is_none() {
+                    self.problem("changed");
+                } else {
+                    self.install_release_tagged(&tag, Some((&version, checksum.as_deref())));
+                }
+            }
+        }
+        Vec::new()
+    }
+
+    fn save(&mut self, next: Source) -> bool {
+        if self.source.remember(&self.to, &self.settings, next).is_err() {
+            self.problem("save");
+            return false;
+        }
+        self.select(self.resolve());
+        true
+    }
+
+    fn finish_probe(&mut self) {
+        let Some((repo, rx)) = self.testing.take() else { return };
+        let result = match rx.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => {
+                self.testing = Some((repo, rx));
+                return;
+            }
+            other => other.ok(),
+        };
+        self.source.checking = false;
+        if self.refresh_source() {
+            return;
+        }
+        let Some(answer) = result.filter(|v| {
+            v["repo"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&repo))
+                && v["checksum"].is_string()
+                && v["version"].as_str().is_some_and(|s| !s.is_empty())
+                && v["tag"].as_str().is_some_and(is_tag)
+        }) else {
+            self.problem("repo");
+            return;
+        };
+        if self.save(Source::Repository(repo.clone()))
+            && let Some(r) = self.releases.as_mut()
+        {
+            let (tx, rx) = mpsc::channel();
+            let _ = tx.send(answer);
+            r.asking = Some((Some(repo), rx));
+            r.next = Instant::now() + RELEASES_EVERY;
+        }
+    }
+
+    fn candidates(&self, from: &Path) -> Option<Vec<String>> {
+        // A switch to an older build still has to replace the current
+        // programs. Inside one tree, keep the ordinary incremental check.
+        candidates(from, &self.to, self.real && self.source.installed != self.source.selected)
     }
 
     /// Look again (now and then), and tell Deskbar if what's on offer
     /// changed; true when an upgrade asked for during a build can go
     /// ahead now that it has finished.
     pub fn check(&mut self) -> bool {
+        if self.real && self.last.is_none_or(|t| t.elapsed() >= EVERY) && !self.source.still_installed(&self.to) {
+            self.refresh_source();
+        }
+        self.finish_probe();
         if self.check_releases() {
             self.publish();
         }
         if self.last.is_some_and(|t| t.elapsed() < EVERY) {
             return false;
         }
+        let forced = self.last.is_none();
         self.last = Some(Instant::now());
         let Some(from) = self.from.clone() else { return false };
-        if building(&from) {
+        let programs = (!building(&from)).then(|| self.candidates(&from)).flatten();
+        let key = programs.as_ref().filter(|p| !p.is_empty()).and_then(|p| build_key(&from, p));
+        let unavailable = self.real
+            && (!from.is_dir() || (programs.is_some() && (forced || self.source.build != key || self.source.problem.as_deref() == Some("missing")) && updates::check_folder(&from, &self.to).is_err()));
+        if unavailable || programs.is_none() {
+            if forced || !self.pending.is_empty() || unavailable && self.source.problem.as_deref() != Some("missing") {
+                self.pending.clear();
+                self.source.build = None;
+                self.build_made = None;
+                if unavailable {
+                    self.source.problem = Some("missing".into());
+                }
+                self.publish();
+            }
             return false;
         }
-        // (None while a program it left is too fresh to trust.)
-        let Some(now) = newer(&from, &self.to) else { return false };
-        if now != self.pending {
+        let now = programs.unwrap_or_default();
+        if forced || now != self.pending || key != self.source.build || self.source.problem.as_deref() == Some("missing") {
             self.build_made = made_of(&from, &now);
+            self.source.build = key;
+            self.source.checked = Some((updates::nonce() / 1_000_000_000) as u64);
+            if self.source.problem.as_deref() == Some("missing") {
+                self.source.problem = None;
+            }
             self.pending = now;
             self.publish();
         }
@@ -317,7 +509,7 @@ impl Watcher {
         if let Some((asked_fork, rx)) = r.asking.take() {
             match rx.try_recv() {
                 Ok(v) => {
-                    if asked_fork != wanted_fork {
+                    if asked_fork != wanted_fork || v["repo"].as_str().is_some_and(|repo| !repo.eq_ignore_ascii_case(wanted_fork.as_deref().unwrap_or(updates::OFFICIAL_REPO))) {
                         // Settings switched repository while this check was in flight;
                         // discard stale result and check the active repository at once.
                         r.next = Instant::now();
@@ -342,11 +534,14 @@ impl Watcher {
                         };
                         write_heard(&self.heard, &heard);
                         if let Some(e) = v["error"].as_str() {
+                            changed |= r.offer.take().is_some();
                             crate::log(format!("couldn't ask GitHub for Olo's releases: {e}"));
                             r.next = Instant::now() + RELEASES_AGAIN;
                         } else {
-                            let offer = v["newer"].as_bool().unwrap_or(false).then(|| ReleaseOffer {
+                            let offer = (heard.newer || (self.source.installed.as_ref().and_then(Source::folder).is_some() && !heard.version.is_empty())).then(|| ReleaseOffer {
                                 version: v["version"].as_str().unwrap_or_default().to_owned(),
+                                tag: text("tag"),
+                                checksum: v["checksum"].as_str().map(str::to_owned),
                                 title: v["title"].as_str().unwrap_or_default().to_owned(),
                                 made: made.unwrap_or(0),
                                 download_bytes: download_bytes.unwrap_or(0),
@@ -365,6 +560,7 @@ impl Watcher {
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    changed |= r.offer.take().is_some();
                     if asked_fork != wanted_fork {
                         r.next = Instant::now();
                     } else {
@@ -421,12 +617,13 @@ impl Watcher {
         }
         if r.asking.is_none() && r.installing.is_none() && Instant::now() >= r.next {
             r.next = Instant::now() + RELEASES_EVERY;
-            let mut args = vec!["latest"];
-            if let Some(fork) = wanted_fork.as_deref() {
-                args.extend(["--repo", fork]);
-            }
+            let args = ["latest", "--repo", wanted_fork.as_deref().unwrap_or(updates::OFFICIAL_REPO)];
             let rx = run_release(&to, &args);
             let asking_now = rx.is_some();
+            if !asking_now {
+                r.failed = Some("olo-release isn't installed beside the session".into());
+                changed = true;
+            }
             r.asking = rx.map(|rx| (wanted_fork.clone(), rx));
             // (Said, so About Olo shows it's asking.)
             let mut was: Heard = std::fs::read(&self.heard).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -442,7 +639,9 @@ impl Watcher {
     /// What installing a release put in place, once it has: the programs
     /// that changed, for the session to switch to (as after a build's).
     pub fn release_installed(&mut self) -> Option<Vec<String>> {
-        self.releases.as_mut()?.installed.take()
+        let done = self.releases.as_mut()?.installed.take()?;
+        self.refresh_source();
+        Some(done)
     }
 
     fn publish(&self) {
@@ -450,7 +649,10 @@ impl Watcher {
         let release = r.and_then(|r| r.offer.clone());
         let installing = r.and_then(|r| r.installing.as_ref().map(|(_, i)| i.clone()));
         let failed = r.and_then(|r| r.failed.clone());
-        if self.pending.is_empty() && !self.wanted && release.is_none() && installing.is_none() {
+        if !self.source.generation.is_empty() {
+            let _ = updates::write_atomic(&self.state.with_extension("source.json"), &serde_json::to_vec(&self.source).unwrap());
+        }
+        if self.pending.is_empty() && !self.wanted && release.is_none() && installing.is_none() && failed.is_none() {
             let _ = std::fs::remove_file(&self.state);
             return;
         }
@@ -460,7 +662,10 @@ impl Watcher {
             crate::log(format!("upgrade available: {}", self.pending.join(", ")));
         }
         let available = Available { programs: self.pending.clone(), waiting: self.wanted, build_made: self.build_made, release, installing, failed };
-        let json = serde_json::to_string(&available).unwrap_or_default();
+        let mut json = serde_json::to_value(available).unwrap();
+        json["generation"] = self.source.generation.clone().into();
+        json["selected"] = serde_json::to_value(&self.source.selected).unwrap();
+        let json = json.to_string();
         let tmp = self.state.with_extension("new");
         if std::fs::write(&tmp, json).is_ok() {
             let _ = std::fs::rename(&tmp, &self.state);
@@ -478,42 +683,38 @@ impl Watcher {
     /// installed now, and returned; a release's install is started, and
     /// what it put in place comes later (`release_installed`).
     pub fn install(&mut self, choice: Option<Choice>) -> Vec<String> {
+        if self.testing.is_some() || self.releases.as_ref().is_some_and(|r| r.installing.is_some()) {
+            return vec![];
+        }
+        if self.refresh_source() && choice != Some(Choice::Check) {
+            self.problem("changed");
+            return vec![];
+        }
         let offered = self.releases.as_ref().and_then(|r| r.offer.clone());
         let release = match choice {
             Some(Choice::Release) => true,
             Some(Choice::Build) => false,
-            // About Olo's Check Now (or after switching fork on/off): GitHub asked at the next look.
+            Some(Choice::Request(request)) => return self.request(request),
             Some(Choice::Check) => {
-                let fork = self.configured_fork();
-                let mut cleared = false;
-                match self.releases.as_mut() {
-                    Some(r) => {
-                        crate::log("asked to look for a newer release now");
-                        if r.offer.as_ref().is_some_and(|o| o.repo != fork) {
-                            r.offer = None;
-                            r.failed = None;
-                            cleared = true;
-                        }
-                        if r.asking.as_ref().is_some_and(|(asked, _)| asked != &fork) {
-                            r.asking = None;
-                        }
-                        r.next = Instant::now();
-                    }
-                    None => crate::log("not looking at releases here"),
+                self.last = None;
+                self.source.problem = None;
+                if let Some(r) = self.releases.as_mut() {
+                    r.next = Instant::now();
+                    r.failed = None;
                 }
-                if cleared {
-                    self.publish();
-                }
+                self.publish();
                 return Vec::new();
             }
             Some(Choice::Tag(tag)) => {
-                self.install_release_tagged(&tag);
+                self.install_release_tagged(&tag, None);
                 return Vec::new();
             }
-            None => self.pending.is_empty() && !self.wanted && offered.is_some(),
+            None | Some(Choice::Offered) => self.pending.is_empty() && !self.wanted && offered.is_some(),
         };
         if release {
-            self.install_release(offered);
+            if let Some(offer) = offered {
+                self.install_release_tagged(&offer.tag, Some((&offer.version, offer.checksum.as_deref())));
+            }
             return Vec::new();
         }
         let Some(from) = self.from.clone() else {
@@ -525,7 +726,7 @@ impl Watcher {
 
     /// `olo-release install --tag TAG`: a release chosen in About Olo,
     /// an older one too.
-    fn install_release_tagged(&mut self, tag: &str) {
+    fn install_release_tagged(&mut self, tag: &str, expected: Option<(&str, Option<&str>)>) {
         let to = self.to.clone();
         let fork = self.configured_fork();
         let Some(r) = self.releases.as_mut() else {
@@ -536,7 +737,16 @@ impl Watcher {
             crate::log("a release is being installed already");
             return;
         }
-        let mut args = vec!["install", "--tag", tag];
+        let mut args = vec!["install"];
+        if !tag.is_empty() {
+            args.extend(["--tag", tag]);
+        }
+        if let Some((version, checksum)) = expected {
+            args.extend(["--expect-version", version]);
+            if let Some(sum) = checksum {
+                args.extend(["--expect-checksum", sum]);
+            }
+        }
         if let Some(fork) = fork.as_deref() {
             args.extend(["--repo", fork]);
         }
@@ -547,40 +757,7 @@ impl Watcher {
             Some(rx) => {
                 crate::log(format!("installing release {tag}, as chosen"));
                 r.failed = None;
-                r.installing = Some((rx, Installing { version: tag.to_owned(), doing: "downloading".into(), fraction: 0.0 }));
-            }
-            None => r.failed = Some("olo-release isn't installed beside the session".into()),
-        }
-        self.publish();
-    }
-
-    /// `olo-release install` started for the release on offer.
-    fn install_release(&mut self, offer: Option<ReleaseOffer>) {
-        let to = self.to.clone();
-        let Some(r) = self.releases.as_mut() else {
-            crate::log("not looking at releases here");
-            return;
-        };
-        if r.installing.is_some() {
-            crate::log("a release is being installed already");
-            return;
-        }
-        let Some(offer) = offer else {
-            crate::log("no release on offer to install");
-            return;
-        };
-        let mut args = vec!["install"];
-        if let Some(fork) = offer.repo.as_deref() {
-            args.extend(["--repo", fork]);
-        }
-        for name in RETIRED {
-            args.extend(["--retire", name]);
-        }
-        match run_release(&to, &args) {
-            Some(rx) => {
-                crate::log(format!("installing release {} ({})", offer.title, offer.version));
-                r.failed = None;
-                r.installing = Some((rx, Installing { version: offer.version, doing: "downloading".into(), fraction: 0.0 }));
+                r.installing = Some((rx, Installing { version: expected.map_or(tag, |(v, _)| v).to_owned(), doing: "downloading".into(), fraction: 0.0 }));
             }
             None => r.failed = Some("olo-release isn't installed beside the session".into()),
         }
@@ -598,7 +775,15 @@ impl Watcher {
             return Vec::new();
         }
         self.wanted = false;
-        let programs = newer(from, &self.to).unwrap_or_default();
+        if self.real && updates::check_folder(from, &self.to).is_err() {
+            self.problem("missing");
+            return Vec::new();
+        }
+        let programs = self.candidates(from).unwrap_or_default();
+        self.put_build(from, programs)
+    }
+
+    fn put_build(&mut self, from: &Path, programs: Vec<String>) -> Vec<String> {
         let mut done = Vec::new();
         for name in &programs {
             match install(&from.join(name), &self.to, name) {
@@ -615,8 +800,21 @@ impl Watcher {
             }
         }
         // New and redrawn icons come with them (a new panel's, say).
-        sync_data(from, &self.to);
+        let synced = sync_all_data(from, &self.to);
+        if self.real && !programs.is_empty() {
+            if done.len() == programs.len() && synced {
+                let share = self.to.parent().unwrap().join("share/olo");
+                if record_build(&share, from).is_ok() {
+                    self.select(self.resolve());
+                } else {
+                    self.problem("save");
+                }
+            } else {
+                self.problem("install");
+            }
+        }
         self.pending = newer(from, &self.to).unwrap_or_default();
+        self.source.build = (!self.pending.is_empty()).then(|| build_key(from, &self.pending)).flatten();
         self.build_made = made_of(from, &self.pending);
         self.publish();
         done
@@ -703,6 +901,7 @@ impl Watcher {
     }
 
     pub fn forget(&self) {
+        let _ = std::fs::remove_file(self.state.with_extension("source.json"));
         let _ = std::fs::remove_file(&self.state);
     }
 }
@@ -906,6 +1105,23 @@ fn made_of(from: &Path, programs: &[String]) -> Option<u64> {
 /// Our programs in `from` that are newer than (or missing from) `to`;
 /// None while one is too fresh to trust.
 fn newer(from: &Path, to: &Path) -> Option<Vec<String>> {
+    candidates(from, to, false)
+}
+
+fn build_key(from: &Path, programs: &[String]) -> Option<String> {
+    use std::{
+        hash::{DefaultHasher, Hash, Hasher},
+        os::unix::fs::MetadataExt,
+    };
+    let mut h = DefaultHasher::new();
+    for name in programs {
+        let meta = from.join(name).symlink_metadata().ok()?;
+        (name, meta.dev(), meta.ino(), meta.size(), meta.ctime(), meta.ctime_nsec()).hash(&mut h);
+    }
+    Some(format!("{:016x}", h.finish()))
+}
+
+fn candidates(from: &Path, to: &Path, switching: bool) -> Option<Vec<String>> {
     let now = SystemTime::now();
     let mut out = Vec::new();
     for e in std::fs::read_dir(from).ok()?.flatten() {
@@ -922,7 +1138,7 @@ fn newer(from: &Path, to: &Path) -> Option<Vec<String>> {
             return None;
         }
         let installed = std::fs::metadata(to.join(&name)).and_then(|m| m.modified()).ok();
-        if installed.is_none_or(|i| built > i) {
+        if switching || installed.is_none_or(|i| built > i) {
             out.push(name);
         }
     }
@@ -1174,48 +1390,78 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
 /// didn't know to copy (the pack's JPEG pictures and tiles, 2026-11-15)
 /// comes then, not at the upgrade after.
 pub fn sync_data(from: &Path, to: &Path) {
-    let Some(prefix) = to.parent() else { return };
+    sync_all_data(from, to);
+}
+
+fn sync_all_data(from: &Path, to: &Path) -> bool {
+    let Some(prefix) = to.parent() else { return false };
+    let mut ok = true;
     match sync_icons(from, &prefix.join("share/olo/icons")) {
         Ok(0) => {}
         Ok(n) => crate::log(format!("installed {n} new or changed icons")),
-        Err(e) => crate::log(format!("could not install icons: {e}")),
+        Err(e) => {
+            ok = false;
+            crate::log(format!("could not install icons: {e}"));
+        }
     }
     // (Before the programs start again in them.)
     match sync_words(from, &prefix.join("share/olo/words")) {
         Ok(0) => {}
         Ok(n) => crate::log(format!("installed {n} new or changed catalogs of words")),
-        Err(e) => crate::log(format!("could not install the catalogs of words: {e}")),
+        Err(e) => {
+            ok = false;
+            crate::log(format!("could not install the catalogs of words: {e}"));
+        }
     }
     match sync_brand(from, &prefix.join("share/olo/brand")) {
         Ok(0) => {}
         Ok(n) => crate::log(format!("installed {n} new or changed brand pictures")),
-        Err(e) => crate::log(format!("could not install the brand pictures: {e}")),
+        Err(e) => {
+            ok = false;
+            crate::log(format!("could not install the brand pictures: {e}"));
+        }
     }
     match sync_fonts(from, &prefix.join("share/olo/fonts")) {
         Ok(0) => {}
         Ok(n) => crate::log(format!("installed {n} new or changed fonts")),
-        Err(e) => crate::log(format!("could not install the fonts: {e}")),
+        Err(e) => {
+            ok = false;
+            crate::log(format!("could not install the fonts: {e}"));
+        }
     }
     match sync_ocr(from, &prefix.join("share/olo/ocr")) {
         Ok(0) => {}
         Ok(n) => crate::log(format!("installed {n} new or changed files of the models that read text in pictures")),
-        Err(e) => crate::log(format!("could not install the models that read text in pictures: {e}")),
+        Err(e) => {
+            ok = false;
+            crate::log(format!("could not install the models that read text in pictures: {e}"));
+        }
     }
     match sync_themes(from, &prefix.join("share/olo/themes")) {
         Ok(0) => {}
         Ok(n) => crate::log(format!("installed {n} new or changed theme pictures")),
-        Err(e) => crate::log(format!("could not install the themes: {e}")),
+        Err(e) => {
+            ok = false;
+            crate::log(format!("could not install the themes: {e}"));
+        }
     }
     match sync_wallpapers(from, &prefix.join("share/olo/wallpapers")) {
         Ok(0) => {}
         Ok(n) => crate::log(format!("installed {n} new or changed wallpapers")),
-        Err(e) => crate::log(format!("could not install wallpapers: {e}")),
+        Err(e) => {
+            ok = false;
+            crate::log(format!("could not install wallpapers: {e}"));
+        }
     }
     match sync_pam_module(from, &prefix.join("lib/olo")) {
         Ok(false) => {}
         Ok(true) => crate::log("installed a new pam_olo_keyring.so (Olo Doctor puts it in the login screen's place)"),
-        Err(e) => crate::log(format!("could not install pam_olo_keyring.so: {e}")),
+        Err(e) => {
+            ok = false;
+            crate::log(format!("could not install pam_olo_keyring.so: {e}"));
+        }
     }
+    ok
 }
 
 /// The PAM module that opens Olo's keyring with the login password
@@ -1272,6 +1518,20 @@ fn sync_wallpapers(from: &Path, to: &Path) -> std::io::Result<usize> {
     Ok(n)
 }
 
+/// Older readers prefer the version file. Retire it before publishing
+/// the folder receipt so the two cannot disagree after an interruption.
+fn record_build(share: &Path, from: &Path) -> std::io::Result<()> {
+    for name in ["release.sha256", "version"] {
+        if let Err(e) = std::fs::remove_file(share.join(name))
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(e);
+        }
+    }
+    let record = serde_json::json!({"recorded": true, "folder": from});
+    updates::write_atomic(&share.join("release.json"), record.to_string().as_bytes())
+}
+
 /// Put `src` in `dir` as `name`: a clone of the file where the file system
 /// can (btrfs, XFS: instant, no space), else a copy, under a temporary
 /// name renamed into place, so running programs keep their old file.
@@ -1323,6 +1583,7 @@ mod tests {
             "#!/bin/sh\ncase \"$1\" in\nlatest) echo '{\"version\":\"2\",\"title\":\"Olo 2\",\"made\":123,\"newer\":true,\"download_bytes\":10}' ;;\ninstall) echo '{\"doing\":\"downloading\",\"fraction\":0.5}'; echo '{\"installed\":[\"olo-a\"],\"version\":\"2\"}' ;;\nesac\n",
         );
         // A copy of the session's install with no build tree here.
+        std::fs::write(dir.join("share/olo/version"), "1").unwrap();
         let mut w = Watcher::with_paths(&bin, true, || (dir.join("state.json"), dir.join("heard.json"), dir.join("updates.json"))).expect("an install to watch for releases");
         assert!(w.from.is_none());
         w.releases.as_mut().unwrap().next = Instant::now();
@@ -1447,6 +1708,9 @@ mod tests {
             releases: None,
             heard: PathBuf::from("/nonexistent/heard.json"),
             settings: PathBuf::from("/nonexistent/updates.json"),
+            real: false,
+            source: SourceState::default(),
+            testing: None,
         };
         // Not replaced yet: nothing old.
         assert!(!w.old_screens().contains(&(screen.id() as i32)));
@@ -1506,6 +1770,9 @@ mod tests {
             releases: None,
             heard: PathBuf::from("/nonexistent/heard.json"),
             settings: PathBuf::from("/nonexistent/updates.json"),
+            real: false,
+            source: SourceState::default(),
+            testing: None,
         };
         assert_eq!(w.install(None), ["olo-deskbar"]);
         assert!(to.join("olo-deskbar").exists() && !to.join(RETIRED[0]).exists());
@@ -1531,6 +1798,9 @@ mod tests {
             releases: None,
             heard: PathBuf::from("/nonexistent/heard.json"),
             settings: PathBuf::from("/nonexistent/updates.json"),
+            real: false,
+            source: SourceState::default(),
+            testing: None,
         };
         // Cargo holds its lock while it builds.
         let lock = std::fs::File::create(from.join(".cargo-lock")).unwrap();
@@ -1833,9 +2103,10 @@ mod tests {
                     "/repos/dana/olo/releases/latest" => serde_json::json!({
                         "version": "2026.12.10-bbbb2222",
                         "tag": "v2026.12.10",
+                        "checksum": "tested",
                         "title": "Olo 2026.12.10 (dana)",
                         "summary": "Dana fork adds custom notes and fixes.",
-                        "repo": "dana/olo",
+                        "repo": "Dana/Olo",
                         "made": 1_796_900_000u64,
                         "newer": true,
                         "download_bytes": 510_000_000u64,
@@ -1888,6 +2159,7 @@ mod tests {
         .join("\n");
         install_stand_in(&stand_in, &py);
 
+        std::fs::write(dir.join("share/olo/version"), "1").unwrap();
         let mut w = Watcher::with_paths(&bin, true, || (state.clone(), heard.clone(), settings.clone())).expect("watcher for installed prefix");
         let read_json = |p: &Path| -> serde_json::Value { std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() };
         let wait_until = |w: &mut Watcher, what: &str, mut cond: Box<dyn FnMut(&mut Watcher) -> bool>| {
@@ -1960,5 +2232,138 @@ mod tests {
         }));
         let last_path = requested.lock().unwrap().last().cloned().unwrap();
         assert_eq!(last_path, "/repos/benmyles/olo/releases/latest");
+
+        // A failed selection must leave the original repository and
+        // settings intact. A usable one must not start another install.
+        let report = state.with_extension("source.json");
+        let choose = |name: &str| Choice::Request(Request { generation: read_json(&report)["generation"].as_str().unwrap().into(), action: Action::Use(Source::Repository(name.into())) });
+        let saved = std::fs::read(&settings).unwrap();
+        w.install(Some(choose("studio/offline")));
+        wait_until(
+            &mut w,
+            "failed selection",
+            Box::new({
+                let path = report.clone();
+                move |_| read_json(&path)["problem"] == "repo"
+            }),
+        );
+        assert_eq!(read_json(&report)["selected"]["repository"], updates::OFFICIAL_REPO);
+        assert_eq!(std::fs::read(&settings).unwrap(), saved);
+        w.install(Some(choose("dana/olo")));
+        wait_until(
+            &mut w,
+            "verified selection",
+            Box::new({
+                let path = state.clone();
+                move |_| read_json(&path)["release"]["checksum"] == "tested"
+            }),
+        );
+        assert_eq!(read_json(&report)["selected"]["repository"], "dana/olo");
+        assert_eq!(std::fs::read_to_string(install_log).unwrap(), logged);
+    }
+    #[test]
+    fn the_session_watches_only_the_selected_source() {
+        let scratch = crate::test_dir::new("olo-source-");
+        let root = scratch.path();
+        let bin = root.join("bin");
+        let share = root.join("share/olo");
+        let build = root.join("My Olo/target/release");
+        for dir in [&bin, &share, &build] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let state = root.join("offer.json");
+        let settings = root.join("updates.json");
+        let open = || Watcher::with_paths(&bin, true, || (state.clone(), root.join("heard"), settings.clone())).unwrap();
+        let read = || -> serde_json::Value { serde_json::from_slice(&std::fs::read(state.with_extension("source.json")).unwrap_or_default()).unwrap_or_default() };
+        let asked = root.join("asked");
+        install_stand_in(&bin.join("olo-release"), &format!("#!/bin/sh\n[ \"$1\" = probe ] && exit 0\necho called > {:?}\n", asked));
+        std::fs::write(share.join("build-dir"), build.as_os_str().as_encoded_bytes()).unwrap();
+        let mut w = open();
+        w.install(Some(Choice::Check));
+        w.check();
+        assert_eq!(read()["selected"]["folder"], build.to_str().unwrap());
+        assert!(!asked.exists());
+        drop(w);
+
+        // A release installation leaves the old build directory behind.
+        std::fs::write(share.join("version"), "10").unwrap();
+        std::fs::write(share.join("release.json"), r#"{"repo":"studio/olo","version":"10"}"#).unwrap();
+        let mut w = open();
+        w.check();
+        assert_eq!(read()["selected"]["repository"], "studio/olo");
+        assert_eq!(read()["installed"], read()["selected"]);
+        assert!(!state.exists());
+
+        // The build may vanish after selection. Do not switch to a
+        // repository or accept the earlier offer when it comes back.
+        let write_program = |name: &str, machine: u16| {
+            let path = build.join(name);
+            let mut bytes = [0_u8; 64];
+            bytes[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+            bytes[16] = 3;
+            bytes[18..20].copy_from_slice(&machine.to_le_bytes());
+            std::fs::write(&path, bytes).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::File::open(path).unwrap().set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1)).unwrap();
+        };
+        let machine = match std::env::consts::ARCH {
+            "aarch64" => 183,
+            "riscv64" => 243,
+            _ => 62,
+        };
+        for name in ["olo-session", "olo-deskbar", "olo-app-server", "olo-preferences", "olo-release"] {
+            write_program(name, machine);
+        }
+        let data = build.join("../../data");
+        for name in ["brand/olo-wordmark.png", "words/en.txt", "fonts/NotoSans[wght].ttf", "icons/svg/example.svg"] {
+            std::fs::create_dir_all(data.join(name).parent().unwrap()).unwrap();
+            std::fs::write(data.join(name), "sample").unwrap();
+        }
+        let pick = || Choice::Request(Request { generation: read()["generation"].as_str().unwrap().into(), action: Action::Use(Source::Folder(build.clone())) });
+        write_program("olo-session", 0);
+        w.install(Some(pick()));
+        assert_eq!(read()["selected"]["repository"], "studio/olo");
+        write_program("olo-session", machine);
+        let stale = Choice::Request(Request { generation: read()["generation"].as_str().unwrap().into(), action: Action::Release { tag: "v10".into(), version: "10".into(), checksum: None } });
+        w.install(Some(pick()));
+        w.check();
+        assert!(state.exists());
+        let accept = Choice::Request(Request { generation: read()["generation"].as_str().unwrap().into(), action: Action::Build(read()["build"].as_str().unwrap().into()) });
+        assert!(w.install(Some(stale)).is_empty());
+        let away = root.join("away");
+        std::fs::rename(&build, &away).unwrap();
+        w.install(Some(Choice::Check));
+        w.check();
+        assert_eq!(read()["problem"], "missing");
+        assert!(!state.exists());
+        std::fs::rename(&away, &build).unwrap();
+        write_program("olo-session", machine);
+        w.install(Some(Choice::Check));
+        w.check();
+        assert!(state.exists());
+        assert!(w.install(Some(accept)).is_empty());
+        assert!(!bin.join("olo-session").exists());
+        assert!(!asked.exists());
+        w.install(Some(Choice::Check));
+        w.check();
+        let current = || Choice::Request(Request { generation: read()["generation"].as_str().unwrap().into(), action: Action::Build(read()["build"].as_str().unwrap().into()) });
+        // A failed cleanup must not publish the folder as installed.
+        let sums = share.join("release.sha256");
+        std::fs::create_dir(&sums).unwrap();
+        w.install(Some(current()));
+        assert_eq!(read()["problem"], "save");
+        assert_eq!(updates::installed_release_in(root).unwrap().repo.as_deref(), Some("studio/olo"));
+        std::fs::remove_dir(&sums).unwrap();
+        std::fs::write(&sums, "old checksums").unwrap();
+        w.install(Some(Choice::Check));
+        w.check();
+        assert_eq!(w.install(Some(current())).len(), 5);
+        drop(w);
+        let _reopened = open();
+        assert_eq!(read()["installed"]["folder"], build.to_str().unwrap());
+        assert_eq!(read()["selected"], read()["installed"]);
+        assert!(!share.join("version").exists());
+        assert!(!sums.exists());
+        assert!(bin.join("olo-session").is_file());
     }
 }

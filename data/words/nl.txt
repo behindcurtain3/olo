@@ -31352,3 +31352,102 @@ Onderhoud aanbevolen
 
 The battery lasts less time than when new.
 De accu houdt minder lang vol dan toen hij nieuw was.
+
+Installed from
+Geïnstalleerd vanuit
+
+Release source:
+Bron van updates:
+
+Official releases
+Officiële versies
+
+Fork releases
+Versies van een fork
+
+Local folder
+Lokale map
+
+Choose a source
+Kies een bron
+
+Release Source
+Bron van updates
+
+Where should Olo look for updates?
+Waar moet Olo naar updates zoeken?
+
+Olo releases from benmyles/olo on GitHub.
+Olo-versies van benmyles/olo op GitHub.
+
+Follow another GitHub repository.
+Volg een andere GitHub-repository.
+
+Only choose a repository you trust. Its owners will supply your updates.
+Kies alleen een repository die je vertrouwt. De eigenaars leveren je updates.
+
+Use the programs in an Olo build folder.
+Gebruik de programma’s uit een Olo-buildmap.
+
+Olo will stop checking GitHub.
+Olo zoekt dan niet meer op GitHub.
+
+Olo will check the new source and ask before installing.
+Olo controleert de nieuwe bron en vraagt toestemming voor de installatie.
+
+Use Source
+Bron gebruiken
+
+Choose a complete Olo build for this computer.
+Kies een volledige Olo-build voor deze computer.
+
+No releases for this computer.
+Geen versies voor deze computer.
+
+Olo couldn’t check this repository.
+Olo kon deze repository niet controleren.
+
+Olo can’t find a usable build in this folder.
+Olo kan in deze map geen bruikbare build vinden.
+
+Olo will wait for this folder to return.
+Olo wacht tot deze map weer beschikbaar is.
+
+Olo couldn’t save the new source.
+Olo kon de nieuwe bron niet opslaan.
+
+The update changed. Check again before installing.
+De update is gewijzigd. Controleer opnieuw voordat je installeert.
+
+Olo couldn’t finish installing the build.
+Olo kon de installatie van de build niet voltooien.
+
+Choose a source to check for updates.
+Kies een bron om naar updates te zoeken.
+
+Other Releases…
+Andere versies…
+
+Review & Install…
+Bekijken en installeren…
+
+Local build
+Lokale build
+
+This release from {} will replace your installation from {}.
+Deze versie van {} vervangt je installatie van {}.
+
+Install Olo
+Olo installeren
+
+This fork will supply your desktop and future updates. Only install it if you trust its owners.
+Deze fork levert je bureaublad en toekomstige updates. Installeer alleen als je de eigenaars vertrouwt.
+
+Go back to this release? Your settings will stay in place.
+Terug naar deze versie? Je instellingen blijven bewaard.
+
+Olo will reload in this session. Your settings will stay in place.
+Olo wordt in deze sessie opnieuw geladen. Je instellingen blijven bewaard.
+
+Install & Reload
+Installeren en herladen

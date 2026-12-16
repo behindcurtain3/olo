@@ -59,7 +59,10 @@ const USAGE: &str = "usage: olo-session [--tty-udev | --winit | --headless WxH] 
        olo-session upgrade [build|release|release:TAG|check]
                               install newer programs (from the build tree, or Olo's
                               newest release, or the release tagged TAG), then
-                              reload; `check`: ask GitHub for releases now
+                              reload. `check` checks the selected source.
+       olo-session upgrade source    show installed and selected sources as JSON
+       olo-session upgrade use official|OWNER/NAME|/absolute/build/folder
+                              check and select a source without installing
        olo-session quit       end the session
        olo-session services [--json]
                               the session's services and how each stands
@@ -187,12 +190,14 @@ pub fn run() {
     match args.first().map(String::as_str) {
         Some("reload") => signal_session(libc::SIGHUP),
         Some("upgrade") => {
-            // Which, where both are on offer: `upgrade build` or
-            // `upgrade release` (Deskbar's choice, as the person made it);
-            // or About Olo's: `upgrade check` (ask GitHub now), `upgrade
-            // release:TAG` (that release, an older one too).
-            if let Some(which) = args.get(1).and_then(|w| upgrade::Choice::read(w)) {
-                let _ = std::fs::write(upgrade::choice_path(&olo_xdg::display_name()), which.said());
+            let display = olo_xdg::display_name();
+            match upgrade::submit(&display, &args[1..]) {
+                Ok(false) => return,
+                Ok(true) => {}
+                Err(e) => {
+                    eprintln!("olo-session: {e}");
+                    std::process::exit(1);
+                }
             }
             signal_session(libc::SIGUSR2)
         }
@@ -1003,7 +1008,11 @@ impl Session {
             let timeout = self.deskbar_retry.map_or(maintenance, |at| maintenance.min(at.saturating_duration_since(Instant::now())));
             match wait_signal(timeout) {
                 Some(libc::SIGHUP | libc::SIGUSR1) => self.reload(),
-                Some(libc::SIGUSR2) => self.upgrade(),
+                Some(libc::SIGUSR2) => {
+                    if let Some(choice) = upgrade::chosen(&self.display) {
+                        self.upgrade(choice);
+                    }
+                }
                 Some(libc::SIGIO) => self.passwords_requests(),
                 Some(libc::SIGTERM | libc::SIGINT) => self.shutdown(0),
                 _ => {}
@@ -1027,7 +1036,7 @@ impl Session {
             }
             // An upgrade asked for while a build ran, now it has finished.
             if self.upgrades.as_mut().is_some_and(|w| w.check()) {
-                self.upgrade();
+                self.upgrade(upgrade::Choice::Build);
             }
             // A release's install, done: switched to as a build's is.
             if let Some(done) = self.upgrades.as_mut().and_then(|w| w.release_installed()) {
@@ -1213,7 +1222,7 @@ impl Session {
     /// app_server needs a reload (which closes apps that can't reconnect);
     /// otherwise each upgraded Olo program re-executes in place and
     /// everything else carries on.
-    fn upgrade(&mut self) {
+    fn upgrade(&mut self, choice: upgrade::Choice) {
         let Some(w) = &mut self.upgrades else {
             log("nothing to upgrade from (not an installed session)");
             return;
@@ -1221,7 +1230,7 @@ impl Session {
         // (Which one, where Deskbar asked the person: a build or a
         // release. A release's install goes on in the background and
         // comes back through `release_installed`.)
-        let done = w.install(upgrade::chosen(&self.display));
+        let done = w.install(Some(choice));
         self.upgraded(done);
     }
 

@@ -313,6 +313,11 @@ impl Release {
         self.committed.unwrap_or(self.published)
     }
 
+    /// Identify the exact set of files offered, including separate data packs.
+    pub fn checksum(&self) -> String {
+        sha2::Sha256::digest(self.sums.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
     /// What installing it over `installed` downloads: the archive, and
     /// each part not installed already (by its SHA-256), in bytes.
     pub fn download_bytes(&self, installed: &Installed) -> u64 {
@@ -736,10 +741,15 @@ pub fn fetch(src: &Source, have: &[String], cancel: &AtomicBool, progress: &mut 
 
 /// [`fetch`], downloading into `cache`.
 pub fn fetch_into(src: &Source, have: &[String], cache: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize, u64, u64)) -> Result<Vec<PathBuf>, String> {
-    let sums = read_sums(&src.sums)?;
-    let want = expected(&sums, &src.name).ok_or("the checksum file names no SHA-256")?;
+    fetch_verified(src, &read_sums(&src.sums)?, have, cache, cancel, progress)
+}
+
+/// Use the checksum file that identified the reviewed release. A second
+/// fetch could race a replacement of the files behind the same tag.
+pub fn fetch_verified(src: &Source, sums: &str, have: &[String], cache: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize, u64, u64)) -> Result<Vec<PathBuf>, String> {
+    let want = expected(sums, &src.name).ok_or("the checksum file names no SHA-256")?;
     let mut files = vec![(src.name.clone(), src.archive.clone(), want)];
-    files.extend(parts(&sums, &src.name).into_iter().filter(|(_, h)| !have.contains(h)).map(|(name, want)| (name.clone(), src.archive.beside(&name), want)));
+    files.extend(parts(sums, &src.name).into_iter().filter(|(_, h)| !have.contains(h)).map(|(name, want)| (name.clone(), src.archive.beside(&name), want)));
     let n = files.len();
     let mut here = Vec::new();
     for (i, (name, origin, want)) in files.iter().enumerate() {
@@ -903,6 +913,12 @@ fn count_files(dir: &Path) -> u64 {
 /// `pbcopy` and `pbpaste` beside the programs (never over the person's
 /// own). `progress` gets (files so far, of how many).
 pub fn place(olo: &Path, home: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
+    place_files(olo, home, progress)?;
+    record_install(&home.join(".local"), &version_of(olo), None)
+}
+
+/// Setup finishes configuring the session before committing the receipt.
+pub fn place_files(olo: &Path, home: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
     let (bin, share) = (home.join(".local/bin"), home.join(".local/share/olo"));
     let err = |e: std::io::Error| e.to_string();
     std::fs::create_dir_all(&bin).map_err(err)?;
@@ -925,7 +941,7 @@ pub fn place(olo: &Path, home: &Path, progress: &mut dyn FnMut(u64, u64)) -> Res
         progress(n, total);
     })
     .map_err(|e| format!("{}: {e}", share.display()))?;
-    std::fs::write(share.join("version"), version_of(olo) + "\n").map_err(err)?;
+
     for (name, ours) in [("op", "olo-op"), ("pbcopy", "olo-pbcopy"), ("pbpaste", "olo-pbpaste")] {
         let link = bin.join(name);
         if bin.join(ours).is_file() && std::fs::symlink_metadata(&link).is_err() {
@@ -996,6 +1012,9 @@ pub fn installed_in(prefix: &Path) -> Installed {
 /// a release made from an older commit than the build installed isn't
 /// offered over it).
 pub fn is_newer(release: &Release, installed: &Installed) -> bool {
+    if installed.repo.as_deref().is_some_and(|repo| !repo.eq_ignore_ascii_case(&release.repo)) {
+        return true;
+    }
     if installed.version.as_deref() == Some(release.version.as_str()) {
         return false;
     }
@@ -1093,12 +1112,7 @@ pub fn place_prefix(olo: &Path, prefix: &Path, retire: &[String], release: Optio
         }
     }
     std::fs::create_dir_all(&share).map_err(|e| err(&share, e))?;
-    std::fs::write(share.join("version"), version_of(olo) + "\n").map_err(|e| err(&share, e))?;
-    if let Some(r) = release {
-        std::fs::write(share.join("release.sha256"), &r.sums).map_err(|e| err(&share, e))?;
-        let record = serde_json::json!({ "version": r.version, "tag": r.tag, "committed": r.committed, "published": r.published, "repo": r.repo });
-        std::fs::write(share.join("release.json"), record.to_string()).map_err(|e| err(&share, e))?;
-    }
+    record_install(prefix, &version_of(olo), release)?;
     for (name, ours) in [("op", "olo-op"), ("pbcopy", "olo-pbcopy"), ("pbpaste", "olo-pbpaste")] {
         let link = bin.join(name);
         if bin.join(ours).is_file() && std::fs::symlink_metadata(&link).is_err() {
@@ -1106,6 +1120,32 @@ pub fn place_prefix(olo: &Path, prefix: &Path, retire: &[String], release: Optio
         }
     }
     Ok(changed)
+}
+
+/// Keep an archive of unknown origin distinct from any earlier publisher.
+/// Older sessions still read the version file. Publish the receipt last.
+pub fn record_install(prefix: &Path, version: &str, release: Option<&Release>) -> Result<(), String> {
+    use olo_protocol::updates::write_atomic;
+    let share = prefix.join("share/olo");
+    let record = serde_json::json!({
+        "recorded": true, "version": version, "tag": release.map(|r| &r.tag),
+        "repo": release.map(|r| &r.repo), "committed": release.and_then(|r| r.committed),
+        "published": release.map(|r| r.published),
+    });
+    let put = |name: &str, body: &str| write_atomic(&share.join(name), body.as_bytes()).map_err(|e| format!("{name}: {e}"));
+    let previous = ["version", "release.sha256"].map(|name| (share.join(name), std::fs::read(share.join(name)).ok()));
+    put("release.sha256", release.map_or("", |r| r.sums.as_str()))?;
+    if let Err(e) = put("version", &format!("{version}\n")).and_then(|_| put("release.json", &record.to_string())) {
+        for (path, old) in previous {
+            if let Some(bytes) = old {
+                let _ = write_atomic(&path, &bytes);
+            } else {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// What [`install`] is asked.
@@ -1145,6 +1185,20 @@ pub fn install_with(prefix: &Path, ask: &Install, cache: &Path, cancel: &AtomicB
 
 /// [`install_with`], from `repo` (None: the official repository).
 pub fn install_with_repo(prefix: &Path, repo: Option<&str>, ask: &Install, cache: &Path, cancel: &AtomicBool, tell: &mut dyn FnMut(&'static str, u64, u64)) -> Result<(Vec<String>, String), String> {
+    install_checked(prefix, repo, ask, cache, cancel, tell, None)
+}
+
+/// A tag can be moved between review and download. Check the release
+/// returned by the lookup that actually supplies the download URLs.
+pub fn install_checked(
+    prefix: &Path,
+    repo: Option<&str>,
+    ask: &Install,
+    cache: &Path,
+    cancel: &AtomicBool,
+    tell: &mut dyn FnMut(&'static str, u64, u64),
+    expected: Option<(&str, Option<&str>)>,
+) -> Result<(Vec<String>, String), String> {
     let mut installed = installed_in(prefix);
     // The newest release (its checksum file and commit known: recorded
     // as it's installed), or the archive given.
@@ -1159,19 +1213,24 @@ pub fn install_with_repo(prefix: &Path, repo: Option<&str>, ask: &Install, cache
             (r.source.clone(), Some(r))
         }
     };
+    if let Some((version, checksum)) = expected
+        && !release.as_ref().is_some_and(|r| r.version == version && ask.tag.as_ref() == Some(&r.tag) && checksum.is_none_or(|sum| r.checksum() == sum))
+    {
+        return Err("The release changed. Check again before installing.".into());
+    }
     // (A part left out is one it "has": never fetched.)
+    let sums = match &release {
+        Some(r) => r.sums.clone(),
+        None => read_sums(&source.sums)?,
+    };
     if !ask.without.is_empty() {
-        let sums = match &release {
-            Some(r) => r.sums.clone(),
-            None => read_sums(&source.sums)?,
-        };
         installed.sums.extend(parts(&sums, &source.name).into_iter().filter(|(name, _)| ask.without.iter().any(|w| name.starts_with(w.as_str()))).map(|(_, hash)| hash));
     }
     // (Bytes across all the files: the archive, and the parts it hasn't.)
     let total: u64 = release.as_ref().map_or(0, |r| r.download_bytes(&installed));
     let mut before = 0u64;
     let mut current = (0usize, 0u64);
-    let archives = fetch_into(&source, &installed.sums, cache, cancel, &mut |file, _, got, of| {
+    let archives = fetch_verified(&source, &sums, &installed.sums, cache, cancel, &mut |file, _, got, of| {
         if file != current.0 {
             before += current.1;
             current = (file, 0);
@@ -1183,6 +1242,9 @@ pub fn install_with_repo(prefix: &Path, repo: Option<&str>, ask: &Install, cache
     let stage = cache.join("upgrade");
     let olo = unpack_telling(&archives, &stage, cancel, Box::new(|done, all| tell("unpacking", done, all)))?;
     let version = version_of(&olo);
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) || release.as_ref().is_some_and(|r| r.version != version) {
+        return Err("The installation stopped before any programs were replaced.".into());
+    }
     let changed = place_prefix(&olo, prefix, &ask.retire, release.as_ref(), &mut |done, all| tell("installing", done, all))?;
     // What was downloaded, only kept until it's in place: 2 GB in the
     // cache otherwise.
@@ -1538,6 +1600,8 @@ mod tests {
         assert_eq!((now.version.as_deref(), now.committed), (Some("2026.11.17-abcdef12"), Some(soon)));
         assert_eq!(now.sums.len(), 2);
         assert!(!is_newer(&r, &now));
+        let fork = Release { repo: "studio/olo".to_owned(), ..r.clone() };
+        assert!(is_newer(&fork, &now), "the same tag from another publisher is a different release");
         assert_eq!(r.download_bytes(&now), a_size);
         assert_eq!(gets.load(Ordering::Relaxed), 1);
         // The same pictures under a new name, with no download cache.

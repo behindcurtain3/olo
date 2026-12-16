@@ -31917,3 +31917,102 @@ Service recommended
 
 The battery lasts less time than when new.
 Батарея держит заряд меньше, чем когда была новой.
+
+Installed from
+Источник установки
+
+Release source:
+Источник выпусков:
+
+Official releases
+Официальные выпуски
+
+Fork releases
+Выпуски из форка
+
+Local folder
+Локальная папка
+
+Choose a source
+Выберите источник
+
+Release Source
+Источник выпусков
+
+Where should Olo look for updates?
+Где Olo искать обновления?
+
+Olo releases from benmyles/olo on GitHub.
+Выпуски Olo из benmyles/olo на GitHub.
+
+Follow another GitHub repository.
+Следить за другим репозиторием на GitHub.
+
+Only choose a repository you trust. Its owners will supply your updates.
+Выбирайте только репозиторий, которому доверяете. Обновления будут поставлять его владельцы.
+
+Use the programs in an Olo build folder.
+Использовать программы из папки сборки Olo.
+
+Olo will stop checking GitHub.
+Olo перестанет проверять обновления на GitHub.
+
+Olo will check the new source and ask before installing.
+Olo проверит новый источник и запросит подтверждение перед установкой.
+
+Use Source
+Выбрать источник
+
+Choose a complete Olo build for this computer.
+Выберите полную сборку Olo для этого компьютера.
+
+No releases for this computer.
+Нет выпусков для этого компьютера.
+
+Olo couldn’t check this repository.
+Не удалось проверить этот репозиторий.
+
+Olo can’t find a usable build in this folder.
+В этой папке нет подходящей сборки Olo.
+
+Olo will wait for this folder to return.
+Olo подождёт, пока папка снова станет доступна.
+
+Olo couldn’t save the new source.
+Не удалось сохранить новый источник.
+
+The update changed. Check again before installing.
+Обновление изменилось. Проверьте его ещё раз перед установкой.
+
+Olo couldn’t finish installing the build.
+Не удалось завершить установку сборки Olo.
+
+Choose a source to check for updates.
+Выберите источник для проверки обновлений.
+
+Other Releases…
+Другие выпуски…
+
+Review & Install…
+Проверить и установить…
+
+Local build
+Локальная сборка
+
+This release from {} will replace your installation from {}.
+Этот выпуск из {} заменит установленную версию из {}.
+
+Install Olo
+Установка Olo
+
+This fork will supply your desktop and future updates. Only install it if you trust its owners.
+Этот форк будет поставлять рабочий стол и будущие обновления. Устанавливайте его только в том случае, если доверяете владельцам.
+
+Go back to this release? Your settings will stay in place.
+Вернуться к этому выпуску? Настройки сохранятся.
+
+Olo will reload in this session. Your settings will stay in place.
+Olo перезагрузится в этом сеансе. Настройки сохранятся.
+
+Install & Reload
+Установить и перезагрузить

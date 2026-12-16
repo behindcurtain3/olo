@@ -31071,3 +31071,102 @@ Service recommended
 
 The battery lasts less time than when new.
 배터리 사용 시간이 새 배터리보다 짧습니다.
+
+Installed from
+설치 출처
+
+Release source:
+릴리스 출처:
+
+Official releases
+공식 릴리스
+
+Fork releases
+포크 릴리스
+
+Local folder
+로컬 폴더
+
+Choose a source
+출처 선택
+
+Release Source
+릴리스 출처
+
+Where should Olo look for updates?
+Olo가 어디에서 업데이트를 확인할까요?
+
+Olo releases from benmyles/olo on GitHub.
+GitHub의 benmyles/olo에서 Olo 릴리스를 받습니다.
+
+Follow another GitHub repository.
+다른 GitHub 저장소를 사용합니다.
+
+Only choose a repository you trust. Its owners will supply your updates.
+저장소 소유자가 업데이트를 제공합니다. 신뢰하는 저장소만 선택하세요.
+
+Use the programs in an Olo build folder.
+Olo 빌드 폴더의 프로그램을 사용합니다.
+
+Olo will stop checking GitHub.
+GitHub에서 업데이트 확인을 중지합니다.
+
+Olo will check the new source and ask before installing.
+Olo가 새 출처를 확인하고 설치하기 전에 묻습니다.
+
+Use Source
+이 출처 사용
+
+Choose a complete Olo build for this computer.
+이 컴퓨터용으로 완성된 Olo 빌드를 선택하세요.
+
+No releases for this computer.
+이 컴퓨터용 릴리스가 없습니다.
+
+Olo couldn’t check this repository.
+저장소를 확인하지 못했습니다.
+
+Olo can’t find a usable build in this folder.
+이 폴더에서 사용할 수 있는 빌드를 찾지 못했습니다.
+
+Olo will wait for this folder to return.
+폴더를 다시 사용할 수 있을 때까지 기다립니다.
+
+Olo couldn’t save the new source.
+새 출처를 저장하지 못했습니다.
+
+The update changed. Check again before installing.
+업데이트가 변경되었습니다. 설치하기 전에 다시 확인하세요.
+
+Olo couldn’t finish installing the build.
+빌드 설치를 완료하지 못했습니다.
+
+Choose a source to check for updates.
+업데이트를 확인할 출처를 선택하세요.
+
+Other Releases…
+다른 릴리스…
+
+Review & Install…
+검토 후 설치…
+
+Local build
+로컬 빌드
+
+This release from {} will replace your installation from {}.
+{}의 이 릴리스가 {}에서 설치한 Olo를 대체합니다.
+
+Install Olo
+Olo 설치
+
+This fork will supply your desktop and future updates. Only install it if you trust its owners.
+이 포크가 데스크톱과 향후 업데이트를 제공합니다. 소유자를 신뢰하는 경우에만 설치하세요.
+
+Go back to this release? Your settings will stay in place.
+이 릴리스로 돌아갈까요? 설정은 유지됩니다.
+
+Olo will reload in this session. Your settings will stay in place.
+이 세션에서 Olo를 다시 불러옵니다. 설정은 유지됩니다.
+
+Install & Reload
+설치 후 다시 불러오기

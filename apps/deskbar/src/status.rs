@@ -280,6 +280,7 @@ pub struct ReleaseOffer {
 /// What olo-session offers besides a build's programs.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct UpgradeOffer {
+    pub source: Option<olo_protocol::updates::Source>,
     /// When the build on offer was made (its newest program).
     pub build_made: Option<u64>,
     pub release: Option<ReleaseOffer>,
@@ -295,6 +296,7 @@ impl UpgradeOffer {
         let r = &v["release"];
         let i = &v["installing"];
         UpgradeOffer {
+            source: serde_json::from_value(v["selected"].clone()).ok(),
             build_made: v["build_made"].as_u64(),
             release: r.is_object().then(|| ReleaseOffer {
                 version: r["version"].as_str().unwrap_or_default().to_owned(),

@@ -6,6 +6,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Choose a release source in About Olo
+
+*19:12* — About Olo shows where the installed copy came from and where Deskbar checks for updates. Here the selected fork offers a release. Review & Install names both repositories before you decide.
+
+![Choose a release source in About Olo](2026-12-16/191232-choose-a-release-source-in-about-olo.png)
+
 ### The password box follows the main display
 
 *18:00* — The right display is main here. Both displays show the clock, and you type on the right. Choose Make Main on the other display and the password box and keyboard focus move together, on the login screen and the lock screen.
@@ -133,6 +139,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 *21:27* — Preferences ▸ Power ▸ Battery & Idle shows the battery's condition and capacity against new under the charge status: Service recommended and 24% of original capacity here, with a line that the battery lasts less time than when new. The demo battery (OLO_POWER_DEMO_HEALTH=24), dark, 2×.
 
 ![Power shows battery health](2026-12-15/212732-power-shows-battery-health.png)
+
+### About Olo offers releases to an install built from source
+
+*18:37* — An install made from a build tree has no version file, and its session still asks GitHub for releases. About Olo now asks the same rule as the session (olo_protocol::updates::sources), so it shows the release rows and the fork option where it used to say the install upgrades from its build only.
+
+![About Olo offers releases to an install built from source](2026-12-15/183710-about-olo-offers-releases-to-an-install-built-fr.png)
 
 ### Olo, a screen saver of Olo's own
 

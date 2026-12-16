@@ -31357,3 +31357,102 @@ Manutenção recomendada
 
 The battery lasts less time than when new.
 A bateria dura menos tempo do que quando era nova.
+
+Installed from
+Origem da instalação
+
+Release source:
+Origem das versões:
+
+Official releases
+Versões oficiais
+
+Fork releases
+Versões de um fork
+
+Local folder
+Pasta local
+
+Choose a source
+Escolha uma origem
+
+Release Source
+Origem das versões
+
+Where should Olo look for updates?
+Onde o Olo deve procurar atualizações?
+
+Olo releases from benmyles/olo on GitHub.
+Versões do Olo de benmyles/olo no GitHub.
+
+Follow another GitHub repository.
+Acompanhe outro repositório do GitHub.
+
+Only choose a repository you trust. Its owners will supply your updates.
+Escolha apenas um repositório confiável. Os proprietários fornecerão suas atualizações.
+
+Use the programs in an Olo build folder.
+Use os programas de uma pasta de compilação do Olo.
+
+Olo will stop checking GitHub.
+O Olo deixará de procurar atualizações no GitHub.
+
+Olo will check the new source and ask before installing.
+O Olo verificará a nova origem e pedirá sua confirmação antes de instalar.
+
+Use Source
+Usar origem
+
+Choose a complete Olo build for this computer.
+Escolha uma compilação completa do Olo para este computador.
+
+No releases for this computer.
+Nenhuma versão para este computador.
+
+Olo couldn’t check this repository.
+O Olo não conseguiu verificar este repositório.
+
+Olo can’t find a usable build in this folder.
+O Olo não encontrou uma compilação válida nesta pasta.
+
+Olo will wait for this folder to return.
+O Olo aguardará até que a pasta esteja disponível de novo.
+
+Olo couldn’t save the new source.
+O Olo não conseguiu salvar a nova origem.
+
+The update changed. Check again before installing.
+A atualização mudou. Verifique de novo antes de instalar.
+
+Olo couldn’t finish installing the build.
+O Olo não conseguiu concluir a instalação da compilação.
+
+Choose a source to check for updates.
+Escolha uma origem para procurar atualizações.
+
+Other Releases…
+Outras versões…
+
+Review & Install…
+Revisar e instalar…
+
+Local build
+Compilação local
+
+This release from {} will replace your installation from {}.
+Esta versão de {} substituirá a instalação de {}.
+
+Install Olo
+Instalar o Olo
+
+This fork will supply your desktop and future updates. Only install it if you trust its owners.
+Este fork fornecerá sua área de trabalho e as próximas atualizações. Só instale se confiar nos proprietários.
+
+Go back to this release? Your settings will stay in place.
+Voltar a esta versão? Suas configurações serão mantidas.
+
+Olo will reload in this session. Your settings will stay in place.
+O Olo será recarregado nesta sessão. Suas configurações serão mantidas.
+
+Install & Reload
+Instalar e recarregar

@@ -1,17 +1,7 @@
-//! About Olo: the BeOS "About This System" window — version, machine,
-//! processor, memory, kernel and uptime. Facts are read from /proc and
-//! /sys on a thread; uptime then ticks on locally. And Software Update:
-//! the release installed, a newer local build (when running beside a
-//! build tree), whether a newer one is out (Check Now asks the session
-//! to ask GitHub at once, Upgrade & Reload to install it, with its 1-3
-//! sentence release summary), Olo's other releases, an older one to go
-//! back to among them (Ben, 2026-11-24: "add something in about olo
-//! desktop like a button to check for new releases and also the ability
-//! to install an older release too when available"), and an option to
-//! follow a GitHub fork instead of the official repository (Ben,
-//! 2026-12-10). The session does the asking and the installing
-//! (crates/session's upgrade.rs, told by a choice and a signal); this
-//! pane follows its two files, by inotify.
+//! About Olo follows the running session's offer and installation receipt.
+//! Machine details, file reads and release checks run on workers.
+
+mod source_dialog;
 
 use std::{
     path::PathBuf,
@@ -19,11 +9,12 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+use olo_kit::words::tr;
 use olo_kit::{
-    Bounds, Child, Cx, IntoElement as _, ParentElement as _, Styled as _, brand, canvas, div, icons, metrics as m, point, px, size, style, theme,
-    widgets::{BBox, Button, CheckBox, MenuField, StatusBar, StringView, TextControl, TextField, TextFieldEvent, heading, inline_error, separator},
+    Bounds, Cx, IntoElement as _, ParentElement as _, Styled as _, brand, canvas, div, icons, metrics as m, point, px, size, style, theme,
+    widgets::{BBox, Button, MenuField, StatusBar, StringView, heading, inline_error, separator},
 };
-use olo_protocol::updates::{OFFICIAL_REPO, UpdateSettings, is_official_repo, parse_repo};
+use olo_protocol::updates::{self, Action, OFFICIAL_REPO, Request, Source, SourceState, is_official_repo};
 use olo_sync::Mutex;
 
 use crate::{Msg, PanelView, form::Ui, panel};
@@ -49,219 +40,92 @@ fn test_facts() -> Facts {
     }
 }
 
-/// Software Update, as the session and GitHub say it.
 #[derive(Default, Clone)]
 struct Update {
-    /// What is installed under `prefix` (version, committed/published times, repo).
     installed: olo_release::Installed,
-    /// What the session last heard from GitHub (`upgrade-releases-DISPLAY.json`).
+    source: SourceState,
     heard: serde_json::Value,
-    /// What it offers and is doing (`upgrade-DISPLAY.json`: Deskbar's).
     available: serde_json::Value,
-    /// Olo's releases from the active repository, the newest first, once asked for (or why not).
     releases: Option<Result<Vec<olo_release::Listed>, String>>,
-    /// Non-Olo apps that would close if a local build restarts app_server.
+    listing: bool,
     closing: Vec<String>,
-    /// Active persisted update settings (official vs fork).
-    settings: UpdateSettings,
-    /// Monotonic counter so stale fork-probe / release-list results are dropped.
-    probe_gen: u64,
-    /// Fork repository currently being probed before switching to it.
-    fork_checking: Option<String>,
-    /// Inline error for the fork repository field (syntax or probe failure).
-    fork_error: Option<String>,
-    /// Turning the fork off failed to save: put the check box back on.
-    fork_restore_checked: bool,
+    read: u64,
+    error: Option<String>,
 }
+
+type Shared = Arc<Mutex<Update>>;
 
 pub struct State {
     facts: Arc<Mutex<Option<Facts>>>,
-    update: Arc<Mutex<Update>>,
-    /// The release chosen in Release chooser (its tag).
+    update: Shared,
     chosen: Option<String>,
-    /// Whether "Get releases from a fork" is checked in the UI.
-    fork_checked: bool,
-    /// Repository text field (`owner/name` or `github.com/owner/name`).
-    fork_field: Child<TextField>,
-    /// Demo / lint state: controls stay enabled without a running olo-session.
+    show_list: bool,
+    generation: String,
     demo: bool,
-    /// The session's two files followed (kept alive with the pane).
     _watch: Option<olo_kit::watch::Watch>,
-    /// When Reload Olo was last clicked, or why it failed.
     restarted: Option<Instant>,
     error: Option<String>,
-    /// A frame is due at the next second (uptime counts them).
     ticking: bool,
 }
 
 impl State {
-    pub fn new(cx: &mut Cx<PanelView>) -> State {
+    pub fn new(_: &mut Cx<PanelView>) -> State {
+        let demo = std::env::var("OLO_PREFS_DEMO_UPDATE").ok().or_else(|| cfg!(test).then(|| "newer".into()));
         let facts = Arc::new(Mutex::new(None));
         let update = Arc::new(Mutex::new(Update::default()));
-        let fork_field = olo_kit::widgets::text_field(cx, |f| f.hint("owner/name").name("Repository").may_shorten());
-        cx.subscribe(&fork_field, |v: &mut PanelView, e: &TextFieldEvent, cx| {
-            let Some(st) = state_of(v) else { return };
-            match e {
-                TextFieldEvent::Changed => {
-                    st.update.lock().unwrap().fork_error = None;
-                    cx.notify();
-                }
-                TextFieldEvent::Entered => {
-                    apply_fork(st, cx);
-                }
-                _ => {}
-            }
-        });
-
-        // (Tests, the layout lint: a machine described at length, not
-        // this one.)
-        if cfg!(test) {
+        let mut st = State {
+            facts: facts.clone(),
+            update: update.clone(),
+            chosen: None,
+            show_list: false,
+            generation: String::new(),
+            demo: demo.is_some(),
+            _watch: None,
+            restarted: None,
+            error: None,
+            ticking: false,
+        };
+        if let Some(kind) = demo {
             *facts.lock().unwrap() = Some(test_facts());
-            let (u, checked, text) = demo_update("newer");
-            *update.lock().unwrap() = u;
-            fork_field.update(cx, |f, cx| {
-                f.set_text(text, cx);
-                f.set_enabled(checked, cx);
-            });
-            return State { facts, update, chosen: None, fork_checked: checked, fork_field, demo: true, _watch: None, restarted: None, error: None, ticking: false };
-        }
-        // (Pictures of the update's states: `OLO_PREFS_DEMO_UPDATE=newer`,
-        // `current`, `newer-no-summary`, `installing`, `build`, `both`,
-        // `fork`, `fork-bad`, `fork-empty`, `fork-long`, `first`; the
-        // test machine's facts, never the host's own.
-        // A build from source has no release, so shows none of them.)
-        if let Ok(demo) = std::env::var("OLO_PREFS_DEMO_UPDATE") {
-            let (u, checked, text) = demo_update(&demo);
-            *facts.lock().unwrap() = Some(test_facts());
-            *update.lock().unwrap() = u;
-            fork_field.update(cx, |f, cx| {
-                f.set_text(text, cx);
-                f.set_enabled(checked, cx);
-            });
-            return State { facts, update, chosen: None, fork_checked: checked, fork_field, demo: true, _watch: None, restarted: None, error: None, ticking: false };
+            *update.lock().unwrap() = demo_update(&kind);
+            return st;
         }
 
-        let settings = UpdateSettings::load();
-        let fork_checked = settings.active_fork().is_some();
-        let initial_fork = settings.fork.clone();
-        fork_field.update(cx, |f, cx| {
-            if !initial_fork.is_empty() {
-                f.set_text(initial_fork, cx);
-            }
-            f.set_enabled(fork_checked, cx);
-        });
-        update.lock().unwrap().settings = settings.clone();
-
-        if std::env::var("OLO_PREFS_DEMO_FACTS").ok().is_some_and(|v| !v.is_empty()) {
-            *facts.lock().unwrap() = Some(test_facts());
-        } else {
-            let (out, proxy) = (facts.clone(), olo_kit::proxy());
-            std::thread::spawn(move || {
-                *out.lock().unwrap() = Some(gather());
-                proxy.send(Msg::Redraw);
-            });
-        }
-
-        // What's installed and what the session says, now and as it
-        // changes; and the active repository's releases, asked for once on a thread.
-        let (out, proxy) = (update.clone(), olo_kit::proxy());
-        let active_fork = settings.active_fork();
+        let proxy = olo_kit::proxy();
         std::thread::spawn(move || {
-            let seq;
-            let reloads;
-            {
-                let mut u = out.lock().unwrap();
-                u.installed = prefix().map(|p| olo_release::installed_in(&p)).unwrap_or_default();
-                reread(&mut u);
-                reloads = available_build_reloads(&u.available);
-                seq = u.probe_gen;
-            }
-            proxy.send(Msg::Redraw);
-            if reloads {
-                let closing = query_closing_on_reload();
-                out.lock().unwrap().closing = closing;
-                proxy.send(Msg::Redraw);
-            }
-            let releases = olo_release::list_repo(active_fork.as_deref());
-            {
-                let mut u = out.lock().unwrap();
-                if u.probe_gen == seq {
-                    u.releases = Some(releases);
-                }
-            }
+            let found = if std::env::var_os("OLO_PREFS_DEMO_FACTS").is_some() { test_facts() } else { gather() };
+            *facts.lock().unwrap() = Some(found);
             proxy.send(Msg::Redraw);
         });
-
-        let (out, proxy) = (update.clone(), olo_kit::proxy());
-        let names = [heard_path(), available_path()].map(|p| p.file_name().map(|n| n.to_owned()));
-        let watch = olo_kit::watch::watch([olo_xdg::state_runtime_dir()], move |changed| {
-            if changed.iter().any(|c| names.iter().flatten().any(|n| c.file_name() == Some(n.as_os_str()))) {
-                let reloads = {
-                    let mut u = out.lock().unwrap();
-                    reread(&mut u);
-                    let reloads = available_build_reloads(&u.available);
-                    if !reloads {
-                        u.closing.clear();
-                    }
-                    reloads
-                };
-                proxy.send(Msg::Redraw);
-                if reloads {
-                    let (out2, proxy2) = (out.clone(), proxy.clone());
-                    std::thread::spawn(move || {
-                        let closing = query_closing_on_reload();
-                        out2.lock().unwrap().closing = closing;
-                        proxy2.send(Msg::Redraw);
-                    });
-                }
+        let names = [heard_path(), available_path(), source_path()].map(|p| p.file_name().unwrap().to_owned());
+        st._watch = olo_kit::watch::watch([olo_xdg::state_runtime_dir()], move |changed| {
+            if changed.iter().any(|c| names.iter().any(|n| c.file_name() == Some(n.as_os_str()))) {
+                read_update(update.clone());
             }
         });
-        State { facts, update, chosen: None, fork_checked, fork_field, demo: false, _watch: watch, restarted: None, error: None, ticking: false }
+        st.refresh();
+        st
     }
 
-    /// Re-read the session's state and refresh closing-on-reload apps when
-    /// Deskbar re-raises an already-open About Olo window.
     pub fn refresh(&mut self) {
-        if self.demo {
-            return;
+        if !self.demo {
+            read_update(self.update.clone());
         }
-        let (out, proxy) = (self.update.clone(), olo_kit::proxy());
-        std::thread::spawn(move || {
-            let reloads = {
-                let mut u = out.lock().unwrap();
-                reread(&mut u);
-                let reloads = available_build_reloads(&u.available);
-                if !reloads {
-                    u.closing.clear();
-                }
-                reloads
-            };
-            if reloads {
-                let closing = query_closing_on_reload();
-                out.lock().unwrap().closing = closing;
-            }
-            proxy.send(Msg::Redraw);
-        });
     }
 }
 
-/// Set a specific Software Update state for the headless layout lint.
 #[cfg(test)]
-pub fn for_lint(st: &mut State, cx: &mut Cx<PanelView>, kind: &str) {
-    let (u, checked, text) = demo_update(kind);
-    *st.update.lock().unwrap() = u;
-    st.fork_checked = checked;
+pub fn for_lint(st: &mut State, _: &mut Cx<PanelView>, kind: &str) {
+    *st.update.lock().unwrap() = demo_update(kind);
     st.chosen = None;
+    st.generation = "demo".to_owned();
+    st.show_list = kind == "list";
     st.demo = true;
-    st.fork_field.update(cx, |f, cx| {
-        f.set_text(text, cx);
-        f.set_enabled(checked, cx);
-    });
 }
 
 #[cfg(test)]
 pub fn lint_states() -> &'static [&'static str] {
-    &["current", "newer", "newer-no-summary", "installing", "build", "both", "fork", "fork-bad", "fork-empty", "fork-long"]
+    &["current", "newer", "newer-no-summary", "installing", "build", "fork", "fork-long", "source", "source-only", "missing", "list", "unknown"]
 }
 
 /// Where Olo is installed (its programs' folder's parent: `~/.local`).
@@ -278,10 +142,132 @@ fn available_path() -> PathBuf {
     olo_xdg::state_runtime_dir().join(format!("upgrade-{}.json", olo_xdg::display_name()))
 }
 
-fn reread(u: &mut Update) {
-    let read = |p: PathBuf| std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(serde_json::Value::Null);
-    u.heard = read(heard_path());
-    u.available = read(available_path());
+fn source_path() -> PathBuf {
+    available_path().with_extension("source.json")
+}
+
+/// Do all file and window-server work outside the view lock. A refresh
+/// overtaken by a newer notification cannot restore the old offer.
+fn read_update(out: Shared) {
+    let read = {
+        let mut u = out.lock().unwrap();
+        u.read += 1;
+        u.read
+    };
+    let proxy = olo_kit::proxy();
+    std::thread::spawn(move || {
+        let source: SourceState = std::fs::read(source_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut available = read_json(available_path());
+        if available["generation"].as_str() != Some(&source.generation) {
+            available = serde_json::Value::Null;
+        }
+        let mut heard = serde_json::Value::Null;
+        if let Some(repo) = source.selected.as_ref().and_then(Source::repository) {
+            let result = read_json(heard_path());
+            if result["repo"].as_str().unwrap_or(OFFICIAL_REPO).eq_ignore_ascii_case(repo) {
+                heard = result;
+            }
+        }
+        let closing = if available_build_reloads(&available) { query_closing_on_reload() } else { vec![] };
+        let reload = out.lock().unwrap().source.generation != source.generation || source.generation.is_empty();
+        let installed = reload.then(|| {
+            let mut installed = prefix().map(|p| olo_release::installed_in(&p)).unwrap_or_default();
+            if !source.generation.is_empty() {
+                installed.version = source.version.clone();
+                installed.repo = source.installed.as_ref().and_then(Source::repository).map(str::to_owned);
+            }
+            installed
+        });
+        let mut u = out.lock().unwrap();
+        if u.read != read {
+            return;
+        }
+        if let Some(installed) = installed {
+            u.installed = installed;
+            u.releases = None;
+            u.listing = false;
+        }
+        u.source = source;
+        u.closing = closing;
+        u.heard = heard;
+        u.available = available;
+        u.error = None;
+        drop(u);
+        proxy.send(Msg::Redraw);
+    });
+}
+
+fn read_json(path: PathBuf) -> serde_json::Value {
+    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn other_releases(st: &mut State) {
+    st.show_list = !st.show_list;
+    if !st.show_list || st.demo {
+        return;
+    }
+    let out = st.update.clone();
+    let mut u = out.lock().unwrap();
+    let Some(Source::Repository(repo)) = u.source.selected.clone() else { return };
+    if !u.source.repositories || u.listing {
+        return;
+    }
+    let generation = u.source.generation.clone();
+    u.listing = true;
+    u.releases = None;
+    drop(u);
+    let proxy = olo_kit::proxy();
+    std::thread::spawn(move || {
+        let releases = olo_release::list_repo(Some(&repo));
+        let mut u = out.lock().unwrap();
+        if u.source.generation == generation {
+            u.listing = false;
+            u.releases = Some(releases);
+            drop(u);
+            proxy.send(Msg::Redraw);
+        }
+    });
+}
+
+fn send(out: Shared, generation: String, action: Option<Action>, demo: bool) {
+    let proxy = olo_kit::proxy();
+    if demo {
+        let mut u = out.lock().unwrap();
+        match action {
+            Some(Action::Use(next)) => {
+                let mut new = demo_update(match &next {
+                    Source::Folder(_) => "build",
+                    Source::Repository(name) if !is_official_repo(name) => "fork",
+                    _ => "newer",
+                });
+                new.source.installed = u.source.installed.clone();
+                new.installed = u.installed.clone();
+                new.source.selected = Some(next);
+                new.source.generation = updates::nonce().to_string();
+                *u = new;
+            }
+            Some(_) => u.available = demo_update("installing").available,
+            None => u.heard["at"] = ((updates::nonce() / 1_000_000_000) as u64).into(),
+        }
+        drop(u);
+        proxy.send(Msg::Redraw);
+        return;
+    }
+    std::thread::spawn(move || {
+        let Some(pid) = session_pid() else { return };
+        if generation.is_empty() || read_json(source_path())["generation"] != generation {
+            return;
+        }
+        let choice = action.map_or_else(|| "check".to_owned(), |action| serde_json::to_string(&Request { generation: generation.clone(), action }).unwrap());
+        if let Err(e) = tell_session(pid, &choice) {
+            let mut u = out.lock().unwrap();
+            if u.source.generation == generation {
+                u.error = Some(e);
+            }
+            drop(u);
+            proxy.send(Msg::Redraw);
+        }
+    });
 }
 
 fn available_programs(available: &serde_json::Value) -> Vec<String> {
@@ -317,7 +303,7 @@ fn query_closing_on_reload() -> Vec<String> {
 /// it reads it, then SIGUSR2. "build", "check", "release", "release:TAG".
 fn tell_session(pid: i32, choice: &str) -> Result<(), String> {
     let path = olo_xdg::state_runtime_dir().join(format!("upgrade-choice-{}", olo_xdg::display_name()));
-    std::fs::write(&path, choice).map_err(|e| e.to_string())?;
+    updates::write_atomic(&path, choice.as_bytes()).map_err(|e| e.to_string())?;
     // SAFETY: sending a signal.
     if unsafe { libc::kill(pid, libc::SIGUSR2) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error().to_string()) }
 }
@@ -351,176 +337,12 @@ fn listing(names: &[String]) -> String {
 
 fn repo_error_text(err: olo_protocol::updates::RepoError) -> &'static str {
     match err {
-        olo_protocol::updates::RepoError::Empty | olo_protocol::updates::RepoError::Invalid => {
-            olo_kit::words::tr("Enter owner/name or a github.com/owner/name address.")
-        }
+        olo_protocol::updates::RepoError::Empty | olo_protocol::updates::RepoError::Invalid => olo_kit::words::tr("Enter owner/name or a github.com/owner/name address."),
         olo_protocol::updates::RepoError::NotGitHub => olo_kit::words::tr("Only github.com repositories are supported."),
     }
 }
 
-/// Validate the fork text field and probe the repository on a worker thread.
-/// Keeps the official (or currently active) repository if invalid, unreachable,
-/// empty, or missing a release for this architecture.
-fn apply_fork(st: &mut State, cx: &mut Cx<PanelView>) {
-    if !st.fork_checked {
-        return;
-    }
-    let raw = st.fork_field.read(cx).text().to_owned();
-    let canonical = match parse_repo(&raw) {
-        Ok(r) => r,
-        Err(e) => {
-            st.update.lock().unwrap().fork_error = Some(repo_error_text(e).to_owned());
-            cx.notify();
-            return;
-        }
-    };
-    if is_official_repo(&canonical) {
-        st.update.lock().unwrap().fork_error = Some(olo_kit::words::tr("That is the official Olo repository.").to_owned());
-        cx.notify();
-        return;
-    }
-    if st.fork_field.read(cx).text() != canonical {
-        st.fork_field.update(cx, |f, cx| f.set_text(canonical.clone(), cx));
-    }
-    if st.demo {
-        cx.notify();
-        return;
-    }
-    let (seq, had_fork) = {
-        let mut u = st.update.lock().unwrap();
-        u.probe_gen += 1;
-        u.fork_checking = Some(canonical.clone());
-        u.fork_error = None;
-        (u.probe_gen, u.settings.active_fork())
-    };
-    cx.notify();
-
-    let (out, proxy) = (st.update.clone(), olo_kit::proxy());
-    std::thread::spawn(move || {
-        match olo_release::probe_repo(&canonical) {
-            Ok((repo, releases)) => {
-                let still_current = out.lock().unwrap().probe_gen == seq;
-                if !still_current {
-                    return;
-                }
-                let next_settings = UpdateSettings { use_fork: true, fork: repo.clone() };
-                if let Err(e) = next_settings.save() {
-                    let mut u = out.lock().unwrap();
-                    if u.probe_gen == seq {
-                        u.fork_checking = None;
-                        u.fork_error = Some(olo_kit::tr!("Couldn't save update settings: {}", e));
-                    }
-                    proxy.send(Msg::Redraw);
-                    return;
-                }
-                if let Some(pid) = session_pid() {
-                    let _ = tell_session(pid, "check");
-                }
-                let mut u = out.lock().unwrap();
-                if u.probe_gen == seq {
-                    u.settings = next_settings;
-                    u.releases = Some(Ok(releases));
-                    u.fork_checking = None;
-                    u.fork_error = None;
-                }
-            }
-            Err(err) => {
-                let kept = match &had_fork {
-                    Some(prev) => olo_kit::tr!("Keeping releases from {}.", prev),
-                    None => olo_kit::words::tr("Keeping official releases.").to_owned(),
-                };
-                let why = match err {
-                    olo_release::ProbeError::InvalidRepo(e) => e,
-                    olo_release::ProbeError::Unreachable(_) => format!("{} {}", olo_kit::tr!("Couldn't reach {} on GitHub.", canonical), kept),
-                    olo_release::ProbeError::NoReleases => format!("{} {}", olo_kit::tr!("{} has no releases.", canonical), kept),
-                    olo_release::ProbeError::NoneForArch(arch) => format!("{} {}", olo_kit::tr!("{} has no releases for {}.", canonical, arch), kept),
-                };
-                let mut u = out.lock().unwrap();
-                if u.probe_gen == seq {
-                    u.fork_checking = None;
-                    u.fork_error = Some(why);
-                }
-            }
-        }
-        proxy.send(Msg::Redraw);
-    });
-}
-
-/// Apply the result of saving `use_fork = false` in `disable_fork`.
-/// Returns true when the save succeeded and the caller should tell the
-/// session to re-check and fetch official releases; on failure, leaves
-/// settings and releases on the fork, records the error, and flags the
-/// check box to be put back on.
-fn finish_disable_fork(u: &mut Update, seq: u64, next_settings: UpdateSettings, save: Result<(), String>) -> bool {
-    if u.probe_gen != seq {
-        return false;
-    }
-    match save {
-        Ok(()) => {
-            u.settings = next_settings;
-            u.releases = None;
-            u.fork_error = None;
-            u.fork_restore_checked = false;
-            true
-        }
-        Err(e) => {
-            u.fork_error = Some(olo_kit::tr!("Couldn't save update settings: {}", e));
-            u.fork_restore_checked = true;
-            false
-        }
-    }
-}
-
-/// Turn fork monitoring off, save the change before switching state so the
-/// panel never disagrees with the session on a failed save, and ask the
-/// session to check official releases again.
-fn disable_fork(st: &mut State, cx: &mut Cx<PanelView>) {
-    st.fork_checked = false;
-    st.fork_field.update(cx, |f, cx| f.set_enabled(false, cx));
-    st.chosen = None;
-    let (seq, was_active, next_settings) = {
-        let mut u = st.update.lock().unwrap();
-        u.probe_gen += 1;
-        u.fork_checking = None;
-        u.fork_error = None;
-        u.fork_restore_checked = false;
-        let was_active = u.settings.active_fork().is_some();
-        let next = UpdateSettings { use_fork: false, fork: u.settings.fork.clone() };
-        if was_active && st.demo {
-            u.settings = next.clone();
-        }
-        (u.probe_gen, was_active, next)
-    };
-    cx.notify();
-    if !was_active || st.demo {
-        return;
-    }
-    let (out, proxy) = (st.update.clone(), olo_kit::proxy());
-    std::thread::spawn(move || {
-        let saved = next_settings.save().map_err(|e| e.to_string());
-        let ok = {
-            let mut u = out.lock().unwrap();
-            finish_disable_fork(&mut u, seq, next_settings, saved)
-        };
-        if !ok {
-            proxy.send(Msg::Redraw);
-            return;
-        }
-        if let Some(pid) = session_pid() {
-            let _ = tell_session(pid, "check");
-        }
-        proxy.send(Msg::Redraw);
-        let releases = olo_release::list_repo(None);
-        let mut u = out.lock().unwrap();
-        if u.probe_gen == seq {
-            u.releases = Some(releases);
-        }
-        proxy.send(Msg::Redraw);
-    });
-}
-
-/// Demo / lint data for every Software Update state.
-fn demo_update(kind: &str) -> (Update, bool, String) {
+fn demo_update(kind: &str) -> Update {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(1_796_900_000, |d| d.as_secs());
     let listed = |tag: &str, title: &str, version: &str, published: u64, summary: Option<&str>| olo_release::Listed {
         tag: tag.into(),
@@ -530,9 +352,7 @@ fn demo_update(kind: &str) -> (Update, bool, String) {
         size: 589_872_238,
         summary: summary.map(str::to_owned),
     };
-    let three_long = "Software Update now shows concise release notes before you install and lets you monitor a GitHub fork for custom builds. \
-        Clicking Deskbar's upgrade icon opens About Olo directly so you can review what changed before installing anything. \
-        Older releases published before release notes appear cleanly without placeholder text.";
+    let three_long = "Helm brings requests and live terminals from all your hosts together. You can take pictures and record video with Camera.";
     let installed = olo_release::Installed {
         version: Some("2026.11.24-9f9208b6".into()),
         committed: Some(1_795_507_540),
@@ -548,6 +368,7 @@ fn demo_update(kind: &str) -> (Update, bool, String) {
     ];
     let mut u = Update {
         installed,
+        source: SourceState { repositories: true, folders: true, generation: "demo".to_string(), installed: Some(Source::official()), selected: Some(Source::official()), ..Default::default() },
         heard: serde_json::json!({
             "at": now.saturating_sub(120),
             "title": "Olo 2026.12.10",
@@ -560,13 +381,9 @@ fn demo_update(kind: &str) -> (Update, bool, String) {
         available: serde_json::Value::Null,
         releases: Some(Ok(base_releases)),
         closing: Vec::new(),
-        settings: UpdateSettings::default(),
-        probe_gen: 0,
-        fork_checking: None,
-        fork_error: None,
-        fork_restore_checked: false,
+        ..Default::default()
     };
-    let (mut checked, mut text) = (false, String::new());
+    let folder = Source::Folder("~/Projects/olo/target/release".into());
     match kind {
         "current" => {
             u.installed.version = Some("2026.12.10-1e237b51".into());
@@ -600,77 +417,51 @@ fn demo_update(kind: &str) -> (Update, bool, String) {
             });
             u.closing = vec!["Firefox".into()];
         }
-        "both" => {
-            u.available = serde_json::json!({
-                "programs": ["olo-deskbar", "olo-terminal"],
-                "build_made": now.saturating_sub(120),
-                "release": {
-                    "version": "2026.12.10-1e237b51",
-                    "title": "Olo 2026.12.10",
-                    "made": now.saturating_sub(600),
-                    "download_bytes": 589_872_238u64,
-                    "summary": three_long,
-                }
-            });
+        "fork" | "fork-long" => {
+            let repo = if kind == "fork" { "studio/olo" } else { "northwind-custom-desktop-builds/olo-desktop-experimental-fork" };
+            u.source.selected = Some(Source::Repository(repo.to_owned()));
+            u.heard["repo"] = repo.into();
+            u.heard["title"] = "Studio Edition 7".into();
+            u.releases = Some(Ok(vec![listed("v2026.12.10", "Studio Edition 7", "2026.12.10-1e237b51", 1_796_900_000, None)]));
         }
-        "fork" => {
-            checked = true;
-            text = "dana/olo".into();
-            u.settings = UpdateSettings { use_fork: true, fork: "dana/olo".into() };
-            let fork_summary = "Adds Dana's custom tiling presets and fixes trackpad scrolling at 1.5× scale.";
-            u.heard = serde_json::json!({
-                "at": now.saturating_sub(60),
-                "title": "Olo 2026.12.10 (dana)",
-                "tag": "v2026.12.10-dana",
-                "version": "2026.12.10-deadbeef",
-                "newer": true,
-                "summary": fork_summary,
-                "repo": "dana/olo",
-                "download_bytes": 592_000_000u64,
-            });
-            u.releases = Some(Ok(vec![
-                listed("v2026.12.10-dana", "Olo 2026.12.10 (dana)", "2026.12.10-deadbeef", 1_796_900_000, Some(fork_summary)),
-                listed("v2026.12.02-dana", "Olo 2026.12.02 (dana)", "2026.12.02-cafe0001", 1_796_200_000, Some("Initial fork release based on Olo 2026.12.01.")),
-            ]));
-        }
-        "fork-bad" => {
-            checked = true;
-            text = "https://gitlab.com/dana/olo".into();
-            u.heard = serde_json::json!({ "at": now.saturating_sub(300), "newer": false });
-            u.installed.version = Some("2026.12.10-1e237b51".into());
-            u.fork_error = Some(olo_kit::words::tr("Only github.com repositories are supported.").to_owned());
-        }
-        "fork-empty" => {
-            checked = true;
-            text = "dana/olo".into();
-            u.heard = serde_json::json!({ "at": now.saturating_sub(300), "newer": false });
-            u.installed.version = Some("2026.12.10-1e237b51".into());
-            u.fork_error = Some(format!("{} {}", olo_kit::tr!("{} has no releases.", "dana/olo"), olo_kit::words::tr("Keeping official releases.")));
-        }
-        "fork-long" => {
-            let long_repo = "northwind-custom-desktop-builds/olo-desktop-experimental-fork";
-            checked = true;
-            text = long_repo.into();
-            u.settings = UpdateSettings { use_fork: true, fork: long_repo.into() };
-            let fork_summary = "Experimental multi-monitor frame pacing and keyboard layout improvements for high-refresh panels.";
-            u.heard = serde_json::json!({
-                "at": now.saturating_sub(120),
-                "title": "Olo 2026.12.10 (experimental)",
-                "tag": "v2026.12.10-exp",
-                "version": "2026.12.10-feedface",
-                "newer": true,
-                "summary": fork_summary,
-                "repo": long_repo,
-                "download_bytes": 595_000_000u64,
-            });
-            u.releases = Some(Ok(vec![listed("v2026.12.10-exp", "Olo 2026.12.10 (experimental)", "2026.12.10-feedface", 1_796_900_000, Some(fork_summary))]));
+        "unknown" => {
+            u.source.installed = None;
+            u.source.selected = None;
+            u.installed = Default::default();
+            u.heard = serde_json::Value::Null;
         }
         "first" => {
             u.heard = serde_json::json!({});
         }
+        // Installed from a build tree (no version file), a release on offer.
+        "source" | "both" => {
+            u.source.installed = Some(folder.clone());
+            u.installed = olo_release::Installed { at: Some(now.saturating_sub(86_400)), ..Default::default() };
+        }
+        // A session that doesn't ask GitHub, with a build ready.
+        "source-only" | "missing" | "folder" => {
+            u.installed = olo_release::Installed { at: Some(now.saturating_sub(86_400)), ..Default::default() };
+
+            u.available = serde_json::json!({ "programs": ["olo-deskbar", "olo-terminal"], "build_made": now.saturating_sub(180) });
+        }
         _ => {}
     }
-    (u, checked, text)
+    if matches!(kind, "build" | "source-only" | "missing" | "folder") {
+        u.source.installed = Some(folder.clone());
+        u.source.selected = Some(folder);
+        u.source.build = Some("demo".into());
+        u.source.checked = Some(now.saturating_sub(120));
+        u.source.repositories = kind != "source-only";
+        u.installed = Default::default();
+        u.heard = Default::default();
+        if kind == "missing" {
+            u.source.problem = Some("missing".into());
+            u.available = Default::default();
+        }
+    } else if u.heard["newer"] == true && !u.available["installing"].is_object() {
+        u.available = serde_json::json!({ "release": u.heard });
+    }
+    u
 }
 
 /// A release as the pane names it: its title where the list has it, else
@@ -685,17 +476,18 @@ fn version_line(u: &Update) -> String {
     match &u.installed.version {
         // (Under the wordmark: its date and update, not "Olo" again.)
         Some(v) => {
-            let name = release_name(v, u.releases.as_ref().and_then(|r| r.as_ref().ok()));
+            let name = release_name(v, u.releases.as_ref().filter(|_| u.source.installed == u.source.selected).and_then(|r| r.as_ref().ok()));
             name.strip_prefix("Olo ").map(str::to_owned).unwrap_or(name)
         }
-        None => olo_kit::words::tr("Built from source").to_string(),
+        None if matches!(u.source.installed, Some(Source::Folder(_))) => tr("Built from source").to_owned(),
+        None => tr("Unknown").to_owned(),
     }
 }
 
 /// Whether `release` is the currently installed release (matching both version
 /// and repository).
 fn is_installed_release(release: &olo_release::Listed, installed: &olo_release::Installed, active_repo: &str) -> bool {
-    let same_repo = installed.repo.as_deref().unwrap_or(OFFICIAL_REPO).eq_ignore_ascii_case(active_repo);
+    let same_repo = installed.repo.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(active_repo));
     same_repo && installed.version.as_deref() == Some(release.version.as_str())
 }
 
@@ -703,7 +495,7 @@ fn is_installed_release(release: &olo_release::Listed, installed: &olo_release::
 /// installed, including after switching between the official repository and a
 /// fork (where the installed version is absent from the new repository's list).
 fn is_older_than_installed(release: &olo_release::Listed, installed: &olo_release::Installed, list: &[olo_release::Listed], active_repo: &str) -> bool {
-    let same_repo = installed.repo.as_deref().unwrap_or(OFFICIAL_REPO).eq_ignore_ascii_case(active_repo);
+    let same_repo = installed.repo.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(active_repo));
     if same_repo
         && let Some(cur) = installed.version.as_ref().and_then(|v| list.iter().find(|r| &r.version == v))
     {
@@ -870,7 +662,10 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         .into_element(),
         None => heading("Olo Desktop").into_element(),
     };
-    ui.add(div().flex().flex_row().gap(px(m::SPACING)).child(icon).child(div().flex().flex_col().pt(px(6.0)).child(title).child(StringView::new(version_line(&st.update.lock().unwrap())).dim(true))));
+    let u = st.update.lock().unwrap().clone();
+    ui.add(div().flex().flex_row().items_center().gap(px(m::SPACING)).child(icon).child(div().flex().flex_col().child(title).child(StringView::new(version_line(&u)).dim(true))).child(
+        div().flex_1().min_w_0().flex().flex_col().child(StringView::new("Installed from").dim(true).cut(true).right(true)).child(StringView::new(installed_name(&u)).bold(true).cut(true).right(true)),
+    ));
     let facts = st.facts.lock().unwrap().clone();
     let up = facts.as_ref().and_then(|f| f.uptime).map(|(d, at)| d + at.elapsed());
     let p = theme::palette();
@@ -918,7 +713,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     // The uptime, and how long ago Olo looked, as they change.
     if !st.ticking {
         st.ticking = true;
-        let looked = st.update.lock().unwrap().heard["at"].as_u64().map(|at| {
+        let looked = u.heard["at"].as_u64().or(u.source.checked).map(|at| {
             let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
             now.saturating_sub(Duration::from_secs(at))
         });
@@ -958,88 +753,8 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
             .gap(px(m::SPACING))
             .child(div().flex_1().min_w_0().child(StringView::new(note).dim(true).wrap(true)))
             // (Not while a release installs: a restart halfway through.)
-            .child(Button::new("Reload Olo").min_width(update_button()).enabled(pid.is_some() && !settling && !st.update.lock().unwrap().available["installing"].is_object()).on_click(restart_now)),
+            .child(Button::new("Reload Olo").enabled(pid.is_some() && !settling && !st.update.lock().unwrap().available["installing"].is_object()).on_click(restart_now)),
     );
-}
-
-/// The width of the box's buttons: one column, whichever is there.
-fn update_button() -> f32 {
-    // (One column of buttons, as wide as its widest in the language shown:
-    // Check Now under Upgrade & Reload, Install… under it, Use Fork under
-    // that, and Reload Olo below the box as wide. Measured once for each
-    // language: the box is drawn again each second the window is open, for
-    // its uptime.)
-    thread_local! {
-        static KEPT: std::cell::Cell<Option<(&'static str, f32)>> = const { std::cell::Cell::new(None) };
-    }
-    let code = olo_kit::words::current().code;
-    KEPT.with(|kept| match kept.get() {
-        Some((of, width)) if of == code => width,
-        _ => {
-            let width = UPDATE_BUTTONS.iter().map(|l| olo_kit::widgets::button_width(l, false)).fold(88.0, f32::max);
-            kept.set(Some((code, width)));
-            width
-        }
-    })
-}
-
-const UPDATE_BUTTONS: [&str; 6] = ["Check Now", "Upgrade & Reload", "Upgrade Build", "Install…", "Use Fork", "Reload Olo"];
-
-/// The window's width: its widest row in the language shown (each state's
-/// words, a release's title as long as they come, the release menu, the fork
-/// repository row), the column of buttons beside it, 560 at least so
-/// wrapped release summaries and long repository names fit within
-/// 1280 × 800 without scrolling. Wider than English's where a language
-/// needs it: German's "Aktualisieren und neu starten" left its headline
-/// 444 points, cut short; widened by the column alone, a hair from its
-/// button.
-pub fn window_width() -> u32 {
-    let font = style::ui_font(olo_kit::FontWeight::NORMAL);
-    let w = |s: &str| f32::from(style::text_width(s.to_owned(), style::PLAIN_SIZE, font.clone())).ceil();
-    let tr = |s: &'static str| olo_kit::words::tr(s).to_string();
-    let release = "Olo 2026.12.31 (update 20)";
-    let doing = ["Downloading", "Unpacking", "Putting it in place"].iter().map(|d| w(&olo_kit::tr!("{}, {}%", tr(d), 100))).fold(0.0, f32::max);
-    let installing = w(&olo_kit::tr!("Installing {}…", release)) + m::SPACING + doing;
-    let menu = w(&tr("Release:")) + m::LABEL_GAP + w(&olo_kit::tr!("{} (installed)", release)) + 2.0 * m::CONTROL_PAD + olo_kit::widgets::MENU_MARK_ROOM;
-    let fork_row = m::MARK_SIZE + m::MARK_GAP + TextControl::label_room("Repository:") + 240.0;
-    let rows = [
-        olo_kit::tr!("{} is available.", release),
-        tr("Olo is up to date."),
-        tr("Looking for a newer release…"),
-        tr("Couldn't check for a newer release."),
-        tr("The last install didn't go through."),
-        tr("Olo looks for a newer release every hour."),
-        tr("The first look is two minutes after it starts."),
-        olo_kit::tr!("Checked {}.", olo_kit::words::count(59, "1 minute ago", "{n} minutes ago")),
-    ];
-    // (Each row's words beside the column of buttons, but what installs and
-    // how far: no button beside that, the box's whole width.)
-    let text = rows.iter().map(|r| w(r)).fold(menu.max(fork_row), f32::max) + m::SPACING + update_button();
-    (2.0 * (m::WINDOW_INSET + m::BOX_INSET) + text.max(installing)).max(560.0).ceil() as u32
-}
-
-/// What the status part of Software Update says: a line and its detail
-/// under it (two lines in every state, plus the offered release's summary
-/// when present, so rows below move no more than the summary needs;
-/// Opus's review, 2026-11-24), and its button; or an install's bar.
-enum Status {
-    /// Two rows (with optional wrapped release summary between them): what
-    /// there is (and its action: Upgrade & Reload), then the check (when
-    /// Olo last looked, or why it couldn't) beside Check Now, the same row
-    /// in every state (each row's words go with its button: the restart
-    /// note beside Check Again read as one sentence).
-    Line {
-        title: String,
-        summary: Option<String>,
-        action: Option<(&'static str, &'static str)>,
-        checked: String,
-        can_check: bool,
-    },
-    Installing {
-        title: String,
-        detail: String,
-        fraction: f32,
-    },
 }
 
 /// Summary to show under the Release chooser: omitted when the chosen
@@ -1058,395 +773,241 @@ fn chooser_summary(release: &olo_release::Listed, offered_shown: Option<(Option<
         .filter(|s| !s.is_empty())
 }
 
-/// Software Update: local build (if any), whether there's newer (and
-/// installing it, with its summary), the release to have (an older one
-/// too), and the fork option.
-fn software_update(ui: &mut Ui, st: &mut State) {
-    let (u, restore_checked) = {
-        let mut guard = st.update.lock().unwrap();
-        let restore = std::mem::take(&mut guard.fork_restore_checked);
-        (guard.clone(), restore)
-    };
-    if restore_checked {
-        st.fork_checked = true;
-        st.fork_field.update(ui.cx, |f, cx| f.set_enabled(true, cx));
+fn installed_name(u: &Update) -> String {
+    match &u.source.installed {
+        Some(Source::Folder(_)) => tr("Local folder").into(),
+        Some(Source::Repository(name)) => name.clone(),
+        None => tr("Unknown").into(),
     }
-    let pid = session_pid();
-    let releases = u.releases.as_ref().and_then(|r| r.as_ref().ok());
-    let can_act = pid.is_some() || st.demo;
-    let can = can_act && u.installed.version.is_some();
-    let busy = u.available["installing"].is_object();
-    let column = update_button();
-    let h24 = ui.s.clock.twenty_four_hour;
-    let active_fork = u.settings.active_fork();
-    let active_repo = active_fork.as_deref().unwrap_or(OFFICIAL_REPO);
+}
+
+fn source_label(s: Option<&Source>) -> &'static str {
+    match s {
+        Some(Source::Repository(repo)) if is_official_repo(repo) => tr("Official releases"),
+        Some(Source::Repository(_)) => tr("Fork releases"),
+        Some(Source::Folder(_)) => tr("Local folder"),
+        None => tr("Choose a source"),
+    }
+}
+
+fn source_detail(source: &Source) -> String {
+    match source {
+        Source::Folder(path) => display_path(path),
+        Source::Repository(name) => name.clone(),
+    }
+}
+
+fn display_path(path: &std::path::Path) -> String {
+    if let Some(home) = std::env::var_os("HOME")
+        && let Ok(short) = path.strip_prefix(home)
+    {
+        return format!("~/{}", short.display());
+    }
+    path.display().to_string()
+}
+
+pub fn window_width() -> u32 {
+    let buttons = ["Other Releases…", "Check Now", "Review & Install…"].map(|l| olo_kit::widgets::button_width(l, true));
+    (buttons.iter().sum::<f32>() + 2.0 * (m::WINDOW_INSET + m::BOX_INSET + m::SPACING)).max(580.).ceil() as u32
+}
+
+use source_dialog::review;
+
+fn software_update(ui: &mut Ui, st: &mut State) {
+    let u = st.update.lock().unwrap().clone();
+    if st.generation != u.source.generation {
+        st.generation = u.source.generation.clone();
+        st.show_list = false;
+        st.chosen = None;
+    }
+    let source = u.source.selected.as_ref();
+    let repo = source.and_then(Source::repository);
+    let remote = repo.is_some() && u.source.repositories;
+    let available = &u.available;
+    let installing = &available["installing"];
+    let can = (session_pid().is_some() || st.demo) && !u.source.generation.is_empty();
+    let busy = u.source.checking || installing.is_object() || available["waiting"] == true;
+    let check = can && !busy && source.is_some();
+    let switching = u.source.installed != u.source.selected;
+    let detail = source.map(source_detail).unwrap_or_default();
 
     let rows = ui.collect(|ui| {
-        // 1. Newer local build (from a build tree), when ready or waiting.
-        let build_programs = available_programs(&u.available);
-        let build_waiting = u.available["waiting"].as_bool().unwrap_or(false);
-        if !build_programs.is_empty() || build_waiting {
-            let build_title = if build_waiting {
-                olo_kit::words::tr("A build of Olo is still running.").to_owned()
-            } else {
-                olo_kit::words::tr("A new build of Olo is ready.").to_owned()
-            };
-            let build_detail = if build_waiting {
-                olo_kit::words::tr("Olo upgrades once the build finishes. Your windows stay open.").to_owned()
-            } else {
-                let what = listing(&upgrade_names(&build_programs));
-                if !u.closing.is_empty() {
-                    olo_kit::tr!("Includes {}. Installing it restarts the window server. Olo's windows stay open, but {} will close.", what, listing(&u.closing))
-                } else if let Some(made) = u.available["build_made"].as_u64() {
-                    let at = olo_kit::when::day_at(made as i64, olo_kit::when::now(), h24);
-                    olo_kit::tr!("Includes {}. Built {}. Your windows stay open.", what, at)
-                } else {
-                    olo_kit::tr!("Includes {}. Your windows stay open.", what)
-                }
-            };
-            let tell_build = ui.on_click_view(move |_, cx| {
-                if let Some(pid) = session_pid() {
-                    let _ = tell_session(pid, "build");
-                }
-                cx.notify();
-            });
-            ui.add(
-                div()
-                    .h(px(m::CONTROL_HEIGHT))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(m::SPACING))
-                    .child(div().flex_1().min_w(px(0.0)).child(StringView::new(build_title).cut(true)))
-                    .child(Button::new("Upgrade Build").min_width(column).enabled(can_act && !build_waiting && !busy).on_click(tell_build)),
-            );
-            ui.add(div().mt(px(m::TIGHT - m::STACK)).child(StringView::new(build_detail).dim(true).wrap(true)));
-            if u.installed.version.is_some() {
-                ui.add(div().py(px(2.0)).child(separator()));
+        let open = ui.on_click_view(|v, _| {
+            if let Some(st) = state_of(v) {
+                source_dialog::open(st);
             }
-        }
-
-        // (A build from source: its session doesn't look for releases.)
-        if u.installed.version.is_none() {
-            ui.add(StringView::new(olo_kit::words::tr("This Olo upgrades from the build it came from, not from releases.")).dim(!build_programs.is_empty() || build_waiting).wrap(true));
+        });
+        ui.add(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(m::SPACING))
+                .child(StringView::new("Release source:"))
+                .child(StringView::new(source_label(source)).bold(true))
+                .child(div().flex_1().min_w_0().child(StringView::new(detail).dim(true).name(true)))
+                .child(Button::new("Change…").id("update-source").enabled(can && !busy && (u.source.folders || u.source.repositories)).on_click(open)),
+        );
+        ui.add(separator());
+        if installing.is_object() {
+            let doing = match installing["doing"].as_str() {
+                Some("unpacking") => tr("Unpacking"),
+                Some("installing") => tr("Putting it in place"),
+                _ => tr("Downloading"),
+            };
+            let f = installing["fraction"].as_f64().unwrap_or_default() as f32;
+            ui.add(StringView::new(olo_kit::tr!("Installing {}…", installing["version"].as_str().unwrap_or("Olo"))).bold(true).wrap(true));
+            ui.add(StatusBar::new(f));
+            ui.add(StringView::new(olo_kit::tr!("{}, {}%", doing, (f * 100.).round() as u32)));
             return;
         }
-
-        // One-line indicator naming the fork while fork monitoring is active.
-        if let Some(fork) = &active_fork {
-            ui.add(StringView::new(olo_kit::tr!("Releases from {}.", fork)).dim(true).cut(true).height(style::line_row(style::PLAIN_SIZE)));
-        }
-
-        // (A release chosen by its tag says its tag: named by the list.)
-        let named = |v: &str| releases.and_then(|rs| rs.iter().find(|r| r.tag == v || r.version == v)).map_or_else(|| v.to_owned(), |r| r.title.clone());
-        let heard_repo = u.heard["repo"].as_str().filter(|s| !s.is_empty());
-        let heard_matches_repo = heard_repo.unwrap_or(OFFICIAL_REPO).eq_ignore_ascii_case(active_repo);
-        let checked = if heard_matches_repo {
-            u.heard["at"].as_u64().map(|at| olo_kit::tr!("Checked {}.", ago(at))).unwrap_or_default()
-        } else {
-            String::new()
+        let heard = &u.heard;
+        let asking = remote && heard["asking"] == true;
+        let release = &available["release"];
+        let error = match u.source.problem.as_deref() {
+            Some("missing") => Some(tr("Olo can’t find a usable build in this folder.").to_owned()),
+            Some("repo") => Some(tr("Olo couldn’t check this repository.").to_owned()),
+            Some("save") => Some(tr("Olo couldn’t save the new source.").to_owned()),
+            Some("folder") => Some(tr("Choose a complete Olo build for this computer.").to_owned()),
+            Some("changed") => Some(tr("The update changed. Check again before installing.").to_owned()),
+            Some("install") => Some(tr("Olo couldn’t finish installing the build.").to_owned()),
+            _ => u
+                .error
+                .clone()
+                .or_else(|| available["failed"].as_str().map(str::to_owned))
+                .or_else(|| (remote && !asking && heard["error"].is_string()).then(|| tr("Olo couldn’t check this repository.").to_owned())),
         };
-        let installing = u.available["installing"].clone();
-        // (Newer than what is installed now: what the session heard
-        // before an upgrade names the release just put in, until it
-        // has asked again. Ben, 2026-11-26: "when it comes back it
-        // still says the release i just installed is available".)
-        let has_newer = heard_matches_repo
-            && u.heard["newer"].as_bool() == Some(true)
-            && u.heard["version"].as_str().is_none_or(|v| {
-                let same_repo = u.installed.repo.as_deref().unwrap_or(OFFICIAL_REPO).eq_ignore_ascii_case(active_repo);
-                !(same_repo && Some(v) == u.installed.version.as_deref())
-            });
-        let offered_summary = || -> Option<String> {
-            let from_heard = u.heard["summary"].as_str().filter(|s| !s.is_empty());
-            let from_avail = u.available["release"]["summary"].as_str().filter(|s| !s.is_empty());
-            let from_list = releases.and_then(|rs| {
-                let tag = u.heard["tag"].as_str();
-                let ver = u.heard["version"].as_str();
-                rs.iter().find(|r| tag == Some(r.tag.as_str()) || ver == Some(r.version.as_str())).and_then(|r| r.summary.as_deref())
-            });
-            from_heard.or(from_avail).or(from_list).map(|s| olo_release::sanitize_text(s, olo_release::SUMMARY_MAX_CHARS)).filter(|s| !s.is_empty())
-        };
-        let download_bytes = u.available["release"]["download_bytes"].as_u64().or_else(|| u.heard["download_bytes"].as_u64()).filter(|&b| b > 0);
-        let installed_repo = u.installed.repo.as_deref().unwrap_or(OFFICIAL_REPO);
-        let from_other_repo = !installed_repo.eq_ignore_ascii_case(active_repo);
-
-        let mut offered_summary_shown: Option<(Option<&str>, Option<&str>)> = None;
-        let status = if busy {
-            let doing = match installing["doing"].as_str() {
-                Some("unpacking") => "Unpacking",
-                Some("installing") => "Putting it in place",
-                _ => "Downloading",
-            };
-            let fraction = installing["fraction"].as_f64().unwrap_or(0.0) as f32;
-            Status::Installing {
-                title: olo_kit::tr!("Installing {}…", named(installing["version"].as_str().unwrap_or_default())),
-                detail: olo_kit::tr!("{}, {}%", olo_kit::words::tr(doing), (fraction * 100.0).round() as u32),
-                fraction,
+        let mut action = None;
+        let mut checked = if remote { heard["at"].as_u64() } else { u.source.checked }.filter(|at| *at != 0).map(|at| olo_kit::tr!("Checked {}.", ago(at))).unwrap_or_default();
+        let mut shown = None;
+        if u.source.checking {
+            ui.add(StringView::new("Checking…"));
+        } else if let Some(ref e) = error {
+            ui.add(inline_error(e.clone()));
+            if u.source.problem.as_deref() == Some("missing") {
+                ui.add(StringView::new("Olo will wait for this folder to return.").wrap(true));
             }
-        } else if let Some(failed) = u.available["failed"].as_str() {
-            Status::Line {
-                title: olo_kit::words::tr("The last install didn't go through.").into(),
-                summary: None,
-                action: has_newer.then_some(("Upgrade & Reload", "release")),
-                checked: failed.to_owned(),
-                can_check: true,
+        } else if asking {
+            ui.add(StringView::new("Looking for a newer release…"));
+        } else if remote && release.is_object() {
+            let title = olo_release::sanitize_text(release["title"].as_str().unwrap_or("Olo"), olo_release::TITLE_MAX_CHARS);
+            ui.add(StringView::new(olo_kit::tr!("{} is available.", title)).wrap(true).bold(true));
+            if switching {
+                ui.add(StringView::new(olo_kit::tr!("This release from {} will replace your installation from {}.", repo.unwrap(), installed_name(&u))).wrap(true));
+            } else if let Some(summary) = release["summary"].as_str() {
+                ui.add(StringView::new(olo_release::sanitize_text(summary, olo_release::SUMMARY_MAX_CHARS)).wrap(true));
+                shown = Some((release["tag"].as_str(), release["version"].as_str()));
             }
-        } else if (heard_matches_repo && u.heard["asking"].as_bool() == Some(true)) || (!heard_matches_repo && u.heard["at"].is_u64() && can_act) {
-            let title = match &active_fork {
-                Some(fork) => olo_kit::tr!("Looking for releases in {}…", fork),
-                None => olo_kit::words::tr("Looking for a newer release…").into(),
-            };
-            Status::Line { title, summary: None, action: None, checked, can_check: false }
-        } else if heard_matches_repo && let Some(e) = u.heard["error"].as_str() {
-            Status::Line { title: olo_kit::words::tr("Couldn't check for a newer release.").into(), summary: None, action: None, checked: e.to_owned(), can_check: true }
-        } else if has_newer {
-            let raw_title = u.heard["title"].as_str().filter(|t| !t.is_empty()).unwrap_or_else(|| olo_kit::words::tr("A newer release"));
-            let clean_title = olo_release::sanitize_text(raw_title, olo_release::TITLE_MAX_CHARS);
-            let meta = match (download_bytes, checked.is_empty()) {
-                (Some(bytes), false) => olo_kit::tr!("{} to download · {}", olo_kit::files::format_size(bytes), checked),
-                (Some(bytes), true) => olo_kit::tr!("{} to download.", olo_kit::files::format_size(bytes)),
-                (None, _) => checked,
-            };
-            let summary = offered_summary();
-            if summary.is_some() {
-                offered_summary_shown = Some((u.heard["tag"].as_str(), u.heard["version"].as_str()));
+            if let Some(bytes) = release["download_bytes"].as_u64().filter(|n| *n > 0) {
+                let size = olo_kit::files::format_size(bytes);
+                checked = if checked.is_empty() { olo_kit::tr!("{} to download.", size) } else { olo_kit::tr!("{} to download · {}", size, checked) };
             }
-            Status::Line {
-                title: olo_kit::tr!("{} is available.", clean_title),
-                summary,
-                // (Not the window's default: Return in About starting a
-                // 900 MB install was one key from an accident. Reload in
-                // its name: what it does when it's done.)
-                // ("Reload", not "Restart": Ben, 2026-11-26, "restart
-                // makes it sound like we will restart the whole
-                // computer", which Deskbar's own Restart does.)
-                action: Some(("Upgrade & Reload", "release")),
-                // (And a look for one newer still: Ben, 2026-11-25, "we
-                // should still have a Check Again button or something in
-                // case i want to see if there's a newer release
-                // available".)
-                checked: meta,
-                can_check: true,
+            if let (Some(tag), Some(version)) = (release["tag"].as_str(), release["version"].as_str()) {
+                action = Some((Action::Release { tag: tag.into(), version: version.into(), checksum: release["checksum"].as_str().map(str::to_owned) }, title));
             }
-        } else if heard_matches_repo && u.heard["at"].is_u64() {
-            let title = if from_other_repo {
-                match &active_fork {
-                    Some(fork) => olo_kit::tr!("No newer release in {}.", fork),
-                    None => olo_kit::tr!("No newer official release (installed from {}).", installed_repo),
-                }
+        } else if busy {
+            ui.add(StringView::new("Olo upgrades once the build finishes. Your windows stay open.").wrap(true));
+        } else if source.and_then(Source::folder).is_some() && !available_programs(available).is_empty() {
+            ui.add(StringView::new("A new build of Olo is ready.").bold(true));
+            let what = listing(&upgrade_names(&available_programs(available)));
+            let detail = if !u.closing.is_empty() {
+                olo_kit::tr!("Includes {}. Installing it restarts the window server. Olo's windows stay open, but {} will close.", what, listing(&u.closing))
             } else {
-                olo_kit::words::tr("Olo is up to date.").into()
+                olo_kit::tr!("Includes {}. Your windows stay open.", what)
             };
-            Status::Line { title, summary: None, action: None, checked, can_check: true }
+            ui.add(StringView::new(detail).wrap(true));
+            if let Some(key) = &u.source.build {
+                action = Some((Action::Build(key.clone()), tr("Local build").to_owned()));
+            }
         } else {
-            Status::Line {
-                title: olo_kit::words::tr("Olo looks for a newer release every hour.").into(),
-                summary: None,
-                action: None,
-                checked: olo_kit::words::tr("The first look is two minutes after it starts.").into(),
-                can_check: true,
-            }
-        };
-
-        // Two rows, each a control's height, a button at the end of each
-        // where it has one (Upgrade & Reload, Check Now under it, Install…
-        // under that in the next row: one column of buttons, rows at the
-        // box's pitch), with any offered summary wrapping between them;
-        // while it installs, what and how far in the first, the bar in the
-        // second: the rows below move no more than the summary needs.
-        let row = |ui: &mut Ui, words: StringView, button: Option<(&'static str, &'static str)>, on: bool| {
-            let mut line = div().h(px(m::CONTROL_HEIGHT)).flex().flex_row().items_center().gap(px(m::SPACING)).child(div().flex_1().min_w(px(0.0)).child(words));
-            line = match button {
-                Some((label, choice)) => {
-                    let tell = ui.on_click_view(move |_, cx| {
-                        if let Some(pid) = session_pid() {
-                            let _ = tell_session(pid, choice);
-                        }
-                        cx.notify();
-                    });
-                    line.child(Button::new(label).min_width(column).enabled(can && on).on_click(tell))
-                }
-                None => line.child(div().w(px(column)).flex_shrink_0()),
+            let line = if source.is_none() {
+                tr("Choose a source to check for updates.")
+            } else if checked.is_empty() && remote {
+                tr("The first look is two minutes after it starts.")
+            } else {
+                tr("Olo is up to date.")
             };
-            ui.add(line);
-        };
-        match status {
-            // (No button while it installs: it can't be stopped halfway.)
-            Status::Installing { title, detail, fraction } => {
-                ui.add(
-                    div()
-                        .h(px(m::CONTROL_HEIGHT))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(m::SPACING))
-                        .child(div().flex_1().min_w(px(0.0)).child(StringView::new(title).cut(true)))
-                        .child(StringView::new(detail)),
-                );
-                ui.add(div().h(px(m::CONTROL_HEIGHT)).flex().flex_col().justify_center().child(StatusBar::new(fraction)));
-            }
-            Status::Line { title, summary, action, checked, can_check } => {
-                row(ui, StringView::new(title).cut(true), action, true);
-                if let Some(summary) = summary {
-                    ui.add(div().mt(px(m::TIGHT - m::STACK)).child(StringView::new(summary).wrap(true)));
-                }
-                row(ui, StringView::new(if checked.is_empty() { " ".to_owned() } else { checked }).dim(true).cut(true), Some(("Check Now", "check")), can_check);
-            }
+            ui.add(StringView::new(line).wrap(true));
         }
-
-        // The release to have: the installed one marked; another chosen,
-        // Install… (going back asks first, and alerts include its summary).
-        match &u.releases {
-            None => ui.note("Asking GitHub for Olo's releases…"),
-            Some(Err(e)) => ui.note(olo_kit::tr!("Olo's releases couldn't be listed: {}", e)),
-            Some(Ok(list)) if !list.is_empty() => {
-                let names: Vec<olo_kit::SharedString> = list
-                    .iter()
-                    .map(|r| if is_installed_release(r, &u.installed, active_repo) { olo_kit::tr!("{} (installed)", r.title) } else { r.title.clone() }.into())
-                    .collect();
-                let at = st.chosen.as_ref().and_then(|t| list.iter().position(|r| &r.tag == t)).or_else(|| list.iter().position(|r| is_installed_release(r, &u.installed, active_repo))).unwrap_or(0);
-                let tags: Vec<String> = list.iter().map(|r| r.tag.clone()).collect();
-                // (As wide as its row leaves beside Install…, a spacing from
-                // it, as Install… is a box's inset from the box's edge: as
-                // wide as its longest release, it ended well short of the
-                // button, a gap that read as a mistake: Astra's look,
-                // 2026-11-25.)
-                // (Its label and a field, at the least, before the window
-                // has a size to go by.)
-                let room = (f32::from(ui.cx.viewport_size().width) - 2.0 * (m::WINDOW_INSET + m::BOX_INSET) - m::SPACING - column).max(MENU_LEAST);
-                let chooser = MenuField::new("about-releases", names, at).label("Release:").width(room.floor()).enabled(can && !busy).on_change(ui.on_view(move |v, i: &usize, cx| {
-                    if let Some(st) = state_of(v) {
-                        st.chosen = tags.get(*i).cloned();
-                    }
+        if !checked.is_empty() {
+            ui.add(StringView::new(checked).wrap(true).dim(true));
+        }
+        let mut row = div().flex().flex_row().items_center().gap(px(m::SPACING));
+        if remote {
+            row = row.child(Button::new("Other Releases…").id("update-others").enabled(check && !u.listing).on_click(ui.on_click_view(|v, cx| {
+                if let Some(st) = state_of(v) {
+                    other_releases(st);
                     cx.notify();
-                }));
-                let release = list[at].clone();
-                let is_installed = is_installed_release(&release, &u.installed, active_repo);
-                let installed_name = u.installed.version.as_deref().map(|v| release_name(v, releases)).unwrap_or_default();
-                let older = is_older_than_installed(&release, &u.installed, list, active_repo);
-                let fork_for_alert = active_fork.clone();
-                let release_for_alert = release.clone();
-                let demo = st.demo;
-                let install = ui.on_click_view(move |_, _| {
-                    let pid = session_pid();
-                    if pid.is_none() && !demo {
-                        return;
-                    }
-                    let mb = (release_for_alert.size as f64 / 1_000_000.0).round() as u64;
-                    let summary_block = release_for_alert.summary.as_deref().filter(|s| !s.is_empty()).map(|s| format!("\n\n{s}")).unwrap_or_default();
-                    let label = match &fork_for_alert {
-                        Some(fork) => olo_kit::tr!("{} from {}", release_for_alert.title, fork),
-                        None => release_for_alert.title.clone(),
-                    };
-                    let (message, yes) = if older {
-                        (
-                            format!(
-                                "{}{}\n\n{}",
-                                olo_kit::tr!("Go back to {}?", label),
-                                summary_block,
-                                olo_kit::tr!(
-                                    "It replaces {}. Olo will download it (about {}\u{a0}MB), install it and reload in place. Your settings are kept; what Olo gained since then is gone until you upgrade again.",
-                                    installed_name,
-                                    mb
-                                )
-                            ),
-                            "Go Back",
-                        )
+                }
+            })));
+        }
+        let generation = u.source.generation.clone();
+        let demo = st.demo;
+        let out = st.update.clone();
+        let test = ui.on_click_view(move |_, _| send(out.clone(), generation.clone(), None, demo));
+        row = row.child(div().flex_1()).child(Button::new(if error.is_some() { "Try Again" } else { "Check Now" }).id("update-check").enabled(check && !asking).on_click(test));
+        if let Some((action, title)) = action {
+            let label = if switching {
+                "Review & Install…"
+            } else if remote {
+                "Upgrade & Reload"
+            } else {
+                "Upgrade Build"
+            };
+            let offer = u.clone();
+            let go = ui.on_click_view(move |v, _| {
+                if let Some(st) = state_of(v) {
+                    if switching {
+                        review(st, &offer, action.clone(), title.clone(), false);
                     } else {
-                        (
-                            format!(
-                                "{}{}\n\n{}",
-                                olo_kit::tr!("Install {}?", label),
-                                summary_block,
-                                olo_kit::tr!("Olo will download it (about {}\u{a0}MB), install it and reload in place.", mb)
-                            ),
-                            "Install",
-                        )
-                    };
-                    let tag = release_for_alert.tag.clone();
-                    // (Going back warned of; on to a newer one, Olo's own.)
-                    olo_kit::widgets::open_app_alert("Software Update", if older { "warning" } else { "about" }, &message, &[yes, "Cancel"], move |chosen| {
-                        if chosen == Some(0) && let Some(pid) = pid {
-                            let _ = tell_session(pid, &format!("release:{tag}"));
-                        }
-                    });
-                });
-                ui.add(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(m::SPACING))
-                        .child(div().flex_1().min_w(px(0.0)).child(chooser))
-                        .child(Button::new("Install…").min_width(column).enabled(can && !is_installed && !busy).on_click(install)),
-                );
-                if let Some(clean) = chooser_summary(&release, offered_summary_shown) {
-                    ui.add(div().mt(px(m::TIGHT - m::STACK)).child(StringView::new(clean).dim(true).wrap(true)));
+                        send(st.update.clone(), offer.source.generation.clone(), Some(action.clone()), demo);
+                    }
                 }
-            }
-            Some(Ok(_)) => ui.note("Olo has no releases yet."),
+            });
+            row = row.child(Button::new(label).id("update-install").enabled(check).on_click(go));
         }
-
-        // 4. Fork option: check box, clear warning note, repository field, Use Fork button, inline feedback.
-        ui.add(div().py(px(2.0)).child(separator()));
-        let fork_checked = st.fork_checked;
-        let toggle_fork = ui.on_view(|v, on: &bool, cx| {
-            let Some(st) = state_of(v) else { return };
-            if *on {
-                st.fork_checked = true;
-                st.fork_field.update(cx, |f, cx| f.set_enabled(true, cx));
-                st.update.lock().unwrap().fork_error = None;
-                let text = st.fork_field.read(cx).text().trim().to_owned();
-                if text.is_empty() {
-                    st.fork_field.focus(cx);
+        ui.add(row);
+        if st.show_list
+            && let Some(repo) = repo.filter(|_| remote)
+        {
+            ui.add(separator());
+            let Some(result) = &u.releases else {
+                ui.add(StringView::new("Looking…"));
+                return;
+            };
+            let Ok(list) = result else {
+                ui.add(inline_error(tr("Olo couldn’t check this repository.")));
+                return;
+            };
+            if list.is_empty() {
+                ui.add(StringView::new("Olo has no releases yet."));
+                return;
+            }
+            let names: Vec<olo_kit::SharedString> =
+                list.iter().map(|r| if is_installed_release(r, &u.installed, repo) { olo_kit::tr!("{} (installed)", r.title) } else { r.title.clone() }.into()).collect();
+            let at = list.iter().position(|r| Some(&r.tag) == st.chosen.as_ref()).unwrap_or(0);
+            let tags: Vec<_> = list.iter().map(|r| r.tag.clone()).collect();
+            let width = (f32::from(ui.cx.viewport_size().width) - 2. * (m::WINDOW_INSET + m::BOX_INSET) - m::SPACING - olo_kit::widgets::button_width("Install…", false)).max(MENU_LEAST);
+            let menu = MenuField::new("about-releases", names, at).label("Release:").width(width.floor()).enabled(check).on_change(ui.on_view(move |v, i: &usize, cx| {
+                if let Some(st) = state_of(v) {
+                    st.chosen = tags.get(*i).cloned();
                     cx.notify();
-                } else {
-                    apply_fork(st, cx);
                 }
-            } else {
-                disable_fork(st, cx);
+            }));
+            let r = list[at].clone();
+            let can_install = check && !is_installed_release(&r, &u.installed, repo);
+            let older = is_older_than_installed(&r, &u.installed, list, repo);
+            let snapshot = u.clone();
+            let install = ui.on_click_view(move |v, _| {
+                if let Some(st) = state_of(v) {
+                    review(st, &snapshot, Action::Release { tag: r.tag.clone(), version: r.version.clone(), checksum: None }, r.title.clone(), older);
+                }
+            });
+            ui.add(div().flex().flex_row().gap(px(m::SPACING)).child(div().flex_1().min_w_0().child(menu)).child(Button::new("Install…").enabled(can_install).on_click(install)));
+            if let Some(text) = chooser_summary(&list[at], shown) {
+                ui.add(StringView::new(text).wrap(true).dim(true));
             }
-        });
-        ui.enabled_if(can && !busy, |ui| {
-            ui.add_mark(CheckBox::new("Get releases from a fork", fork_checked).enabled(ui.enabled()).on_toggle(toggle_fork));
-            ui.note("Olo installs whatever that repository publishes.");
-        });
-
-        let field_enabled = fork_checked && can && !busy && u.fork_checking.is_none();
-        st.fork_field.update(ui.cx, |f, cx| f.set_enabled(field_enabled, cx));
-        let field_text = st.fork_field.read(ui.cx).text().trim().to_owned();
-        let already_using = active_fork.as_deref().is_some_and(|a| parse_repo(&field_text).is_ok_and(|c| c.eq_ignore_ascii_case(a)));
-        let use_fork_enabled = field_enabled && !already_using;
-        let on_use_fork = ui.on_click_view(|v, cx| {
-            if let Some(st) = state_of(v) {
-                apply_fork(st, cx);
-            }
-        });
-        let repo_control = TextControl::new(ui.cx, &st.fork_field).label("Repository:").error(fork_checked && u.fork_error.is_some());
-        let feedback: Option<olo_kit::Element> = if let Some(checking) = &u.fork_checking {
-            Some(StringView::new(olo_kit::tr!("Checking {}…", checking)).dim(true).wrap(true).into_element())
-        } else if fork_checked && let Some(err) = &u.fork_error {
-            Some(inline_error(err.clone()))
-        } else {
-            None
-        };
-        let label_indent = TextControl::label_room("Repository:");
-        ui.indented(|ui| {
-            ui.add(
-                div()
-                    .h(px(m::CONTROL_HEIGHT))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(m::SPACING))
-                    .child(div().flex_1().min_w(px(0.0)).child(repo_control))
-                    .child(Button::new("Use Fork").min_width(column).enabled(use_fork_enabled).on_click(on_use_fork)),
-            );
-            if let Some(fb) = feedback {
-                ui.add(div().mt(px(m::TIGHT - m::STACK)).pl(px(label_indent)).child(fb));
-            }
-        });
+        }
     });
     ui.add(BBox::new("Software Update").children(rows));
 }
@@ -1509,6 +1070,8 @@ mod tests {
         let official_list = vec![item("v2", "2026.12.10-bbbb", 3000), item("v1", "2026.12.09-aaaa", 2000), item("v0", "2026.12.01-0000", 1000)];
         assert!(!is_older_than_installed(&official_list[0], &official_installed, &official_list, OFFICIAL_REPO));
         assert!(is_installed_release(&official_list[1], &official_installed, OFFICIAL_REPO));
+        let unknown = olo_release::Installed { repo: None, ..official_installed.clone() };
+        assert!(!is_installed_release(&official_list[1], &unknown, OFFICIAL_REPO));
         assert!(is_older_than_installed(&official_list[2], &official_installed, &official_list, OFFICIAL_REPO));
 
         // Switched to fork `dana/olo`: official version isn't in fork's list,
@@ -1540,28 +1103,5 @@ mod tests {
         assert_eq!(chooser_summary(&other, shown).as_deref(), Some("Older fork notes."));
         assert_eq!(chooser_summary(&none, shown), None);
         assert_eq!(chooser_summary(&offered, None).as_deref(), Some("Dana fork notes."), "show when no offer summary is above");
-    }
-
-    #[test]
-    fn disable_fork_failure_keeps_fork_settings_and_reports_error() {
-        let mut u = Update {
-            settings: UpdateSettings { use_fork: true, fork: "dana/olo".into() },
-            releases: Some(Ok(Vec::new())),
-            probe_gen: 3,
-            ..Default::default()
-        };
-        let next = UpdateSettings { use_fork: false, fork: "dana/olo".into() };
-        assert!(!finish_disable_fork(&mut u, 3, next.clone(), Err("permission denied".into())));
-        assert_eq!(u.settings.active_fork().as_deref(), Some("dana/olo"), "fork stays active when save fails");
-        assert!(u.releases.is_some(), "fork release list stays intact when save fails");
-        assert!(u.fork_restore_checked, "check box is flagged to restore");
-        assert!(u.fork_error.as_deref().is_some_and(|e| e.contains("permission denied")));
-
-        // Once saving succeeds, settings switch back and releases clear to reload official.
-        assert!(finish_disable_fork(&mut u, 3, next, Ok(())));
-        assert_eq!(u.settings.active_fork(), None);
-        assert!(u.releases.is_none());
-        assert!(!u.fork_restore_checked);
-        assert_eq!(u.fork_error, None);
     }
 }

@@ -2973,7 +2973,8 @@ fn upgrade_tip(st: &status::Status) -> String {
     });
     match (&offer.installing, st.upgrade_waiting, n, &release) {
         (Some((v, doing, f)), ..) => {
-            let title = offer.release.as_ref().map_or_else(|| format!("Olo {v}"), |r| r.title.clone());
+            let title = offer.release.as_ref().filter(|r| &r.version == v).map_or_else(|| format!("Olo {v}"), |r| r.title.clone());
+            let title = offer.source.as_ref().map_or_else(|| title.clone(), |s| olo_kit::tr!("{} from {}", title, s.name()));
             let doing = match doing.as_str() {
                 "unpacking" => olo_kit::words::tr("unpacking"),
                 "installing" => olo_kit::words::tr("putting it in place"),
@@ -2985,6 +2986,9 @@ fn upgrade_tip(st: &status::Status) -> String {
         (None, false, 0, Some(r)) => olo_kit::tr!("{} is ready. Click to open Software Update.", r),
         (None, false, n, Some(r)) => {
             olo_kit::tr!("A new build of Olo ({}) and {} are ready. Click to open Software Update.", olo_kit::words::count(n as u64, "1 program", "{n} programs"), r)
+        }
+        (None, false, _, None) if offer.source.is_some() => {
+            olo_kit::tr!("{} is ready. Click to open Software Update.", olo_kit::tr!("{} from {}", olo_kit::words::tr("Local build"), offer.source.as_ref().unwrap().name()))
         }
         (None, false, n, None) => olo_kit::tr!("A new build of Olo is ready ({}). Click to open Software Update.", olo_kit::words::count(n as u64, "1 program", "{n} programs")),
     }
@@ -6578,6 +6582,9 @@ mod tests {
         st.upgrade_waiting = false;
         st.upgrade_offer.installing = Some(("v2026.12.10".into(), "downloading".into(), 0.42));
         assert_eq!(upgrade_tip(&st), "Installing Olo v2026.12.10 (downloading, 42%). Click to open Software Update.");
+        st.upgrade_offer.installing = None;
+        st.upgrade_offer.source = Some(olo_protocol::updates::Source::Folder("/projects/My Build".into()));
+        assert_eq!(upgrade_tip(&st), "Local build from /projects/My Build is ready. Click to open Software Update.");
     }
 
     #[test]
