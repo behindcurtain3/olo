@@ -30987,3 +30987,102 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 「バックグラウンド」にはウィンドウを開かずに動作中のアプリが並びます。アプリをクリックするとウィンドウが開きます。ウィジェットを削除してもアプリは動作し続けます。
+
+Installed from
+インストール元
+
+Release source:
+リリースの取得元:
+
+Official releases
+公式リリース
+
+Fork releases
+フォークのリリース
+
+Local folder
+ローカルフォルダー
+
+Choose a source
+取得元を選択
+
+Release Source
+リリースの取得元
+
+Where should Olo look for updates?
+Oloの更新をどこで確認しますか？
+
+Olo releases from benmyles/olo on GitHub.
+GitHubのbenmyles/oloからOloのリリースを取得します。
+
+Follow another GitHub repository.
+別のGitHubリポジトリを使います。
+
+Only choose a repository you trust. Its owners will supply your updates.
+このリポジトリの所有者が更新を提供します。信頼できるリポジトリだけを選んでください。
+
+Use the programs in an Olo build folder.
+Oloのビルドフォルダー内のプログラムを使います。
+
+Olo will stop checking GitHub.
+GitHubでの更新確認を停止します。
+
+Olo will check the new source and ask before installing.
+Oloは新しい取得元を確認し、インストール前に許可を求めます。
+
+Use Source
+この取得元を使う
+
+Choose a complete Olo build for this computer.
+このコンピューター用の完全なOloビルドを選んでください。
+
+No releases for this computer.
+このコンピューター用のリリースはありません。
+
+Olo couldn’t check this repository.
+リポジトリを確認できませんでした。
+
+Olo can’t find a usable build in this folder.
+このフォルダーに使用できるビルドがありません。
+
+Olo will wait for this folder to return.
+フォルダーが再び利用できるまで待ちます。
+
+Olo couldn’t save the new source.
+新しい取得元を保存できませんでした。
+
+The update changed. Check again before installing.
+更新内容が変わりました。インストール前にもう一度確認してください。
+
+Olo couldn’t finish installing the build.
+ビルドのインストールを完了できませんでした。
+
+Choose a source to check for updates.
+更新を確認する取得元を選んでください。
+
+Other Releases…
+他のリリース…
+
+Review & Install…
+確認してインストール…
+
+Local build
+ローカルビルド
+
+This release from {} will replace your installation from {}.
+{}のこのリリースで、{}からインストールしたOloを置き換えます。
+
+Install Olo
+Oloをインストール
+
+This fork will supply your desktop and future updates. Only install it if you trust its owners.
+このフォークがデスクトップと今後の更新を提供します。所有者を信頼できる場合にのみインストールしてください。
+
+Go back to this release? Your settings will stay in place.
+このリリースに戻しますか？設定は保持されます。
+
+Olo will reload in this session. Your settings will stay in place.
+このセッションでOloを再読み込みします。設定は保持されます。
+
+Install & Reload
+インストールして再読み込み

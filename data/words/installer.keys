@@ -68,6 +68,7 @@ The Installer runs as you, not as root: it asks for the administrator's password
 The archive is missing a part: try again.
 The limits on open files couldn't be raised ({}): Olo Doctor offers to raise them.
 The new version will replace Olo {}.
+The update changed. Check again before installing.
 These repositories are already available for NVIDIA drivers and more video formats.
 This computer
 This is an atomic Fedora (Silverblue, Kinoite): the Installer installs on Fedora Workstation. tools/setup.sh in Olo's repository sets up an atomic one.

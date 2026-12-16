@@ -55,7 +55,25 @@ fn main() {
         eprintln!("{USAGE}");
         std::process::exit(2);
     };
-    let repo = option(&args, "--repo");
+    let mut repo = option(&args, "--repo");
+    if matches!(args.first().map(String::as_str), Some("latest" | "list")) && prefix.join("share/olo").is_dir() {
+        use olo_protocol::updates::{self, Source, UpdateSettings};
+        let bin = prefix.join("bin");
+        let policy = updates::sources(&bin, true);
+        let state = policy.resolve(&bin, &UpdateSettings::path(), true);
+        // Validating a proposed fork is separate from checking the current
+        // source. A late request for an earlier selection must stop here.
+        let checking = args[0] == "latest" && repo.is_some() && args.iter().any(|s| s == "--check-source");
+        let selected = state.selected.as_ref().and_then(Source::repository);
+        let follows = selected.is_some_and(|name| repo.as_ref().is_none_or(|r| name.eq_ignore_ascii_case(r)));
+        if !state.repositories || !(checking || follows) {
+            say(json!({"error":"Choose a repository in About Olo before checking releases."}));
+            std::process::exit(1);
+        }
+        if repo.is_none() {
+            repo = selected.map(str::to_owned);
+        }
+    }
     let result = match args.first().map(String::as_str) {
         Some("latest") => latest(&prefix, repo.as_deref()),
         Some("list") => list(&prefix, repo.as_deref()),
@@ -78,6 +96,7 @@ fn latest(prefix: &std::path::Path, repo: Option<&str>) -> Result<(), String> {
     say(json!({
         "version": r.version,
         "tag": r.tag,
+        "checksum": r.checksum(),
         "title": r.title,
         "summary": r.summary,
         "repo": r.repo,
@@ -104,7 +123,8 @@ fn list(prefix: &std::path::Path, repo: Option<&str>) -> Result<(), String> {
                 "version": r.version,
                 "published": r.published,
                 "summary": r.summary,
-                "installed": installed.version.as_deref() == Some(r.version.as_str()),
+                "installed": installed.version.as_deref() == Some(r.version.as_str())
+                    && installed.repo.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(repo.unwrap_or(olo_release::REPO))),
             })
         })
         .collect();
@@ -144,7 +164,17 @@ fn install(prefix: &std::path::Path, repo: Option<&str>, args: &[String]) -> Res
         without: args.windows(2).filter(|p| p[0] == "--without").map(|p| p[1].clone()).collect(),
     };
     let mut p = Progress { doing: "", last: None };
-    let (changed, version) = olo_release::install_repo(prefix, repo, &ask, &AtomicBool::new(false), &mut |doing, done, all| p.tell(doing, done, all))?;
+    let version = option(args, "--expect-version");
+    let checksum = option(args, "--expect-checksum");
+    let (changed, version) = olo_release::install_checked(
+        prefix,
+        repo,
+        &ask,
+        &olo_release::cache_dir(),
+        &AtomicBool::new(false),
+        &mut |doing, done, all| p.tell(doing, done, all),
+        version.as_deref().map(|v| (v, checksum.as_deref())),
+    )?;
     say(json!({ "installed": changed, "version": version }));
     Ok(())
 }

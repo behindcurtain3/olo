@@ -30987,3 +30987,102 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 「背景」列出正在執行但未開啟視窗的應用程式。按一下應用程式即可開啟視窗。移除小工具後，應用程式仍會繼續執行。
+
+Installed from
+安裝來源
+
+Release source:
+版本來源：
+
+Official releases
+官方版本
+
+Fork releases
+分支版本
+
+Local folder
+本機資料夾
+
+Choose a source
+選擇來源
+
+Release Source
+版本來源
+
+Where should Olo look for updates?
+Olo 應從哪裡檢查更新？
+
+Olo releases from benmyles/olo on GitHub.
+從 GitHub 上的 benmyles/olo 取得 Olo 版本。
+
+Follow another GitHub repository.
+使用其他 GitHub 儲存庫。
+
+Only choose a repository you trust. Its owners will supply your updates.
+儲存庫擁有者會提供更新。請只選擇你信任的儲存庫。
+
+Use the programs in an Olo build folder.
+使用 Olo 建置資料夾中的程式。
+
+Olo will stop checking GitHub.
+Olo 將停止在 GitHub 上檢查更新。
+
+Olo will check the new source and ask before installing.
+Olo 會檢查新來源，並在安裝前詢問你。
+
+Use Source
+使用此來源
+
+Choose a complete Olo build for this computer.
+請選擇適用於本機的完整 Olo 建置版本。
+
+No releases for this computer.
+沒有適用於本機的版本。
+
+Olo couldn’t check this repository.
+Olo 無法檢查此儲存庫。
+
+Olo can’t find a usable build in this folder.
+Olo 在此資料夾中找不到可用的建置版本。
+
+Olo will wait for this folder to return.
+Olo 會等到此資料夾恢復可用。
+
+Olo couldn’t save the new source.
+Olo 無法儲存新來源。
+
+The update changed. Check again before installing.
+更新已變更。請在安裝前重新檢查。
+
+Olo couldn’t finish installing the build.
+Olo 未能完成建置版本的安裝。
+
+Choose a source to check for updates.
+請選擇來源以檢查更新。
+
+Other Releases…
+其他版本…
+
+Review & Install…
+檢視並安裝…
+
+Local build
+本機建置版本
+
+This release from {} will replace your installation from {}.
+來自 {} 的此版本會取代從 {} 安裝的 Olo。
+
+Install Olo
+安裝 Olo
+
+This fork will supply your desktop and future updates. Only install it if you trust its owners.
+此分支將提供桌面和後續更新。請僅在信任其擁有者時安裝。
+
+Go back to this release? Your settings will stay in place.
+要回到此版本嗎？會保留設定。
+
+Olo will reload in this session. Your settings will stay in place.
+Olo 會在目前的工作階段重新載入。會保留設定。
+
+Install & Reload
+安裝並重新載入

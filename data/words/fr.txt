@@ -31272,3 +31272,102 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 « Arrière-plan » affiche les applications en cours sans fenêtre ouverte. Cliquez sur une application pour ouvrir une fenêtre. Si vous retirez ce widget, les applications restent actives.
+
+Installed from
+Installé depuis
+
+Release source:
+Source des mises à jour :
+
+Official releases
+Versions officielles
+
+Fork releases
+Versions d’un fork
+
+Local folder
+Dossier local
+
+Choose a source
+Choisir une source
+
+Release Source
+Source des mises à jour
+
+Where should Olo look for updates?
+Où Olo doit-il chercher les mises à jour ?
+
+Olo releases from benmyles/olo on GitHub.
+Versions d’Olo publiées sur GitHub par benmyles/olo.
+
+Follow another GitHub repository.
+Suivre un autre dépôt GitHub.
+
+Only choose a repository you trust. Its owners will supply your updates.
+Choisissez un dépôt de confiance. Ses responsables fourniront vos mises à jour.
+
+Use the programs in an Olo build folder.
+Utiliser les programmes d’un dossier de compilation d’Olo.
+
+Olo will stop checking GitHub.
+Olo cessera de consulter GitHub.
+
+Olo will check the new source and ask before installing.
+Olo vérifiera la nouvelle source et vous demandera confirmation avant l’installation.
+
+Use Source
+Utiliser cette source
+
+Choose a complete Olo build for this computer.
+Choisissez une compilation complète d’Olo pour cet ordinateur.
+
+No releases for this computer.
+Aucune version pour cet ordinateur.
+
+Olo couldn’t check this repository.
+Olo n’a pas pu vérifier ce dépôt.
+
+Olo can’t find a usable build in this folder.
+Olo ne trouve pas de compilation utilisable dans ce dossier.
+
+Olo will wait for this folder to return.
+Olo attendra que ce dossier soit de nouveau accessible.
+
+Olo couldn’t save the new source.
+Olo n’a pas pu enregistrer la nouvelle source.
+
+The update changed. Check again before installing.
+La mise à jour a changé. Vérifiez-la avant de l’installer.
+
+Olo couldn’t finish installing the build.
+Olo n’a pas pu terminer l’installation de cette compilation.
+
+Choose a source to check for updates.
+Choisissez une source pour rechercher les mises à jour.
+
+Other Releases…
+Autres versions…
+
+Review & Install…
+Vérifier et installer…
+
+Local build
+Compilation locale
+
+This release from {} will replace your installation from {}.
+Cette version de {} remplacera votre installation de {}.
+
+Install Olo
+Installer Olo
+
+This fork will supply your desktop and future updates. Only install it if you trust its owners.
+Ce fork fournira votre bureau et les futures mises à jour. Installez-le uniquement si vous faites confiance à ses responsables.
+
+Go back to this release? Your settings will stay in place.
+Revenir à cette version ? Vos réglages seront conservés.
+
+Olo will reload in this session. Your settings will stay in place.
+Olo se rechargera dans cette session. Vos réglages seront conservés.
+
+Install & Reload
+Installer et recharger

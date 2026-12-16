@@ -87,7 +87,7 @@ fn olo_release_cli_follows_repo_flag_and_records_fork_install() {
                 });
                 Some(("application/json".into(), v.to_string().into_bytes()))
             }
-            "/repos/dana/olo/releases/latest" => {
+            "/repos/dana/olo/releases/latest" | "/repos/dana/olo/releases/tags/v2026.12.10" => {
                 let v = serde_json::json!({
                     "tag_name": "v2026.12.10",
                     "name": "Olo 2026.12.10 (dana)",
@@ -124,14 +124,8 @@ fn olo_release_cli_follows_repo_flag_and_records_fork_install() {
     std::fs::create_dir_all(&prefix).unwrap();
     let template = format!("{base}/repos/{{repo}}");
 
-    let run = |args: &[&str]| {
-        std::process::Command::new(bin)
-            .args(args)
-            .env("OLO_RELEASES", &template)
-            .env("XDG_CACHE_HOME", &cache)
-            .output()
-            .unwrap()
-    };
+    let run =
+        |args: &[&str]| std::process::Command::new(bin).args(args).env("OLO_RELEASES", &template).env("XDG_CACHE_HOME", &cache).env("OLO_UPDATE_SETTINGS", dir.join("updates.json")).output().unwrap();
 
     // Official latest (no --repo).
     let out = run(&["latest", "--prefix", prefix.to_str().unwrap()]);
@@ -167,4 +161,28 @@ fn olo_release_cli_follows_repo_flag_and_records_fork_install() {
     assert_eq!(installed.version.as_deref(), Some("2026.12.10-deadbeef"));
     assert_eq!(installed.repo.as_deref(), Some("dana/olo"));
     assert!(Path::new(&prefix).join("bin/olo-session").is_file());
+
+    let list = run(&["list", "--prefix", prefix.to_str().unwrap()]);
+    assert!(list.status.success());
+    let values: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(values["releases"][0]["installed"], true);
+
+    // A replacement behind a previously approved tag must not install.
+    let receipt = prefix.join("share/olo/release.json");
+    let original = std::fs::read(&receipt).unwrap();
+    let out = run(&["install", "--prefix", prefix.to_str().unwrap(), "--repo", "dana/olo", "--tag", "v2026.12.10", "--expect-version", "2026.12.10-deadbeef", "--expect-checksum", "changed"]);
+    assert!(!out.status.success());
+    assert_eq!(std::fs::read(&receipt).unwrap(), original);
+
+    let before = hits.load(Ordering::Relaxed);
+    let settings = dir.join("updates.json");
+    let path = prefix.join("bin");
+    use olo_protocol::updates::{Source, sources};
+    sources(&path, true).resolve(&path, &settings, true).remember(&path, &settings, Source::Folder(dir.join("Local build"))).unwrap();
+    for action in ["list", "latest"] {
+        assert!(!run(&[action, "--prefix", prefix.to_str().unwrap()]).status.success());
+        assert!(!run(&[action, "--prefix", prefix.to_str().unwrap(), "--repo", "dana/olo"]).status.success());
+    }
+    assert_eq!(hits.load(Ordering::Relaxed), before);
+    assert!(run(&["latest", "--prefix", prefix.to_str().unwrap(), "--repo", "dana/olo", "--check-source"]).status.success());
 }

@@ -6,6 +6,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Choose a release source in About Olo
+
+*19:12* — About Olo shows where the installed copy came from and where Deskbar checks for updates. Here the selected fork offers a release. Review & Install names both repositories before you decide.
+
+![Choose a release source in About Olo](2026-12-16/191232-choose-a-release-source-in-about-olo.png)
+
 ### Open a folder from the O menu
 
 *11:16* — Choose Home, then Garden, to go straight to that folder in Tracker. Choose Open Home for your home folder. Both work with the widget off.
@@ -115,6 +121,7 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 *21:36* — In Providers, choose Account Pool for Codex, Claude Code or Antigravity. At 5% quota remaining, Armada asks each agent using that program to write a handoff and pause. After two minutes, you can choose “Stop Now…” or keep waiting. At 1%, Armada stops the remaining runs.
 
 ![Account Pool in Olo Agent Armada](2026-12-15/213624-account-pool-in-olo-agent-armada.png)
+
 ### About Olo offers releases to an install built from source
 
 *18:37* — An install made from a build tree has no version file, and its session still asks GitHub for releases. About Olo now asks the same rule as the session (olo_protocol::updates::sources), so it shows the release rows and the fork option where it used to say the install upgrades from its build only.

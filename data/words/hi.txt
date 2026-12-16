@@ -31271,3 +31271,102 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 “बैकग्राउंड” में वे ऐप्लिकेशन दिखते हैं जो बिना किसी खुली विंडो के चल रहे हैं। विंडो खोलने के लिए ऐप्लिकेशन पर क्लिक करें। विजेट हटाने पर भी ऐप्लिकेशन चलते रहेंगे।
+
+Installed from
+इंस्टॉल करने का स्रोत
+
+Release source:
+रिलीज़ का स्रोत:
+
+Official releases
+आधिकारिक रिलीज़
+
+Fork releases
+फ़ोर्क की रिलीज़
+
+Local folder
+स्थानीय फ़ोल्डर
+
+Choose a source
+स्रोत चुनें
+
+Release Source
+रिलीज़ का स्रोत
+
+Where should Olo look for updates?
+Olo अपडेट कहाँ ढूँढे?
+
+Olo releases from benmyles/olo on GitHub.
+GitHub पर benmyles/olo से Olo की रिलीज़ लें।
+
+Follow another GitHub repository.
+किसी दूसरे GitHub रिपॉज़िटरी से अपडेट लें।
+
+Only choose a repository you trust. Its owners will supply your updates.
+सिर्फ़ भरोसेमंद रिपॉज़िटरी चुनें। इसके मालिक आपको अपडेट देंगे।
+
+Use the programs in an Olo build folder.
+Olo के बिल्ड फ़ोल्डर में मौजूद प्रोग्राम इस्तेमाल करें।
+
+Olo will stop checking GitHub.
+Olo अब GitHub पर अपडेट नहीं ढूँढेगा।
+
+Olo will check the new source and ask before installing.
+Olo नए स्रोत की जाँच करेगा और इंस्टॉल करने से पहले आपसे पूछेगा।
+
+Use Source
+स्रोत इस्तेमाल करें
+
+Choose a complete Olo build for this computer.
+इस कंप्यूटर के लिए Olo का पूरा बिल्ड चुनें।
+
+No releases for this computer.
+इस कंप्यूटर के लिए कोई रिलीज़ नहीं है।
+
+Olo couldn’t check this repository.
+Olo इस रिपॉज़िटरी की जाँच नहीं कर सका।
+
+Olo can’t find a usable build in this folder.
+Olo को इस फ़ोल्डर में कोई उपयुक्त बिल्ड नहीं मिला।
+
+Olo will wait for this folder to return.
+Olo इस फ़ोल्डर के फिर से उपलब्ध होने का इंतज़ार करेगा।
+
+Olo couldn’t save the new source.
+Olo नया स्रोत नहीं सहेज सका।
+
+The update changed. Check again before installing.
+अपडेट बदल गया है। इंस्टॉल करने से पहले फिर से जाँचें।
+
+Olo couldn’t finish installing the build.
+Olo बिल्ड का इंस्टॉलेशन पूरा नहीं कर सका।
+
+Choose a source to check for updates.
+अपडेट की जाँच करने के लिए स्रोत चुनें।
+
+Other Releases…
+अन्य रिलीज़…
+
+Review & Install…
+समीक्षा करके इंस्टॉल करें…
+
+Local build
+स्थानीय बिल्ड
+
+This release from {} will replace your installation from {}.
+{} की यह रिलीज़ {} से इंस्टॉल किए गए Olo की जगह लेगी।
+
+Install Olo
+Olo इंस्टॉल करें
+
+This fork will supply your desktop and future updates. Only install it if you trust its owners.
+यह फ़ोर्क आपका डेस्कटॉप और आगे के अपडेट देगा। इसके मालिकों पर भरोसा हो तभी इंस्टॉल करें।
+
+Go back to this release? Your settings will stay in place.
+इस रिलीज़ पर वापस जाएँ? आपकी सेटिंग बनी रहेंगी।
+
+Olo will reload in this session. Your settings will stay in place.
+Olo इसी सत्र में फिर से लोड होगा। आपकी सेटिंग बनी रहेंगी।
+
+Install & Reload
+इंस्टॉल करके फिर से लोड करें
