@@ -116,6 +116,18 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ![Account Pool in Olo Agent Armada](2026-12-15/213624-account-pool-in-olo-agent-armada.png)
 
+### Power shows a healthy battery
+
+*21:27* — At 75% or more, Battery health reads Normal and the warning line is left out. The demo battery at 82% of original capacity, light, 2×.
+
+![Power shows a healthy battery](2026-12-15/212734-power-shows-a-healthy-battery.png)
+
+### Power shows battery health
+
+*21:27* — Preferences ▸ Power ▸ Battery & Idle shows the battery's condition and capacity against new under the charge status: Service recommended and 24% of original capacity here, with a line that the battery lasts less time than when new. The demo battery (OLO_POWER_DEMO_HEALTH=24), dark, 2×.
+
+![Power shows battery health](2026-12-15/212732-power-shows-battery-health.png)
+
 ### Olo, a screen saver of Olo's own
 
 *16:14* — Preferences ▸ Screen Saver has a new module, Olo. The brand's donut, its face blue and its side yellow, turns slowly in a studio's light over a deep blue ground, two small donuts drift far behind it, and the date and the time stand above it. Its one setting, Show the time, takes the clock away and moves the donut to the middle. Like the other modules, it draws over the lock screen until the first key press or pointer move.

@@ -31331,3 +31331,21 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 „Hintergrund“ zeigt laufende Programme ohne Fenster. Klicken Sie auf ein Programm, um ein Fenster zu öffnen. Wenn Sie das Widget entfernen, laufen die Programme weiter.
+
+Battery health
+Batteriezustand
+
+Capacity
+Kapazität
+
+Normal
+Normal
+
+Service recommended
+Wartung empfohlen
+
+{}% of original capacity
+{} % bezogen auf den Neuzustand
+
+The battery lasts less time than when new.
+Die Batterie hält kürzer durch als neu.

@@ -31050,3 +31050,21 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 “后台”列出正在运行但没有打开窗口的应用程序。点按应用程序即可打开窗口。移除小组件后，应用程序会继续运行。
+
+Battery health
+电池健康
+
+Capacity
+容量
+
+Normal
+正常
+
+Service recommended
+建议维修
+
+{}% of original capacity
+{}% 占初始容量
+
+The battery lasts less time than when new.
+电池续航时间比新电池时短。

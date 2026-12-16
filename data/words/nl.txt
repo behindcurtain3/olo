@@ -31331,3 +31331,21 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 ‘Achtergrond’ toont actieve apps zonder open vensters. Klik op een app om een venster te openen. Als je de widget verwijdert, blijven de apps actief.
+
+Battery health
+Accuconditie
+
+Capacity
+Capaciteit
+
+Normal
+Normaal
+
+Service recommended
+Onderhoud aanbevolen
+
+{}% of original capacity
+{}% van de oorspronkelijke capaciteit
+
+The battery lasts less time than when new.
+De accu houdt minder lang vol dan toen hij nieuw was.

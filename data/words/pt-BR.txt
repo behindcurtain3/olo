@@ -31336,3 +31336,21 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 “Segundo plano” lista os aplicativos em execução sem janelas abertas. Clique em um para abrir uma janela. Remover o widget mantém os aplicativos em execução.
+
+Battery health
+Saúde da bateria
+
+Capacity
+Capacidade
+
+Normal
+Normal
+
+Service recommended
+Manutenção recomendada
+
+{}% of original capacity
+{}% da capacidade original
+
+The battery lasts less time than when new.
+A bateria dura menos tempo do que quando era nova.

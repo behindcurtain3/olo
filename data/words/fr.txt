@@ -31335,3 +31335,21 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 « Arrière-plan » affiche les applications en cours sans fenêtre ouverte. Cliquez sur une application pour ouvrir une fenêtre. Si vous retirez ce widget, les applications restent actives.
+
+Battery health
+État de la batterie
+
+Capacity
+Capacité
+
+Normal
+Normal
+
+Service recommended
+Entretien recommandé
+
+{}% of original capacity
+{} % de la capacité d’origine
+
+The battery lasts less time than when new.
+La batterie tient moins longtemps que lorsqu’elle était neuve.

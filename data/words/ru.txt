@@ -31896,3 +31896,21 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 В разделе «В фоне» видны запущенные приложения без открытых окон. Нажмите на приложение, чтобы открыть окно. Если убрать виджет, приложения продолжат работать.
+
+Battery health
+Состояние батареи
+
+Capacity
+Ёмкость
+
+Normal
+Норма
+
+Service recommended
+Рекомендуется обслуживание
+
+{}% of original capacity
+{}% от исходной ёмкости
+
+The battery lasts less time than when new.
+Батарея держит заряд меньше, чем когда была новой.
