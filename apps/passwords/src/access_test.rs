@@ -676,12 +676,24 @@ fn private(a: &mut Passwords, rx: mpsc::Receiver<Box<dyn std::any::Any + Send>>)
     // the screen is locked. Only the new private pair may lift that lock.
     fresh.send(Message::State(2, Policy { locked: true, ..state })).unwrap();
     a.private_event(event());
+    a.do_lock();
+    assert!(matches!(fresh.receive(), Ok(Message::FileLock)));
     drop(fresh);
     a.private_event(event());
     a.message(Box::new(ScreenLocked(false)));
     let (ask, reply) = request(Request::Cli { query: CliQuery::Template { category: None } });
     a.keychain(ask);
     assert!(matches!(read_reply(&reply), Some(Response::Locked)), "losing a private socket cleared the screen lock");
+
+    // The replacement knows nothing of the local File > Lock yet.
+    Link::introduce(&server, &passwords, 9).unwrap();
+    let repaired = s.accept(Role::Server).unwrap();
+    a.private_event(event());
+    assert!(matches!(repaired.receive(), Ok(Message::Ready)));
+    assert!(matches!(repaired.receive(), Ok(Message::Check(olo_protocol::passwords_link::SYNC))));
+    repaired.send(Message::State(1, state)).unwrap();
+    a.private_event(event());
+    assert!(matches!(repaired.receive(), Ok(Message::FileLock)), "the repaired link forgot File > Lock");
 }
 
 /// Drive both images of the private receiver. The old one stops reading

@@ -19,6 +19,7 @@ static GLOBAL: profiling::tracy_client::ProfiledAllocator<std::alloc::System> = 
 #[allow(clippy::uninlined_format_args)]
 fn main() {
     olo_crash::install();
+    olo_system::caps::passwords::dispatch();
     // SAFETY: take the launcher's socket immediately, before threads can
     // read the environment or a child can inherit the descriptor.
     if let Some(link) = unsafe { olo_protocol::passwords_link::Link::inherited("olo-session") } {

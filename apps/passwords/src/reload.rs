@@ -169,10 +169,9 @@ impl Launch {
                 std::env::remove_var("OLO_UPGRADE_FD");
                 let reader = Link::resume(number)?;
                 let pid = libc::getppid();
-                if !olo_protocol::passwords_link::sibling(pid, &["olo-session"]) {
-                    return None;
-                }
-                return Self::claim(reader, pid).ok();
+                let mut launch = Self::claim(reader, pid).ok()?;
+                launch.parent.check_parent("olo-session", false).ok()?;
+                return Some(launch);
             }
             Some(Self { parent: Link::inherited("olo-session")?, record: None })
         }
@@ -291,6 +290,7 @@ impl Bridge {
             let (mut state, _) = self.changed.wait_timeout_while(state, HANDOFF_LIMIT, |s| s.replacing).unwrap();
             state.replacing = false;
             state.parent()?.change(Role::Passwords, x, Phase::Abort, None)?;
+            state.parent()?.cancel_parent_offer()?;
             drop(state);
             match self.next()? {
                 Control::Change(y, Phase::Abort, None) if y == x => (),

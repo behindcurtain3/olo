@@ -19,6 +19,7 @@ use rustix::{
 };
 use zeroize::Zeroizing;
 
+mod parent;
 pub mod reload;
 pub mod retained;
 
@@ -74,6 +75,7 @@ pub struct Link {
     fd: OwnedFd,
     peer: Pid,
     connection: u64,
+    witnessed: bool,
     sent: Cell<u64>,
     received: Cell<u64>,
 }
@@ -86,9 +88,13 @@ impl AsFd for Link {
 
 /// The running program can outlive its installed copy across an upgrade.
 pub fn sibling(pid: i32, names: &[&str]) -> bool {
+    std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|path| sibling_path(&path, names))
+}
+
+fn sibling_path(theirs: &std::path::Path, names: &[&str]) -> bool {
     use std::os::unix::ffi::OsStrExt;
 
-    let (Ok(theirs), Ok(mine)) = (std::fs::read_link(format!("/proc/{pid}/exe")), std::env::current_exe()) else { return false };
+    let Ok(mine) = std::env::current_exe() else { return false };
     let Some(name) = theirs.file_name() else { return false };
     let bytes = name.as_bytes();
     let name = bytes.strip_suffix(b" (deleted)").unwrap_or(bytes);
@@ -109,7 +115,7 @@ fn pair() -> io::Result<(OwnedFd, OwnedFd)> {
 
 impl Link {
     fn new(fd: OwnedFd, peer: Pid, connection: u64) -> Self {
-        Self { fd, peer, connection, sent: Cell::new(0), received: Cell::new(0) }
+        Self { fd, peer, connection, witnessed: false, sent: Cell::new(0), received: Cell::new(0) }
     }
 
     /// Both ends start here. A launch replaces the expected sender
@@ -146,8 +152,9 @@ impl Link {
         // SAFETY: main is still single-threaded.
         unsafe { std::env::remove_var(INHERITED) };
         // SAFETY: this is the one fd supplied by the launcher.
-        let link = unsafe { Self::take(number) }?;
-        sibling(link.peer.as_raw_nonzero().get(), &[launcher]).then_some(link)
+        let mut link = unsafe { Self::take(number) }?;
+        link.check_parent(launcher, false).ok()?;
+        Some(link)
     }
 
     unsafe fn take(number: std::ffi::OsString) -> Option<Self> {

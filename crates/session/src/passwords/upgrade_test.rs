@@ -107,8 +107,11 @@ fn program(role: &str) {
         // intended for the new image.
         io::stderr().write_all(b"Y").unwrap();
         if take() == b'E' {
+            // The new agent has to arm its watch before the old supervisor
+            // can answer. Knowing the name must not establish a connection.
+            let watch = retained::repair_path();
             assert!(retained::reconnect().is_err());
-            io::stderr().write_all(b"Y").unwrap();
+            io::stderr().write_all(if watch.is_ok() { b"Y" } else { b"N" }).unwrap();
             take();
         }
         retained::reconnect().ok()
@@ -176,8 +179,18 @@ fn supervised(case: &str) {
         state["reloading"] = false.into();
         signal(&mut app, b'C');
         assert!(offered(&mut app), "agent did not exec");
+        // Make /proc/<parent>/exe unreadable to this disposable child
+        // until the supervisor upgrades. No capability is needed.
+        // SAFETY: these calls affect only this fixture's supervisor.
+        let dumpable = unsafe { libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) };
+        assert!(matches!(dumpable, 0 | 1));
+        // SAFETY: as above.
+        assert_eq!(unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) }, 0);
         signal(&mut app, b'E');
-        assert!(offered(&mut app));
+        let watching = offered(&mut app);
+        // SAFETY: restore the fixture's original setting.
+        assert_eq!(unsafe { libc::prctl(libc::PR_SET_DUMPABLE, dumpable, 0, 0, 0) }, 0);
+        assert!(watching, "the upgraded agent gave up before the supervisor could offer repair");
         let mut session = crate::Session::resume(serde_json::from_value(state).unwrap(), record);
         assert_eq!(session.server.pid, old.id() as i32);
         signal(&mut app, b'R');

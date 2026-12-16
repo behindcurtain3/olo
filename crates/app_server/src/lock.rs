@@ -314,7 +314,14 @@ impl<B: Backend + 'static> AnvilState<B> {
         }
         let mut child = if name == "olo-lock" {
             let (child, link) = olo_protocol::passwords_link::Link::spawn(cmd)?;
-            self.locker_started(link);
+            if let Ok(witness) = olo_system::caps::passwords::offer(&link) {
+                if let Some(mut witness) = witness {
+                    std::thread::spawn(move || {
+                        let _ = witness.wait();
+                    });
+                }
+                self.locker_started(link);
+            }
             child
         } else {
             cmd.spawn()?

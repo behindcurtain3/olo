@@ -160,7 +160,8 @@ impl Link {
             return Err(invalid());
         }
         let program = std::path::PathBuf::from(format!("/proc/{}/exe", self.peer.as_raw_nonzero()));
-        if olo_xdg::supports_reader(&program, REPAIR) {
+        // Every session with a verified priority witness speaks Lost.
+        if self.witnessed || olo_xdg::supports_reader(&program, REPAIR) {
             self.write(LOST, connection, REPAIR, None)?;
         }
         Ok(())

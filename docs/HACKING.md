@@ -34002,6 +34002,23 @@ fields hidden. If a lock overtakes the reply, the worker keeps the draft
 until the app accepts it. Reset and sign-out discard it. The draft never
 goes into the kit's saved window state.
 
+**Checking a launcher with GPU priority.** When Put the Desktop First
+is on, Linux can deny Passwords a read of `/proc/PID/exe` for olo-session.
+The locker can see the same error for the window server. Neither child
+gets `CAP_SYS_NICE`. Each launcher starts a fresh copy of its own image
+with an empty environment and a separate socket. That copy checks its
+parent's path, device and inode against its own, then drops all its
+capabilities before it answers.
+
+Only a permission error on the parent executable permits this check.
+The child checks the parent pid and uid on both sockets and checks
+the verifier's executable before and after a fresh challenge. Kernel
+credentials identify the sender of each numbered packet. The verifier
+gets no control socket, approval or vault data. A new executable must
+check the launcher again. A retained agent can watch for a repair
+while its old supervisor is still running. It must verify the installed
+supervisor before accepting a new control.
+
 **Updating Passwords in place.** Olo-session coordinates the window
 server and the running copy of Passwords on their private control
 sockets. An update of Session itself keeps both sockets and their

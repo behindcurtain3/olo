@@ -159,8 +159,17 @@ pub fn connect() -> io::Result<Link> {
 /// introduce the next pair. No saved window state is needed here.
 pub fn repair_path() -> io::Result<PathBuf> {
     let parent = getppid().ok_or_else(invalid)?;
-    if !sibling(parent.as_raw_nonzero().get(), &["olo-session"]) {
+    // An updated agent may arrive before the priority supervisor can
+    // answer. The watch confers no authority. Check the connected peer
+    // in from_session even if the socket already exists.
+    let pid = parent.as_raw_nonzero().get();
+    if pid <= 1 {
         return Err(invalid());
+    }
+    match fs::read_link(format!("/proc/{pid}/exe")) {
+        Ok(path) if sibling_path(&path, &["olo-session"]) => (),
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => (),
+        _ => return Err(invalid()),
     }
     Ok(path(parent, rustix::process::getpid())?.with_extension("join"))
 }
@@ -174,9 +183,10 @@ pub fn reconnect() -> io::Result<Link> {
 /// Check the live parent even if another program bound the name first.
 pub fn from_session(fd: OwnedFd) -> io::Result<Link> {
     let parent = getppid().ok_or_else(invalid)?;
-    check(&fd, parent, "olo-session", identity(&env::current_exe()?.with_file_name("olo-session"))?)?;
     fcntl_setfd(&fd, FdFlags::CLOEXEC)?;
-    Ok(Link::new(fd, parent, 0))
+    let mut link = Link::new(fd, parent, 0);
+    link.check_parent("olo-session", true)?;
+    Ok(link)
 }
 
 /// Before starting the kit, wait only for the normal introduction.

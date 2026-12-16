@@ -110,6 +110,9 @@ impl Links {
         let legacy = offer.legacy_child();
         match offer.accept(now()) {
             Ok(link) if super::services::signalled(link.as_fd().as_raw_fd()) => {
+                if olo_system::caps::passwords::offer(&link).is_err() {
+                    return;
+                }
                 self.passwords = Some(link);
                 if self.introduce().is_err() {
                     self.passwords = None;
@@ -141,6 +144,10 @@ impl Links {
         }
         *end = None;
         let (child, link) = Link::spawn(cmd)?;
+        if name == "olo-passwords" && olo_system::caps::passwords::offer(&link).is_err() {
+            // Still supervise the child. Never introduce an unverified link.
+            return Ok(child);
+        }
         super::services::signalled(link.as_fd().as_raw_fd());
         *end = Some(link);
         if !self.replacing
@@ -335,6 +342,9 @@ impl Transfer {
         }
         self.record = None;
         if send == Phase::Replace {
+            if self.awake {
+                olo_system::caps::passwords::offer(links.peer(Role::Passwords)?)?;
+            }
             links.introduce()?;
         }
         // The server can exit after it has answered, while Passwords

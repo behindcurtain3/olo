@@ -2,9 +2,10 @@
 //! each starts. Take the launch environment before any test threads run.
 use std::{
     env,
-    os::fd::{AsFd, AsRawFd},
+    io::{Read, Write},
+    os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
     os::unix::process::CommandExt,
-    process::Command,
+    process::{Command, Stdio},
 };
 
 use olo_protocol::passwords_link::{
@@ -26,9 +27,76 @@ fn replacement_server(server: u32) -> Exchange {
     Exchange { login: [7; 16], serial: 1, old: 2, new: 3, server: server as i32, replacing: Role::Server }
 }
 
+// The verifier can inspect its parent before the agent tries. Reproduce
+// that difference without granting any capability to the test.
+fn opaque_parent(exe: &std::path::Path, other: &std::path::Path, case: &str) {
+    let mut cmd = Command::new(exe);
+    cmd.env_clear().args(["agent", case]).stdin(Stdio::piped());
+    let (mut agent, link) = Link::spawn(cmd).unwrap();
+    let mut verifiers = Vec::new();
+    // The first exec fails. A subsequent replacement gets its own offer.
+    for _ in 0..if case == "valid" { 3 } else { 1 } {
+        let mut verifier = link
+            .offer_parent(|socket, child| {
+                let program = if case == "other" { other } else { exe };
+                let target = if case == "wrong-child" { std::process::id() as i32 } else { child };
+                Command::new(program).env_clear().arg("verify").arg(target.to_string()).stdin(socket).stdout(Stdio::piped()).spawn()
+            })
+            .unwrap();
+        let mut ready = [0];
+        let checked = verifier.stdout.take().unwrap().read(&mut ready).unwrap();
+        assert_eq!(checked, usize::from(case != "other"));
+        verifiers.push(verifier);
+    }
+    // SAFETY: only this single-threaded test's own visibility changes.
+    let original = unsafe { libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) };
+    assert!(matches!(original, 0 | 1));
+    assert_eq!(unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) }, 0);
+    agent.stdin.take().unwrap().write_all(b"X").unwrap();
+    let status = agent.wait().unwrap();
+    assert_eq!(unsafe { libc::prctl(libc::PR_SET_DUMPABLE, original, 0, 0, 0) }, 0);
+    for (i, mut verifier) in verifiers.into_iter().enumerate() {
+        assert_eq!(verifier.wait().unwrap().success(), case == "valid" && i != 1);
+    }
+    assert!(status.success(), "{case}");
+    if case == "valid" {
+        assert!(matches!(link.control(Role::Passwords), Ok(Control::Lost(8))));
+    }
+}
+
 fn main() {
     let exe = env::current_exe().unwrap();
     match env::args().nth(1).as_deref() {
+        Some("verify") => {
+            // SAFETY: the parent gave this verifier the one proof socket as stdin.
+            let fd = unsafe { OwnedFd::from_raw_fd(0) };
+            let child = env::args().nth(2).unwrap().parse().unwrap();
+            let result = Link::verify_parent(fd, child, || std::io::stdout().write_all(b"Y").and_then(|_| std::io::stdout().flush()));
+            std::process::exit(i32::from(result.is_err()));
+        }
+        Some("agent") => {
+            std::io::stdin().read_exact(&mut [0]).unwrap();
+            let parent = rustix::process::getppid().unwrap().as_raw_nonzero();
+            assert_eq!(std::fs::read_link(format!("/proc/{parent}/exe")).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+            // SAFETY: take the launch descriptor before starting threads.
+            let link = unsafe { Link::inherited(exe.file_name().unwrap().to_str().unwrap()) };
+            assert_eq!(link.is_some(), env::args().nth(2).unwrap() == "valid");
+            if let Some(link) = link {
+                link.cancel_parent_offer().unwrap();
+                let (save, reader) = Link::local_pair().unwrap();
+                save.save_control(Role::Passwords, &link).unwrap();
+                fcntl_setfd(&reader, FdFlags::empty()).unwrap();
+                panic!("exec failed: {}", Command::new(exe).arg("retake").arg(reader.as_fd().as_raw_fd().to_string()).exec());
+            }
+        }
+        Some("retake") => {
+            // SAFETY: the previous image left its one-use reader open.
+            let reader = unsafe { Link::resume(env::args_os().nth(2).unwrap()) }.unwrap();
+            let parent = rustix::process::getppid().unwrap().as_raw_nonzero().get();
+            let mut link = reader.take_control(Role::Passwords, parent).unwrap();
+            link.check_parent(exe.file_name().unwrap().to_str().unwrap(), false).unwrap();
+            link.lost(8).unwrap();
+        }
         Some(child @ ("server" | "passwords")) => {
             let launcher = exe.file_name().unwrap().to_str().unwrap();
             // SAFETY: the launcher below passed one socket to this main.
@@ -88,6 +156,11 @@ fn main() {
         _ if env::args().any(|a| a == "--ignored") => (),
         _ => {
             let dir = tempfile::tempdir().unwrap();
+            let other = dir.path().join("another-launcher");
+            std::fs::copy(&exe, &other).unwrap();
+            for case in ["valid", "wrong-child", "other"] {
+                opaque_parent(&exe, &other, case);
+            }
             let launch = |role: &str| {
                 let mut cmd = Command::new(&exe);
                 cmd.env_clear()
