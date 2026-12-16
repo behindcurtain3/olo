@@ -211,7 +211,7 @@ pub fn safe(real: &Settings, main: Option<String>, scales: &[(String, f64)], wor
     // `enter_rescue`) and the scale Olo picks, unrotated, no VRR, HDR or
     // Vivid; brightness is kept as it is (`set_settings`).
     // (And the displays modeset at a restart, as ever: `keep_modes` off.)
-    s.display = DisplaySettings { scale: d.display.scale, main, outputs: Default::default(), keep_modes: false };
+    s.display = DisplaySettings { scale: d.display.scale, main, outputs: Default::default(), keep_modes: false, fits_new: real.display.fits_new };
     for (key, scale) in scales {
         s.display.outputs.entry(key.clone()).or_default().scale = Some(*scale);
     }

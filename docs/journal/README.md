@@ -170,6 +170,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ![Olo, a screen saver of Olo's own](2026-12-15/161415-olo-a-screen-saver-of-olo-s-own.png)
 
+### A 1080p laptop panel starts at 1.25×
+
+*14:31* — A display Olo hasn’t used before starts at the scale its size calls for. A ThinkPad T460s’s 14" 1920 × 1080 panel gets 1.25×, which is 1536 × 864 points, and Preferences ▸ Display fits on it. At the 2× every display used to start at, the panel had 960 × 540 points and the Display panel had to scroll. Displays used before keep the scale they had.
+
+![A 1080p laptop panel starts at 1.25×](2026-12-15/143137-a-1080p-laptop-panel-starts-at-1-25.png)
+
 ### SSH approval after an in-place update
 
 *10:54* — The gold key and the quiet SSH notice show that Passwords received the approval. If an update broke the connection, enter your account password once in Deskbar to turn approval back on without signing out.

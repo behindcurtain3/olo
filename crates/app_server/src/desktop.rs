@@ -686,6 +686,27 @@ fn write_settings(path: &std::path::Path, settings: &Settings) -> std::io::Resul
     std::fs::rename(&tmp, path)
 }
 
+/// `AnvilState::settle_scale` on the settings alone (udev.rs holds the
+/// GPU's device as it sets a display up): `live`, and in Rescue the
+/// person's own. The scale goes into the person's settings, and in Rescue
+/// into its live ones too, so Rescue shows the display at it. True when
+/// they changed and need saving and telling (`settings_changed`).
+pub(crate) fn settle_scale(live: &mut Settings, rescue: Option<&mut crate::rescue::Rescue>, keep: bool, key: &str, name: &str, fitted: Option<f64>) -> bool {
+    let in_rescue = rescue.is_some();
+    let person = match rescue {
+        Some(r) => &mut r.real,
+        None => &mut *live,
+    };
+    let Some(fit) = person.display.scale_when_new(key, name, fitted) else { return false };
+    let scale = if keep { person.display.scale } else { fit };
+    person.display.config_mut(key, name).scale = Some(scale);
+    if in_rescue {
+        live.display.config_mut(key, name).scale = Some(scale);
+    }
+    info!(display = key, scale, kept = keep, "first scale for a display");
+    true
+}
+
 /// A display's saved entry with what `config` sets.
 pub fn update_entry(entry: &mut OutputConfig, config: &OutputConfig) {
     if let Some(mode) = &config.mode {
@@ -2917,6 +2938,35 @@ impl<B: Backend + 'static> AnvilState<B> {
             || self.space.elements().any(|w| w.meta().unread.get().is_some_and(|u| u.fading.is_some()) && w.meta().unread_strength() > 0.0)
     }
 
+    /// A display that the DRM backend sets up, with `fitted`, the scale
+    /// its size calls for. A display Olo hasn't used before gets that
+    /// scale for good (`DisplaySettings::scale_when_new`): it is written
+    /// into the display's entry in the person's settings, in Rescue too,
+    /// and saved. On the first run on settings from before Olo fitted
+    /// displays (`keeps_displays`), the entry gets the scale the display
+    /// has, so no display used before changes size. (udev.rs does the same
+    /// through `desktop::settle_scale`, as it holds the GPU's device.)
+    pub fn settle_scale(&mut self, key: &str, name: &str, fitted: Option<f64>) {
+        if settle_scale(&mut self.settings, self.rescue.as_mut(), self.keeps_displays, key, name, fitted) {
+            self.settings_changed();
+        }
+    }
+
+    /// The DRM backend's start, before it sets up a display. Settings
+    /// saved before Olo fitted new displays don't have `fits_new`, so the
+    /// displays this run sets up are ones used before: they keep their
+    /// scale (`keeps_displays`). `fits_new` is saved at once, so the next
+    /// run fits only displays it hasn't seen. Headless and nested runs
+    /// never see the person's displays, so they leave the settings as
+    /// they are.
+    pub fn keep_displays_from_before(&mut self) {
+        if !self.settings.display.fits_new {
+            self.keeps_displays = true;
+            self.settings.display.fits_new = true;
+            save_settings(&self.settings);
+        }
+    }
+
     /// Apply the configured scale and rotation to an output.
     pub fn apply_output_settings(&self, output: &Output) {
         let (key, name) = (display_key(output), output.name());
@@ -3393,6 +3443,9 @@ impl<B: Backend + 'static> AnvilState<B> {
         let own = self.rescue.as_ref().map_or(&self.settings, |r| &r.real);
         keep_omitted_rex_settings(&mut settings, own);
         keep_sensor_choices(&mut settings, own);
+        // (Whether new displays are fitted is app_server's to say: a
+        // client from before reads none and would send false.)
+        settings.display.fits_new = own.display.fits_new;
         settings.tiling.modes = own.tiling.modes.clone();
         settings.tiling.main_places = own.tiling.main_places.clone();
         settings.tiling.layouts = own.tiling.layouts.clone();
@@ -4128,6 +4181,48 @@ mod settings_tests {
                     assert_eq!(load_settings().security.never_lock_by_itself, Some(expected));
                 }
             }
+        });
+    }
+
+    /// Olo gives a display it hasn't used the scale its size calls for,
+    /// and leaves the displays used before as they were. A headless or
+    /// nested app_server leaves settings from before as they are. The
+    /// first one on the DRM backend keeps the display it sets up at 2×,
+    /// and an older Preferences doesn't turn fitting off. The next run
+    /// fits a display it hasn't seen and keeps the first at 2×. In Rescue
+    /// the scale goes to the person's own settings, and Rescue shows the
+    /// display at it.
+    #[cfg(feature = "udev")]
+    #[test]
+    fn only_a_new_display_is_fitted_to_its_size() {
+        use crate::test_panels::{Rig, isolated};
+        isolated("desktop::settings_tests::only_a_new_display_is_fitted_to_its_size", || {
+            let (used, new, later) = ("LGD Panel 1", "DEL Monitor 2", "AOC Monitor 3");
+            std::fs::create_dir_all(config_path().parent().unwrap()).unwrap();
+            std::fs::write(config_path(), r#"{"display":{"scale":2.0,"main":null,"outputs":{}}}"#).unwrap();
+            let mut rig = Rig::start();
+            assert!(!rig.state.keeps_displays && !load_settings().display.fits_new, "a start that isn't the DRM backend's leaves settings from before as they are");
+            // (The DRM backend's start, before it sets up a display.)
+            rig.state.keep_displays_from_before();
+            rig.state.settle_scale(used, "eDP-1", Some(1.25));
+            assert_eq!(rig.state.settings.display.scale_for(used, "eDP-1"), 2.0, "a display used before keeps its scale");
+            // Preferences from before: its copy has no `fits_new`.
+            rig.state.set_settings(serde_json::from_str(r#"{"display":{"scale":2.0,"main":null,"outputs":{"LGD Panel 1":{"scale":2.0}}}}"#).unwrap());
+            drop(rig);
+
+            let mut rig = Rig::start();
+            rig.state.keep_displays_from_before();
+            rig.state.settle_scale(used, "eDP-1", Some(1.25));
+            rig.state.settle_scale(new, "DP-1", Some(1.0));
+            assert_eq!(rig.state.settings.display.scale_for(used, "eDP-1"), 2.0, "still kept on the next run");
+            assert_eq!(rig.state.settings.display.scale_for(new, "DP-1"), 1.0, "a new display is fitted");
+            assert_eq!(load_settings().display.scale_for(new, "DP-1"), 1.0, "and keeps that scale");
+            rig.state.enter_rescue();
+            rig.state.settle_scale(later, "DP-2", Some(1.5));
+            assert_eq!(rig.state.rescue.as_ref().unwrap().real.display.scale_for(later, "DP-2"), 1.5);
+            assert_eq!(load_settings().display.scale_for(later, "DP-2"), 1.5, "saved in the person's settings");
+            assert_eq!(rig.state.settings.display.scale_for(later, "DP-2"), 1.5, "and Rescue shows the display at it");
+            rig.state.leave_rescue();
         });
     }
 
