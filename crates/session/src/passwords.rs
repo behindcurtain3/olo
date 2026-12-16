@@ -60,6 +60,9 @@ impl super::Session {
     /// Reap first. Log Out and a crash both close the control before the
     /// exit status is available. Only a running agent needs a replacement.
     pub(super) fn take_server_reload(&mut self, now: Instant) -> bool {
+        if self.stopping {
+            return false;
+        }
         let Some(at) = self.links.lost_server else { return false };
         if !self.links.needs_server() {
             self.links.lost_server = None;
@@ -540,6 +543,17 @@ mod tests {
             session.shell[0].held = None;
             assert!(session.take_server_reload(now + Duration::from_secs(5)));
             assert!(!session.take_server_reload(now + Duration::from_secs(10)));
+        });
+    }
+
+    #[test]
+    fn server_control_loss_never_reloads_during_shutdown() {
+        with_server(|session, server, now| {
+            drop(server);
+            session.links.requests_at(|| now);
+            assert!(session.passwords_agent().is_some());
+            session.stopping = true;
+            assert!(!session.take_server_reload(now + Duration::from_secs(5)));
         });
     }
 
