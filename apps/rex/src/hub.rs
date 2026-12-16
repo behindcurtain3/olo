@@ -6257,13 +6257,24 @@ impl RexHub {
     }
 
     pub fn update_settings(&self, settings: Settings, new_theme: TerminalTheme) {
+        {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.settings = settings;
+            st.settings.save();
+        }
+        self.recolour(new_theme);
+        (self.notify)(HubNotice::StateChanged);
+    }
+
+    /// Draws every pane in `new_theme`, if they aren't in it already, and
+    /// tells each one's Rex server, which answers the programs in the pane
+    /// that ask for its colours (OSC 10 and 11).
+    pub fn recolour(&self, new_theme: TerminalTheme) {
         let mut terms_to_theme = Vec::new();
         let mut live_blocks = Vec::new();
         {
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let theme_changed = st.active_theme != new_theme;
-            st.settings = settings;
-            st.settings.save();
             st.active_theme = new_theme.clone();
             if theme_changed {
                 for (bk, br) in &st.blocks {
@@ -6287,7 +6298,6 @@ impl RexHub {
                 });
             }
         }
-        (self.notify)(HubNotice::StateChanged);
     }
 
     /// Runs `work` on the hub's own threads (never the window's).
@@ -12261,7 +12271,17 @@ usage: olo sync PATH [--from-host | --to-host | --two-way] [--mirror] [--shallow
         // (What the person sees first: its streams asked for, and the one
         // opened beforehand taken, before a session's thirty others.)
         to_attach.sort_by_key(|(bk, ..): &(BlockKey, _, _)| in_front.get(&bk.block_id).copied().unwrap_or(u8::MAX));
+        // (Each pane's Rex server is told the colours the pane is drawn in.
+        // Until it is, a program that asks for them gets no answer.)
+        let (fg, bg, cur, pal, scheme) = themes::to_rex_theme_args(&self.state.lock().unwrap_or_else(|e| e.into_inner()).active_theme);
         for (bk, br, pre_ticket) in to_attach {
+            {
+                let (ctrl, bk) = (ctrl.clone(), bk.clone());
+                let (fg, bg, cur, pal) = (fg.clone(), bg.clone(), cur.clone(), pal.clone());
+                tokio::spawn(async move {
+                    let _ = ctrl.terminal_set_theme(&bk.session_id, &bk.block_id, &fg, &bg, cur.as_deref(), &pal, scheme).await;
+                });
+            }
             self.spawn_block_data_stream(ctrl.clone(), ep.clone(), bk, br, pre_ticket);
         }
         self.write_palette_index();

@@ -37739,6 +37739,9 @@ palettes and an importer of theme files), and with "Auto Approve" and
   followed (`RexHub::follow_shared`, `follow_look`; `shared::look_of`
   and `take_look` are the two ways between the app's own `Settings` and
   a `TermLook`), the file keeping a copy so the app starts with them.
+  A pane's Rex server is told its colours as the pane's stream is opened
+  and whenever they change (`RexHub::recolour`): it is Rex that answers
+  a program in the pane that asks for them (OSC 10 and 11).
 - *What a window shows* is Rex's own file (settings.rs) and its View
   menu: Show Sidebar, Show Pane Headers, Sessions or Activity, Show Idle
   Panes in Activity; and Bigger Text, Smaller Text, Default Text Size,

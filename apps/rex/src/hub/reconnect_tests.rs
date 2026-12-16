@@ -709,6 +709,39 @@ fn shows(hub: &RexHub, key: &BlockKey, text: &str) -> bool {
     (0..u32::from(rows)).any(|row| g.terminal.viewport_row_text(row).contains(text))
 }
 
+/// A program in a pane that asks its terminal for its background is told
+/// the one the pane is drawn in, in a new pane and after the theme
+/// changes. Rex answers for the pane, and only once the app has told it
+/// the colours: a program left without an answer guesses, and draws for
+/// a dark window on a light one.
+async fn colours_told(hub: &Arc<RexHub>) {
+    let ctrl = until("connection", || control(hub)).await;
+    let theme = |background: &str| TerminalTheme { background: olo_rex_vt::parse_color(background).unwrap(), ..TerminalTheme::default() };
+    hub.recolour(theme("#fafbfc"));
+    let key = session(hub, &ctrl).await;
+    // (It asks until it is told `want`, as the app's word to the server
+    // may still be on its way, and shows the last answer if it never is.)
+    let script = PathBuf::from(std::env::var_os("HOME").unwrap()).join("ask.sh");
+    let ask = r#"want=$2; for i in {1..20}; do printf '\e]11;?\a'; IFS= read -rs -t 0.3 -d $'\a' said; said=${said#*rgb:}; [ "$said" = "$want" ] && break; sleep 0.1; done; echo "turn$1 ${said:-no answer}""#;
+    std::fs::write(&script, ask).unwrap();
+    for (turn, background, told) in [(1, None, "fafa/fbfb/fcfc"), (2, Some("#102030"), "1010/2020/3030")] {
+        if let Some(b) = background {
+            hub.recolour(theme(b));
+        }
+        ctrl.terminal_write(&key.session_id, &key.block_id, &format!("bash '{}' {turn} {told}\r", script.display())).await.unwrap();
+        let said = until("the pane's answer", || answer(hub, &key, &format!("turn{turn} "))).await;
+        assert_eq!(said, told, "turn {turn}: the background a program in the pane was told");
+    }
+}
+
+/// What the pane shows after `turn`, on whichever line has it.
+fn answer(hub: &RexHub, key: &BlockKey, turn: &str) -> Option<String> {
+    let block = hub.state.lock().unwrap().blocks.get(key)?.clone();
+    let g = block.lock().unwrap();
+    let (_, rows) = g.terminal.size();
+    (0..u32::from(rows)).find_map(|row| g.terminal.viewport_row_text(row).split_once(turn).map(|(_, said)| said.trim().to_owned()))
+}
+
 /// Wi-Fi left for Ethernet (Ben, 2026-11-28: "after i switch from wifi
 /// to ethernet and rex reconnects, most of the subagents come back but
 /// the parent ones don't seem to show anything"). The app's ends of its
@@ -1322,6 +1355,7 @@ fn fixture(case: &str) {
                 "input_during_disconnect" => input(&hub, &link, &mut server).await,
                 "probe_on_remote_keys_only" => key_probe(&hub, &link, &server).await,
                 "streams_held_after_a_network_change" => half_open(&hub, &link, &server).await,
+                "programs_are_told_the_panes_colours" => colours_told(&hub).await,
                 "a_stream_lost_while_connected" => stream_lost(&hub, &link, &server).await,
                 "a_network_change_asks_at_once" => network_change(&hub, &server).await,
                 "sizes_in_a_row_end_at_the_last" => sizes_in_a_row(&hub, &link, &server).await,
@@ -1468,4 +1502,10 @@ fn a_claim_answered_after_a_later_owner_change_stands_aside() {
 #[test]
 fn streams_opened_beforehand_are_their_connections_alone() {
     fixture("streams_opened_beforehand_are_their_connections_alone")
+}
+
+#[ignore = "live: rex, a real server over sockets"]
+#[test]
+fn programs_are_told_the_panes_colours() {
+    fixture("programs_are_told_the_panes_colours")
 }
