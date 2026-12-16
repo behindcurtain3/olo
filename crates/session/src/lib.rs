@@ -320,6 +320,10 @@ impl Child {
         Child { argv, pid, crashes: VecDeque::new(), since: if pid > 0 { now_secs() } else { 0 }, restarts: 0, held: None, restart_asked: false }
     }
 
+    fn passwords_agent(&self) -> bool {
+        self.argv == ["olo-passwords", "--agent"]
+    }
+
     fn deskbar(&self) -> bool {
         self.argv.first().is_some_and(|p| Path::new(p).file_name().is_some_and(|n| n == "olo-deskbar"))
     }
@@ -1075,6 +1079,7 @@ impl Session {
                 Ok(Ask::Restart { program }) => self.restart_service(program),
                 Ok(Ask::RestartIfWanted { program }) => self.restart_if_wanted(program),
                 Ok(Ask::Stop { program }) => self.stop_service(program),
+                Ok(Ask::StartPasswordsIfWanted) => self.start_passwords_if_wanted(),
                 Ok(Ask::Start { program }) => self.start_service(program),
             };
             let said = match done {
@@ -1149,6 +1154,32 @@ impl Session {
             unsafe { libc::kill(c.pid, libc::SIGTERM) };
         }
         Ok(())
+    }
+
+    fn start_passwords_if_wanted(&mut self) -> Result<(), String> {
+        let i = self.service_index("olo-passwords")?;
+        let c = &self.shell[i];
+        if !self.real || self.stopping || !c.passwords_agent() || c.restart_asked {
+            return Err("no Passwords agent for this session".into());
+        }
+        // An open can be waiting when we resume, before the signal loop
+        // has collected the previous launch. Never return its dead PID.
+        if c.pid > 1 && c.held.is_none() {
+            self.reap_matching(c.pid);
+        }
+        let c = &self.shell[i];
+        match (c.pid, c.held) {
+            (0, Some(Held::NotWanted)) => self.start_service("olo-passwords"),
+            (2.., None) => {
+                // The upgrade launch can be about to decline because
+                // the old standalone was still listening when it began.
+                if matches!(self.links.upgrade_launch, Some(passwords::UpgradeLaunch::OnOpen(pid)) if pid == c.pid) {
+                    self.links.upgrade_launch = Some(passwords::UpgradeLaunch::OnDecline(c.pid));
+                }
+                Ok(())
+            }
+            _ => Err("the Passwords agent is unavailable".into()),
+        }
     }
 
     /// Start one that isn't running (stopped, not wanted or given up on),
@@ -1470,7 +1501,7 @@ impl Session {
         }
         let mut agents = self.shell.iter().filter(|c| c.argv.first().is_some_and(|name| name == "olo-passwords"));
         let child = agents.next()?;
-        (agents.next().is_none() && child.argv == ["olo-passwords", "--agent"] && child.pid > 1 && child.held.is_none() && !child.restart_asked).then_some(child.pid)
+        (agents.next().is_none() && child.passwords_agent() && child.pid > 1 && child.held.is_none() && !child.restart_asked).then_some(child.pid)
     }
 
     fn passwords_requests(&mut self) {
@@ -1642,10 +1673,14 @@ impl Session {
 
     /// Collect exited children; restart what should be running.
     fn reap(&mut self) {
+        self.reap_matching(-1);
+    }
+
+    fn reap_matching(&mut self, child: i32) {
         loop {
             let mut status = 0;
             // SAFETY: plain waitpid.
-            let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
+            let pid = unsafe { libc::waitpid(child, &mut status, libc::WNOHANG) };
             if pid <= 0 {
                 return;
             }
@@ -1698,9 +1733,12 @@ impl Session {
                     self.shutdown(0);
                 }
                 let c = &mut self.shell[i];
-                if c.argv == ["olo-passwords", "--agent"] {
+                let retry = if c.passwords_agent() {
                     self.links.retire_offer();
-                }
+                    matches!(self.links.upgrade_launch.take(), Some(passwords::UpgradeLaunch::OnDecline(p)) if p == pid)
+                } else {
+                    false
+                };
                 let bus = Path::new(&c.argv[0]).file_name().is_some_and(|n| n == "olo-bus");
                 if c.held == Some(Held::Stopped) {
                     log(format!("{} stopped, as asked", c.argv[0]));
@@ -1711,6 +1749,10 @@ impl Session {
                     log(format!("{} ended; starting it again, as asked", c.argv[0]));
                     self.launch(i, false, Instant::now());
                 } else if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == olo_xdg::SERVICE_NOT_WANTED {
+                    if retry {
+                        self.launch(i, false, Instant::now());
+                        continue;
+                    }
                     log(format!("{} isn't wanted (turned off); not started again", c.argv[0]));
                     c.pid = 0;
                     c.held = Some(Held::NotWanted);
@@ -1796,6 +1838,28 @@ impl Session {
     fn restart_stopped(&mut self) {
         for i in 0..self.shell.len() {
             let c = &mut self.shell[i];
+            if self.real && c.passwords_agent() {
+                // An older supervisor retried before exec, leaving the old
+                // reason attached to the new PID. If that launch declines,
+                // try once from this image with the private connection.
+                match c.held {
+                    Some(Held::Stopped | Held::GaveUp) => continue,
+                    Some(Held::NotWanted) => {
+                        c.held = None;
+                        if c.pid == 0 {
+                            c.crashes.clear();
+                            self.launch(i, false, Instant::now());
+                            let pid = self.shell[i].pid;
+                            self.links.upgrade_launch = (pid > 1).then_some(passwords::UpgradeLaunch::OnOpen(pid));
+                            continue;
+                        }
+                        if c.pid > 1 && !c.restart_asked {
+                            self.links.upgrade_launch = Some(passwords::UpgradeLaunch::OnDecline(c.pid));
+                        }
+                    }
+                    None => (),
+                }
+            }
             if c.pid != 0 || (c.deskbar() && matches!(c.held, Some(Held::Stopped | Held::NotWanted))) {
                 continue;
             }
@@ -2333,6 +2397,121 @@ mod service_restart_tests {
                 assert_eq!(wait_status(session.services()[1].pid, Duration::from_secs(30)), Some(0));
             }
         }
+    }
+
+    // Only this disposable supervisor may reap all its children. Its
+    // stand-in declines every launch, as when a standalone already owns
+    // the window. An upgrade or an explicit open gets one attempt.
+    #[test]
+    fn passwords_can_start_once_after_the_old_session_gave_up_its_agent() {
+        use std::os::unix::fs::PermissionsExt;
+        const CASE: &str = "OLO_TEST_PASSWORDS_RETRY";
+        if std::env::var_os(CASE).is_none() {
+            let dir = test_dir::with_limit("pw-", 80);
+            let session = dir.path().join("olo-session");
+            let app = dir.path().join("olo-passwords");
+            std::fs::copy(std::env::current_exe().unwrap(), &session).unwrap();
+            std::fs::write(&app, format!("#!/bin/sh\necho \"$1\" >> launches\nif [ -p hold ]; then read -r line < hold; fi\nexit {}\n", olo_xdg::SERVICE_NOT_WANTED)).unwrap();
+            std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let output = Command::new(session)
+                .env_clear()
+                .env(CASE, "1")
+                .env("HOME", dir.path())
+                .env("TMPDIR", dir.path())
+                .env("XDG_RUNTIME_DIR", dir.path())
+                .current_dir(dir.path())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .output()
+                .unwrap();
+            assert!(output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"), "{}", String::from_utf8_lossy(&output.stderr));
+            return;
+        }
+        // SAFETY: the fixture drives reap itself, outside the signal loop.
+        unsafe { libc::signal(libc::SIGIO, libc::SIG_IGN) };
+        let argv = vec!["olo-passwords".into(), "--agent".into()];
+        let mut session = with_service(Path::new("."), Child::started(argv.clone(), 0));
+        session.real = true;
+        let opens = || std::fs::read_to_string("launches").unwrap_or_default().lines().count();
+        let reap = |session: &mut Session| {
+            let deadline = Instant::now() + Duration::from_secs(75);
+            while session.shell[0].pid > 0 {
+                assert!(Instant::now() < deadline, "Passwords kept restarting");
+                session.reap();
+                std::thread::yield_now();
+            }
+        };
+        for (early, expected) in [(true, 1), (false, 3)] {
+            let pid = if early { 0 } else { spawn(&argv, &[]).unwrap() };
+            session.shell[0].pid = pid;
+            session.shell[0].held = Some(Held::NotWanted);
+            session.restart_stopped();
+            reap(&mut session);
+            assert_eq!(opens(), expected, "old launch reaped before upgrade: {early}");
+        }
+        let request = |session: &mut Session| {
+            session.control.as_mut().unwrap().pending.push_back((0, Ok(serde_json::from_str(r#"{"do":"start_passwords_if_wanted"}"#).unwrap())));
+            session.answer_services();
+        };
+        for held in [Held::Stopped, Held::GaveUp] {
+            session.shell[0].held = Some(held);
+            session.restart_stopped();
+            request(&mut session);
+            assert_eq!(session.shell[0].pid, 0);
+            assert_eq!(session.shell[0].held, Some(held));
+        }
+        // Hold the first child through the open, then let it decline.
+        // Two opens while an on-demand launch is alive share one child.
+        // An open during an upgrade launch gets one replacement.
+        for (upgrade, expected) in [(false, 4), (true, 6)] {
+            // SAFETY: private directory, terminated name.
+            assert_eq!(unsafe { libc::mkfifo(c"hold".as_ptr(), 0o600) }, 0);
+            let mut gate = std::fs::OpenOptions::new().read(true).write(true).open("hold").unwrap();
+            session.shell[0].held = Some(Held::NotWanted);
+            if upgrade {
+                session.restart_stopped();
+            } else {
+                request(&mut session);
+            }
+            request(&mut session);
+            std::io::Write::write_all(&mut gate, b"go\ngo\n").unwrap();
+            reap(&mut session);
+            std::fs::remove_file("hold").unwrap();
+            assert_eq!(opens(), expected, "overlap with upgrade: {upgrade}");
+        }
+
+        // On resume, Services can answer a waiting open before the
+        // supervisor enters its signal loop and reaps the old launch.
+        let old = spawn(&argv, &[]).unwrap();
+        session.shell[0].pid = old;
+        session.shell[0].held = Some(Held::NotWanted);
+        session.restart_stopped();
+        // SAFETY: observe this test's own child and leave it for Session.
+        unsafe {
+            let mut info = std::mem::zeroed();
+            assert_eq!(libc::waitid(libc::P_PID, old as _, &mut info, libc::WEXITED | libc::WNOWAIT), 0);
+        }
+        assert!(services::signalled(session.control.as_ref().unwrap().fd()));
+        let mut open = std::os::unix::net::UnixStream::connect("services").unwrap();
+        open.set_read_timeout(Some(Duration::from_secs(75))).unwrap();
+        std::io::Write::write_all(&mut open, b"{\"do\":\"start_passwords_if_wanted\"}\n").unwrap();
+        session.serve_services();
+        let said: olo_protocol::services::Said = serde_json::from_reader(open).unwrap();
+        reap(&mut session);
+        let olo_protocol::services::Said::Services { services } = said else { panic!("open refused") };
+        assert!(services[1].pid > 1);
+        assert_ne!(services[1].pid, old, "sent the opener to an exited agent");
+        assert_eq!(opens(), 8);
+
+        // Stop takes precedence even while an inherited child is on its
+        // way out. An open arriving before reap cannot undo that Stop.
+        session.shell[0].pid = spawn(&argv, &[]).unwrap();
+        session.restart_stopped();
+        session.stop_service("olo-passwords").unwrap();
+        request(&mut session);
+        reap(&mut session);
+        assert_eq!(session.shell[0].held, Some(Held::Stopped));
+        request(&mut session);
+        assert_eq!(session.shell[0].pid, 0);
     }
 
     /// A service stopped in Preferences stays stopped when Mail opens.

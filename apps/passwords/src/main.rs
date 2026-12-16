@@ -21,6 +21,7 @@ mod cli;
 mod cli_write;
 mod edit;
 mod generator;
+mod launch;
 mod lock;
 mod merge;
 mod merge_dialog;
@@ -4134,10 +4135,15 @@ fn main() {
     // A session or install from before the rename (Tabula) carries on.
     olo_xdg::legacy::adopt();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if instance::forward(APP_ID, &args) {
+    let extra = std::env::var_os(olo_xdg::NEW_INSTANCE).is_some_and(|v| v == "1");
+    if (!inherited || session.is_some()) && instance::forward(APP_ID, &args) {
         if session.is_some() {
             std::process::exit(olo_xdg::SERVICE_NOT_WANTED);
         }
+        return;
+    }
+    let mut previous = None;
+    if olo_xdg::session::real() && launch::hand_off(&args, inherited, extra, &mut previous) {
         return;
     }
     let agent_only = args.first().map(String::as_str) == Some(AGENT_FLAG);
@@ -4233,7 +4239,7 @@ fn main() {
                 });
             }
         }
-        let saved: Option<Saved> = olo_kit::restored_state().and_then(|s| serde_json::from_str(&s).ok());
+        let saved: Option<Saved> = previous.or_else(olo_kit::restored_state).and_then(|s| serde_json::from_str(&s).ok());
         // On an agent screen: what's shared with it, no account of its own.
         if on_screen() {
             settings.accounts.clear();

@@ -34116,6 +34116,23 @@ alone. A repair carries no vault key or approval. File ▸ Lock still
 applies, even after a screen unlock. To resume approval, enter the
 account password again in Deskbar.
 
+With the SSH agent off, an older login could have no Passwords child.
+Session retries a launch once if the old supervisor marked the
+child unwanted and it declines during the upgrade. An ordinary open
+can ask for a missing child. If a launch from the upgrade is still
+exiting, the open gets one replacement. Neither path restarts a
+service stopped in Preferences or one that crashed too often.
+
+A standalone copy from that login can ask the child to show its
+window when the copy upgrades. The kit checks the peer on the launch
+socket against the PID Session reported. A different listener allows
+one check of the service list before the kit writes anything. The
+request and the empty launch share a three-second deadline. A hidden
+window stays hidden. The launch has no working directory. No search,
+selection, draft or unlock travels with the launch. If Session declines
+or predates this request, the standalone copy keeps its own window
+state. SSH stays off.
+
 Run `tools/dev/security-reload IMAGE BUILD PROGRAMS REPORT` on the Fedora
 build machine to check this handover. Use one disposable `armada-vm`
 guest at a time, first `fedora44`, then `ubuntu2604` and `arch`. Give each

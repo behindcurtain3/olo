@@ -117,6 +117,44 @@ pub fn forward_on(app_id: &str, display: &str, args: &[String]) -> bool {
     send(socket_on(app_id, display), args)
 }
 
+/// Ask a service that Session started to open its window. Send one
+/// empty launch on the socket whose peer we checked, without a working
+/// directory or arguments. An error means nothing was sent. Once we try
+/// the write, report whether the service took it by the deadline.
+pub fn open_service(app_id: &str, pid: i32, until: std::time::Instant) -> std::io::Result<bool> {
+    open_at(&socket_path(app_id), pid, until)
+}
+
+fn open_at(path: &std::path::Path, pid: i32, until: std::time::Instant) -> std::io::Result<bool> {
+    if std::time::Instant::now() >= until {
+        return Err(std::io::ErrorKind::TimedOut.into());
+    }
+    let socket = olo_protocol::services::connect_to_service(path, pid)?;
+    Ok(send_open(socket, until).is_ok())
+}
+
+fn send_open(mut socket: UnixStream, until: std::time::Instant) -> std::io::Result<()> {
+    use std::io::{ErrorKind, Read};
+    let left = || until.checked_duration_since(std::time::Instant::now()).filter(|d| !d.is_zero()).ok_or(ErrorKind::TimedOut);
+    let mut request = serde_json::to_vec(&Launch::new(Vec::new(), None))?;
+    request.push(b'\n');
+    left()?;
+    socket.write_all(&request)?;
+    socket.set_nonblocking(false)?;
+    let expected = format!("{HELLO}\nok\n");
+    let mut reply = [0; HELLO.len() + 4];
+    let mut read = 0;
+    while read < reply.len() {
+        socket.set_read_timeout(Some(left()?))?;
+        let n = socket.read(&mut reply[read..])?;
+        if n == 0 || !expected.as_bytes()[read..].starts_with(&reply[read..read + n]) {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        read += n;
+    }
+    Ok(())
+}
+
 /// Hands the launch over, true once the running copy took it. A copy
 /// that was quitting (its last window closed, its loop ending) still
 /// accepted connections and dropped what came: nothing opened. Now it
@@ -320,6 +358,41 @@ mod tests {
 
     fn at(name: &str) -> PathBuf {
         socket_on(&format!("olo-test-{name}-{}", std::process::id()), "test")
+    }
+
+    /// A waiting service gets one empty open. A missing acknowledgement,
+    /// a peer that leaves, or a different listener can't claim the window.
+    #[test]
+    fn a_service_must_take_the_open_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent");
+        let listener = UnixListener::bind(&path).unwrap();
+        let pid = std::process::id() as i32;
+        let open = |pid, limit| open_at(&path, pid, Instant::now() + limit);
+        let read = |socket| BufReader::new(socket).lines().next().transpose().unwrap();
+
+        assert_eq!(open(pid + 1, HANG_GUARD).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(read(listener.accept().unwrap().0), None);
+        // Nothing answers while the connection waits in the listen queue.
+        assert!(!open(pid, Duration::from_millis(50)).unwrap());
+        let request = read(listener.accept().unwrap().0).unwrap();
+        let launch: Launch = serde_json::from_str(&request).unwrap();
+        assert!(launch.args.is_empty() && launch.cwd.is_none());
+
+        for take in [false, true] {
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let mut peer = listener.accept().unwrap().0;
+                    assert_eq!(read(peer.try_clone().unwrap()).as_ref(), Some(&request));
+                    if take {
+                        writeln!(peer, "{HELLO}\nok").unwrap();
+                    }
+                });
+                assert_eq!(open(pid, HANG_GUARD).unwrap(), take);
+            });
+        }
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
     }
 
     /// A launch the app takes is answered so; one dropped (the app's loop

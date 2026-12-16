@@ -74,6 +74,9 @@ pub enum Ask {
     /// Checked atomically with Stop and Start in the session; an older
     /// session doesn't know it and answers an error.
     RestartIfWanted { program: String },
+    /// A normal Passwords launch can ask for the missing login child.
+    /// Never replace a running copy or undo a Stop in Preferences.
+    StartPasswordsIfWanted,
     /// End it, and don't start it again until asked.
     Stop { program: String },
     /// Start it (one stopped, not wanted or given up on).
@@ -92,6 +95,69 @@ pub enum Said {
 /// display (`wayland-1`).
 pub fn socket_path(runtime: &Path, display: &str) -> PathBuf {
     runtime.join(format!("olo-session-{display}.sock"))
+}
+
+fn connect_now(path: &Path) -> std::io::Result<std::os::unix::net::UnixStream> {
+    use rustix::net::{self, AddressFamily, SocketFlags, SocketType};
+    let fd = net::socket_with(AddressFamily::UNIX, SocketType::STREAM, SocketFlags::CLOEXEC | SocketFlags::NONBLOCK, None)?;
+    net::connect(&fd, &net::SocketAddrUnix::new(path)?)?;
+    Ok(fd.into())
+}
+
+/// Connect without waiting for a slot in a full queue. The kit uses
+/// the PID to route an empty launch to the service Session named.
+/// This socket carries no private state or authority.
+pub fn connect_to_service(path: &Path, pid: i32) -> std::io::Result<std::os::unix::net::UnixStream> {
+    let stream = connect_now(path)?;
+    let peer = rustix::net::sockopt::socket_peercred(&stream)?;
+    if pid <= 1 || peer.pid.as_raw_nonzero().get() != pid || peer.uid != rustix::process::getuid() {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(stream)
+}
+
+/// Ask once before opening a standalone window. The PID identifies the
+/// launch socket to wait for. It cannot introduce a Passwords connection.
+pub fn start_passwords_if_wanted(path: &Path, until: std::time::Instant) -> std::io::Result<i32> {
+    passwords_pid(path, Ask::StartPasswordsIfWanted, until)
+}
+
+/// A different listener appeared before the first write. Check the
+/// current PID without asking Session to start another child.
+pub fn passwords_agent_pid(path: &Path, until: std::time::Instant) -> std::io::Result<i32> {
+    passwords_pid(path, Ask::List, until)
+}
+
+fn passwords_pid(path: &Path, ask: Ask, until: std::time::Instant) -> std::io::Result<i32> {
+    use std::io::{self, Read, Write};
+    if std::time::Instant::now() >= until {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    let mut stream = connect_now(path)?;
+    let mut request = serde_json::to_vec(&ask)?;
+    request.push(b'\n');
+    stream.write_all(&request)?;
+    stream.set_nonblocking(false)?;
+    let mut reply = Vec::new();
+    let mut buf = [0; 4096];
+    while reply.len() < 256 * 1024 {
+        let left = until.checked_duration_since(std::time::Instant::now()).ok_or(io::ErrorKind::TimedOut)?;
+        stream.set_read_timeout(Some(left))?;
+        let n = stream.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        reply.extend_from_slice(&buf[..n]);
+        if reply.ends_with(b"\n") {
+            if let Said::Services { services } = serde_json::from_slice(&reply)?
+                && let Some(agent) = services.iter().find(|s| s.program == "olo-passwords" && s.args == ["--agent"] && s.pid > 1 && s.state == State::Running)
+            {
+                return Ok(agent.pid);
+            }
+            break;
+        }
+    }
+    Err(io::ErrorKind::InvalidData.into())
 }
 
 /// A service as a person knows it: its name, and what it's for in a

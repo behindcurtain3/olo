@@ -51,6 +51,13 @@ fn passwords_questions_and_lock() {
         "reload-early",
         "reload-exec",
         "sleep",
+        "open-now",
+        "open-again",
+        "open-hidden",
+        "open-replaced",
+        "open-other",
+        "open-old",
+        "open-stopped",
     ] {
         eprintln!("case {case}");
         let dir = test_dir::TestDir::new("pw");
@@ -73,7 +80,12 @@ fn passwords_questions_and_lock() {
         let restore = dir.join("restore");
         let saved = serde_json::json!({"unlocked":case == "interrupted","idle_secs":0,"window":case == "close","source":"All","selected":null,"search":""});
         std::fs::write(&restore, saved.to_string()).unwrap();
-        if case != "sleep" {
+        if case.starts_with("open-") {
+            child.env("WAYLAND_DISPLAY", "pw").env("OLO_APP_SERVER_SETTINGS", dir.join("settings"));
+            let saved = Saved { source: Source::All, selected: None, search: "only in the old window".into(), window: case != "open-hidden", expected_open: true };
+            std::fs::write(&restore, serde_json::to_vec(&saved).unwrap()).unwrap();
+        }
+        if !matches!(case, "sleep" | "open-now") {
             child.env("OLO_RESTORE", restore);
         }
         if case == "agent-screen" {
@@ -142,6 +154,69 @@ fn search() -> Response {
     read_reply(&socket).unwrap()
 }
 
+/// Only a normal open can ask Session to start the missing child. A
+/// standalone that re-executes can ask for its window, never its state.
+fn open_without_ssh(case: &str, home: &std::path::Path) {
+    use olo_protocol::services::{Ask, socket_path};
+    let settings = home.join("settings");
+    let off = r#"{"security":{"passwords":{"ssh_agent":false}}}"#;
+    std::fs::write(&settings, off).unwrap();
+    let display = olo_xdg::display_name();
+    let services = UnixListener::bind(socket_path(home, &display)).unwrap();
+    let mut saved = None;
+    for (args, inherited, extra) in [(vec![], true, false), (vec![], false, true), (vec![AGENT_FLAG.to_string()], false, false)] {
+        assert!(!launch::hand_off(&args, inherited, extra, &mut saved));
+        assert!(saved.is_none());
+    }
+    services.set_nonblocking(true).unwrap();
+    assert_eq!(services.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    services.set_nonblocking(false).unwrap();
+
+    let running = |pid: u32| serde_json::json!({"type":"services","services":[{"program":"olo-passwords","args":["--agent"],"pid":pid,"state":"running"}]}).to_string();
+    let me = std::process::id();
+    let changed = matches!(case, "open-replaced" | "open-other");
+    let reply = match case {
+        "open-old" => r#"{"type":"error","message":"unknown request"}"#.to_owned(),
+        "open-stopped" => r#"{"type":"services","services":[{"program":"olo-passwords","args":["--agent"],"pid":0,"state":"stopped"}]}"#.to_owned(),
+        _ if changed => running(me + 1),
+        _ => running(me),
+    };
+    let visible = matches!(case, "open-now" | "open-again" | "open-replaced");
+    let worker = std::thread::spawn(move || {
+        let answer = |ask, reply: &str| {
+            let mut peer = services.accept().unwrap().0;
+            let line = BufReader::new(&peer).lines().next().unwrap().unwrap();
+            assert_eq!(serde_json::from_str::<Ask>(&line).unwrap(), ask);
+            writeln!(peer, "{reply}").unwrap();
+        };
+        answer(Ask::StartPasswordsIfWanted, &reply);
+        if visible || changed {
+            let listener = instance::Listener::new(APP_ID).unwrap();
+            if changed {
+                answer(Ask::List, &running(if visible { me } else { me + 1 }));
+            }
+            if !visible {
+                return services;
+            }
+            let launch = listener.wait().unwrap();
+            assert!(launch.args.is_empty() && launch.cwd.is_none());
+        }
+        services
+    });
+    let accepted = launch::hand_off(&[], false, false, &mut saved);
+    assert_eq!(accepted, visible || case == "open-hidden");
+    if case != "open-now" {
+        let previous: Saved = serde_json::from_str(saved.as_ref().unwrap()).unwrap();
+        assert_eq!(previous.search, "only in the old window");
+        assert_eq!(previous.window, case != "open-hidden");
+    }
+    let services = worker.join().unwrap();
+    services.set_nonblocking(true).unwrap();
+    assert_eq!(services.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    assert_eq!(std::fs::read_to_string(settings).unwrap(), off);
+    assert!(!olo_xdg::ssh_agent_socket().exists() && !olo_keychain::socket_path().exists());
+}
+
 fn run_case(case: &str) {
     assert_eq!(std::env::var("OLO_HEADLESS").as_deref(), Ok("1"));
     let home = std::env::temp_dir();
@@ -149,6 +224,9 @@ fn run_case(case: &str) {
         assert_eq!(std::env::var_os(key).unwrap(), path);
     }
     assert!(!olo_system::env::readers_here());
+    if case.starts_with("open-") {
+        return open_without_ssh(case, &home);
+    }
     if case == "sleep" {
         let (listening, ready) = mpsc::channel();
         let opener = std::thread::spawn(move || {

@@ -17,8 +17,16 @@ pub const READER: &[u8] = b"olo-session/passwords-control/1";
 const SERVER: &[u8] = b"olo-app-server/passwords-reload/1";
 const PASSWORDS: &[u8] = b"olo-passwords/private-reload/1";
 
+/// Only this launch can still earn a retry if an older window took
+/// its greeting. An explicit Stop always takes precedence.
+pub(super) enum UpgradeLaunch {
+    OnOpen(i32),
+    OnDecline(i32),
+}
+
 #[derive(Default)]
 pub(super) struct Links {
+    pub(super) upgrade_launch: Option<UpgradeLaunch>,
     server: Option<Link>,
     passwords: Option<Link>,
     connection: u64,
