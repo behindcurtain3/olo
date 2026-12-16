@@ -2042,6 +2042,7 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
                 state.listen_to_sensors();
             }
         }
+        state.follow_camera_service();
         state.listen_to_keyboard_light();
         if let Some(presence) = state.power.presence_rx.take() {
             let _ = state.handle.insert_source(presence, |event, _, state| {

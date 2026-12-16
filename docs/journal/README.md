@@ -450,6 +450,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ![Tracker leaves a replacement in the Trash](2026-12-13/155032-tracker-leaves-a-replacement-in-the-trash.png)
 
+### The camera key's indicator
+
+*15:49* — An ASUS ProArt PX13's camera key (F10) turns the built-in cameras off for every program, and only another press turns them back on. The indicator says Camera off or Camera on, names a camera that didn't switch or went while it was off, says when a camera couldn't be confirmed as the same one, and points to Olo Doctor where its service isn't installed. Every state in light, dark and night at 1×, 1.5× and 2×, in English and German.
+
+![The camera key's indicator](2026-12-13/154938-the-camera-key-s-indicator.png)
+
 ### Notification history follows Deskbar’s clock
 
 *15:43* — The list groups notices under local dates and shows the time in the clock style you chose. On January 1, December 31 is Yesterday.
