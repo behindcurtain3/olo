@@ -189,8 +189,11 @@ pub fn choice_path(display: &str) -> PathBuf {
 
 /// The choice said for this upgrade, taken (read once).
 pub fn chosen(display: &str) -> Option<Choice> {
-    let path = choice_path(display);
-    let said = std::fs::read_to_string(&path).ok()?;
+    take_choice(&choice_path(display))
+}
+
+fn take_choice(path: &Path) -> Option<Choice> {
+    let said = std::fs::read_to_string(path).ok()?;
     let _ = std::fs::remove_file(&path);
     Choice::read(&said)
 }
@@ -243,6 +246,11 @@ impl Watcher {
     /// (`releases`), Olo's releases. None for a development session (run
     /// from the build tree itself), or with nothing to watch.
     pub fn new(to: &Path, display: &str, releases: bool) -> Option<Watcher> {
+        Self::with_paths(to, releases, || (state_path(display), heard_path(display), olo_protocol::updates::UpdateSettings::path()))
+    }
+
+    // Resolve the files only for a session that has something to watch.
+    fn with_paths(to: &Path, releases: bool, paths: impl FnOnce() -> (PathBuf, PathBuf, PathBuf)) -> Option<Watcher> {
         let from = std::env::var_os("OLO_UPGRADE_FROM").map(PathBuf::from).or_else(|| {
             let file = to.parent()?.join("share/olo/build-dir");
             Some(PathBuf::from(std::fs::read_to_string(file).ok()?.trim()))
@@ -256,26 +264,16 @@ impl Watcher {
         if from.is_none() && !releases {
             return None;
         }
+        let (state, heard, settings) = paths();
         if let Some(from) = &from {
             crate::log(format!("watching {} for upgrades", from.display()));
         }
         if releases {
             crate::log("asking GitHub for Olo's releases (two minutes after starting, then every hour)");
-            settle_heard(&heard_path(display), to);
+            settle_heard(&heard, to);
         }
         let releases = releases.then(|| Releases { next: Instant::now() + RELEASES_FIRST, asking: None, offer: None, installing: None, failed: None, installed: None });
-        Some(Watcher {
-            from,
-            to: to.to_owned(),
-            state: state_path(display),
-            pending: Vec::new(),
-            build_made: None,
-            last: None,
-            wanted: false,
-            releases,
-            heard: heard_path(display),
-            settings: olo_protocol::updates::UpdateSettings::path(),
-        })
+        Some(Watcher { from, to: to.to_owned(), state, pending: Vec::new(), build_made: None, last: None, wanted: false, releases, heard, settings })
     }
 
     /// The configured fork repository (`owner/name`), or `None` for official.
@@ -1297,17 +1295,15 @@ fn install(src: &Path, dir: &Path, name: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spawn_just_copied;
 
-    /// Starts `c`, a program just copied: another test forking while the
-    /// copy was open for writing keeps it busy (ETXTBSY) for a moment.
-    fn spawn_just_copied(c: &mut std::process::Command) -> std::process::Child {
-        for _ in 0..50 {
-            match c.spawn() {
-                Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => std::thread::sleep(std::time::Duration::from_millis(20)),
-                r => return r.unwrap(),
-            }
-        }
-        panic!("{c:?} stayed busy");
+    fn install_stand_in(program: &Path, script: &str) {
+        std::fs::write(program, script).unwrap();
+        std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // A concurrent fork may still hold the script open for writing.
+        // Both stubs ignore probe. Keep the watcher's real launch unchanged.
+        let mut probe = spawn_just_copied(std::process::Command::new(program).arg("probe"));
+        assert!(probe.wait().unwrap().success());
     }
 
     /// The person's session's watcher and `olo-release` (a stand-in,
@@ -1322,19 +1318,13 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(dir.join("share/olo")).unwrap();
         let stand_in = bin.join("olo-release");
-        std::fs::write(
+        install_stand_in(
             &stand_in,
             "#!/bin/sh\ncase \"$1\" in\nlatest) echo '{\"version\":\"2\",\"title\":\"Olo 2\",\"made\":123,\"newer\":true,\"download_bytes\":10}' ;;\ninstall) echo '{\"doing\":\"downloading\",\"fraction\":0.5}'; echo '{\"installed\":[\"olo-a\"],\"version\":\"2\"}' ;;\nesac\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let display = format!("test-release-watch-{}", std::process::id());
-        // (A copy of the session's: no build tree here.)
-        let mut w = Watcher::new(&bin, &display, true).expect("an install to watch for releases");
+        );
+        // A copy of the session's install with no build tree here.
+        let mut w = Watcher::with_paths(&bin, true, || (dir.join("state.json"), dir.join("heard.json"), dir.join("updates.json"))).expect("an install to watch for releases");
         assert!(w.from.is_none());
-        w.state = dir.join("state.json");
-        w.heard = dir.join("heard.json");
-        w.settings = dir.join("updates.json");
         w.releases.as_mut().unwrap().next = Instant::now();
         let until = Instant::now() + Duration::from_secs(10);
         let state = w.state.clone();
@@ -1363,21 +1353,21 @@ mod tests {
     /// Which upgrade: as said in its file, read once.
     #[test]
     fn the_choice_is_read_once() {
-        let display = format!("test-choice-{}", std::process::id());
-        std::fs::create_dir_all(olo_xdg::state_runtime_dir()).unwrap();
-        std::fs::write(choice_path(&display), "release\n").unwrap();
-        assert_eq!(chosen(&display), Some(Choice::Release));
+        let scratch = crate::test_dir::new("olo-choice-");
+        let path = scratch.path().join("choice");
+        std::fs::write(&path, "release\n").unwrap();
+        assert_eq!(take_choice(&path), Some(Choice::Release));
         for c in [Choice::Check, Choice::Tag("v2026.11.24.2".into()), Choice::Build] {
-            std::fs::write(choice_path(&display), c.said()).unwrap();
-            assert_eq!(chosen(&display), Some(c));
+            std::fs::write(&path, c.said()).unwrap();
+            assert_eq!(take_choice(&path), Some(c));
         }
         // (A tag that isn't one is no choice: it would be passed on.)
-        std::fs::write(choice_path(&display), "release:v1; rm -rf ~").unwrap();
-        assert_eq!(chosen(&display), None);
-        assert_eq!(chosen(&display), None);
-        std::fs::write(choice_path(&display), "nonsense").unwrap();
-        assert_eq!(chosen(&display), None);
-        assert!(!choice_path(&display).exists());
+        std::fs::write(&path, "release:v1; rm -rf ~").unwrap();
+        assert_eq!(take_choice(&path), None);
+        assert_eq!(take_choice(&path), None);
+        std::fs::write(&path, "nonsense").unwrap();
+        assert_eq!(take_choice(&path), None);
+        assert!(!path.exists());
     }
 
     #[test]
@@ -1420,7 +1410,9 @@ mod tests {
         let dir = scratch.path();
         let session = dir.join("olo-session");
         std::fs::copy("/usr/bin/bash", &session).unwrap();
-        let run = |backend: &str| spawn_just_copied(std::process::Command::new(&session).args(["-c", "sleep 5; :", backend]));
+        // Bash's own read keeps the process alive until we close its pipe.
+        // A separate sleep would outlive the test with its output open.
+        let run = |backend: &str| spawn_just_copied(std::process::Command::new(&session).args(["-c", "read -r", backend]).stdin(std::process::Stdio::piped()));
         let (mut screen, mut real) = (run("--headless"), run("--tty-udev"));
         let w = Watcher {
             from: Some(dir.join("build")),
@@ -1434,15 +1426,14 @@ mod tests {
             heard: PathBuf::from("/nonexistent/heard.json"),
             settings: PathBuf::from("/nonexistent/updates.json"),
         };
-        std::thread::sleep(std::time::Duration::from_millis(100));
         // Not replaced yet: nothing old.
         assert!(!w.old_screens().contains(&(screen.id() as i32)));
         std::fs::copy("/usr/bin/bash", dir.join(".new")).unwrap();
         std::fs::rename(dir.join(".new"), &session).unwrap();
         let old = w.old_screens();
         for c in [&mut screen, &mut real] {
-            let _ = c.kill();
-            let _ = c.wait();
+            // wait closes the pipe and reaps this stand-in.
+            c.wait().unwrap();
         }
         assert!(old.contains(&(screen.id() as i32)), "{old:?}");
         assert!(!old.contains(&(real.id() as i32)), "{old:?}");
@@ -1787,16 +1778,6 @@ mod tests {
     fn session_watcher_follows_fork_setting_and_switches_back() {
         use std::io::{Read as _, Write as _};
 
-        struct Gone(Vec<PathBuf>);
-        impl Drop for Gone {
-            fn drop(&mut self) {
-                for p in &self.0 {
-                    let _ = std::fs::remove_dir_all(p);
-                    let _ = std::fs::remove_file(p);
-                }
-            }
-        }
-
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let requested = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -1850,17 +1831,15 @@ mod tests {
             }
         });
 
-        let dir = std::env::temp_dir().join(format!("olo-session-fork-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let scratch = crate::test_dir::new("olo-session-fork-");
+        let dir = scratch.path();
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(dir.join("share/olo")).unwrap();
-        let display = format!("test-fork-watch-{}", std::process::id());
-        let state = state_path(&display);
-        let heard = heard_path(&display);
+        let state = dir.join("state.json");
+        let heard = dir.join("heard.json");
         let settings = dir.join("updates.json");
         let install_log = dir.join("install-args.log");
-        let _gone = Gone(vec![dir.clone(), state.clone(), heard.clone()]);
 
         // Stand-in `olo-release` that fetches from the local test server using --repo
         // and records install invocations.
@@ -1885,11 +1864,9 @@ mod tests {
             "",
         ]
         .join("\n");
-        std::fs::write(&stand_in, py).unwrap();
-        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+        install_stand_in(&stand_in, &py);
 
-        let mut w = Watcher::new(&bin, &display, true).expect("watcher for installed prefix");
-        w.settings = settings.clone();
+        let mut w = Watcher::with_paths(&bin, true, || (state.clone(), heard.clone(), settings.clone())).expect("watcher for installed prefix");
         let read_json = |p: &Path| -> serde_json::Value { std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() };
         let wait_until = |w: &mut Watcher, what: &str, mut cond: Box<dyn FnMut(&mut Watcher) -> bool>| {
             let until = Instant::now() + Duration::from_secs(10);

@@ -657,10 +657,14 @@ mod tests {
             assert!(mine.read.is_some() && io.contains_key(&me), "look {look}");
             assert!(!known.by_pid[&me].io_hidden);
         }
-        // (pid 1 is root's: hidden unless the test runs as root.)
-        // SAFETY: getuid has no preconditions.
-        if unsafe { libc::getuid() } != 0 {
-            assert!(known.by_pid.get(&1).is_none_or(|k| k.io_hidden));
+        // In a private PID namespace the first process can be our own.
+        // Check the other-user case only when it belongs to someone else.
+        let uid = known.by_pid[&me].uid;
+        if uid != 0
+            && let Some(init) = known.by_pid.get(&1)
+            && init.uid != uid
+        {
+            assert!(init.io_hidden);
         }
     }
 }

@@ -832,6 +832,9 @@ fn overview_wakes_the_display_showing_a_parked_window() {
 
     isolated("input_handler::touch_input_tests::overview_wakes_the_display_showing_a_parked_window", || {
         let mut rig = Rig::start();
+        // A wallpaper load finishing during pre_repaint can wake both
+        // panels independently of the client's commit. Use a plain desk.
+        rig.state.settings.wallpaper = None;
         let mut client = Window::framed(&mut rig, 1);
         let window = rig.state.space.elements().next().unwrap().clone();
         rig.state.move_to_workspace(&window, 1);

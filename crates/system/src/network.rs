@@ -307,7 +307,11 @@ pub fn speed_text(mbps: u32) -> String {
 
 /// A link's bytes received and sent so far (its interface's counters).
 pub fn traffic(interface: &str) -> Option<(u64, u64)> {
-    let read = |what: &str| std::fs::read_to_string(format!("/sys/class/net/{interface}/statistics/{what}")).ok()?.trim().parse::<u64>().ok();
+    traffic_in("/sys/class/net", interface)
+}
+
+fn traffic_in(root: &str, interface: &str) -> Option<(u64, u64)> {
+    let read = |what: &str| std::fs::read_to_string(format!("{root}/{interface}/statistics/{what}")).ok()?.trim().parse::<u64>().ok();
     Some((read("rx_bytes")?, read("tx_bytes")?))
 }
 
@@ -1640,7 +1644,19 @@ mod links_tests {
         assert_eq!(speed_text(1000), "1 Gb/s");
         assert_eq!(speed_text(2500), "2.5 Gb/s");
         assert_eq!(speed_text(866), "866 Mb/s");
-        assert!(traffic("lo").is_some());
+        // The isolated test home has no sysfs. Check the actual counts
+        // and their order there too, using a private interface.
+        let dir = crate::test_dir::new("traffic-");
+        let stats = dir.path().join("test0/statistics");
+        std::fs::create_dir_all(&stats).unwrap();
+        std::fs::write(stats.join("rx_bytes"), "5000000001\n").unwrap();
+        let root = dir.path().to_str().unwrap();
+        assert_eq!(traffic_in(root, "test0"), None);
+        std::fs::write(stats.join("tx_bytes"), "42\n").unwrap();
+        assert_eq!(traffic_in(root, "test0"), Some((5000000001, 42)));
+        if std::path::Path::new("/sys/class/net").is_dir() {
+            assert!(traffic("lo").is_some());
+        }
         assert!(traffic("no-such-link").is_none());
     }
 }

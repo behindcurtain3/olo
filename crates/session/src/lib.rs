@@ -2220,6 +2220,19 @@ fn now_secs() -> u64 {
 mod test_dir;
 
 #[cfg(test)]
+/// Starts `c`, a program just copied: another test forking while the
+/// copy was open for writing keeps it busy (ETXTBSY) for a moment.
+fn spawn_just_copied(c: &mut std::process::Command) -> std::process::Child {
+    for _ in 0..50 {
+        match c.spawn() {
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            r => return r.unwrap(),
+        }
+    }
+    panic!("{c:?} stayed busy");
+}
+
+#[cfg(test)]
 mod tmpdir_tests {
     #[test]
     fn the_selected_ssh_agent_applies_at_sign_in_unless_the_login_supplied_one() {
@@ -2413,16 +2426,21 @@ mod service_restart_tests {
             std::fs::copy(std::env::current_exe().unwrap(), &session).unwrap();
             std::fs::write(&app, format!("#!/bin/sh\necho \"$1\" >> launches\nif [ -p hold ]; then read -r line < hold; fi\nexit {}\n", olo_xdg::SERVICE_NOT_WANTED)).unwrap();
             std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o700)).unwrap();
-            let output = Command::new(session)
-                .env_clear()
-                .env(CASE, "1")
-                .env("HOME", dir.path())
-                .env("TMPDIR", dir.path())
-                .env("XDG_RUNTIME_DIR", dir.path())
-                .current_dir(dir.path())
-                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
-                .output()
-                .unwrap();
+            let output = crate::spawn_just_copied(
+                Command::new(session)
+                    .env_clear()
+                    .env(CASE, "1")
+                    .env("HOME", dir.path())
+                    .env("TMPDIR", dir.path())
+                    .env("XDG_RUNTIME_DIR", dir.path())
+                    .current_dir(dir.path())
+                    .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped()),
+            )
+            .wait_with_output()
+            .unwrap();
             assert!(output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"), "{}", String::from_utf8_lossy(&output.stderr));
             return;
         }

@@ -165,15 +165,18 @@ impl FakeInhibit {
     }
 }
 
-fn dropped(peer: &UnixStream) -> bool {
+fn still_held(mut peer: &UnixStream) -> bool {
     use std::io::Read;
-    let mut peer = peer;
-    match peer.read(&mut [0u8; 1]) {
-        Ok(0) => true,
-        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::Interrupted => false,
-        Err(_) => true,
-        Ok(_) => true,
-    }
+    matches!(peer.read(&mut [0u8; 1]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock)
+}
+
+// A concurrent fork or the bus dispatch thread may still be releasing
+// its copy of the descriptor. Wait for EOF with the usual hang guard.
+fn expect_release(mut peer: &UnixStream, why: &str) {
+    use std::io::Read;
+    peer.set_read_timeout(Some(HANG_GUARD)).unwrap();
+    peer.set_nonblocking(false).unwrap();
+    assert_eq!(peer.read(&mut [0u8; 1]).expect(why), 0, "{why}");
 }
 
 #[test]
@@ -218,7 +221,7 @@ fn lid_switch_holds_renews_after_failure_and_releases() {
         assert!(lid.held());
         assert_eq!(called(), 1);
         assert_eq!(calls.lock().unwrap()[0], ("handle-lid-switch".into(), "Olo".into(), "An external display is connected".into(), "block".into()));
-        assert!(!dropped(&peers.lock().unwrap()[0]));
+        assert!(still_held(&peers.lock().unwrap()[0]));
         lid.sync_on(&client, false).unwrap();
         assert_eq!(called(), 1, "holding an already held switch asks logind once");
         fail.store(true, Ordering::SeqCst);
@@ -227,17 +230,17 @@ fn lid_switch_holds_renews_after_failure_and_releases() {
         assert_eq!(called(), 2);
         assert_eq!(calls.lock().unwrap()[1].0, "handle-lid-switch");
         assert_eq!(calls.lock().unwrap()[1].3, "block");
-        assert!(!dropped(&peers.lock().unwrap()[0]), "the old inhibitor is still held");
+        assert!(still_held(&peers.lock().unwrap()[0]), "the old inhibitor is still held");
         fail.store(false, Ordering::SeqCst);
         lid.sync_on(&client, true).unwrap();
         assert!(lid.held());
         assert_eq!(called(), 3);
-        assert!(dropped(&peers.lock().unwrap()[0]), "a successful renewal drops the old inhibitor");
-        assert!(!dropped(&peers.lock().unwrap()[1]));
+        expect_release(&peers.lock().unwrap()[0], "a successful renewal drops the old inhibitor");
+        assert!(still_held(&peers.lock().unwrap()[1]));
         lid.sync(false, false).unwrap();
         assert!(!lid.held(), "releasing drops the inhibitor without asking logind");
         assert_eq!(called(), 3, "releasing asks logind for nothing");
-        assert!(dropped(&peers.lock().unwrap()[1]), "releasing drops the held fd");
+        expect_release(&peers.lock().unwrap()[1], "releasing drops the held fd");
         fail.store(true, Ordering::SeqCst);
         assert!(lid.sync_on(&client, false).is_err());
         assert!(!lid.held(), "a failed first take stays open for the retry");
@@ -246,7 +249,7 @@ fn lid_switch_holds_renews_after_failure_and_releases() {
         lid.sync_on(&client, false).unwrap();
         assert!(lid.held());
         assert_eq!(called(), 5);
-        assert!(!dropped(&peers.lock().unwrap()[2]));
+        assert!(still_held(&peers.lock().unwrap()[2]));
         drop(server);
         drop(stop);
     });
