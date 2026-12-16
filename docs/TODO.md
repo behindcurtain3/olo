@@ -16,11 +16,9 @@ something nobody here has is in "Blocked", with what it waits for.
 - **Browser (issue #56).** Finish the approved Ladybird design as one
   contribution. Check long calls with an older peer and count the actual
   film frames presented at 60 and 120 Hz. This goes in a later release.
-- **Screen savers (pull request #100).** The three rings from the pull
-  request turn in Orrery. Night Shift is the default for fresh settings.
-  Slipstream draws the sand and dunes at screen size. Check the clock
-  on each saver, the cost while locked and existing choices across
-  upgrades. Post the high resolution pictures on the pull request.
+- **Armada.** Give Helm and Project the same sidebar. Keep requests
+  that need a decision together and group completed jobs in History.
+  Check counts, selection, keyboard navigation and the small layouts.
 
 ### 20:44 UTC, 2026-12-13: Armada's message bar takes typing again after a bundle panel (ARMADA-BAR-TYPING, P1); Armada's Screens tabs in a quarter tile (P3); dates and times stage five, Armada; Account Pool's private quota check (stage three, part c); pull request #73, a window icon that loses its buffer early
 
@@ -19568,6 +19566,12 @@ spaces when another filter changes. Four tests, each failing on main
 
 ## Not started (highest priority first)
 
+- **About Olo (pull request #101).** Let About and Deskbar follow one
+  release source. Offer official releases, releases from a fork and a
+  local build folder. Start with the last successful upgrade or the
+  original installation. Keep the installed source visible until an
+  upgrade succeeds.
+
 - **After the unsigned release.** Integrate the accepted changes for
   holding a letter to type accents (#96, issue #95), scaling a display
   on first connection (#97), signing in on the main display (#98)
@@ -36129,7 +36133,34 @@ people.
 
 ## Done (most recently finished first)
 
+- ~~**UI kit review.**~~ The design report compares controls and window
+  frames at five scales. Nine findings have side-by-side captures and
+  proposed corrections. The Open panel and grouped window tabs can
+  hide the only difference between two filenames.
+
 ### 2026-12-16
+
+- ~~**Passwords with Put the Desktop First.**~~ The login session can
+  identify itself to Passwords and the locker while keeping GPU priority
+  to itself and the window server (`25b9de24a`). With SSH off, opening
+  Passwords during an upgrade can reach the new agent even if its
+  predecessor just exited (`cf4cf3cb6`). Seven guest checks covered
+  ordinary and priority logins, live upgrades, a skipped release, File
+  Lock and an open window with SSH off.
+- ~~**Screen savers (pull request #100).**~~ The contributor’s three
+  rings now turn in Orrery (`e624b146c`). Slipstream draws the wind and
+  dunes. Night Shift is the default for a fresh desktop. Show the time
+  works with all fourteen choices (`0fb1f33ce`). Still pictures stop
+  asking for frames in the preview and at full size (`0f7ea39cd`).
+- ~~**Whole terminals in Helm.**~~ Fit the live grid into each tile and
+  scroll after two rows of two (`016f6204b`). Older hosts label partial
+  views. A screen that exceeds the size limit can resume on the same
+  connection when the terminal changes (`11bbc08a8`).
+- ~~**Direct upgrades.**~~ Keep every previous release a valid starting
+  point (`c91de7e17`). Before publishing, run the updater from ten
+  releases back against the new archive. Verify that the desktop keeps
+  the chosen settings and that the open editor can save its unsaved
+  text (`a48aef6d4`).
 
 - ~~**Unsigned release v2026.12.16.**~~ Published the desktop, installer,
   wallpapers and Armada from `e4a723cff`. The suite passed 6,704 tests.
