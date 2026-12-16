@@ -2191,6 +2191,15 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
         if let Some(surface) = self.lock.surface_for(output) {
             smithay::desktop::utils::send_frames_surface_tree(surface, output, time, throttle, |_, _| Some(output.clone()));
         }
+        // A client's own pointer, and the icon it drags. One that animates
+        // either waits for the last picture's frame callback before it
+        // draws the next, so never told, it stays at its first picture.
+        if let CursorImageStatus::Surface(ref surface) = self.cursor_status {
+            smithay::desktop::utils::send_frames_surface_tree(surface, output, time, throttle, surface_primary_scanout_output);
+        }
+        if let Some(icon) = &self.dnd_icon {
+            smithay::desktop::utils::send_frames_surface_tree(&icon.surface, output, time, throttle, surface_primary_scanout_output);
+        }
         self.overview_frames(output, time);
         // Windows parked on it that a share shows live (a workspace shown
         // while it shows another, a window on one): drawing as if shown.
