@@ -16222,6 +16222,9 @@ Show the phone’s other notifications
 Show the places a window can go
 显示窗口可以放置的位置
 
+Show the time
+显示时间
+
 Show typing immediately
 立即显示键入内容
 

@@ -1029,6 +1029,14 @@ impl<'a> Painter<'a> {
     /// (the Flip screen saver), a lens's magnified disc. On the GPU, one
     /// instance a triangle, sampled from the image's atlas tile.
     pub fn paint_image_triangles(&mut self, data: Arc<RenderImage>, triangles: &[[(Point<Pixels>, Point<f32>); 3]], tint: Hsla) -> Result<()> {
+        self.paint_tinted_image_triangles(data, triangles.iter().map(|t| (*t, tint)))
+    }
+
+    /// [`Self::paint_image_triangles`], each triangle with a tint of its
+    /// own, painted in the order given (a later triangle over an earlier
+    /// one): a lit model sorted back to front, its edges smoothed by thin
+    /// strips of one colour (the Olo screen saver's donut).
+    pub fn paint_tinted_image_triangles(&mut self, data: Arc<RenderImage>, triangles: impl IntoIterator<Item = ([(Point<Pixels>, Point<f32>); 3], Hsla)>) -> Result<()> {
         let scale_factor = self.scale_factor();
         let params = RenderImageParams { image_id: data.id, frame_index: 0, deep: data.is_deep() };
         let tile = self
@@ -1039,7 +1047,7 @@ impl<'a> Painter<'a> {
         let content_mask = self.content_mask().scale(scale_factor);
         let opacity = self.element_opacity();
         self.scene.images.push(data.clone());
-        for t in triangles {
+        for (t, tint) in triangles {
             let corners = [t[0].0.scale(scale_factor), t[1].0.scale(scale_factor), t[2].0.scale(scale_factor)];
             let min = point(corners[0].x.min(corners[1].x).min(corners[2].x), corners[0].y.min(corners[1].y).min(corners[2].y));
             let max = point(corners[0].x.max(corners[1].x).max(corners[2].x), corners[0].y.max(corners[1].y).max(corners[2].y));

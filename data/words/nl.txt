@@ -16279,6 +16279,9 @@ Andere meldingen van de telefoon tonen
 Show the places a window can go
 Plekken tonen waar een venster heen kan
 
+Show the time
+Tijd tonen
+
 Show typing immediately
 Typen direct tonen
 

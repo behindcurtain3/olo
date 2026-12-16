@@ -16222,6 +16222,9 @@ Show the phone’s other notifications
 Show the places a window can go
 ウィンドウを置ける場所を表示
 
+Show the time
+時刻を表示
+
 Show typing immediately
 入力を即座に表示
 

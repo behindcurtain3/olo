@@ -4076,7 +4076,10 @@ it.
   magnified is `g.paint_image_triangles(image, triangles, tint)`:
   triangles of the picture, each corner with where it is on screen and
   where it is in the picture (0–1), on the GPU from the sprite atlas
-  (the screen saver's Flip and Lens). Many lines or slices go in
+  (the screen saver's Flip and Lens). With a tint for each triangle,
+  painted in the order given, it is
+  `g.paint_tinted_image_triangles(image, triangles)` (the Olo screen
+  saver's donuts, sorted back to front). Many lines or slices go in
   a `g.paint_layer(bounds, ..)`: one place in the scene's order for
   them all rather than a bounds-tree insert each (a layer draws its
   kinds in a fixed order, fills before lines before sprites, so a mask
@@ -14189,12 +14192,17 @@ USB brightness control on every display (all starting full) and only log
 
 The modules are R5's own list, in its order (Blackness, BuyNow, Flip,
 Icons, Lens, Lissart, Message, Spiral, Spots, StringTheme, SuperString;
-from period screenshots of R5's ScreenSaver preferences). Each is a
+from period screenshots of R5's ScreenSaver preferences), with Olo's
+own module, Olo, among them by name. Each is a
 `olo_screensavers::Module` that draws a whole frame into a rect on a
 `Canvas` (rectangles, lines, polylines, discs, rings, triangles, text,
-icons and the desktop picture, whole or as textured triangles; points
-and colours are the crate's own `geom` types), so the same code runs
-full screen and in the preview monitor of Preferences ▸ Screen Saver.
+icons and the desktop picture, whole or as textured triangles; a
+module's own `Picture`, whole or as a `mesh` of triangles each with a
+tint; a `line` of text in the interface's font at any weight; and the
+`clock`, the time and the date as the person's clock settings write
+them; points and colours are the crate's own `geom` types), so the
+same code runs full screen and in the preview monitor of
+Preferences ▸ Screen Saver.
 Both draw on the kit (`kit_canvas`, feature `kit`): it keeps
 what a module draws and paints it at the end of the frame, a run of the
 same kind of thing to a `paint_layer`, since hundreds of crossing lines
@@ -14204,6 +14212,29 @@ with the fixed 60 Hz `Clock`, and add settings as `Opt`s (stored as strings
 in `settings.screen_saver.options[module]`; Preferences builds their
 controls). Modules with `uses_desktop` (Flip, Lens) get a picture of the
 desktop that app_server takes as the saver starts.
+
+**Olo** (`olo.rs`) is the brand's donut (docs/BRAND.md) turning slowly
+in a studio's light over a deep blue ground, two small ones drifting
+far behind it, and the time and the date above it as on a phone's lock
+screen (its one setting, "Show the time"; without the clock the donut
+floats in the middle). The pictures it needs are made once, away from
+the frames: the ground, a gradient with a pool of blue light behind
+the donut, is drawn on a thread for the screen's size in device pixels, dithered so
+it doesn't band, and shown a texel to a device pixel; black shows until
+it is ready (a few frames), then the scene fades in over 1.6 s. The
+material map (a matcap: the lit colour for each way the surface can
+face, blue's and yellow's) is made once for the process and shared by
+every screen. `Picture::made` turns a picture into the canvas's image
+once, on its first use. Each frame then builds each donut as a mesh
+(its cross-section a rounded square, rings enough that its outline is
+within a third of a device pixel of the true one), leaves out the
+triangles facing away, sorts the rest back to front (4,096 buckets)
+and hands the lot to one `mesh`. The GPU doesn't smooth a textured
+triangle's edges, so the module does: along each outline, solved from
+the shape rather than read off the mesh, a strip a device pixel wide
+fades out in the colour of the surface there, and where blue meets
+yellow each fades half a pixel into the other. Its time is kept in
+`f64`: in `f32` the motion would step after a few days.
 
 app_server starts `olo-screensaver` after `screen_saver.run_minutes`
 idle, from `Request::StartScreenSaver` (Test) or when the pointer enters
@@ -14279,7 +14310,10 @@ that never asks for it back gets it back; a box with `cursor: none`
 keeps it hidden.
 
 Test headless: `tsession ipc NAME '{"type":"start_screen_saver"}'`, or set
-`screen_saver.module` with get/set_settings first.
+`screen_saver.module` with get/set_settings first (a module's options are
+strings: `{"clock": "false"}`). A saver already running is left as it
+is, so after a rebuild end it with a pointer move (`tsession move NAME X
+Y`) before starting the new one.
 
 ## A new size is committed with its frame (olo_interface, the Wayland window)
 

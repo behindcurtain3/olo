@@ -1,6 +1,7 @@
 //! The screen saver modules of BeOS R5, redrawn for Olo: Blackness,
 //! BuyNow, Flip, Icons, Lens, Lissart, Message, Spiral, Spots, StringTheme
-//! and SuperString (the list in R5's ScreenSaver preferences).
+//! and SuperString (the list in R5's ScreenSaver preferences), and Olo's
+//! own, Olo: the brand's donut turning in the light, under the time.
 //!
 //! A module draws a whole frame into a rect through a [`Canvas`], so the
 //! same code runs full screen in `olo-screensaver` and in the little
@@ -8,7 +9,11 @@
 //! other canvas). Sizes scale with the rect ([`Frame::k`]); motion is simulated in
 //! fixed steps, so it looks the same at any frame rate.
 
-use std::collections::BTreeMap;
+use std::{
+    any::Any,
+    collections::BTreeMap,
+    sync::{Mutex, OnceLock},
+};
 
 mod basic;
 mod desktop;
@@ -17,6 +22,7 @@ pub mod geom;
 pub mod kit_canvas;
 mod lines;
 mod message;
+mod olo;
 
 pub use geom::{Color32, Pos2, Rect, Vec2, hsv, pos2, vec2};
 
@@ -60,6 +66,69 @@ pub trait Canvas {
     fn desktop_triangles(&self, triangles: &[[(Pos2, Pos2); 3]], light: f32);
     /// One device pixel, in points (hairlines).
     fn pixel(&self) -> f32;
+    /// A picture the module made, filling `r`: a texel to a device pixel
+    /// when `r` is on whole device pixels and the picture is its size in
+    /// them.
+    fn picture(&self, r: Rect, picture: &Picture);
+    /// Triangles of a picture the module made, each corner where it goes
+    /// and where in the picture (0–1 across) it shows, each triangle
+    /// tinted (white leaves it as it is), painted in the order given: a
+    /// later triangle covers an earlier one.
+    fn mesh(&self, picture: &Picture, triangles: &[Shaded]);
+    /// A line of text in the UI face at `weight` (100 thin to 900 black),
+    /// `size` points high, placed by `anchor` at `at`.
+    fn line(&self, text: &str, size: f32, weight: f32, at: Pos2, anchor: Anchor, color: Color32);
+    /// The time (hours and minutes, without a period) and the date, as
+    /// the person's settings and language write them, or None where
+    /// there's no clock to read.
+    fn clock(&self) -> Option<(String, String)>;
+}
+
+/// A triangle of a [`Picture`] for [`Canvas::mesh`]: each corner where
+/// it goes and where in the picture (0–1 across) it shows, and its tint.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shaded {
+    pub corners: [(Pos2, Pos2); 3],
+    pub tint: Color32,
+}
+
+/// A picture a module makes (straight RGBA): a backdrop, a material. A
+/// toolkit keeps its own form of it, made once from these pixels
+/// ([`Picture::made`]), for as long as the picture lives.
+pub struct Picture {
+    width: u32,
+    height: u32,
+    /// The pixels, until the toolkit takes them.
+    rgba: Mutex<Vec<u8>>,
+    made: OnceLock<Box<dyn Any + Send + Sync>>,
+}
+
+impl Picture {
+    /// `rgba`: `width` × `height` pixels, straight (not premultiplied).
+    pub fn new(rgba: Vec<u8>, width: u32, height: u32) -> Picture {
+        debug_assert_eq!(rgba.len(), (width * height * 4) as usize);
+        Picture { width, height, rgba: Mutex::new(rgba), made: OnceLock::new() }
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// The toolkit's form of the picture, made by `make` from its pixels
+    /// the first time (which takes them: they aren't kept twice).
+    pub fn made<T: Any + Send + Sync + Clone>(&self, make: impl FnOnce(Vec<u8>, u32, u32) -> T) -> Option<T> {
+        self.made
+            .get_or_init(|| {
+                let rgba = std::mem::take(&mut *self.rgba.lock().unwrap_or_else(|e| e.into_inner()));
+                Box::new(make(rgba, self.width, self.height))
+            })
+            .downcast_ref::<T>()
+            .cloned()
+    }
 }
 
 /// One frame to draw.
@@ -130,9 +199,9 @@ impl Info {
     }
 }
 
-/// Every module, in R5's order.
+/// Every module, in R5's order (by name), Olo's own among them.
 pub static MODULES: &[Info] =
-    &[basic::BLACKNESS, basic::BUY_NOW, desktop::FLIP, basic::ICONS, desktop::LENS, lines::LISSART, message::MESSAGE, lines::SPIRAL, basic::SPOTS, lines::STRING_THEME, lines::SUPER_STRING];
+    &[basic::BLACKNESS, basic::BUY_NOW, desktop::FLIP, basic::ICONS, desktop::LENS, lines::LISSART, message::MESSAGE, olo::OLO, lines::SPIRAL, basic::SPOTS, lines::STRING_THEME, lines::SUPER_STRING];
 
 pub fn find(name: &str) -> Option<&'static Info> {
     MODULES.iter().find(|m| m.name == name)
@@ -200,10 +269,18 @@ impl Clock {
 mod tests {
     use super::*;
 
+    /// A new install's saver is a module there is: the saver shows an
+    /// unknown name as Blackness, a black screen.
+    #[test]
+    fn the_default_module_is_there() {
+        let default = olo_protocol::ScreenSaverSettings::default().module;
+        assert!(find(&default).is_some(), "no module {default:?}");
+    }
+
     #[test]
     fn modules_are_r5s() {
         let names: Vec<&str> = MODULES.iter().map(|m| m.name).collect();
-        assert_eq!(names, ["Blackness", "BuyNow", "Flip", "Icons", "Lens", "Lissart", "Message", "Spiral", "Spots", "StringTheme", "SuperString"]);
+        assert_eq!(names, ["Blackness", "BuyNow", "Flip", "Icons", "Lens", "Lissart", "Message", "Olo", "Spiral", "Spots", "StringTheme", "SuperString"]);
         assert!(find("SuperString").is_some_and(|m| m.about == "SuperString, by Jon Watte"));
     }
 
@@ -233,9 +310,11 @@ mod tests {
         assert!((14..=15).contains(&c.steps(10.0)));
     }
 
-    /// Records what a module draws (and nothing else).
+    /// Counts what a module draws (and nothing else), keeping the last
+    /// mesh's triangles and the text of each line. It has a clock when
+    /// `clock` is set, and a device pixel `pixel` points wide.
     #[derive(Default)]
-    struct Count(std::cell::Cell<usize>);
+    struct Count(std::cell::Cell<usize>, std::cell::RefCell<Vec<Shaded>>, std::cell::RefCell<Vec<String>>, bool, f32);
 
     impl Canvas for Count {
         fn rect_filled(&self, _: Rect, _: f32, _: Color32) {
@@ -274,7 +353,21 @@ mod tests {
         fn desktop(&self, _: Rect) {}
         fn desktop_triangles(&self, _: &[[(Pos2, Pos2); 3]], _: f32) {}
         fn pixel(&self) -> f32 {
-            0.5
+            if self.4 > 0.0 { self.4 } else { 0.5 }
+        }
+        fn picture(&self, _: Rect, _: &Picture) {
+            self.0.set(self.0.get() + 1);
+        }
+        fn mesh(&self, _: &Picture, triangles: &[Shaded]) {
+            self.0.set(self.0.get() + 1);
+            *self.1.borrow_mut() = triangles.to_vec();
+        }
+        fn line(&self, text: &str, _: f32, _: f32, _: Pos2, _: Anchor, _: Color32) {
+            self.0.set(self.0.get() + 1);
+            self.2.borrow_mut().push(text.to_owned());
+        }
+        fn clock(&self) -> Option<(String, String)> {
+            self.3.then(|| ("4:05".to_owned(), "Tuesday, December 15".to_owned()))
         }
     }
 
@@ -289,6 +382,43 @@ mod tests {
                 module.draw(&Frame { canvas: &canvas, rect: Rect::from_min_size(Pos2::default(), vec2(640.0, 400.0)), dt: 0.5 });
             }
             assert!(canvas.0.get() > 0, "{} drew nothing", m.name);
+        }
+    }
+
+    /// Olo shows its scene once its pictures are made: on Preferences'
+    /// little monitor, a wide screen and a tall one, every frame of two
+    /// minutes of its turning paints donuts whose corners are numbers on
+    /// the screen, and the time and the date only when asked for.
+    #[test]
+    fn olo_paints_its_scene() {
+        for (size, pixel) in [(vec2(130.0, 80.0), 0.5), (vec2(1280.0, 800.0), 0.5), (vec2(800.0, 1280.0), 1.0)] {
+            for clock in [true, false] {
+                let options: Options = [("clock".to_owned(), clock.to_string())].into();
+                let mut module = olo::OLO.make(&options, 7);
+                let canvas = Count(Default::default(), Default::default(), Default::default(), true, pixel);
+                let rect = Rect::from_min_size(Pos2::default(), size);
+                // (Its pictures are made on a thread: the scene shows on
+                // the first frame after they come.)
+                let guard = std::time::Instant::now() + std::time::Duration::from_secs(75);
+                while canvas.1.borrow().is_empty() {
+                    assert!(std::time::Instant::now() < guard, "hang guard: Olo's pictures never came");
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    module.draw(&Frame { canvas: &canvas, rect, dt: 0.0 });
+                }
+                // (Near the screen, and a number: NaN is in no range.)
+                let near = |p: Pos2| (-size.x..=2.0 * size.x).contains(&p.x) && (-size.y..=2.0 * size.y).contains(&p.y);
+                for frame in 0..240 {
+                    canvas.1.borrow_mut().clear();
+                    canvas.2.borrow_mut().clear();
+                    module.draw(&Frame { canvas: &canvas, rect, dt: 0.5 });
+                    let mesh = canvas.1.borrow();
+                    assert!(mesh.len() > 100, "{size:?}, frame {frame}: {} triangles", mesh.len());
+                    let bad = mesh.iter().flat_map(|t| t.corners).find(|(at, uv)| !near(*at) || !(0.0..=1.0).contains(&uv.x) || !(0.0..=1.0).contains(&uv.y));
+                    assert!(bad.is_none(), "{size:?}, frame {frame}: a corner at {bad:?}");
+                    let lines = canvas.2.borrow();
+                    assert_eq!(*lines, if clock { vec!["Tuesday, December 15", "4:05"] } else { Vec::<&str>::new() }, "{size:?}, frame {frame}");
+                }
+            }
         }
     }
 }

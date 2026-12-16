@@ -9347,6 +9347,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "olo-kit",
+ "olo-protocol",
 ]
 
 [[package]]

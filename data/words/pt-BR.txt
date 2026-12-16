@@ -16279,6 +16279,9 @@ Mostrar as outras notificações do celular
 Show the places a window can go
 Mostrar os lugares que uma janela pode ocupar
 
+Show the time
+Mostrar a hora
+
 Show typing immediately
 Mostrar digitação imediatamente
 
