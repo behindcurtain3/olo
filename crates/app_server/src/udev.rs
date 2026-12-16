@@ -2,7 +2,6 @@
 #![allow(clippy::uninlined_format_args)]
 use std::{
     collections::hash_map::HashMap,
-    io,
     ops::Not,
     path::Path,
     sync::{Once, atomic::Ordering},
@@ -35,7 +34,7 @@ use smithay::{
             gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
         },
         drm::{
-            CreateDrmNodeError, DrmAccessError, DrmDevice, DrmDeviceFd, DrmError, DrmEvent, DrmEventMetadata, DrmEventTime, DrmNode, DrmSurface, GbmBufferedSurface, NodeType,
+            CreateDrmNodeError, DrmDevice, DrmDeviceFd, DrmError, DrmEvent, DrmEventMetadata, DrmEventTime, DrmNode, DrmSurface, GbmBufferedSurface, NodeType,
             compositor::{DrmCompositor, FrameFlags},
             exporter::gbm::GbmFramebufferExporter,
             output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements},
@@ -2005,6 +2004,34 @@ struct SurfaceData {
     hdr_blob: u64,
 }
 
+/// What a display does when the frame queued for its vblank couldn't be
+/// put on it (`frame_finish`: `frame_submitted` failed).
+#[derive(Debug, PartialEq, Eq)]
+enum AtVblank {
+    /// Draws its next frame as it would have.
+    DrawNext,
+    /// Nothing is on its way to the display now, so no vblank will come
+    /// to draw the next frame: its buffers start over and it draws again a
+    /// frame later, as `render_surface` does when a flip is refused. A
+    /// flip refused with EBUSY (a modeset on the same card still in
+    /// flight) would otherwise leave the display on its last frame, the
+    /// start-up screen at login, until it is unplugged.
+    StartOver,
+    /// The session is paused: its resume draws again.
+    WaitForResume,
+    /// Its renderer is gone.
+    Lost,
+}
+
+fn refused_at_vblank(err: &SwapBuffersError) -> AtVblank {
+    match err {
+        SwapBuffersError::AlreadySwapped => AtVblank::DrawNext,
+        SwapBuffersError::TemporaryFailure(e) if matches!(e.downcast_ref::<DrmError>(), Some(DrmError::DeviceInactive)) => AtVblank::WaitForResume,
+        SwapBuffersError::TemporaryFailure(_) => AtVblank::StartOver,
+        SwapBuffersError::ContextLost(_) => AtVblank::Lost,
+    }
+}
+
 /// Look at `crtc`'s display when `timer` fires, for `target` (now, if
 /// None). The token goes in `SurfaceData::retest`.
 fn schedule_look(
@@ -2982,7 +3009,7 @@ impl AnvilState<UdevData> {
                 true
             }
             Err(err) => {
-                warn!("Error during rendering: {:?}", err);
+                warn!(output = output.name(), crtc = ?crtc, "Error during rendering: {:?}", err);
                 // A frame that couldn't be put on a display is reason to
                 // doubt it's there: its card looked at again, once in ten
                 // seconds however many frames fail (a look is a probe of
@@ -2994,19 +3021,14 @@ impl AnvilState<UdevData> {
                         TimeoutAction::Drop
                     });
                 }
-                match err {
-                    SwapBuffersError::AlreadySwapped => true,
-                    // If the device has been deactivated do not reschedule, this will be done
-                    // by session resume
-                    SwapBuffersError::TemporaryFailure(err) if matches!(err.downcast_ref::<DrmError>(), Some(&DrmError::DeviceInactive)) => false,
-                    SwapBuffersError::TemporaryFailure(err) => matches!(
-                        err.downcast_ref::<DrmError>(),
-                        Some(DrmError::Access(DrmAccessError {
-                            source,
-                            ..
-                        })) if source.kind() == io::ErrorKind::PermissionDenied
-                    ),
-                    SwapBuffersError::ContextLost(err) => panic!("Rendering loop lost: {err}"),
+                match refused_at_vblank(&err) {
+                    AtVblank::DrawNext => true,
+                    AtVblank::StartOver => {
+                        surface.drm_output.reset_buffers();
+                        true
+                    }
+                    AtVblank::WaitForResume => false,
+                    AtVblank::Lost => panic!("Rendering loop lost: {err}"),
                 }
             }
         };
@@ -4018,6 +4040,20 @@ mod tests {
         assert!(matches!(result, Err(super::SeatStartError::Activation(super::SeatActivationError::TimedOut))));
         assert!(!init_called, "compositor state must not initialize after seat activation times out");
         assert!(!drm_called, "DRM devices must not open after seat activation times out");
+    }
+
+    /// A frame refused at its display's vblank leaves nothing on its way
+    /// to the display, so no vblank comes to draw the next one: the
+    /// display starts over and draws again. A paused session's display
+    /// waits for the resume.
+    #[test]
+    fn a_frame_refused_at_vblank_is_drawn_again() {
+        use super::{AtVblank, DrmError, SwapBuffersError, refused_at_vblank};
+        // Smithay's DRM access error can't be made outside Smithay: this
+        // is the EBUSY a refused flip's error carries.
+        let busy = SwapBuffersError::TemporaryFailure(Box::new(std::io::Error::from_raw_os_error(libc::EBUSY)));
+        assert_eq!(refused_at_vblank(&busy), AtVblank::StartOver);
+        assert_eq!(refused_at_vblank(&DrmError::DeviceInactive.into()), AtVblank::WaitForResume);
     }
 
     /// This computer's GPUs: which app_server leaves asleep
