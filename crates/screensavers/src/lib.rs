@@ -1,7 +1,7 @@
 //! The screen saver modules of BeOS R5, redrawn for Olo: Blackness,
 //! BuyNow, Flip, Icons, Lens, Lissart, Message, Spiral, Spots, StringTheme
 //! and SuperString (the list in R5's ScreenSaver preferences), and Olo's
-//! own Orrery. Any of them can show the date and time.
+//! own Night Shift and Orrery. Any of them can show the date and time.
 //!
 //! A module draws a whole frame into a rect through a [`Canvas`], so the
 //! same code runs full screen in `olo-screensaver` and in the little
@@ -23,6 +23,7 @@ pub mod geom;
 pub mod kit_canvas;
 mod lines;
 mod message;
+mod night_shift;
 mod orrery;
 
 pub use geom::{Color32, Pos2, Rect, Vec2, hsv, pos2, vec2};
@@ -232,7 +233,7 @@ impl Info {
 
 /// Every module, in R5's order (by name), Olo's own among them.
 pub static MODULES: &[Info] =
-    &[basic::BLACKNESS, basic::BUY_NOW, desktop::FLIP, basic::ICONS, desktop::LENS, lines::LISSART, message::MESSAGE, orrery::ORRERY, lines::SPIRAL, basic::SPOTS, lines::STRING_THEME, lines::SUPER_STRING];
+    &[basic::BLACKNESS, basic::BUY_NOW, desktop::FLIP, basic::ICONS, desktop::LENS, lines::LISSART, message::MESSAGE, night_shift::NIGHT_SHIFT, orrery::ORRERY, lines::SPIRAL, basic::SPOTS, lines::STRING_THEME, lines::SUPER_STRING];
 
 pub fn find(name: &str) -> Option<&'static Info> {
     // The first version of Orrery saved its name as "Olo".
@@ -307,13 +308,14 @@ mod tests {
     #[test]
     fn the_default_module_is_there() {
         let default = olo_protocol::ScreenSaverSettings::default().module;
+        assert_eq!(default, "Night Shift");
         assert!(find(&default).is_some(), "no module {default:?}");
     }
 
     #[test]
     fn modules_are_r5s() {
         let names: Vec<&str> = MODULES.iter().map(|m| m.name).collect();
-        assert_eq!(names, ["Blackness", "BuyNow", "Flip", "Icons", "Lens", "Lissart", "Message", "Orrery", "Spiral", "Spots", "StringTheme", "SuperString"]);
+        assert_eq!(names, ["Blackness", "BuyNow", "Flip", "Icons", "Lens", "Lissart", "Message", "Night Shift", "Orrery", "Spiral", "Spots", "StringTheme", "SuperString"]);
         assert!(find("SuperString").is_some_and(|m| m.about == "SuperString, by Jon Watte"));
         assert_eq!(find("Olo").unwrap().name, "Orrery");
     }

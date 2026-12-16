@@ -11011,6 +11011,9 @@ Nice
 Night Mode
 Nachtmodus
 
+Night Shift
+Night Shift
+
 Nix
 Nix
 

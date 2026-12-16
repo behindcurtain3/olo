@@ -11011,6 +11011,9 @@ Nice
 Night Mode
 रात का मोड
 
+Night Shift
+Night Shift
+
 Nix
 Nix
 

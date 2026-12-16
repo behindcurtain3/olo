@@ -10963,6 +10963,9 @@ Nice
 Night Mode
 ナイトモード
 
+Night Shift
+Night Shift
+
 Nix
 Nix
 

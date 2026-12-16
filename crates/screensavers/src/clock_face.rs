@@ -59,9 +59,12 @@ impl Face {
         let width = hours.max(days) + 50.0 * k;
         // Independent, slow motions keep the digits from standing still.
         let wave = |period: f64, phase: f32| (std::f64::consts::TAU * self.t / period + phase as f64).sin() as f32;
-        let centre = f.rect.center().x;
+        // In landscape the flight crosses the centre. Give the clock
+        // the open sky above the ring. Portrait has room above the flock.
+        let flight = self.name == "Night Shift";
+        let centre = if flight && w > h { f.rect.right() - 54.0 * k - width / 2.0 } else { f.rect.center().x };
         let drift = vec2(6.0 * wave(613.0, self.phase[0]), 4.0 * wave(457.0, self.phase[1])) * k;
-        let at = pos2(centre, f.rect.top() + 0.2 * h) + drift;
+        let at = pos2(centre, f.rect.top() + if flight { 143.0 * k } else { 0.2 * h }) + drift;
         let date_y = at.y - big * 0.66;
         if !plain {
             let y = date_y - small * 0.8 - 14.0 * k;
