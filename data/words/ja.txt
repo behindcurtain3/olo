@@ -26344,6 +26344,9 @@ Doctor は OpenSSH の設定を復元できませんでした。SSH の再起動
 OpenSSH prefers ML-KEM.
 OpenSSH は ML-KEM を優先します。
 
+This computer’s own OpenSSH settings already prefer ML-KEM.
+このコンピューターの OpenSSH はすでに ML-KEM を優先する設定です。
+
 Choose the system upgrades to apply now.
 今すぐ適用するシステムの改善項目を選んでください。
 

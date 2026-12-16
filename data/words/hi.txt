@@ -26592,6 +26592,9 @@ Doctor OpenSSH की सेटिंग बहाल नहीं कर सक
 OpenSSH prefers ML-KEM.
 OpenSSH ML-KEM को प्राथमिकता देता है।
 
+This computer’s own OpenSSH settings already prefer ML-KEM.
+इस कंप्यूटर की OpenSSH सेटिंग में ML-KEM को पहले से ही प्राथमिकता दी गई है।
+
 Choose the system upgrades to apply now.
 सिस्टम के वे सुधार चुनें जिन्हें आप अभी लागू करना चाहते हैं।
 

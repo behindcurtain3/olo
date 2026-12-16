@@ -27082,6 +27082,9 @@ Doctor не смог восстановить настройки OpenSSH. Про
 OpenSSH prefers ML-KEM.
 OpenSSH предпочитает ML-KEM.
 
+This computer’s own OpenSSH settings already prefer ML-KEM.
+В настройках OpenSSH на этом компьютере уже задан приоритет ML-KEM.
+
 Choose the system upgrades to apply now.
 Выберите улучшения системы, которые нужно применить сейчас.
 

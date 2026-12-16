@@ -164,6 +164,201 @@ fn accepts(root: &Path, candidate: &str) -> bool {
     query(&root.join(SERVER), &["-G", "-f", "/dev/stdin"], candidate).is_ok()
 }
 
+// The client and server share these limits, including repeated reads and
+// patterns that find no files. Stop at the first applicable list or error.
+const MAX_FILES: usize = 64;
+const MAX_BYTES: usize = 512 * 1024;
+const MAX_INCLUDES: usize = 128;
+const MAX_ENTRIES: usize = 4096;
+
+#[derive(Default)]
+struct ConfigScan {
+    files: usize,
+    bytes: usize,
+    includes: usize,
+    entries: usize,
+    active: Vec<(u64, u64)>,
+}
+
+impl ConfigScan {
+    fn prefers_hybrid(&mut self, root: &Path, server: bool, supported: &str) -> bool {
+        let path = root.join(if server { "etc/ssh/sshd_config" } else { "etc/ssh/ssh_config" });
+        let Ok(Some(list)) = self.first_kex(root, &path, server) else { return false };
+        let first = list.strip_prefix('^').unwrap_or(&list).split(',').next().unwrap_or_default();
+        // fitted() keeps only names in Doctor's list that this OpenSSH supports.
+        let names = supported.lines().find_map(|line| line.strip_prefix("KexAlgorithms ")).unwrap_or_default();
+        first.starts_with("mlkem") && names.split(',').any(|name| name == first)
+    }
+
+    fn first_kex(&mut self, root: &Path, path: &Path, server: bool) -> io::Result<Option<String>> {
+        use std::os::unix::fs::MetadataExt;
+        if self.active.len() > 8 || self.files == MAX_FILES || self.bytes == MAX_BYTES {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Self::check_root(root, path)?;
+        let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY).open(path)?;
+        let meta = file.metadata()?;
+        let id = (meta.dev(), meta.ino());
+        if !meta.is_file() || self.active.contains(&id) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.files += 1;
+        let limit = (MAX_BYTES - self.bytes).min(OUTPUT_LIMIT + 1);
+        let mut bytes = Vec::new();
+        let result = file.take(limit as u64).read_to_end(&mut bytes);
+        self.bytes += bytes.len();
+        result?;
+        if bytes.len() == limit || bytes.contains(&0) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|_| io::ErrorKind::InvalidData)?;
+        self.active.push(id);
+        let result = self.parse(root, text, server);
+        self.active.pop();
+        result
+    }
+
+    fn parse(&mut self, root: &Path, text: &str, server: bool) -> io::Result<Option<String>> {
+        let mut everyone = true;
+        for line in text.lines() {
+            let line = line.trim_ascii_start();
+            let (key, rest) = line.split_at(line.find([' ', '\t', '=']).unwrap_or(line.len()));
+            let rest = rest.trim_ascii_start();
+            let rest = rest.strip_prefix('=').unwrap_or(rest);
+            if key.eq_ignore_ascii_case("Host") && !server {
+                everyone = arguments(rest)? == ["*"];
+            } else if key.eq_ignore_ascii_case("Match") {
+                // sshd only accepts KexAlgorithms in the global section.
+                everyone = !server && matches!(arguments(rest)?.as_slice(), [scope] if scope.eq_ignore_ascii_case("all"));
+            } else if everyone && key.eq_ignore_ascii_case("Include") {
+                for pattern in arguments(rest)? {
+                    if self.includes == MAX_INCLUDES {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    self.includes += 1;
+                    for path in self.expand(root, &pattern)? {
+                        if let Some(list) = self.first_kex(root, &path, server)? {
+                            return Ok(Some(list));
+                        }
+                    }
+                }
+            } else if everyone && key.eq_ignore_ascii_case("KexAlgorithms") {
+                let mut args = arguments(rest)?;
+                if args.len() != 1 {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                return Ok(args.pop());
+            }
+        }
+        Ok(None)
+    }
+
+    fn check_root(root: &Path, path: &Path) -> io::Result<()> {
+        if root != Path::new("/") && !path.canonicalize()?.starts_with(root) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+
+    fn expand(&mut self, root: &Path, pattern: &str) -> io::Result<Vec<PathBuf>> {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        if pattern.is_empty() || pattern.len() > 4096 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let base = if pattern.starts_with('/') { root.to_owned() } else { root.join("etc/ssh") };
+        let mut paths = vec![base];
+        let mut literal = true;
+        for component in Path::new(pattern.trim_start_matches('/')).components() {
+            use std::path::Component;
+            let name = match component {
+                Component::CurDir => continue,
+                Component::Normal(name) => name.as_bytes(),
+                _ => return Err(io::ErrorKind::InvalidData.into()),
+            };
+            if !name.iter().any(|b| b"*?[\\".contains(b)) {
+                literal = true;
+                for path in &mut paths {
+                    path.push(component);
+                }
+                continue;
+            }
+            literal = false;
+            let glob = CString::new(name)?;
+            let mut matched = Vec::new();
+            if self.entries == MAX_ENTRIES {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            for folder in paths {
+                let entries = match Self::check_root(root, &folder).and_then(|_| fs::read_dir(folder)) {
+                    Ok(entries) => entries,
+                    Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => continue,
+                    Err(e) => return Err(e),
+                };
+                for entry in entries {
+                    self.entries += 1;
+                    if self.entries == MAX_ENTRIES {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    let entry = entry?;
+                    let file = CString::new(entry.file_name().as_bytes())?;
+                    // SAFETY: Both C strings live through fnmatch, which only reads them.
+                    if unsafe { libc::fnmatch(glob.as_ptr(), file.as_ptr(), libc::FNM_PERIOD) } == 0 {
+                        matched.push(entry.path());
+                    }
+                }
+            }
+            paths = matched;
+        }
+        // glob orders the entire filename, including the separators.
+        paths.sort_unstable_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
+        if !literal {
+            return Ok(paths);
+        }
+        let mut found = Vec::new();
+        for path in paths {
+            match fs::symlink_metadata(&path) {
+                Ok(_) => found.push(path),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(found)
+    }
+}
+
+// OpenSSH starts a comment between arguments, so a quoted or embedded
+// '#' belongs to the argument. Only a few characters can be escaped.
+fn arguments(text: &str) -> io::Result<Vec<String>> {
+    let mut chars = text.chars().peekable();
+    let mut args = Vec::new();
+    while let Some(&c) = chars.peek() {
+        match c {
+            '#' => break,
+            ' ' | '\t' => {
+                chars.next();
+                continue;
+            }
+            _ => {}
+        }
+        let mut word = String::new();
+        let mut quote = None;
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' if matches!(chars.peek(), Some('\\' | '"' | '\'')) || (quote.is_none() && chars.peek() == Some(&' ')) => word.push(chars.next().unwrap()),
+                ' ' | '\t' if quote.is_none() => break,
+                '"' | '\'' if quote.is_none() => quote = Some(c),
+                _ if quote == Some(c) => quote = None,
+                _ => word.push(c),
+            }
+        }
+        if quote.is_some() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        args.push(word);
+    }
+    Ok(args)
+}
+
 pub(super) const ADMIN: &str = "Doctor needs administrator rights to read /etc/ssh/sshd_config.d. It can’t tell whether its file is there. Ask an administrator to check the folder.";
 const UNKNOWN: &str = "Doctor couldn’t verify ML-KEM support. Check the OpenSSH settings manually.";
 const EDITED: &str = "Doctor left the file unchanged because it contains local edits.";
@@ -175,6 +370,10 @@ const REJECTED: &str = "OpenSSH rejected the settings. Doctor restored the previ
 const RESTORE_FAILED: &str = "Doctor couldn’t restore the OpenSSH settings. Check the file before restarting SSH.";
 
 pub(super) fn check(roots: &Roots, out: &mut PqcAudit) {
+    check_with_config(roots, out, &mut ConfigScan::default());
+}
+
+fn check_with_config(roots: &Roots, out: &mut PqcAudit, scan: &mut ConfigScan) {
     let root = &roots.fs;
     if cfg!(test) && root == Path::new("/") {
         return;
@@ -214,6 +413,10 @@ pub(super) fn check(roots: &Roots, out: &mut PqcAudit) {
         let policy = system_openssh_prefers_pq(roots, server);
         if before.as_ref() == Some(&candidate) || (before.is_none() && policy) {
             out.os_protected.push(ProtectedLayer { name: name.into(), detail: "OpenSSH prefers ML-KEM.".into() });
+            continue;
+        }
+        if before.is_none() && scan.prefers_hybrid(root, server, body) {
+            out.os_protected.push(ProtectedLayer { name: name.into(), detail: "This computer’s own OpenSSH settings already prefer ML-KEM.".into() });
             continue;
         }
         let (suffix, severity, detail, label) = match before.as_deref() {
@@ -339,6 +542,9 @@ fn change(root: &Path, server: bool, before: Option<&str>, after: Option<&str>, 
 }
 
 #[cfg(test)]
+mod config_tests;
+
+#[cfg(test)]
 pub(super) mod tests {
     use super::*;
     use crate::pqc::{audit, tests::test_roots};
@@ -393,6 +599,34 @@ esac"#,
         let mut out = PqcAudit::default();
         check(&test_roots(root, running, false), &mut out);
         out
+    }
+
+    #[test]
+    fn settings_already_in_force_are_not_offered_again() {
+        let dir = fixture();
+        let root = dir.path();
+        let offered = || scan(root, true).os_upgrades.iter().map(|u| u.id.clone()).collect::<Vec<_>>();
+        let site = |server: bool, text: &str| fs::write(location(root, server).with_file_name("020-site.conf"), text).unwrap();
+        let pq = "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512\n";
+        fs::write(root.join("etc/ssh/ssh_config"), "Include /etc/ssh/ssh_config.d/*.conf\nHost *\n    SendEnv LANG\n").unwrap();
+        fs::write(root.join("etc/ssh/sshd_config"), "Include sshd_config.d/*.conf\nKexAlgorithms curve25519-sha256\n").unwrap();
+        assert_eq!(offered(), ["pqc:openssh-client", "pqc:openssh-server"]);
+
+        site(false, &format!("Host *\n  {pq}"));
+        site(true, pq);
+        let all = scan(root, true);
+        assert!(all.os_upgrades.is_empty(), "{:?}", all.os_upgrades);
+        assert_eq!(all.os_protected.len(), 2);
+
+        // One host's or one Match block's isn't everyone's, and the first
+        // list read wins: a classical one ahead of it decides.
+        site(false, &format!("Host example.org\n  {pq}"));
+        site(true, &format!("Match User git\n  {pq}"));
+        assert_eq!(offered(), ["pqc:openssh-client", "pqc:openssh-server"]);
+        site(false, &format!("Host *\n  {pq}"));
+        site(true, pq);
+        fs::write(location(root, true).with_file_name("010-first.conf"), "KexAlgorithms curve25519-sha256\n").unwrap();
+        assert_eq!(offered(), ["pqc:openssh-server"]);
     }
 
     #[test]
