@@ -140,6 +140,8 @@ fn long_choices_never_send_on_the_first_press() {
     });
     click(&d, "Answer…");
     let w = review(&d);
+    // The parent can return the handle before the dialog draws its buttons.
+    ask(&w, |_, _| ());
     assert!(!ask(&w, |_, cx| cx.agent_nodes().iter().find(|n| n.name.as_ref().map(|s| s.as_str()) == Some("Review")).unwrap().enabled));
     crate::projects::test_host::press_key(&w, "down");
     press(&w, "Review");
