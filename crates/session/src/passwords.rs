@@ -37,7 +37,7 @@ pub(super) struct Links {
     replacing: bool,
     offer: Option<Offer>,
     damaged: bool,
-    /// When the running server's control closed.
+    /// When we noticed the server was missing its control.
     lost_server: Option<Instant>,
     upgrade: Option<u64>,
     retry: bool,
@@ -54,6 +54,23 @@ pub(super) type Reader = Result<Option<Link>, ()>;
 
 pub(super) fn offer(child: i32) -> Option<Offer> {
     Offer::new(child).ok().filter(|o| super::services::signalled(o.as_fd().as_raw_fd()))
+}
+
+impl super::Session {
+    /// Reap first. Log Out and a crash both close the control before the
+    /// exit status is available. Only a running agent needs a replacement.
+    pub(super) fn take_server_reload(&mut self, now: Instant) -> bool {
+        let Some(at) = self.links.lost_server else { return false };
+        if !self.links.needs_server() {
+            self.links.lost_server = None;
+            return false;
+        }
+        if now.saturating_duration_since(at) < SERVER_EXIT || self.passwords_agent().is_none() {
+            return false;
+        }
+        self.links.lost_server = None;
+        true
+    }
 }
 
 impl Links {
@@ -92,19 +109,14 @@ impl Links {
         }
     }
 
-    pub fn needs_server(&self) -> bool {
+    fn needs_server(&self) -> bool {
         !self.damaged && self.server.is_none()
     }
 
-    /// Whether the server closed its control and runs on without it. One
-    /// that is exiting (Log Out, a crash) closes it too, a moment before
-    /// it can be reaped: how it exited says what comes next, so it gets
-    /// `SERVER_EXIT` first.
-    pub fn lost_server(&mut self, now: Instant) -> bool {
-        if !self.needs_server() {
-            self.lost_server = None;
-        }
-        self.lost_server.take_if(|at| now.saturating_duration_since(*at) >= SERVER_EXIT).is_some()
+    /// An exec keeps the controls but cannot carry an Instant. A missing
+    /// control may belong to a server still on its way out.
+    pub fn resume_server(&mut self, now: Instant) {
+        self.lost_server = self.needs_server().then_some(now);
     }
 
     pub fn repair(&mut self, child: i32) {
@@ -153,7 +165,10 @@ impl Links {
 
     pub fn start(&mut self, name: &str, mut cmd: Command) -> io::Result<Child> {
         let end = match name {
-            "olo-app-server" => &mut self.server,
+            "olo-app-server" => {
+                self.lost_server = None;
+                &mut self.server
+            }
             "olo-passwords" => &mut self.passwords,
             _ => return cmd.spawn(),
         };
@@ -226,6 +241,10 @@ impl Links {
     // SIGIO wakes the session. The two controls share its existing
     // signal loop with service requests. Neither needs an idle timer.
     pub fn requests(&mut self) -> bool {
+        self.requests_at(Instant::now)
+    }
+
+    fn requests_at(&mut self, now: impl Fn() -> Instant) -> bool {
         let mut lost = false;
         for (role, slot, ready) in [(Role::Server, &mut self.server, &mut self.server_online), (Role::Passwords, &mut self.passwords, &mut self.passwords_online)] {
             let Some(link) = slot else { continue };
@@ -250,7 +269,7 @@ impl Links {
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     _ => {
                         if role == Role::Server && *ready {
-                            self.lost_server = Some(Instant::now());
+                            self.lost_server = Some(now());
                         }
                         *ready = false;
                         *slot = None;
@@ -474,61 +493,89 @@ mod tests {
         (links, server, passwords)
     }
 
-    #[test]
-    fn a_server_that_runs_on_without_its_control_is_replaced_once() {
-        let (mut links, server, _passwords) = pair();
-        drop(server);
-        links.requests();
-        let closed = Instant::now();
-        assert!(!links.lost_server(closed), "no time to exit");
-        assert!(links.lost_server(closed + SERVER_EXIT));
-        assert!(!links.lost_server(closed + SERVER_EXIT * 2));
-    }
-
-    // Log Out: app_server's control closes before its process can be
-    // reaped. Ending the session ends the process, so a copy of this
-    // program is the session.
-    #[test]
-    fn log_out_ends_the_session_when_the_control_closes_first() {
-        const CASE: &str = "OLO_TEST_LOG_OUT";
-        if std::env::var_os(CASE).is_none() {
-            let dir = crate::test_dir::with_limit("out-", 80);
-            let output = Command::new(std::env::current_exe().unwrap())
-                .env_clear()
-                .env(CASE, "1")
-                .env("HOME", dir.path())
-                .env("TMPDIR", dir.path())
-                .env("XDG_RUNTIME_DIR", dir.path())
-                .current_dir(dir.path())
-                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
-                .output()
-                .unwrap();
-            let said = String::from_utf8_lossy(&output.stderr);
-            assert!(output.status.success() && said.contains("app_server exited; ending the session") && !said.contains("reloading"), "{said}");
-            return;
-        }
-        // Each stand-in runs until its input closes.
-        let stand_in = || Command::new("/bin/cat").stdin(std::process::Stdio::piped()).spawn().unwrap();
-        let (mut app_server, agent) = (stand_in(), stand_in());
-        let mut session = crate::service_restart_tests::with_service(std::path::Path::new("."), crate::Child::started(vec!["olo-passwords".into(), "--agent".into()], agent.id() as i32));
-        session.server.pid = app_server.id() as i32;
+    // Only the decision runs here. The process id identifies our local
+    // sockets across save and restore. No program is started or signalled.
+    fn with_server(check: impl FnOnce(&mut crate::Session, Link, Instant)) {
+        let dir = crate::test_dir::with_limit("out-", 80);
+        let here = std::process::id() as i32;
+        let agent = crate::Child::started(vec!["olo-passwords".into(), "--agent".into()], here);
+        let mut session = crate::service_restart_tests::with_service(dir.path(), agent);
         session.real = true;
         let (links, server, _passwords) = pair();
         session.links = links;
-        drop(server);
-        session.passwords_requests();
-        assert!(session.links.needs_server() && session.passwords_agent().is_some());
-        session.replace_cut_off_server();
-        // From here a real session would also give back the keyboard and
-        // the desktop's services, which are the person's.
-        session.real = false;
-        drop(app_server.stdin.take());
-        let hang_guard = Instant::now() + Duration::from_secs(75);
-        while Instant::now() < hang_guard {
-            session.reap();
-            std::thread::yield_now();
+        check(&mut session, server, Instant::now());
+    }
+
+    #[test]
+    fn server_control_loss_leaves_log_out_and_crashes_to_the_reaper() {
+        for status in [0, 1 << 8, libc::SIGABRT] {
+            with_server(|session, server, now| {
+                drop(server);
+                session.links.requests_at(|| now);
+                assert!(session.links.needs_server());
+                assert!(!session.take_server_reload(now));
+                assert!(!session.take_server_reload(now + Duration::from_secs(5) - Duration::from_nanos(1)));
+                if status == 0 {
+                    assert_eq!(session.server_exit(status, now + Duration::from_secs(5)), crate::ServerExit::LogOut);
+                    assert_eq!(session.server.restarts, 0);
+                } else {
+                    for count in 1..=crate::CRASH_LIMIT {
+                        assert_eq!(session.server_exit(status, now + Duration::from_secs(5)), crate::ServerExit::Restart);
+                        assert_eq!(session.server.restarts as usize, count);
+                        assert_eq!(std::mem::take(&mut session.rescue_next), count >= crate::RESCUE_AFTER);
+                    }
+                    assert_eq!(session.server_exit(status, now + Duration::from_secs(5)), crate::ServerExit::GiveUp);
+                }
+            });
         }
-        panic!("the session never ended");
+    }
+
+    #[test]
+    fn server_control_loss_waits_for_an_agent_and_reloads_only_once() {
+        with_server(|session, server, now| {
+            drop(server);
+            session.links.requests_at(|| now);
+            session.shell[0].held = Some(crate::Held::Stopped);
+            assert!(!session.take_server_reload(now + Duration::from_secs(5)));
+            session.shell[0].held = None;
+            assert!(session.take_server_reload(now + Duration::from_secs(5)));
+            assert!(!session.take_server_reload(now + Duration::from_secs(10)));
+        });
+    }
+
+    #[test]
+    fn server_control_loss_is_cancelled_by_a_new_control() {
+        with_server(|session, server, now| {
+            drop(server);
+            session.links.requests_at(|| now);
+            let (control, new_server) = Link::local_pair().unwrap();
+            session.links.server = Some(control);
+            assert!(!session.take_server_reload(now + Duration::from_secs(5)));
+            // The new control never announced Ready.
+            drop(new_server);
+            session.links.requests_at(|| now + Duration::from_secs(5));
+            assert!(!session.take_server_reload(now + Duration::from_secs(10)));
+        });
+    }
+
+    #[test]
+    fn server_control_loss_on_either_side_of_exec_allows_time_to_exit() {
+        for before in [true, false] {
+            with_server(|session, server, now| {
+                drop(server);
+                if before {
+                    session.links.requests_at(|| now);
+                }
+                let here = std::process::id() as i32;
+                let saved = session.links.save().unwrap();
+                session.links = Links::resume(Ok(Some(saved)), here, here, false).0;
+                let resumed = now + Duration::from_secs(2);
+                session.links.resume_server(resumed);
+                session.links.requests_at(|| resumed);
+                assert!(!session.take_server_reload(resumed + Duration::from_secs(4)));
+                assert!(session.take_server_reload(resumed + Duration::from_secs(5)));
+            });
+        }
     }
 
     #[test]

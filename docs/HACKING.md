@@ -34148,12 +34148,18 @@ socket if Passwords restarts before Session replaces it. Session
 checks for a missing control when it resumes, even if the update
 kept the same server. It can repair the link without signing out.
 
-App_server closes its control a moment before its process ends, at
-Log Out or in a crash. Session gives it five seconds to exit
-(`SERVER_EXIT`), and how it exited then decides: 0 ends the session,
-anything else counts as a crash. Only a server that runs on without
-its control is replaced by a reload. Before that wait, Log Out
-reloaded the desktop instead of ending the session.
+When app_server closes a control it has marked ready, Session gives
+it five seconds to exit (`SERVER_EXIT`). On each wake Session reaps
+children first. Exit status zero ends the session at Log Out. A
+nonzero exit or a signal counts as a crash. At the first wake at or
+after the deadline, Session reloads a server still missing its
+control if the Passwords agent is running. Otherwise the repair waits
+for the agent. A new control cancels the repair. Session already wakes
+every two seconds for maintenance.
+
+If Session re-executes without restarting app_server, a missing
+control gets a fresh five seconds on resume. An explicit reload
+still goes ahead immediately.
 
 Only a real login can reconnect its own live `olo-passwords --agent`
 child. Passwords watches for the offer in the private runtime folder.

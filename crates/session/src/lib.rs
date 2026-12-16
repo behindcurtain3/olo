@@ -408,6 +408,13 @@ fn restart_if_wanted_allowed(c: &Child) -> bool {
     c.held != Some(Held::Stopped)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum ServerExit {
+    LogOut,
+    Restart,
+    GiveUp,
+}
+
 struct Session {
     links: passwords::Links,
     display: String,
@@ -785,10 +792,8 @@ impl Session {
         if r.reloading {
             s.reload_retaining(retained);
         } else {
+            s.links.resume_server(Instant::now());
             s.passwords_requests();
-            if s.links.needs_server() && s.passwords_agent().is_some() {
-                s.reload();
-            }
         }
         if r.nudge
             && let Some(w) = &s.upgrades
@@ -1004,7 +1009,9 @@ impl Session {
                 _ => {}
             }
             self.reap();
-            self.replace_cut_off_server();
+            if self.take_server_reload(Instant::now()) {
+                self.reload();
+            }
             self.links.collect(Instant::now);
             if !self.stopping {
                 self.watchdog.check(self.server.pid);
@@ -1502,14 +1509,6 @@ impl Session {
         (agents.next().is_none() && child.passwords_agent() && child.pid > 1 && child.held.is_none() && !child.restart_asked).then_some(child.pid)
     }
 
-    /// An app_server running on without its private control can't be
-    /// given Passwords again: a new one can.
-    fn replace_cut_off_server(&mut self) {
-        if !self.stopping && self.links.lost_server(Instant::now()) && self.passwords_agent().is_some() {
-            self.reload();
-        }
-    }
-
     fn passwords_requests(&mut self) {
         if self.links.requests()
             && let Some(transfer) = self.links.prepare(olo_protocol::passwords_link::Role::Passwords, self.server.pid)
@@ -1682,6 +1681,18 @@ impl Session {
         self.reap_matching(-1);
     }
 
+    fn server_exit(&mut self, status: i32, now: Instant) -> ServerExit {
+        if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0 {
+            return ServerExit::LogOut;
+        }
+        if !note_crash(&mut self.server, now) {
+            return ServerExit::GiveUp;
+        }
+        self.rescue_next |= self.server.crashes.len() >= RESCUE_AFTER;
+        self.server.restarts += 1;
+        ServerExit::Restart
+    }
+
     fn reap_matching(&mut self, child: i32) {
         loop {
             let mut status = 0;
@@ -1690,26 +1701,25 @@ impl Session {
             if pid <= 0 {
                 return;
             }
-            let clean = libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0;
             if pid == self.server.pid {
                 self.server.pid = 0;
                 if self.stopping {
                     continue;
                 }
-                if clean {
-                    log("app_server exited; ending the session");
-                    self.shutdown(0);
+                match self.server_exit(status, Instant::now()) {
+                    ServerExit::LogOut => {
+                        log("app_server exited; ending the session");
+                        self.shutdown(0);
+                    }
+                    ServerExit::GiveUp => {
+                        log(format!("app_server died ({}); too many crashes, giving up", describe(status)));
+                        self.shutdown(1);
+                    }
+                    ServerExit::Restart => log(format!("app_server died ({}); restarting it", describe(status))),
                 }
-                log(format!("app_server died ({}); restarting it", describe(status)));
-                if !note_crash(&mut self.server, Instant::now()) {
-                    log("app_server keeps crashing; giving up");
-                    self.shutdown(1);
-                }
-                if self.server.crashes.len() >= RESCUE_AFTER {
+                if self.rescue_next {
                     log("app_server keeps crashing; starting it in Olo Rescue");
-                    self.rescue_next = true;
                 }
-                self.server.restarts += 1;
                 self.start_server();
                 self.repair_passwords();
             } else if let Some(i) = self.retired.iter().position(|&p| p == pid) {
@@ -1734,7 +1744,7 @@ impl Session {
                 }
                 // The greeter done (someone logging in): the login
                 // screen's session ends, for theirs to start.
-                if self.greeter && clean {
+                if self.greeter && libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0 {
                     log("the greeter is done; ending the login screen's session");
                     self.shutdown(0);
                 }
