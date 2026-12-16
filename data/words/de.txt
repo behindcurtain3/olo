@@ -31268,3 +31268,17 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 „Hintergrund“ zeigt laufende Programme ohne Fenster. Klicken Sie auf ein Programm, um ein Fenster zu öffnen. Wenn Sie das Widget entfernen, laufen die Programme weiter.
+
+What {n} interrupted downloads left is removed.
+one: Was {n} abgebrochener Download hinterlassen hat, wird entfernt.
+other: Was {n} abgebrochene Downloads hinterlassen haben, wird entfernt.
+
+Leftovers
+Überreste
+
+{n} interrupted downloads
+one: {n} abgebrochener Download
+other: {n} abgebrochene Downloads
+
+Clean pacman’s package cache?
+Paket-Cache von pacman leeren?

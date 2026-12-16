@@ -31273,3 +31273,17 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 “In background” elenca le applicazioni in esecuzione senza finestre aperte. Fai clic su una per aprire una finestra. Se rimuovi il widget, le applicazioni restano in esecuzione.
+
+What {n} interrupted downloads left is removed.
+one: Viene rimosso ciò che ha lasciato {n} download interrotto.
+other: Viene rimosso ciò che hanno lasciato {n} download interrotti.
+
+Leftovers
+Residui
+
+{n} interrupted downloads
+one: {n} download interrotto
+other: {n} download interrotti
+
+Clean pacman’s package cache?
+Pulire la cache dei pacchetti di pacman?

@@ -30987,3 +30987,15 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 「背景」列出正在執行但未開啟視窗的應用程式。按一下應用程式即可開啟視窗。移除小工具後，應用程式仍會繼續執行。
+
+What {n} interrupted downloads left is removed.
+other: {n} 個中斷的下載留下的檔案會被刪除。
+
+Leftovers
+殘留檔案
+
+{n} interrupted downloads
+other: {n} 個中斷的下載
+
+Clean pacman’s package cache?
+清理 pacman 的套件快取？

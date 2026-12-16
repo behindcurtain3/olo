@@ -38,7 +38,8 @@ pub fn read(log: &str) -> Vec<Transaction> {
     let mut open = false;
     for line in log.lines() {
         let Some((when, rest)) = stamp(line) else { continue };
-        if let Some(c) = rest.strip_prefix("[PACMAN] Running '").and_then(|r| r.strip_suffix('\'')) {
+        // (pacman's command, or OS Updates' own: `[OLO] Running 'olo-updates: update'`.)
+        if let Some(c) = rest.strip_prefix("[PACMAN] Running '").or_else(|| rest.strip_prefix("[OLO] Running '")).and_then(|r| r.strip_suffix('\'')) {
             command = c.trim_start_matches("/usr/bin/").to_owned();
             continue;
         }
@@ -105,10 +106,10 @@ mod tests {
     use super::*;
 
     /// The History section's list, from pacman's log as it's written:
-    /// each transaction with the command before it, its packages and
-    /// their versions, completed or failed, and one with no end (stopped)
-    /// as started; a sync with no transaction (`pacman -Sy`) and hooks'
-    /// lines are no transaction.
+    /// each transaction with the command before it (pacman's, or OS
+    /// Updates' own), its packages and their versions, completed or
+    /// failed, and one with no end (stopped) as started; a sync with no
+    /// transaction (`pacman -Sy`) and hooks' lines are no transaction.
     #[test]
     fn transactions_from_pacmans_log() {
         let log = "\
@@ -126,9 +127,14 @@ mod tests {
 [2026-12-11T19:00:00+0700] [PACMAN] Running 'pacman -Syu'
 [2026-12-11T19:00:05+0700] [ALPM] transaction started
 [2026-12-11T19:00:06+0700] [ALPM] installed just (1.59.0-1.1)
+[2026-12-16T19:46:14+0700] [OLO] Running 'olo-updates: update'
+[2026-12-16T19:46:14+0700] [ALPM] transaction started
+[2026-12-16T19:46:14+0700] [ALPM] removed geocode-glib-2 (3.26.4-5.3)
+[2026-12-16T19:46:14+0700] [ALPM] installed geocode-glib (3.26.4-6)
+[2026-12-16T19:46:14+0700] [ALPM] transaction completed
 ";
         let t = read(log);
-        assert_eq!(t.len(), 3);
+        assert_eq!(t.len(), 4);
         assert_eq!((t[0].id, t[0].command.as_str(), t[0].status.as_str()), (1, "pacman -S vulkan-swrast", "Ok"));
         assert_eq!(t[0].changes, [Change { action: "upgraded".into(), name: "vulkan-swrast".into(), from: "3:26.3.1-5".into(), to: "3:26.3.2-1".into() }]);
         // 01:04:09 at +0700 is 18:04:09 the day before, UTC.
@@ -136,5 +142,7 @@ mod tests {
         assert_eq!(t[0].end - t[0].start, 1);
         assert_eq!((t[1].command.as_str(), t[1].status.as_str(), t[1].changes[0].to.as_str()), ("pacman -Rns --noconfirm old-thing", "Error", "2.0-1"));
         assert_eq!((t[2].status.as_str(), t[2].changes.len()), ("Started", 1));
+        // OS Updates' own, by what it says it ran.
+        assert_eq!((t[3].command.as_str(), t[3].status.as_str(), t[3].changes.len()), ("olo-updates: update", "Ok", 2));
     }
 }

@@ -893,12 +893,18 @@ impl View for Review {
                 self.set_items(&r);
                 self.stage = Stage::Resolved(Arc::try_unwrap(r).unwrap_or_else(|r| (*r).clone()));
             }
-            Msg::Resolved(Err(e)) => self.stage = Stage::Failed(e),
+            Msg::Resolved(Err(e)) => {
+                tracing::warn!("os updates: {} couldn't be worked out: {e}", self.plan.title);
+                self.stage = Stage::Failed(e);
+            }
             Msg::ArchResolved(Ok(r)) => {
                 self.set_items(&r);
                 self.stage = Stage::Resolved(Arc::try_unwrap(r).unwrap_or_else(|r| (*r).clone()));
             }
-            Msg::ArchResolved(Err(e)) => self.stage = Stage::Failed(e),
+            Msg::ArchResolved(Err(e)) => {
+                tracing::warn!("os updates: {} couldn't be worked out: {e}", self.plan.title);
+                self.stage = Stage::Failed(e);
+            }
             Msg::Step(step) => {
                 self.take_step(step);
                 self.log_scroll.scroll_to_bottom(cx);
@@ -936,6 +942,7 @@ impl View for Review {
             // plan that can't be done, or nothing to do.)
             Msg::ArchRan(r) if !matches!(self.stage, Stage::Running(_)) => {
                 if let (Stage::Resolving, Err(e)) = (&self.stage, r) {
+                    tracing::warn!("os updates: {} couldn't be worked out: {e}", self.plan.title);
                     self.stage = Stage::Failed(plainly(e));
                 }
             }
@@ -951,6 +958,10 @@ impl View for Review {
                 self.log_scroll.scroll_to_bottom(cx);
             }
             Msg::Ran(r) => {
+                // (In the journal too, where olo-logs and agents find it.)
+                if let Err(e) = &r {
+                    tracing::warn!("os updates: {} didn't finish: {e}", self.plan.title);
+                }
                 let (offline, did) = match &mut self.stage {
                     Stage::Running(run) => (run.offline, std::mem::take(&mut run.did)),
                     _ => (false, Vec::new()),

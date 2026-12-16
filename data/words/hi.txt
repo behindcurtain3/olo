@@ -31271,3 +31271,17 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 “बैकग्राउंड” में वे ऐप्लिकेशन दिखते हैं जो बिना किसी खुली विंडो के चल रहे हैं। विंडो खोलने के लिए ऐप्लिकेशन पर क्लिक करें। विजेट हटाने पर भी ऐप्लिकेशन चलते रहेंगे।
+
+What {n} interrupted downloads left is removed.
+one: {n} रुकी हुई डाउनलोड ने जो छोड़ा, वह हटा दिया जाता है।
+other: {n} रुकी हुई डाउनलोड ने जो छोड़ा, वह हटा दिया जाता है।
+
+Leftovers
+बचा हुआ
+
+{n} interrupted downloads
+one: {n} रुकी हुई डाउनलोड
+other: {n} रुकी हुई डाउनलोड
+
+Clean pacman’s package cache?
+pacman का पैकेज कैश साफ़ करें?

@@ -30987,3 +30987,15 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 “백그라운드”에는 열린 창 없이 실행 중인 앱이 표시됩니다. 앱을 클릭하면 창이 열립니다. 위젯을 제거해도 앱은 계속 실행됩니다.
+
+What {n} interrupted downloads left is removed.
+other: 중단된 다운로드 {n}개가 남긴 파일을 삭제합니다.
+
+Leftovers
+남은 파일
+
+{n} interrupted downloads
+other: 중단된 다운로드 {n}개
+
+Clean pacman’s package cache?
+pacman의 패키지 캐시를 정리할까요?

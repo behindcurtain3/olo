@@ -31273,3 +31273,17 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 “Segundo plano” lista os aplicativos em execução sem janelas abertas. Clique em um para abrir uma janela. Remover o widget mantém os aplicativos em execução.
+
+What {n} interrupted downloads left is removed.
+one: O que {n} download interrompido deixou é removido.
+other: O que {n} downloads interrompidos deixaram é removido.
+
+Leftovers
+Restos
+
+{n} interrupted downloads
+one: {n} download interrompido
+other: {n} downloads interrompidos
+
+Clean pacman’s package cache?
+Limpar o cache de pacotes do pacman?

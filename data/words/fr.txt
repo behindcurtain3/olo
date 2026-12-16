@@ -31272,3 +31272,17 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 « Arrière-plan » affiche les applications en cours sans fenêtre ouverte. Cliquez sur une application pour ouvrir une fenêtre. Si vous retirez ce widget, les applications restent actives.
+
+What {n} interrupted downloads left is removed.
+one: Ce qu’a laissé {n} téléchargement interrompu est supprimé.
+other: Ce qu’ont laissé {n} téléchargements interrompus est supprimé.
+
+Leftovers
+Restes
+
+{n} interrupted downloads
+one: {n} téléchargement interrompu
+other: {n} téléchargements interrompus
+
+Clean pacman’s package cache?
+Vider le cache des paquets de pacman ?

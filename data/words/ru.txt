@@ -31833,3 +31833,21 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 В разделе «В фоне» видны запущенные приложения без открытых окон. Нажмите на приложение, чтобы открыть окно. Если убрать виджет, приложения продолжат работать.
+
+What {n} interrupted downloads left is removed.
+one: Удаляется то, что оставила {n} прерванная загрузка.
+few: Удаляется то, что оставили {n} прерванные загрузки.
+many: Удаляется то, что оставили {n} прерванных загрузок.
+other: Удаляется то, что оставили прерванные загрузки: {n}.
+
+Leftovers
+Остатки
+
+{n} interrupted downloads
+one: {n} прерванная загрузка
+few: {n} прерванные загрузки
+many: {n} прерванных загрузок
+other: Прерванных загрузок: {n}
+
+Clean pacman’s package cache?
+Очистить кэш пакетов pacman?
