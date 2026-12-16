@@ -6,6 +6,36 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Tell similar documents apart by their tabs
+
+*09:32* — The open plans are for beds A and B, with two seasons for each. The tabs keep both details. Rest the pointer on a tab to see the full name.
+
+![Tell similar documents apart by their tabs](2026-12-16/093219-tell-similar-documents-apart-by-their-tabs.png)
+
+### Find the right file in Open
+
+*09:32* — Four garden plans start with the same words. The Name column keeps the bed letter and the season number in view. Widen the column to see more of the name.
+
+![Find the right file in Open](2026-12-16/093219-find-the-right-file-in-open.png)
+
+### Two ridges on a short scroll thumb
+
+*09:32* — Look beside Row 1. The short grip has two ridges, and a longer grip keeps three. You can still drag the thumb through the same distance.
+
+![Two ridges on a short scroll thumb](2026-12-16/093218-two-ridges-on-a-short-scroll-thumb.png)
+
+### A label you can still read with the menu open
+
+*09:32* — The Speed menu opens beside its label. The empty Search field keeps a readable hint, and the disabled field below it looks like the disabled button.
+
+![A label you can still read with the menu open](2026-12-16/093218-a-label-you-can-still-read-with-the-menu-open.png)
+
+### The same words in the save prompt and its buttons
+
+*09:32* — Don’t Save uses the same apostrophe as the warning above it. Save stays the default, and Escape cancels.
+
+![The same words in the save prompt and its buttons](2026-12-16/093218-the-same-words-in-the-save-prompt-and-its-button.png)
+
 ### A clock for every screen saver
 
 *04:03* — Turn on Show the time in Screen Saver preferences. Try another module and the clock stays on. Test shows the same picture full screen.

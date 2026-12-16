@@ -2805,8 +2805,8 @@ StyledEdit's documents, Token Pool, DriveSetup, Doctor, Agent Screens.
 Closing (or reverting, or moving on from) something with changes not
 saved asks the same question everywhere: `widgets::ask_to_save(cx, app,
 name, "closing", then)`, "Save changes to “name” before closing?" with
-Cancel, Don't Save and Save (the default), as BeOS's StyledEdit asked;
-`then` hears `Some(Unsaved::Save)`, `Some(Unsaved::DontSave)`, or None
+Cancel, Don’t Save and Save (the default), as BeOS’s StyledEdit asked.
+The callback `then` hears `Some(Unsaved::Save)`, `Some(Unsaved::DontSave)`, or None
 (Cancel, Escape, the alert closed: carry on). StyledEdit and Viewer ask
 it; Passwords' item editor asks to discard instead (its Save is the
 item's own, in the editor).

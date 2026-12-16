@@ -16,9 +16,11 @@ something nobody here has is in "Blocked", with what it waits for.
 - **Browser (issue #56).** Finish the approved Ladybird design as one
   contribution. Check long calls with an older peer and count the actual
   film frames presented at 60 and 120 Hz. This goes in a later release.
-- **Armada.** Give Helm and Project the same sidebar. Keep requests
-  that need a decision together and group completed jobs in History.
-  Check counts, selection, keyboard navigation and the small layouts.
+- **Armada (261 and 267).** Keep Helm and Project as separate modes.
+  Put the existing switch beside Back and Forward. Helm shows projects
+  across hosts, Needs You and Job History. Project has its own picker,
+  pages, agents and tools. Check that each mode remembers its place.
+  Show both modes in the sidebar pin for Ben to review before shipping.
 
 ### 20:44 UTC, 2026-12-13: Armada's message bar takes typing again after a bundle panel (ARMADA-BAR-TYPING, P1); Armada's Screens tabs in a quarter tile (P3); dates and times stage five, Armada; Account Pool's private quota check (stage three, part c); pull request #73, a window icon that loses its buffer early
 
@@ -23533,6 +23535,15 @@ spaces when another filter changes. Four tests, each failing on main
   - *Whose a trimmed helper is, from Opus's half of that review (`agyrev-cd655524ad`):* "A builder started by a minder M has `owner_window = W_M`. That window is in the lead's `owned_wins` only while M's own entry, live or exited, is still listed. The service trims exited records oldest first … For each builder, the lead is refused" (likely; and the week's tidy refuses it too). "Smallest fix: When a minder starts a helper … copy the minder's own trusted `owner_window` (the lead's window) into the helper's trusted record as, say, `lead_window`. Then accept `lead_window in owned_wins` in the trimmed branch, still requiring `ended`." And to check: "`owner_window` is compared as a bare window id … No session id is recorded or compared … At start, record the service's `session_id` beside `owner_window`".
   - *Refresh saved `settings.json` on native `resume()` (`tools/dev/agents:3663`):* Re-emit a helper's `settings.json` under the lock before native `olo agent resume` so resumed pre-upgrade helpers pick up new `DENY` rules and capability changes.
   - *Check running `jato rust-analyzer` daemon executable vs probed CLI binary (`tools/dev/agents:234`):* On Linux, verify a live daemon's executable matches the probed `jato` binary before advertising CLI semantic queries between a binary upgrade and the lead's one-time `jato rust-analyzer stop`.
+- **Kit examples (P3, visual review 266).** After a live switch from
+  light to dark, the Tools log still uses the text colours chosen when
+  the example started. Check the colour runs against the new paper.
+  Controls deliberately clips the disabled Off value. Its Count
+  shortcut lacks a keyboard profile entry and its Small button sits
+  one or two pixels off the line of the adjacent buttons. In Gallery
+  the layout check flags each of the two painted parts of Export Video…
+  as cut. Check the joined label before changing the lint. Ben asked to
+  keep progress controls as they are.
 - **Kit and chrome polish (Wave 1A), non-critical follow-ups (Round 3 reviews `astra-21f7015ac2` and Opus's `kit-chrome-polish/shots/round3/opus-look.md`, 2026-11-29; the lead set these aside for after landing; reviewers' words):**
   - *Found by the builder's final pass, not changed (its report, 2026-11-29):*
     - *`list_windows` says no window is focused while a menu is open (`crates/app_server/src/desktop.rs`, `focused`):* it "compares the keyboard's focus surface with the window's own. While a window's menu is open, it reads false for every window, though that window is drawn active. An agent reading the list can't tell which window is in front during a menu."
@@ -23600,6 +23611,10 @@ spaces when another filter changes. Four tests, each failing on main
     - Preferences' Themes on a screen under the smallest (1440 × 900 at 2×, 534 pt across): a fixed 824-pt panel, it scrolls across as Display and Backup did; it could lay its list over its preview there the same way (`Panel::least_width`). There the lint has "review off-centre in Themes: an icon sits 5 px high in its 66-px band": the preview's mini window, wide enough for a band only in a window under about 675 pt, its folder stood over its label's bar (an illustration; marking the preview `review::unrecorded`, or the bar as its label, would say so).
     - The tiled lint of every app on a screen under the smallest (1440 × 900 at 2×, 720 × 450 points; 2026-11-28, none of them this change's): tile-fit for every app whose least is over a third's or a quarter's tile there (Activity, Calendar, Disk Usage, Doctor, Kache, Log Viewer, OS Updates, Passwords, Phone, Rex, Telegram, To-Do, Token Pool, Weather, besides Tracker's, StyledEdit's and Viewer's noted above); and at their least sizes there, Token Pool ("overflow", "text-outside": “Remove Host…”, “5 configured ·” and the Activity chart's times; "collapsed"), OS Updates ("overlap: ComboBox “Chosen” and Button “Scroll Right”", “Update” and “Installed” over Button “Update 21”, "collapsed") and Log Viewer ("overlap", "crowded-lines"). On the smallest screen all have 0 errors; its review notes are Calendar's near-levels and cramped month cells, Token Pool's uneven Machines rows, Weather's cramped “Freezing”, Rex's “14 files to copy” near-edge, Disk Usage's and Phone's near-levels.
   - *StyledEdit at 1.75× (`tsession review`, light and dark; not of this change, whose Ruler edit only leaves out numbers by a marker):* "error seam: a line (36.57,119.43–533.71,120.00) and what it borders (36.57,93.14–534.29,118.86) are 1 device px apart at 1.75× (meant to touch): inset from a rect on device pixels (style::inset)" (the Ruler's band and the line under it).
+    - The same seam shows at 1.25×. Group two documents in a 520 × 415
+      pt window at (73, 43) and switch from 1×. The ruler ends at
+      119.2 pt and the rule starts at 120 pt. The first eight numbers
+      have only 2.4 pt below them. At 1.75× only the seam remains.
   - *Tiling on 1440 × 900 at 2× (720 × 450 points, under the smallest screen; `ui-lint --tiles --screens 1440x900@2`, least sizes as before this change):* "error tile-fit in Home: its least size, 250 × 191, is more than a vertical third's tile, 235 × 434 (2×)" and a horizontal third's (704 × 145); StyledEdit's 290 × 211 the same two; Viewer's 370 × 251 more than a vertical half's (352 × 434), a horizontal half's (704 × 217), a quarter's (352 × 217) and both thirds'. On the smallest screen (2560 × 1600 at 2×) all fit: 0 errors.
   - *Tracker's List View (`tsession review`, every look and scale, before this change too):* "error window-edge: Button "Scroll Up" is 2.0 pt from the window's right edge: inset it" (and "Scroll Down"); and to look at: "“View” (x 89) and “/var/tmp/…” under it (x 90) almost line up on the left".
 - **Rex and Agent Screens tiled: what fails on main too (Wave 2A's third cut, `rex-ui-screens`, 2026-11-29: Round 3's tile looks, `rr3-tiles`, checked against tiles of 1c32f020c's own build, 2560 × 1600 and 2208 × 1600 at 2×; reviewers' words):**
@@ -36133,6 +36148,14 @@ people.
 
 ## Done (most recently finished first)
 
+- ~~**Kit visual fixes (266).**~~ Open and grouped tabs keep the parts
+  of similar filenames that distinguish them (`58f749b98`). Tests use
+  two garden beds and two seasons for each. Open menus keep their labels
+  visible. Search hints are easier to read. Disabled fields match
+  disabled buttons. Check boxes line up with radio buttons. Don’t Save
+  matches the prompt. Scroll thumbs from 12 through 20 pt have
+  two ridges and longer ones have three (`02e1ae172`). The progress
+  controls stay as they were.
 - ~~**Unsigned release v2026.12.16.2.**~~ Published the desktop, installer,
   wallpapers and Armada from `bb76ef371`. Of 6,725 tests, 6,157 passed and 568 were ignored.
   Setup unpacked 1,889 files. All 79 programs found their libraries on
@@ -36142,8 +36165,8 @@ people.
   README show the three screen savers and their shared clock setting.
 - ~~**UI kit review.**~~ The design report compares controls and window
   frames at five scales. Nine findings have side-by-side captures and
-  proposed corrections. The Open panel and grouped window tabs can
-  hide the only difference between two filenames.
+  proposed corrections. The Open panel and grouped window tabs used
+  to hide the only difference between two filenames.
 
 ### 2026-12-16
 
