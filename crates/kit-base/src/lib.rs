@@ -33,6 +33,7 @@ pub mod list;
 pub mod masonry;
 pub mod metrics;
 pub mod moving;
+pub mod names;
 #[cfg(target_os = "linux")]
 pub mod notify;
 #[cfg(not(target_os = "linux"))]

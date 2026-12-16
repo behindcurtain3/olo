@@ -2938,6 +2938,17 @@ Show in Tracker (`olo_kit_base::tracker::open`). A
 filter is a glob, ignoring case, or a MIME type, a kind of one counting
 (`olo_xdg::mime::is_a`); which filters each file fits is worked out
 with the listing, off the UI thread, so switching is instant.
+
+File panels and grouped tabs compare their names with
+`olo_kit_base::names::differences`. The folder worker does this once
+per listing. Tabs compare the names shown, including any the user set.
+Only a label that runs out of room needs `Difference::shorten`. Measure
+the whole candidate in the drawing font, including the ellipses. Leave
+room for the icon or tab buttons first. Where possible, keep both the
+word and the number that distinguish names like "bed A" and "bed B"
+with seasons 01 and 02 each. Tips, agent queries and selection still
+use the full names.
+
 Go to File or Folder is in every panel as in Tracker (Ben, 2026-11-16:
 "i should be able to use the go to file/folder shortcut in a picker
 like this"): the same keys (`go_to::shortcut()`: the profile's
@@ -10818,7 +10829,9 @@ lint at a time).
 Appearance ▸ Longest window title is `Settings::tab_title_chars` (100):
 app_server's decorations cut a title to it with an ellipsis
 (`deco::cut`, set by `deco::set_title_chars` on load and on every
-settings change) before measuring and drawing the tab. A title a tab
+settings change). A grouped tab uses the same limit in graphemes
+and can keep the end or middle of a name as described under file
+panels. A title a tab
 cuts short (by that, or by its room) shows whole on a tooltip's plate
 under the tab once the pointer rests on it (500 ms, as the kit's
 tips), at once while ⌘ is held, as the kit shows the text it cuts

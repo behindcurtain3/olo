@@ -926,12 +926,8 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             return;
         }
         let tabs = in_tab_order(g);
-        let wanted = |w: &WindowElement| {
-            let title = w.window_label();
-            w.decoration().wanted_tab_width(&title)
-        };
         let (slots, held) = self.drag_slots(&tabs, frame);
-        let widths: Vec<i32> = slots.iter().map(wanted).collect();
+        let widths = super::deco::tab_widths(slots.iter());
         for (w, (x, width)) in slots.iter().zip(tab_bar(&widths, frame.size.w)) {
             let mut d = w.decoration();
             d.tab_width = Some(width);

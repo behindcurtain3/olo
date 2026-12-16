@@ -18,6 +18,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use unicode_segmentation::UnicodeSegmentation;
 
 use olo_theme::{Palette, Rgba, deco::*, fonts, mix};
 use smithay::{
@@ -114,7 +115,8 @@ pub struct Decoration {
     pub fronting: Option<Instant>,
     /// Its group is where the tab being dragged would go: lit up.
     pub target: bool,
-    title_width: Option<(String, i32)>,
+    title_width: Option<(String, usize, i32)>,
+    strip: Option<(Strip, usize)>,
     /// The tab as drawn for its last few looks (focused or not, a box
     /// hovered or pressed), the current one first: going back to one
     /// (Cmd+Tab back and forth, the pointer over the boxes) shows the
@@ -206,10 +208,80 @@ fn tab_worker() -> &'static TabWorker {
     })
 }
 
+type Strip = std::rc::Rc<Vec<Arc<GroupTitle>>>;
+
+/// Compare the effective names once per strip, even when a drag or resize
+/// lays it out again. A tab can move without changing what it says.
+pub(crate) fn tab_widths<'a>(windows: impl Iterator<Item = &'a WindowElement>) -> Vec<i32> {
+    let mut widths = Vec::new();
+    let entries: Vec<_> = windows
+        .map(|w| {
+            let name = w.window_label();
+            widths.push(w.decoration().wanted_tab_width(&name));
+            (w, name)
+        })
+        .collect();
+    let Some((first, _)) = entries.first() else { return widths };
+    let old = first.decoration().strip.as_ref().map(|(strip, _)| strip.clone());
+    if old.is_some_and(|strip| {
+        strip.len() == entries.len()
+            && entries.iter().enumerate().all(|(i, (w, name))| strip[i].name == *name && w.decoration().strip.as_ref().is_some_and(|(s, j)| std::rc::Rc::ptr_eq(s, &strip) && *j == i))
+    }) {
+        return widths;
+    }
+    let hints = olo_kit_base::names::differences(entries.iter().map(|(_, name)| name.as_str()));
+    let strip = std::rc::Rc::new(entries.iter().zip(hints).map(|((_, name), difference)| Arc::new(GroupTitle { name: name.clone(), difference, fit: Default::default() })).collect::<Vec<_>>());
+    for (i, (w, _)) in entries.into_iter().enumerate() {
+        w.decoration().strip = Some((strip.clone(), i));
+    }
+    widths
+}
+
+#[derive(Debug)]
+struct GroupTitle {
+    name: String,
+    difference: olo_kit_base::names::Difference,
+    fit: Mutex<Option<(Space, String)>>,
+}
+
+impl PartialEq for GroupTitle {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && self.difference == other.difference
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Space {
+    pixels: i32,
+    font: f32,
+    limit: usize,
+    generation: u64,
+}
+
+impl GroupTitle {
+    fn label(&self, space: Space) -> String {
+        if let Some((old, label)) = &*self.fit.lock().unwrap()
+            && *old == space
+        {
+            return label.clone();
+        }
+        let fits = |s: &str| text::measure(s, space.font, true) <= space.pixels as f32;
+        let label = if self.name.graphemes(true).nth(space.limit).is_none() && fits(&self.name) { self.name.clone() } else { self.difference.shorten(&self.name, Some(space.limit), fits) };
+        *self.fit.lock().unwrap() = Some((space, label.clone()));
+        label
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Title {
+    Single(String),
+    Grouped(Arc<GroupTitle>, usize),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct TabKey {
     mark: crate::window_name::Mark,
-    title: String,
+    title: Title,
     focused: bool,
     hover: Part,
     pressed: Part,
@@ -403,6 +475,7 @@ impl Default for Decoration {
             fronting: None,
             target: false,
             title_width: None,
+            strip: None,
             mark: Default::default(),
             requested_mark: None,
             tabs: Vec::new(),
@@ -486,9 +559,12 @@ fn cut(title: &str) -> std::borrow::Cow<'_, str> {
 /// test gives its own `max`: setting the tabs' own for it raced the other
 /// tests' titles: Astra's review, 2026-11-28.)
 fn cut_to(title: &str, max: usize) -> std::borrow::Cow<'_, str> {
-    match title.char_indices().nth(max) {
+    if title.len() <= max {
+        return title.into();
+    }
+    match title.grapheme_indices(true).nth(max) {
         Some(_) => {
-            let end = title.char_indices().nth(max.saturating_sub(1)).map_or(title.len(), |(i, _)| i);
+            let end = title.grapheme_indices(true).nth(max.saturating_sub(1)).map_or(title.len(), |(i, _)| i);
             format!("{}…", title[..end].trim_end()).into()
         }
         None => title.into(),
@@ -496,18 +572,28 @@ fn cut_to(title: &str, max: usize) -> std::borrow::Cow<'_, str> {
 }
 
 impl Decoration {
+    fn tab_title(&self, title: &str) -> Title {
+        if self.tab_width.is_some()
+            && let Some((strip, i)) = &self.strip
+            && strip[*i].name == title
+        {
+            return Title::Grouped(strip[*i].clone(), TITLE_CHARS.load(Ordering::Relaxed));
+        }
+        Title::Single(cut(title).into_owned())
+    }
+
     pub(crate) fn clear_mark(&mut self) {
         self.requested_mark = None;
         self.mark = Default::default();
     }
 
     fn title_width(&mut self, title: &str) -> i32 {
-        let title = &*cut(title);
+        let limit = TITLE_CHARS.load(Ordering::Relaxed);
         match &self.title_width {
-            Some((t, w)) if t == title => *w,
+            Some((t, cap, w)) if *cap == limit && t == title => *w,
             _ => {
-                let w = text::measure(title, fonts::TAB_SIZE, true).ceil() as i32;
-                self.title_width = Some((title.to_owned(), w));
+                let w = text::measure(&cut_to(title, limit), fonts::TAB_SIZE, true).ceil() as i32;
+                self.title_width = Some((title.to_owned(), limit, w));
                 w
             }
         }
@@ -720,7 +806,7 @@ impl Decoration {
             let phys = (tx(tab.x + tab.width) - tx(tab.x), frame_top);
             let key = TabKey {
                 mark: self.mark.clone(),
-                title: cut(title).into_owned(),
+                title: self.tab_title(title),
                 focused: self.focused && !self.bundle.as_ref().is_some_and(|s| s.panel),
                 hover: self.hover,
                 pressed: self.pressed,
@@ -1136,8 +1222,14 @@ fn draw_tab(palette: &Palette, key: &TabKey, tab: &TabLayout, s: f64) -> Pixmap 
     if space > 4 {
         let centre = top as f32 + px(BOX_SIZE) as f32 / 2.0;
         let advance = if space >= 13 { key.mark.draw(&mut pixmap, px(tab.title_x()), centre, s, text_color) } else { 0 };
-        let title = text::ellipsize(&key.title, fonts::TAB_SIZE, true, (space as f32 - advance as f32 / s as f32).max(0.));
         let font_px = fonts::TAB_SIZE * s as f32;
+        let title = match &key.title {
+            Title::Single(name) => text::ellipsize(name, fonts::TAB_SIZE, true, (space as f32 - advance as f32 / s as f32).max(0.)),
+            Title::Grouped(name, limit) => {
+                let pixels = px(tab.title_x() + space) - px(tab.title_x()) - advance;
+                name.label(Space { pixels, font: font_px, limit: *limit, generation: key.generation })
+            }
+        };
         let tx = (px(tab.title_x()) + advance) as f32;
         // Level with the boxes.
         let ty = text::top_for_centre(centre, font_px, true);
@@ -1268,7 +1360,7 @@ mod title_tests {
             let phys = ((tab.width as f64 * s).round() as i32, (TAB_HEIGHT as f64 * s).round() as i32);
             let key = |closed| TabKey {
                 mark: Default::default(),
-                title: "Network".into(),
+                title: Title::Single("Network".into()),
                 focused: true,
                 hover: Part::None,
                 pressed: Part::None,
@@ -1318,7 +1410,7 @@ mod title_tests {
                 let laid = t.elapsed();
                 let key = TabKey {
                     mark: Default::default(),
-                    title: title.to_string(),
+                    title: Title::Single(title.to_string()),
                     focused: i % 2 == 0,
                     hover: Part::None,
                     pressed: Part::None,
@@ -1369,7 +1461,42 @@ mod look_tests {
     use super::*;
 
     fn key(title: &str, focused: bool, phys: (i32, i32)) -> TabKey {
-        TabKey { mark: Default::default(), title: title.into(), focused, hover: Part::None, pressed: Part::None, width: phys.0, phys, generation: 1, target: false, closed: false, zoom: true, dot: false, locked: false }
+        TabKey {
+            mark: Default::default(),
+            title: Title::Single(title.into()),
+            focused,
+            hover: Part::None,
+            pressed: Part::None,
+            width: phys.0,
+            phys,
+            generation: 1,
+            target: false,
+            closed: false,
+            zoom: true,
+            dot: false,
+            locked: false,
+        }
+    }
+
+    #[test]
+    fn grouped_documents_show_their_different_versions() {
+        let palette = theme::palette();
+        let tab = TabLayout { x: 0, width: 240, zoom: true, dot: false, locked: false };
+        let titles = ["Garden planting plan for the spring season 01.txt", "Garden planting plan for the spring season 02.txt"];
+        for s in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let phys = ((tab.width as f64 * s).round() as i32, (TAB_HEIGHT as f64 * s).round() as i32);
+            let hints = olo_kit_base::names::differences(titles.into_iter());
+            let pictures: Vec<_> = titles
+                .into_iter()
+                .zip(hints)
+                .map(|(title, difference)| {
+                    let name = Arc::new(GroupTitle { name: title.into(), difference, fit: Default::default() });
+                    let k = TabKey { title: Title::Grouped(name, 100), width: tab.width, ..key(title, true, phys) };
+                    draw_tab(&palette, &k, &tab, s)
+                })
+                .collect();
+            assert!(pictures[0].data() != pictures[1].data(), "both documents have the same tab at {s}×");
+        }
     }
 
     #[test]

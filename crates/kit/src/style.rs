@@ -1429,7 +1429,22 @@ pub fn label_fit_middle(g: &mut Painter, x: Pixels, center_y: Pixels, align: Ali
 /// tip for the pointer resting on it.
 #[allow(clippy::too_many_arguments)]
 pub fn label_fit_name(g: &mut Painter, x: Pixels, center_y: Pixels, align: Align, text: impl Into<SharedString>, font_size: f32, font: Font, color: Hsla, max_width: Pixels) -> Bounds<Pixels> {
-    let text = text.into();
+    label_distinct_name(g, x, center_y, align, text.into(), font_size, font, color, max_width, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn label_distinct_name(
+    g: &mut Painter,
+    x: Pixels,
+    center_y: Pixels,
+    align: Align,
+    text: SharedString,
+    font_size: f32,
+    font: Font,
+    color: Hsla,
+    max_width: Pixels,
+    difference: Option<&olo_kit_base::names::Difference>,
+) -> Bounds<Pixels> {
     let max_w = max_width.max(px(0.0));
     let run = |len| TextRun { len, font: font.clone(), color, background_color: None, underline: None, strikethrough: None, size: None };
     let line = g.text_system().shape_line(text.clone(), px(font_size), &[run(text.len())], None);
@@ -1438,7 +1453,12 @@ pub fn label_fit_name(g: &mut Painter, x: Pixels, center_y: Pixels, align: Align
     }
     let shown: SharedString = {
         let system = g.text_system();
-        fit_name_overflow_chars(&text, |cand| system.shape_line(cand.to_owned().into(), px(font_size), &[run(cand.len())], None).width <= max_w).into()
+        let fits = |cand: &str| system.shape_line(cand.to_owned().into(), px(font_size), &[run(cand.len())], None).width <= max_w;
+        match difference {
+            Some(hint) => hint.shorten(&text, None, fits),
+            None => fit_name_overflow_chars(&text, fits),
+        }
+        .into()
     };
     let at = label(g, x, center_y, align, shown, font_size, font.clone(), color);
     g.note_cut(text, at);

@@ -284,6 +284,7 @@ pub fn show_here(cx: &mut olo_interface::WindowCx, title: impl Into<SharedString
 #[derive(Debug, Clone)]
 pub struct Item {
     name: String,
+    difference: olo_kit_base::names::Difference,
     is_dir: bool,
     size: u64,
     modified: Option<SystemTime>,
@@ -1014,7 +1015,21 @@ impl View for PanelView {
                     icons::paint(g, ir, if it.is_dir { "folder" } else { it.kind.icon() });
                     // (Read by agents too, whole, as the row's name.)
                     cell.bounds = Bounds::from_corners(point(ir.right(), cell.bounds.top()), cell.bounds.bottom_right());
-                    cell.text(g, it.name.clone());
+                    let inset = px(m::CELL_INSET);
+                    let text = SharedString::from(it.name.clone());
+                    style::label_distinct_name(
+                        g,
+                        cell.bounds.left() + inset,
+                        cell.bounds.center().y,
+                        cell.align,
+                        text.clone(),
+                        style::PLAIN_SIZE,
+                        style::ui_font(FontWeight::NORMAL),
+                        cell.text_color,
+                        cell.bounds.size.width - inset * 2.0,
+                        Some(&it.difference),
+                    );
+                    cell.say(text);
                 }
                 1 => cell.text(g, if it.is_dir { "Folder" } else { it.kind.name() }),
                 2 if !it.is_dir => cell.text(g, files::format_size(it.size)),
@@ -1022,7 +1037,7 @@ impl View for PanelView {
                 _ => cell.text(g, files::format_time(it.modified)),
             }
         })
-        .row_key(|v: &PanelView, row| v.items.get(row).map_or(0, |it| style::key((&it.name, it.is_dir, it.size, it.modified, files::time_format()))))
+        .row_key(|v: &PanelView, row| v.items.get(row).map_or(0, |it| style::key((&it.name, it.difference.key(), it.is_dir, it.size, it.modified, files::time_format()))))
         .type_select(|v: &PanelView, row| v.items.get(row).map(|it| SharedString::from(it.name.clone())).unwrap_or_default())
         .empty_text(message)
         .on_open(cx.msg_with(|row: &usize| PanelMsg::Open(*row)))
@@ -1179,10 +1194,14 @@ fn read(dir: &Path, filters: &[Filter]) -> Result<Vec<Item>, String> {
                     }
                 }
             }
-            Some(Item { fits, kind: files::kind_for(&e.path(), is_dir, meta.permissions().mode()), name, is_dir, size: meta.len(), modified: meta.modified().ok() })
+            Some(Item { difference: Default::default(), fits, kind: files::kind_for(&e.path(), is_dir, meta.permissions().mode()), name, is_dir, size: meta.len(), modified: meta.modified().ok() })
         })
         .collect();
-    items.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    // Compare once on the folder worker, before a header or filter reorders the rows.
+    let hints = olo_kit_base::names::differences(items.iter().map(|it| it.name.as_str()));
+    for (it, hint) in items.iter_mut().zip(hints) {
+        it.difference = hint;
+    }
     // What Open With ▸ offers for each kind here, ready for an item's menu.
     let mut kinds: Vec<String> = items.iter().map(|it| olo_xdg::open::kind_of(&it.name, it.is_dir)).collect();
     kinds.sort_unstable();

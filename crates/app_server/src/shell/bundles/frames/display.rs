@@ -357,7 +357,7 @@ impl<B: Backend + 'static> AnvilState<B> {
             attention: mates.iter().any(|m| b.contains(m.id()) && m.meta().unread_strength() > 0.),
         };
         let tabs = groups::in_tab_order(&mates);
-        let widths: Vec<_> = tabs.iter().filter(|m| !b.contains(m.id())).map(|m| m.decoration().wanted_tab_width(&m.window_label())).collect();
+        let widths = crate::shell::deco::tab_widths(tabs.iter().filter(|m| !b.contains(m.id())));
         let heading = label.strip().full_name();
         let slots = label.strip().slots(&widths, width, scale);
         let take = slots[0].1;

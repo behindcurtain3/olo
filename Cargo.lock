@@ -8438,6 +8438,7 @@ dependencies = [
  "spellbook",
  "tempfile",
  "tracing",
+ "unicode-segmentation",
  "wayland-client",
  "wayland-protocols 0.32.13",
  "zbus",
