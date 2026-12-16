@@ -470,16 +470,18 @@ impl ToolBar {
                 let (menu, f) = (menu.clone(), self.on_command.clone());
                 let shown = value.clone();
                 let look = (value.clone(), swatch.map(style::ink_key));
-                control(SharedString::from(id), *width, TOOL, move |g, r, s| {
+                let picker = control(SharedString::from(id), *width, TOOL, move |g, r, s| {
                     let p = theme::palette();
                     let ink = if s.enabled { style::c(p.panel_text) } else { style::disabled_text(&p) };
-                    let inside = paint_field(g, r, ink, &p);
+                    let inside = paint_field(g, r, ink, &p, s.enabled);
                     if let Some(color) = swatch {
                         let at = style::snap_centred(g, point(inside.left() + px(m::TEXT_INSET + 7.0), r.center().y), 14.0, 14.0);
-                        match color {
+                        // The flat disabled face paints at full opacity.
+                        // Keep the swatch as dim as a disabled tool icon.
+                        g.with_element_opacity((!s.enabled).then_some(olo_interface::DISABLED_OPACITY), |g| match color {
                             Some(color) => style::paint_swatch(g, at, color, &p),
                             None => style::sunken(g, at, &p, false),
-                        }
+                        });
                     } else {
                         let room = inside.right() - (inside.left() + px(m::TEXT_INSET));
                         g.with_content_mask(Some(ContentMask { bounds: inside }), |g| {
@@ -488,7 +490,6 @@ impl ToolBar {
                     }
                 })
                 .look(look)
-                .enabled(enabled)
                 .agent_value("ComboBox", name.clone(), value.clone())
                 .tip(name.clone())
                 .on_click(move |_, cx| {
@@ -502,8 +503,8 @@ impl ToolBar {
                         Some(current) => menu::popup_over(cx, menu, at, current, choose),
                         None => menu::popup(cx, menu, at, Corner::BottomLeft, choose),
                     };
-                })
-                .into_element()
+                });
+                super::menu_field::enable_field(picker, enabled).into_element()
             }
             Tool::Separator => {
                 let groove = canvas(move |g, b| {

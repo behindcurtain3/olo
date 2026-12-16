@@ -5377,6 +5377,9 @@ Don’t Cancel
 Don’t Make It
 作成しない
 
+Don’t Save
+保存しない
+
 Don’t Trust
 信頼しない
 

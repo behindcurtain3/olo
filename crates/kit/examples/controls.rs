@@ -126,12 +126,9 @@ impl Controls {
             )
             .child(div().flex().items_center().gap(px(m::SPACING)).child(StringView::new(format!("Clicked {} times.{}", self.clicks, self.said))).child(LinkButton::new("Reset")))
             .child(
-                div()
-                    .flex()
-                    .gap(px(m::SPACING))
-                    .child(TextControl::new(cx, &self.name).label("Name:").width(200.0))
-                    .child(TextControl::new(cx, &self.hinted).width(120.0))
-                    .child(MenuField::new("speed", vec!["Slow".into(), "Medium".into(), "Fast".into()], self.speed).label("Speed:").on_change(cx.msg_with(|i: &usize| Msg::Speed(*i)))),
+                div().flex().gap(px(m::SPACING)).child(TextControl::new(cx, &self.name).label("Name:").width(200.0)).child(TextControl::new(cx, &self.hinted).width(120.0)).child(
+                    MenuField::new("speed", vec!["Slow".into(), "Medium".into(), "Fast".into()], self.speed).label("Speed:").label_shown_open().on_change(cx.msg_with(|i: &usize| Msg::Speed(*i))),
+                ),
             )
             .child(div().flex().gap(px(m::SPACING)).child(TextControl::new(cx, &self.off).label("Off:").width(160.0)).child(MenuField::new("none", vec!["Nothing to choose".into()], 0).enabled(false)))
             // A slider, and one that can't be moved: its filled part the

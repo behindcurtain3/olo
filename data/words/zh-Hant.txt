@@ -5377,6 +5377,9 @@ Don’t Cancel
 Don’t Make It
 不建立
 
+Don’t Save
+不要儲存
+
 Don’t Trust
 不信任
 

@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Look at the Kit examples a layout check can't judge. Run with --dev for
+the debug builds of app_server, olo-bus and olo-kit's controls, tools, gallery
+and alert examples. Like ui-lint, use only the tree's own programs.
+"""
+import os
+from pathlib import Path
+import re
+import runpy
+import tempfile
+import time
+
+from PIL import Image, ImageChops
+
+
+def until(what, read):
+    end = time.monotonic() + 30
+    while time.monotonic() < end:
+        result = read()
+        if result:
+            return result
+        time.sleep(0.05)
+    raise RuntimeError(f"Timed out waiting for {what}")
+
+
+def luminance(pixel):
+    def linear(n):
+        c = n / 255
+        return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+    return sum(linear(c) * k for c, k in zip(pixel, [.2126, .7152, .0722]))
+
+
+def controls(lint, name, scale, folder):
+    def ts(op, *args):
+        return lint["sh"](op, name, *map(str, args), check=True)
+
+    def open_example(program, title, *args):
+        pid = int(re.search(r"\bpid (\d+)", ts("run", program, *args))[1])
+
+        def active():
+            for win in lint["windows_of"](name, pid):
+                if win.get("focused") and not win.get("settling") and win["title"] == title:
+                    got = lint["window_tree"](name, pid, win["id"])
+                    if got and got[1]:
+                        return got
+
+        return until(title, active)
+
+    def picture():
+        path = folder / "window.png"
+        if why := lint["picture"](name, win["pid"], win["id"], scale, path):
+            raise RuntimeError(why)
+        content, frame = win["content"], win["frame"]
+        x, y = content["x"] - frame["x"], content["y"] - frame["y"]
+        with Image.open(path) as image:
+            return image.crop(box(x, y, x + content["width"], y + content["height"])).convert("RGB")
+
+    def box(*coords):
+        return tuple(round(x * scale) for x in coords)
+
+    def find(role, label=None):
+        return next(n for n in nodes if n["role"] == role and (label is None or n.get("name") == label))
+
+    ts("move", 1, 1)
+    win, nodes = open_example("controls", "Controls")
+    panel = picture()
+
+    # Both kinds of mark should sit on the same line even at 2×.
+    def centre(node):
+        x, y = node["x"] + 6, node["y"] + node["height"] / 2
+        area = panel.crop(box(x - 7, y - 10, x + 7, y + 10))
+        bg = Image.new("RGB", area.size, area.getpixel((0, 0)))
+        bounds = ImageChops.difference(area, bg).getbbox()
+        assert bounds, node
+        return (bounds[1] + bounds[3]) / 2 + round((y - 10) * scale)
+
+    assert abs(centre(find("CheckBox", "Wrap lines")) - centre(find("RadioButton", "Light"))) <= .5, "check and radio out of line"
+
+    # A disabled field has the flat finish of its disabled neighbour.
+    off = next(n for n in nodes if n["role"] == "ComboBox" and not n["enabled"])
+    button = find("Button", "Disabled")
+
+    def face(node, y):
+        return panel.getpixel(box(node["x"] + 6, node["y"] + y))
+
+    assert face(off, 5) == face(off, off["height"] - 5) == face(button, 5), "raised disabled field"
+
+    search = find("TextInput", "Search")
+    x, y = search["x"], search["y"]
+    paper = luminance(face(search, 5))
+    hint = panel.crop(box(x + 3, y + 3, x + 60, y + search["height"] - 3))
+    ink = max(luminance(pixel) for _, pixel in hint.getcolors(hint.width * hint.height))
+    assert (ink + .05) / (paper + .05) >= 4.5, "the Search hint looks disabled"
+
+    speed = find("ComboBox", "Speed")
+    x, y = speed["x"], speed["y"]
+    ts("click", win["content"]["x"] + x + speed["width"] - 10, win["content"]["y"] + y + speed["height"] / 2)
+
+    def menu_open():
+        # A hover or focus change on the field alone isn't the menu.
+        diff = ImageChops.difference(picture(), panel).getbbox()
+        if diff and diff[1] < y * scale and diff[3] > (y + speed["height"]) * scale:
+            return diff
+
+    diff = until("Speed menu", menu_open)
+    assert diff[0] >= round((x + 38) * scale), "menu covers Speed:"
+    ts("key", 1)
+
+    win, nodes = open_example("tools", "Tools")
+    toolbar = picture()
+    swatch = find("ComboBox", "Color")
+    assert not swatch["enabled"] and swatch["value"] == "Red"
+    red, _, _ = toolbar.getpixel(box(swatch["x"] + 12, swatch["y"] + 12))
+    assert 80 < red < 170, "the disabled color picker lost its dimmed swatch"
+
+    win, nodes = open_example("gallery", "Gallery")
+    gallery = picture()
+    bar = next(n for n in nodes if n["role"] == "ScrollBar" and n["height"] > n["width"] and n["y"] < 550)
+    x, y = bar["x"] + bar["width"] / 2, bar["y"]
+    # Two light and dark pairs through the short thumb, clear of the bevel.
+    column = [luminance(gallery.getpixel((round(x * scale), top))) for top in range(round((y + 3) * scale), round((y + 15) * scale))]
+    for sign in (-1, 1):
+        assert sum(sign * (p - column[0]) > .015 for p in column) == 2 * scale, "missing scroll grip"
+
+    win, nodes = open_example("alert", "StyledEdit", "--three", "--at-start")
+    buttons = [n["name"] for n in nodes if n["role"] == "Button"]
+    assert buttons == ["Cancel", "Don’t Save", "Save"], buttons
+    ts("key", 1)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="kit-") as tmp:
+        os.environ["TSESSION_DIR"] = str(Path(tmp).resolve())
+        lint = runpy.run_path(str(Path(__file__).with_name("ui-lint")))
+        for scale in (1, 2):
+            name = f"kit{scale}"
+            lint["sh"]("start", name, "2560x1800", "--dark", "--scale", str(scale), "--owner", str(os.getpid()), check=True)
+            try:
+                controls(lint, name, scale, Path(tmp))
+                print(f"Kit controls passed at {scale}×")
+            finally:
+                lint["sh"]("stop", name, check=True)

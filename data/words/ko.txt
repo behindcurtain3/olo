@@ -5377,6 +5377,9 @@ Don’t Cancel
 Don’t Make It
 만들지 않음
 
+Don’t Save
+저장 안 함
+
 Don’t Trust
 신뢰하지 않음
 

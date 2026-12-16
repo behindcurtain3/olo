@@ -5412,6 +5412,9 @@ No cancelar
 Don’t Make It
 No crearla
 
+Don’t Save
+No guardar
+
 Don’t Trust
 No confiar
 

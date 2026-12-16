@@ -5412,6 +5412,9 @@ Nicht abbrechen
 Don’t Make It
 Nicht erstellen
 
+Don’t Save
+Nicht speichern
+
 Don’t Trust
 Nicht vertrauen
 

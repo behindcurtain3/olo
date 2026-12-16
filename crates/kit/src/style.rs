@@ -119,9 +119,14 @@ const DARK_DISABLED: f32 = 0.6;
 /// It was the disabled colour, about 3:1 in Classic (Astra, 2026-11-15:
 /// "the tiny grey metadata and free-space label" the weakest thing).
 pub fn secondary_text(p: &Palette) -> Hsla {
+    secondary_on(p, p.panel_background)
+}
+
+/// A hint in an empty field sits on the paper inside the well.
+pub(crate) fn secondary_on(p: &Palette, ground: Rgba) -> Hsla {
     let dark = p.mode == olo_theme::ThemeMode::Dark;
     let quiet = olo_theme::mix(p.panel_text, p.panel_background, if dark { 0.37 } else { 0.42 });
-    c(olo_theme::readable(quiet, p.panel_background, 4.5))
+    c(olo_theme::readable(quiet, ground, 4.5))
 }
 
 /// The rim of a check box's or radio button's well: the panel a shade

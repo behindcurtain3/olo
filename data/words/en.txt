@@ -1786,6 +1786,7 @@ Done.
 Done: {}
 Don’t Cancel
 Don’t Make It
+Don’t Save
 Don’t Trust
 Don’t Trust Folder
 Double-press speed

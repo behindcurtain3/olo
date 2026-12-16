@@ -398,7 +398,7 @@ fn alert_button_width(buttons: &[&str]) -> f32 {
 }
 
 /// An alert's buttons in a row: right-aligned in reading order, the last
-/// the default; with three or more, the first (Cancel, Don't Save, Deny)
+/// the default; with three or more, the first (Cancel, Don’t Save, Deny)
 /// set apart at the text's left edge and the room between it and the
 /// rest, as Haiku's BAlert and a Mac's alerts set a third button ("Align
 /// Deny's left edge exactly with the text's left edge. Keep [the others]
@@ -720,8 +720,8 @@ pub enum Unsaved {
 
 /// Asks whether to save the changes to `name` before `doing` ("closing",
 /// "reverting", "moving on"): the same question with the same buttons in
-/// every app, Cancel, Don't Save and Save (the default), as BeOS's
-/// StyledEdit asked it. `then` hears Save or Don't Save, or None for
+/// every app, Cancel, Don’t Save and Save (the default), as BeOS's
+/// StyledEdit asked it. `then` hears Save or Don’t Save, or None for
 /// Cancel, Escape or the alert closed (carry on as if nothing was
 /// asked). The alert's window, for an app that brings it forward when
 /// asked again.
@@ -731,7 +731,7 @@ pub fn ask_to_save(cx: &mut WindowCx, app: &str, name: &str, doing: &str, then: 
     // a weaker, other kind of alert beside Erase's: Opus's look,
     // 2026-11-28.)
     let message = format!("Save changes to “{name}” before {doing}?\n\nYour changes will be lost if you don’t save them.");
-    open_alert(cx, app, "warning", &message, &["Cancel", "Don't Save", "Save"], move |choice, cx| {
+    open_alert(cx, app, "warning", &message, &["Cancel", "Don’t Save", "Save"], move |choice, cx| {
         then(
             &match choice {
                 Some(1) => Some(Unsaved::DontSave),

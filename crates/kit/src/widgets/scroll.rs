@@ -1,6 +1,6 @@
 //! BeOS scroll bars and the scroll view that wears them: a recessed
 //! track, arrow buttons at both ends (held, they scroll on), a bevelled
-//! knob with three grip lines, sized by how much of the content shows; a
+//! knob with a grip, sized by how much of the content shows; a
 //! click in the track pages towards it. A [`ScrollBar`] drives any
 //! [`ScrollHandle`] (an element that scrolls and `track_scroll`s it), so
 //! the wheel and the touchpad, which the window's stage scrolls with at
@@ -390,7 +390,12 @@ fn arrow_button(g: &mut Painter, r: Bounds<Pixels>, dir: Arrow, down: bool, enab
 }
 
 fn knob(g: &mut Painter, k: Bounds<Pixels>, vertical: bool, pressed: bool, p: &olo_theme::Palette) {
-    let face = p.scroll_thumb(pressed);
+    // Subtracting snapped positions can leave a fraction of a device
+    // pixel either side of the 12 or 20 point boundary.
+    let scale = g.scale_factor();
+    let len = f32::from(if vertical { k.size.height } else { k.size.width });
+    let thumb = p.scroll_thumb_at((len * scale).round() / scale, pressed);
+    let face = thumb.face;
     let (t0, t1) = (style::c(face.gradient.0), style::c(face.gradient.1));
     let inner = style::inset(g, k, 1.0);
     if vertical {
@@ -401,21 +406,19 @@ fn knob(g: &mut Painter, k: Bounds<Pixels>, vertical: bool, pressed: bool, p: &o
     }
     style::frame_rect(g, k, style::c(face.border));
     style::bevel(g, inner, style::c(face.bevel.0), style::c(face.bevel.1));
-    // Three grip lines in the middle.
-    let len = f32::from(if vertical { k.size.height } else { k.size.width });
-    if len > 20.0 {
-        let (shadow, shine) = p.scroll_grip();
-        let c = k.center();
-        let (cx, cy) = (style::snap_coord(g, c.x), style::snap_coord(g, c.y));
-        for i in -1..=1 {
-            let o = px(i as f32 * 3.0);
-            if vertical {
-                style::hline_above(g, k.left() + px(4.0), k.right() - px(4.0), cy + o, style::c(shadow));
-                style::hline(g, k.left() + px(4.0), k.right() - px(4.0), cy + o, style::c(shine));
-            } else {
-                style::vline_left_of(g, cx + o, k.top() + px(4.0), k.bottom() - px(4.0), style::c(shadow));
-                style::vline(g, cx + o, k.top() + px(4.0), k.bottom() - px(4.0), style::c(shine));
-            }
+    let (shadow, shine) = thumb.grip;
+    let mid = if vertical { k.center().y } else { k.center().x };
+    // On a long grip the middle ridge sits on a pixel boundary. With
+    // two ridges, snap each side of the true centre independently.
+    let mid = if thumb.ridges.len() == 3 { style::snap_coord(g, mid) } else { mid };
+    for &offset in thumb.ridges {
+        let at = mid + px(offset);
+        if vertical {
+            style::hline_above(g, k.left() + px(4.0), k.right() - px(4.0), at, style::c(shadow));
+            style::hline(g, k.left() + px(4.0), k.right() - px(4.0), at, style::c(shine));
+        } else {
+            style::vline_left_of(g, at, k.top() + px(4.0), k.bottom() - px(4.0), style::c(shadow));
+            style::vline(g, at, k.top() + px(4.0), k.bottom() - px(4.0), style::c(shine));
         }
     }
 }

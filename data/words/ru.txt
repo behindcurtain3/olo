@@ -5482,6 +5482,9 @@ Don’t Cancel
 Don’t Make It
 Не создавать
 
+Don’t Save
+Не сохранять
+
 Don’t Trust
 Не доверять
 

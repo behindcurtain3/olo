@@ -114,15 +114,15 @@ impl Layout {
         }
 
         let thumb = self.thumb;
-        thumb.face(image, line, p.scroll_thumb(false), true);
-        if thumb.h > px(20.) {
-            let (shadow, shine) = p.scroll_grip();
-            let pad = px(4.);
-            for dy in [-px(3.), 0, px(3.)] {
-                let y = thumb.y + (thumb.h + 1) / 2 + dy;
-                fill(image, thumb.x + pad, y - line, thumb.w - 2 * pad, line, shadow);
-                fill(image, thumb.x + pad, y, thumb.w - 2 * pad, line, shine);
-            }
+        let knob = p.scroll_thumb_at((thumb.h as f64 / self.scale) as f32, false);
+        thumb.face(image, line, knob.face, true);
+        let (shadow, shine) = knob.grip;
+        let pad = px(4.);
+        for &offset in knob.ridges {
+            let dy = f64::from(offset);
+            let y = thumb.y + if knob.ridges.len() == 3 { (thumb.h + 1) / 2 + px(dy) } else { (thumb.h as f64 * 0.5 + dy * self.scale).round() as i32 };
+            fill(image, thumb.x + pad, y - line, thumb.w - 2 * pad, line, shadow);
+            fill(image, thumb.x + pad, y, thumb.w - 2 * pad, line, shine);
         }
     }
 }

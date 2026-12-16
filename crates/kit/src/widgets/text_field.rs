@@ -1193,6 +1193,10 @@ impl TextField {
         root.h(height)
     }
 
+    fn hint_ink(&self, p: &olo_theme::Palette) -> Hsla {
+        if self.enabled { style::secondary_on(p, p.document_background) } else { style::disabled_text(p) }
+    }
+
     /// Draws the text, the selection and the caret.
     fn paint(&self, g: &mut Painter, bounds: Bounds<Pixels>) {
         if self.multiline {
@@ -1305,7 +1309,7 @@ impl TextField {
                 crate::review::text(g, drawn, baseline, &text, size_px);
             }
             if text.is_empty() && !hint.is_empty() && marked.is_none() {
-                let ink = style::disabled_text(&palette);
+                let ink = field.hint_ink(&palette);
                 let align = if right { style::Align::Right } else { style::Align::Left };
                 let x = if right { bounds.right() } else { bounds.origin.x };
                 style::label(g, x, bounds.center().y, align, hint.clone(), size_px, style::ui_font(olo_interface::FontWeight::NORMAL), ink);
@@ -1408,7 +1412,7 @@ impl TextField {
                 // was: drawn as a label (its capitals centred) it sat a device
                 // pixel higher at 1.5×, and its line stood out of the field.
                 // Wrapped as its text would be (`hint_rows`).
-                let ink = style::disabled_text(&palette);
+                let ink = field.hint_ink(&palette);
                 let hint = SharedString::from(hint.to_string());
                 let run = TextRun { len: hint.len(), font: font.clone(), color: ink, background_color: None, underline: None, strikethrough: None, size: None };
                 let lines: Vec<olo_interface::WrappedLine> = g.text_system().shape_text(hint.clone(), px(size_px), &[run], Some(bounds.size.width), None).map(|l| l.into_vec()).unwrap_or_default();

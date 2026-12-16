@@ -3684,7 +3684,10 @@ it.
   A scroll view can move the field without repainting it. Paste stores
   CRLF and lone CR as LF, the line break used by wrapping and caret
   movement. Calendar lets a click in the empty part of the Notes well
-  move the caret to the end. The hint uses the same text layout as
+  move the caret to the end. In an empty, enabled field the hint uses
+  `style::secondary_on` against the field's paper. Only a disabled
+  field uses `disabled_text` for its hint. This applies to both single
+  and multi-line fields. The hint uses the same text layout as
   the first row, so the first letter typed lands where the hint
   was (drawn as a label it sat a device pixel higher at 1.5×, and the
   review found its line cut by the field's top). A multi-line field's
@@ -3873,9 +3876,11 @@ it.
   and the keyboard's line is under the mark. It is a `Control::fills`,
   a control laid over the words the layout sets), `RadioButton`
   (`on_select`; its ring a point wider than a check box's well, to look
-  the same size, its label where a check box's starts,
-  `RadioButton::LABEL_INSET`, so a box's marks' words line up; not
-  enabled, it draws its own dimness as a check box does, unfaded: by
+  the same size. The ring and the check box share `MARK_DROP` and
+  snap once to the device grid. Rounding to a whole point first
+  put the two marks three pixels apart at 2×. The labels start at
+  the same inset, `RadioButton::LABEL_INSET`. A disabled radio
+  button draws its own dimness as a check box does, unfaded. By
   night as a dark check box, its face the panel's and its rim, dot and
   words the disabled grey, by day each colour as far to the panel as
   fading takes it; faded whole, its circles showed through each other,
@@ -3901,9 +3906,10 @@ it.
   choice over the field, its words on the field's (the menu as far left
   of the field as its check column, and as much wider): `menu::popup_over`;
   that column covers the end of a label 10 points away, so
-  `label_shown_open()` starts a lone field (Camera's Timer, on its bar)
-  far enough after its label that the open menu stops short of it;
-  an open menu in a dark look is a step lighter than what it opens over,
+  `label_shown_open()` starts a lone field 22 pt after its label.
+  This leaves 6 pt clear when the menu opens. See Camera's Timer
+  and the Speed field in the Controls example.
+  An open menu in a dark look is a step lighter than what it opens over,
   as what is above shows in the dark (`MenuPopup`'s paint); `MenuField::many(id,
   options, chosen, none)` for any number of choices (a `BMenu` out of
   radio mode marks any number of items, but its field then stops
@@ -4135,7 +4141,8 @@ it.
   sits with its art's top on the title's cap height
   (`icons::headroom`: the rows above an icon's art, by its picture);
   with three buttons or more, the first is set apart at the left
-  (`alert_buttons`: Don't Save · Cancel, Save), and every button is as
+  (`ask_to_save` puts Cancel on the left, Don’t Save and Save on
+  the right), and every button is as
   wide as the widest (`alert_button_width`, as BeOS's BAlert could set
   them, `B_WIDTH_FROM_WIDEST`). Its message's first paragraph, where a
   second follows it ("\n\n"), is its title in bold, the rest the body
@@ -4219,7 +4226,13 @@ it.
   `style::disabled_text`: the panel shaded came out near black on
   the arrow's face in the dark looks, 2.2:1 where a greyed button's
   label beside it had 4.2:1); agents read it as a
-  `ScrollBar` with its position, 0 to 1. At 46 pt or less along
+  `ScrollBar` with its position, 0 to 1. The Kit and the window server
+  use `Palette::scroll_thumb_at` for the grip in either direction.
+  Measure the length after snapping. Below 12 pt the thumb is plain,
+  from 12 through 20 pt it has two ridges and above 20 pt it has
+  three. The short thumb has a lighter face in dark looks. The grip
+  leaves the travel and the clickable area unchanged.
+  At 46 pt or less along
   either axis the two 14 pt arrows would leave the 18 pt knob no
   room to move. The track takes the whole bar instead and the
   knob's minimum length drops to at most half the track. At 8 pt
@@ -4468,20 +4481,24 @@ it.
   painter the state of an enabled control at rest and no widget picks
   a disabled colour of its own as well: a check box's label, a
   button's and a menu field's were dimmed twice, fainter than a
-  disabled field's words beside them. But for a push button in a dark
-  look, which dims itself (`.unfaded()`, `paint_button`): its face,
-  groove and bevel as faded, its label `disabled_text`, its frame whole.
-  Faded as a whole its frame went halfway to the panel, and over a dark
-  one the button all but went (12,21,27 on 24,43,54, where light's is
-  153,159,167 on 219,227,238: Opus's look at About, 2026-11-24). What is
+  disabled field's words beside them. In dark looks a push button and a
+  menu field (including one on a toolbar) draw their own disabled state
+  with `.unfaded()`. Both use `buttons::disabled_face` for a flat face
+  with a faint highlight along the top and left. This keeps a disabled
+  menu field from looking raised beside a disabled button. The field
+  still dims its badge or color swatch once. What is
   drawn outside a `Control` (a slider's label and value, a field's text, a form's
   note) uses `style::disabled_text`, the panel's text as far towards
   the panel as the fade (`1 − DISABLED_OPACITY`), so the two are one
-  grey side by side (measured in pictures: one pixel colour). A
-  disabled slider's filled part is the track's own grey, not the
-  accent (nothing to suggest it can be moved), and its bar and thumb
-  fade as a control's do. `crates/kit/examples/controls.rs` shows
+  grey side by side (measured in pictures: one pixel colour).
+  The filled part of a disabled slider uses the track's grey.
+  Its bar and thumb fade as a control's do. `crates/kit/examples/controls.rs` shows
   each beside its live one.
+  Run `tools/dev/kit-controls-check --dev` after building the debug
+  window server, bus and Kit examples controls, tools, gallery and alert.
+  It checks the open Speed menu, search hint, disabled faces, mark
+  alignment, short grip and save buttons at 1× and 2× in private
+  desktops.
 - `widgets::WrapTable::new(name, columns, width)`: a few rows of mixed
   things a person reads and acts on (an agent's decisions: words over
   lines, a figure, buttons), each row as tall as its tallest cell, its

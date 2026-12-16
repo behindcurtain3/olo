@@ -11,6 +11,14 @@ pub struct Face {
     pub bevel: (Rgba, Rgba),
 }
 
+/// The Kit and the window server use the same grip, in either direction.
+pub struct ScrollThumb {
+    pub face: Face,
+    pub grip: (Rgba, Rgba),
+    /// Ridge positions along the thumb, in points from the centre.
+    pub ridges: &'static [f32],
+}
+
 pub struct Heading {
     pub gradient: (Rgba, Rgba),
     pub rule: Rgba,
@@ -57,6 +65,27 @@ impl Palette {
         (self.shade(self.control_background, 1.3), self.shine)
     }
 
+    /// Pick the grip after snapping the ends to pixels. Even when the
+    /// track is too short for a grip, the thumb must still have room to move.
+    pub fn scroll_thumb_at(&self, length: f32, pressed: bool) -> ScrollThumb {
+        let mut face = self.scroll_thumb(pressed);
+        if length > 20.0 {
+            return ScrollThumb { face, grip: self.scroll_grip(), ridges: &[-3.0, 0.0, 3.0] };
+        }
+        if self.is_dark() {
+            let (start, end) = if pressed { (0.05, 0.03) } else { (0.14, 0.12) };
+            face.gradient = (mix(face.gradient.0, self.panel_text, start), mix(face.gradient.1, self.panel_text, end));
+        }
+        let grip = if self.theme == super::looks::CLASSIC && self.custom.is_empty() {
+            if self.is_dark() { (super::hex(0x14222f), super::hex(0xd3e0ed)) } else { (super::hex(0x717e8c), WHITE) }
+        } else if self.is_dark() {
+            (self.shade(self.control_background, 1.25), mix(self.control_background, self.panel_text, 0.9))
+        } else {
+            (mix(self.control_background, self.panel_text, 0.55), self.shine)
+        };
+        ScrollThumb { face, grip, ridges: if length >= 12.0 { &[-1.5, 1.5] } else { &[] } }
+    }
+
     pub fn scroll_arrow(&self, pressed: bool) -> Face {
         let base = self.control_background;
         let fill = if pressed { self.shade(base, 1.15) } else { tint(base, 0.9) };
@@ -76,5 +105,33 @@ impl Palette {
         };
         let shine = if self.is_dark() { mix(base, WHITE, 0.24) } else { self.shine };
         Face { gradient, border: self.shade(self.panel_background, 1.55), bevel: (shine, self.shade(base, 1.18)) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{ThemeMode, contrast, looks};
+
+    /// A short thumb used to lose its grip entirely. Keep the long grip
+    /// and leave a thumb smaller than the two ridges plain.
+    #[test]
+    fn scroll_grips_fit_the_track() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = looks::palette("classic", mode);
+            for held in [false, true] {
+                assert!(p.scroll_thumb_at(11.5, held).ridges.is_empty());
+                for length in [12., 18., 20.] {
+                    let thumb = p.scroll_thumb_at(length, held);
+                    assert_eq!(thumb.ridges, [-1.5, 1.5]);
+                    if mode == ThemeMode::Dark {
+                        let track = p.scroll_track().0;
+                        assert!(contrast(thumb.face.gradient.1, track) > contrast(p.scroll_thumb(held).gradient.1, track));
+                    }
+                }
+                let long = p.scroll_thumb_at(20.5, held);
+                assert_eq!(long.ridges, [-3., 0., 3.]);
+                assert_eq!(long.face.gradient, p.scroll_thumb(held).gradient);
+            }
+        }
     }
 }
