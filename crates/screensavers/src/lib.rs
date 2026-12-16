@@ -1,7 +1,7 @@
 //! The screen saver modules of BeOS R5, redrawn for Olo: Blackness,
 //! BuyNow, Flip, Icons, Lens, Lissart, Message, Spiral, Spots, StringTheme
 //! and SuperString (the list in R5's ScreenSaver preferences), and Olo's
-//! own, Olo: the brand's donut turning in the light, under the time.
+//! own Orrery. Any of them can show the date and time.
 //!
 //! A module draws a whole frame into a rect through a [`Canvas`], so the
 //! same code runs full screen in `olo-screensaver` and in the little
@@ -23,7 +23,7 @@ pub mod geom;
 pub mod kit_canvas;
 mod lines;
 mod message;
-mod olo;
+mod orrery;
 
 pub use geom::{Color32, Pos2, Rect, Vec2, hsv, pos2, vec2};
 
@@ -232,9 +232,11 @@ impl Info {
 
 /// Every module, in R5's order (by name), Olo's own among them.
 pub static MODULES: &[Info] =
-    &[basic::BLACKNESS, basic::BUY_NOW, desktop::FLIP, basic::ICONS, desktop::LENS, lines::LISSART, message::MESSAGE, olo::OLO, lines::SPIRAL, basic::SPOTS, lines::STRING_THEME, lines::SUPER_STRING];
+    &[basic::BLACKNESS, basic::BUY_NOW, desktop::FLIP, basic::ICONS, desktop::LENS, lines::LISSART, message::MESSAGE, orrery::ORRERY, lines::SPIRAL, basic::SPOTS, lines::STRING_THEME, lines::SUPER_STRING];
 
 pub fn find(name: &str) -> Option<&'static Info> {
+    // The first version of Orrery saved its name as "Olo".
+    let name = if name == "Olo" { "Orrery" } else { name };
     MODULES.iter().find(|m| m.name == name)
 }
 
@@ -311,8 +313,9 @@ mod tests {
     #[test]
     fn modules_are_r5s() {
         let names: Vec<&str> = MODULES.iter().map(|m| m.name).collect();
-        assert_eq!(names, ["Blackness", "BuyNow", "Flip", "Icons", "Lens", "Lissart", "Message", "Olo", "Spiral", "Spots", "StringTheme", "SuperString"]);
+        assert_eq!(names, ["Blackness", "BuyNow", "Flip", "Icons", "Lens", "Lissart", "Message", "Orrery", "Spiral", "Spots", "StringTheme", "SuperString"]);
         assert!(find("SuperString").is_some_and(|m| m.about == "SuperString, by Jon Watte"));
+        assert_eq!(find("Olo").unwrap().name, "Orrery");
     }
 
     /// app_server grabs the desktop for these by name (saver.rs
@@ -424,7 +427,7 @@ mod tests {
         let rect = Rect::from_min_size(pos2(12.0, 30.0), vec2(130.0, 80.0));
         for info in MODULES {
             // The ring scene waits for its worker. See the turning test below.
-            if info.name == "Olo" {
+            if info.name == "Orrery" {
                 continue;
             }
             for (with_time, has_clock) in [(false, true), (true, true), (true, false)] {
@@ -437,23 +440,23 @@ mod tests {
         }
     }
 
-    /// Olo shows its scene once its pictures are made: on Preferences'
+    /// Orrery shows its scene once its pictures are made: on Preferences'
     /// little monitor, a wide screen and a tall one, every frame of two
     /// minutes of its turning paints donuts whose corners are numbers on
     /// the screen, and the time and the date only when asked for.
     #[test]
-    fn olo_paints_its_scene() {
+    fn orrery_paints_its_scene() {
         for (size, pixel) in [(vec2(130.0, 80.0), 0.5), (vec2(1280.0, 800.0), 0.5), (vec2(800.0, 1280.0), 1.0)] {
             for clock in [true, false] {
                 let options: Options = [("clock".to_owned(), clock.to_string())].into();
-                let mut module = olo::OLO.make(&options, 7);
+                let mut module = orrery::ORRERY.make(&options, 7);
                 let canvas = Count(Default::default(), Default::default(), Default::default(), true, pixel);
                 let rect = Rect::from_min_size(Pos2::default(), size);
                 // (Its pictures are made on a thread: the scene shows on
                 // the first frame after they come.)
                 let guard = std::time::Instant::now() + std::time::Duration::from_secs(75);
                 while canvas.1.borrow().is_empty() {
-                    assert!(std::time::Instant::now() < guard, "hang guard: Olo's pictures never came");
+                    assert!(std::time::Instant::now() < guard, "hang guard: Orrery's pictures never came");
                     std::thread::sleep(std::time::Duration::from_millis(5));
                     module.draw(&Frame { canvas: &canvas, rect, dt: 0.0 });
                 }

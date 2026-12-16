@@ -12943,6 +12943,9 @@ Order:
 Original
 मूल
 
+Orrery
+Orrery
+
 Other
 अन्य
 

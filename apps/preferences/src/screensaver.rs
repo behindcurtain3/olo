@@ -231,8 +231,7 @@ const LIST_W: f32 = 150.0;
 
 fn modules(ui: &mut Ui, server: &Server, st: &mut State) {
     let ss = ui.s.screen_saver.clone();
-    let current = MODULES.iter().position(|m| m.name == ss.module).unwrap_or(0);
-    let info = &MODULES[current];
+    let info = olo_screensavers::find(&ss.module).unwrap_or(&MODULES[0]);
     let options = ss.module_options();
 
     // The preview monitor: its screen draws the module, a frame each time
@@ -277,8 +276,8 @@ fn modules(ui: &mut Ui, server: &Server, st: &mut State) {
 
     // The module list.
     let p = theme::palette();
-    let rows = MODULES.iter().enumerate().map(|(i, module)| {
-        let chosen = i == current;
+    let rows = MODULES.iter().map(|module| {
+        let chosen = module.name == info.name;
         let name = module.name;
         let pick = ui.bind_click(chosen, move |s| s.screen_saver.module = name.to_owned());
         div()

@@ -44,7 +44,7 @@ impl Face {
             return;
         }
         let Some((time, date)) = canvas.clock() else { return };
-        let plain = matches!(self.name, "Olo" | "Blackness");
+        let plain = matches!(self.name, "Orrery" | "Blackness");
         let k = h.min(w * 0.75) / 900.0;
         // Use the width of the actual date. A long month or weekday in
         // the person's language can need more room than the numbers.
