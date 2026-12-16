@@ -353,6 +353,16 @@ are universal and non-negotiable:
   code, and never compare Olo's performance with it or with the build
   from before the kits (`~/.local/olo-kept/before-kits` was a login
   fallback, never a yardstick; Olo Doctor suggests removing it).
+- **Every Olo release must upgrade directly from any earlier release.**
+  A person can skip any number of releases. Never require them to install
+  an intermediate version. Keep the migrations for every shipped format
+  and run all the steps a particular installation needs in one upgrade.
+  This includes the installer, settings and stored data, and the handoff
+  between old and new programs in a running desktop. Preserve the person's
+  data, choices and security settings. When changing an upgrade path, test
+  a direct jump from each affected older format as well as from the latest
+  release. Include a jump that skips releases and keep regression coverage.
+  A broken direct upgrade blocks the release.
 - **Survive in-place reload.** Apps reconnect when app_server restarts and
   re-exec after an upgrade; implement `View::save_state` (and
   `olo_kit::on_upgrade` for several windows) / `olo_kit::restored_state()`
