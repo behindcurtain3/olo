@@ -10,8 +10,8 @@ use olo_sync::Mutex;
 use std::sync::Arc;
 
 use olo_kit::{
-    Child, ClickEvent, Cx, Element, IntoElement, Painter, ParentElement as _, Styled as _, WindowCx, canvas, div, metrics as m, point, px, size, style, theme,
-    widgets::{BBox, Button, StringView, TextControl, TextField, TextFieldEvent},
+    Child, ClickEvent, Cx, Element, IntoElement, Painter, ParentElement as _, Styled as _, WindowCx, canvas, div, point, px, size, style, theme,
+    widgets::{Button, StringView, TextControl, TextField, TextFieldEvent},
 };
 use olo_tg::{
     account::{self, Api},
@@ -21,7 +21,7 @@ use olo_tg::{
 use crate::{
     Msg, PanelView,
     form::{Ui, divider_for},
-    integrations::{buttons, service},
+    integrations::buttons,
 };
 
 const MY_TELEGRAM: &str = "https://my.telegram.org/apps";
@@ -257,10 +257,10 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         },
         Known::Failed(why) => why.clone(),
     };
-    let mut items: Vec<Element> = vec![
-        service("telegram", "Telegram (in Applications) shows your chats and messages, and tells you of new ones. Olo keeps its sign-in in your keyring.", status).into_element(),
-        div().h(px(m::TIGHT)).into_element(),
-    ];
+    let mut items = vec![StringView::new("Olo stores the sign-in in your keyring.").wrap(true).into_element()];
+    if known != Known::NoApi {
+        items.push(StringView::new(status).wrap(true).into_element());
+    }
     let problem_text = |p: &Option<String>| p.as_ref().map(|p| StringView::new(p.clone()).color(failure).wrap(true).into_element());
 
     // Signing in.
@@ -367,16 +367,19 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                 items.push(buttons(vec![Button::new("OK").default(true).on_click(cancel(ui)).into_element()]).into_element());
             }
         }
-        ui.add(BBox::new("Telegram").children(items));
+        crate::windows::section(ui, "Telegram", items);
         return;
     }
 
     // The API ID and hash.
     if st.editing_api || known == Known::NoApi {
+        items.push(StringView::new("Get an API ID and hash from API development tools at my.telegram.org.").dim(true).wrap(true).into_element());
         items.push(
-            StringView::new("Make one at my.telegram.org ▸ API development tools (sign in there with your phone number), then copy its App api_id and api_hash here.")
-                .dim(true)
-                .wrap(true)
+            div()
+                .flex()
+                .child(Button::new("Open my.telegram.org").on_click(|_, _| {
+                    let _ = olo_xdg::open::open(&olo_xdg::open::Target::Url(MY_TELEGRAM.into()));
+                }))
                 .into_element(),
         );
         let divider = divider_for(&["API ID:", "API hash:"]);
@@ -395,15 +398,8 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                     .into_element(),
             );
         }
-        row.push(
-            Button::new("Open my.telegram.org")
-                .on_click(|_, _| {
-                    let _ = olo_xdg::open::open(&olo_xdg::open::Target::Url(MY_TELEGRAM.into()));
-                })
-                .into_element(),
-        );
         items.push(buttons(row).into_element());
-        ui.add(BBox::new("Telegram").children(items));
+        crate::windows::section(ui, "Telegram", items);
         return;
     }
     let row: Vec<Element> = match &known {
@@ -432,5 +428,5 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         _ => Vec::new(),
     };
     items.push(buttons(row).into_element());
-    ui.add(BBox::new("Telegram").children(items));
+    crate::windows::section(ui, "Telegram", items);
 }

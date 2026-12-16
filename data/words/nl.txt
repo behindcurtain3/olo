@@ -32434,3 +32434,171 @@ Een rode stip tonen bij ongelezen items
 
 System tools
 Systeemhulpmiddelen
+
+Find an account…
+Account zoeken…
+
+Used by
+Gebruikt door
+
+No matching accounts
+Geen overeenkomende accounts
+
+No {} accounts
+Geen accounts voor {}
+
+Add an account to choose what Olo can use.
+Voeg een account toe en kies wat Olo mag gebruiken.
+
+An agent sets up one Google Cloud project per account.
+Een agent stelt per account een Google Cloud-project in.
+
+Use an app password with mail and calendar access.
+Gebruik een appwachtwoord met toegang tot mail en agenda.
+
+Edits sync back to your CalDAV server.
+Wijzigingen worden met je CalDAV-server gesynchroniseerd.
+
+Mail sends through SMTP and receives through IMAP.
+Mail verzendt via SMTP en ontvangt via IMAP.
+
+Terminal shows pull requests from public repositories only.
+Terminal toont alleen pull requests uit openbare opslagplaatsen.
+
+Connect to see pull requests and checks for private repositories.
+Maak verbinding voor pull requests en controles van privéopslagplaatsen.
+
+Olo stores the sign-in in your keyring.
+Olo bewaart de aanmeldgegevens in je sleutelbos.
+
+Get an API ID and hash from API development tools at my.telegram.org.
+Haal de API-ID en hash op via “API development tools” op my.telegram.org.
+
+Olo notifications
+Olo-meldingen
+
+Notifications…
+Meldingen…
+
+Banners, history and app overrides
+Banners, geschiedenis en uitzonderingen per app
+
+Server Settings…
+Serverinstellingen…
+
+Olo checks only the domain for server settings.
+Olo gebruikt alleen de domeinnaam om serverinstellingen te zoeken.
+
+Olo contacts the mail servers when you choose Add Account.
+Olo maakt verbinding met de mailservers als je “Account toevoegen” kiest.
+
+Use an app password if required. Olo saves it in the login keyring.
+Gebruik zo nodig een appwachtwoord. Olo bewaart het in de aanmeldsleutelbos.
+
+Review both servers before Olo connects.
+Controleer beide servers voordat Olo verbinding maakt.
+
+Choose what to save in the backup.
+Kies wat je wilt opnemen in de reservekopie.
+
+Select all
+Alles selecteren
+
+Data
+Gegevens
+
+Protection
+Bescherming
+
+sealed
+versleuteld
+
+sealed only
+alleen versleuteld
+
+Include passwords and sign-ins
+Wachtwoorden en aanmeldgegevens opnemen
+
+Olo seals them with the password below.
+Olo versleutelt ze met het onderstaande wachtwoord.
+
+Backup file
+Reservekopiebestand
+
+Choose a backup
+Kies een reservekopie
+
+You can review its contents before importing.
+Je kunt de inhoud controleren voordat je importeert.
+
+Olo saves your current data before replacing the items you choose.
+Olo bewaart je huidige gegevens voordat het de gekozen onderdelen vervangt.
+
+Index
+Index
+
+Space limit
+Ruimtelimiet
+
+Auto (5%)
+Automatisch (5%)
+
+Auto ({})
+Automatisch ({})
+
+No age limit
+Geen tijdslimiet
+
+Include shared target files in the limit
+Gedeelde doelbestanden meetellen
+
+Unused entries
+Ongebruikte items
+
+Target folders
+Doelmappen
+
+Clean when idle
+Opruimen na inactiviteit
+
+Clean target folders whose project is gone
+Doelmappen van verwijderde projecten opruimen
+
+After a crash, kache may need to rebuild index.db.
+Na een crash moet kache index.db mogelijk opnieuw maken.
+
+Compiles and tests
+Compilaties en tests
+
+Compiles at once
+Gelijktijdige compilaties
+
+One per processor
+Eén per processor
+
+Slots per test
+Plaatsen per test
+
+Test wait
+Wachttijd voor tests
+
+A test runs without slots when its wait expires.
+Na de wachttijd start de test zonder vrije plaatsen.
+
+Processor use
+Processorgebruik
+
+Admit more work when there’s spare capacity
+Meer werk toelaten als er capaciteit vrij is
+
+Up to
+Tot
+
+Only index.db changes. The store keeps copy-on-write.
+Alleen index.db verandert. De opslag blijft copy-on-write gebruiken.
+
+This briefly restarts kache.
+Hierdoor start kache kort opnieuw.
+
+Saved settings take effect when kache restarts.
+Opgeslagen instellingen gelden zodra kache opnieuw start.

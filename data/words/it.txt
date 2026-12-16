@@ -32439,3 +32439,171 @@ Mostra un punto rosso per gli elementi non letti
 
 System tools
 Strumenti di sistema
+
+Find an account…
+Cerca un account…
+
+Used by
+Usato da
+
+No matching accounts
+Nessun account corrispondente
+
+No {} accounts
+Nessun account {}
+
+Add an account to choose what Olo can use.
+Aggiungi un account e scegli cosa può usare Olo.
+
+An agent sets up one Google Cloud project per account.
+Un agente configura un progetto Google Cloud per account.
+
+Use an app password with mail and calendar access.
+Usa una password per app con accesso a posta e calendario.
+
+Edits sync back to your CalDAV server.
+Le modifiche si sincronizzano con il server CalDAV.
+
+Mail sends through SMTP and receives through IMAP.
+Mail invia con SMTP e riceve con IMAP.
+
+Terminal shows pull requests from public repositories only.
+Terminale mostra solo le pull request dei repository pubblici.
+
+Connect to see pull requests and checks for private repositories.
+Connettiti per vedere le pull request e i controlli dei repository privati.
+
+Olo stores the sign-in in your keyring.
+Olo conserva i dati di accesso nel portachiavi.
+
+Get an API ID and hash from API development tools at my.telegram.org.
+Ottieni ID e hash da “API development tools” su my.telegram.org.
+
+Olo notifications
+Notifiche di Olo
+
+Notifications…
+Notifiche…
+
+Banners, history and app overrides
+Banner, cronologia ed eccezioni per app
+
+Server Settings…
+Impostazioni server…
+
+Olo checks only the domain for server settings.
+Olo usa solo il dominio per cercare le impostazioni del server.
+
+Olo contacts the mail servers when you choose Add Account.
+Olo contatta i server di posta quando scegli “Aggiungi account”.
+
+Use an app password if required. Olo saves it in the login keyring.
+Se necessario usa una password per app. Olo la salva nel portachiavi di accesso.
+
+Review both servers before Olo connects.
+Controlla entrambi i server prima che Olo si connetta.
+
+Choose what to save in the backup.
+Scegli cosa includere nel backup.
+
+Select all
+Seleziona tutto
+
+Data
+Dati
+
+Protection
+Protezione
+
+sealed
+cifrato
+
+sealed only
+solo cifrato
+
+Include passwords and sign-ins
+Includi password e accessi
+
+Olo seals them with the password below.
+Olo li cifra con la password qui sotto.
+
+Backup file
+File di backup
+
+Choose a backup
+Scegli un backup
+
+You can review its contents before importing.
+Puoi controllare il contenuto prima di importarlo.
+
+Olo saves your current data before replacing the items you choose.
+Olo salva i dati attuali prima di sostituire gli elementi selezionati.
+
+Index
+Indice
+
+Space limit
+Limite di spazio
+
+Auto (5%)
+Automatico (5%)
+
+Auto ({})
+Automatico ({})
+
+No age limit
+Nessun limite di tempo
+
+Include shared target files in the limit
+Includi i file di destinazione condivisi nel limite
+
+Unused entries
+Voci inutilizzate
+
+Target folders
+Cartelle di destinazione
+
+Clean when idle
+Pulisci dopo inattività
+
+Clean target folders whose project is gone
+Pulisci le cartelle di destinazione dei progetti rimossi
+
+After a crash, kache may need to rebuild index.db.
+Dopo un arresto anomalo kache potrebbe dover ricreare index.db.
+
+Compiles and tests
+Compilazioni e test
+
+Compiles at once
+Compilazioni simultanee
+
+One per processor
+Una per processore
+
+Slots per test
+Slot per test
+
+Test wait
+Attesa dei test
+
+A test runs without slots when its wait expires.
+Scaduta l’attesa, il test parte senza slot.
+
+Processor use
+Uso del processore
+
+Admit more work when there’s spare capacity
+Avvia altre attività se c’è capacità disponibile
+
+Up to
+Fino a
+
+Only index.db changes. The store keeps copy-on-write.
+Cambia solo index.db. L’archivio mantiene la copia in scrittura.
+
+This briefly restarts kache.
+kache si riavvia per un istante.
+
+Saved settings take effect when kache restarts.
+Le impostazioni salvate si applicano al riavvio di kache.

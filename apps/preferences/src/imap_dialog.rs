@@ -1,10 +1,6 @@
-//! Add an IMAP Account: the dialog the IMAP tab opens (`imap.rs`), for a
-//! new account or, filled in, for one to change. Every field is there
-//! from the start and none comes or goes, so the dialog is as tall in
-//! every state and the window never jumps. Its one status block, three lines at the top of
-//! Servers, says whatever there is to say: what Olo is asking, where the
-//! settings came from, or the one thing to put right (the field it's
-//! about framed in red).
+//! Account details come first. Continue looks up servers by domain.
+//! Server Settings opens the same review page without a lookup.
+//! Back keeps the edited endpoints for the same address.
 //!
 //! Continue finds the address's servers (`olo_mail::discover`, on a
 //! worker, each step told and Stop heard); it needs the address alone,
@@ -26,7 +22,7 @@ use std::sync::{
 use olo_kit::{
     Child, ClickEvent, Cx, Element, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, SharedString, Styled as _, View, WindowHandle, WindowOptions, canvas, div, metrics as m,
     px, style, theme,
-    widgets::{BBox, Button, MenuField, StringView, TextControl, TextField, TextFieldEvent, button_width, divider_for, text_field},
+    widgets::{Button, MenuField, StringView, TextControl, TextField, TextFieldEvent, button_width, divider_for, separator, text_field},
     words,
 };
 use olo_mail::{
@@ -38,7 +34,7 @@ use olo_mail::{
 use olo_sync::Mutex;
 
 /// How wide the dialog is: the two servers side by side.
-pub const WIDTH: f32 = 640.0;
+pub const WIDTH: f32 = 546.0;
 
 /// One dialog at a time.
 static OPEN: Mutex<Option<WindowHandle<ImapDialog>>> = Mutex::new(None);
@@ -55,8 +51,7 @@ pub fn open(editing: Option<String>) {
     *slot = Some(olo_kit::open_window(options, move |cx| ImapDialog::new(editing, cx)));
 }
 
-/// The dialog's window: as tall as what it shows, which is the same in
-/// every state.
+/// The account and server pages share a window that fits the current step.
 pub(crate) fn options(editing: bool) -> WindowOptions {
     let title = if editing { "Edit IMAP Account" } else { "Add an IMAP Account" };
     WindowOptions { fixed: true, ..WindowOptions::new(words::tr(title), WIDTH, 120.0).dialog() }
@@ -180,6 +175,8 @@ fn security_said(s: Security) -> &'static str {
 enum Stage {
     /// The account typed; Continue finds its servers.
     Start,
+    /// Back from the servers. Keep both endpoints until the address changes.
+    Account,
     /// Finding them.
     Looking,
     /// The servers there to check (found, typed or the account's own);
@@ -216,10 +213,7 @@ impl Status {
 
     /// Before anything's done.
     fn start() -> Status {
-        Status::said(
-            words::tr("Type the address, then click Continue."),
-            words::tr("Olo asks the address’s domain for its mail settings, never the whole address. Nothing is sent to the servers until you add the account."),
-        )
+        Status::said(words::tr("Olo checks only the domain for server settings."), words::tr("Olo contacts the mail servers when you choose Add Account."))
     }
 
     /// Finding the servers, at `step`.
@@ -365,7 +359,7 @@ impl ImapDialog {
                     if name == "Address" && !v.stage.busy() {
                         v.pins = (None, None);
                         v.app_passwords = None;
-                        if v.stage == Stage::Ready && v.editing.is_none() {
+                        if matches!(v.stage, Stage::Ready | Stage::Account) && v.editing.is_none() {
                             v.stage = Stage::Start;
                             v.status = Status::start();
                             v.enable(cx);
@@ -414,7 +408,7 @@ impl ImapDialog {
                 d.password.update(cx, |f, cx| f.set_hint(words::tr("unchanged: the one in the keyring"), cx));
                 d.fill(&a.servers, cx);
                 d.kept = Some(a);
-                d.stage = Stage::Ready;
+                d.stage = Stage::Account;
                 d.status = Status::editing();
                 d.name.focus(cx);
             }
@@ -499,7 +493,7 @@ impl ImapDialog {
 
     /// Each field on or off, as the stage has them.
     fn enable(&self, cx: &mut Cx<Self>) {
-        let account = !self.stage.busy();
+        let account = matches!(self.stage, Stage::Start | Stage::Elsewhere(_) | Stage::Account);
         let servers = self.stage == Stage::Ready;
         for f in [&self.name, &self.address, &self.password] {
             f.update(cx, |f, cx| f.set_enabled(account, cx));
@@ -513,12 +507,17 @@ impl ImapDialog {
     fn go(&mut self, cx: &mut Cx<Self>) {
         match self.stage.clone() {
             Stage::Start => self.look(cx),
+            Stage::Account => self.show_servers(cx),
             Stage::Ready => self.try_servers(cx),
             Stage::Elsewhere(tab) => {
                 olo_kit::app_menu::open_settings(&format!("integrations/{tab}"));
                 cx.close_window();
             }
             Stage::Looking | Stage::Trying | Stage::Saving => {}
+        }
+        self.enable(cx);
+        if self.stage == Stage::Account && self.wrong == Some(Field::Password) {
+            self.password.focus(cx);
         }
         cx.invalidate();
     }
@@ -529,6 +528,34 @@ impl ImapDialog {
         }
         self.status = Status { main: main.into(), sub: sub.into(), wrong: true };
         self.wrong = field;
+        if self.stage == Stage::Ready && matches!(field, Some(Field::Password | Field::Address)) {
+            self.stage = Stage::Account;
+        }
+    }
+
+    fn show_servers(&mut self, cx: &mut Cx<Self>) {
+        if self.stage == Stage::Start {
+            let address = self.text(&self.address, cx);
+            if !address.rsplit_once('@').is_some_and(|(l, d)| !l.is_empty() && d.contains('.')) {
+                self.problem(Some(Field::Address), words::tr("Type the whole address."), words::tr("It looks like name@example.org."));
+                cx.invalidate();
+                return;
+            }
+            self.fill(
+                &Servers {
+                    imap: Endpoint { host: String::new(), port: servers::IMAPS, security: Security::Tls, pinned: None },
+                    smtp: SmtpEndpoint { host: String::new(), port: servers::SUBMISSIONS, security: Security::Tls, pinned: None },
+                    username: address,
+                    smtp_username: None,
+                    sent_copy: SentCopy::Detect,
+                },
+                cx,
+            );
+        }
+        self.stage = Stage::Ready;
+        self.enable(cx);
+        self.incoming.host.focus(cx);
+        cx.invalidate();
     }
 
     /// Continue: the address's servers looked for, on a worker. The
@@ -846,19 +873,9 @@ impl View for ImapDialog {
                         );
                     }
                     Found::Nothing => {
-                        let address = self.text(&self.address, cx);
-                        self.fill(
-                            &Servers {
-                                imap: Endpoint { host: String::new(), port: servers::IMAPS, security: Security::Tls, pinned: None },
-                                smtp: SmtpEndpoint { host: String::new(), port: servers::SUBMISSIONS, security: Security::Tls, pinned: None },
-                                username: address,
-                                smtp_username: None,
-                                sent_copy: SentCopy::Detect,
-                            },
-                            cx,
-                        );
+                        self.stage = Stage::Start;
                         self.status = Status::said(words::tr("Olo couldn’t find this address’s servers."), words::tr("Type them below. Your provider’s help pages list them."));
-                        self.incoming.host.focus(cx);
+                        self.show_servers(cx);
                     }
                     Found::Stopped => {
                         self.stage = Stage::Start;
@@ -955,6 +972,14 @@ impl View for ImapDialog {
                 }
             }
         }
+        self.enable(cx);
+        if self.stage == Stage::Account {
+            if self.wrong == Some(Field::Password) {
+                self.password.focus(cx);
+            } else {
+                self.address.focus(cx);
+            }
+        }
         cx.invalidate();
     }
 
@@ -965,13 +990,17 @@ impl View for ImapDialog {
         let control = |cx: &Cx<Self>, f: &Child<TextField>, label: &'static str, which: Field| TextControl::new(cx, f).label(label).divider(divider).error(wrong == Some(which));
         let busy = self.stage.busy();
 
-        let account = BBox::new("Account")
+        let server_page = matches!(self.stage, Stage::Ready | Stage::Trying | Stage::Saving);
+        let heading = |title: &'static str| div().flex().items_center().gap(px(m::SPACING)).child(StringView::new(title).bold(true)).child(div().flex_1().child(separator()));
+        let account = div()
+            .flex()
+            .flex_col()
+            .gap(px(m::STACK))
+            .child(heading("Account"))
             .child(TextControl::new(cx, &self.name).label("Name:").divider(divider))
             .child(control(cx, &self.address, "Address:", Field::Address))
             .child(control(cx, &self.password, "Password:", Field::Password))
-            .child(div().pl(px(divider)).child(
-                StringView::new("Many providers need an app password for Olo instead of your account password. Olo keeps the password in your login keyring.").dim(true).wrap(true).small(true),
-            ));
+            .child(div().child(StringView::new("Use an app password if required. Olo saves it in the login keyring.").dim(true).wrap(true).small(true)));
 
         // The status block: a line, and two for why, the same height whatever
         // they say.
@@ -1004,39 +1033,25 @@ impl View for ImapDialog {
             .flex_row()
             .items_start()
             .gap(px(m::SPACING))
-            .h(px(3.0 * line + m::TIGHT))
+            .min_h(px(3.0 * line + m::TIGHT))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(StringView::new(SharedString::from(self.status.main.clone())).color(ink).cut(true))
+                    .child(StringView::new(SharedString::from(self.status.main.clone())).color(ink).wrap(true))
                     .child(StringView::new(SharedString::from(self.status.sub.clone())).dim(true).wrap(true)),
             )
             .child(div().flex().flex_row().items_center().gap(px(m::SPACING)).child(mark).child(action));
 
-        let column = |cx: &Cx<Self>, title: &'static str, fields: &ServerFields, which: Which, security: Element| {
-            let control = |part: Part, label: &'static str| TextControl::new(cx, fields.of(part)).label(label).divider(divider).error(wrong == Some(Field::Server(which, part)));
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(m::STACK))
-                .child(StringView::new(title).bold(true))
-                .child(control(Part::Host, "Server:"))
-                .child(control(Part::Port, "Port:"))
-                .child(security)
-                .child(control(Part::User, "User name:"))
-        };
         // (Security chosen for each server: TLS for IMAP, TLS or
         // STARTTLS for SMTP, and "None" for a server on this computer
         // alone, Proton Bridge, which is spoken to in plain text.)
         let menu = |id: &'static str, offered: &[Security], now: Security| {
             let options: Vec<SharedString> = offered.iter().map(|s| SharedString::from(words::tr(security_said(*s)).to_owned())).collect();
             let chosen = offered.iter().position(|s| *s == now).unwrap_or(0);
-            MenuField::new(id, options, chosen).label("Security:").divider(divider).enabled(self.stage == Stage::Ready)
+            MenuField::new(id, options, chosen).name(if id == "imap-in-security" { "Incoming (IMAP)" } else { "Outgoing (SMTP)" }).enabled(self.stage == Stage::Ready)
         };
         let pick_in = cx.listener(|v: &mut ImapDialog, i: &usize, cx| {
             let now = IMAP_SECURITY.get(*i).copied().unwrap_or(Security::Tls);
@@ -1062,18 +1077,47 @@ impl View for ImapDialog {
         });
         let imap_security = menu("imap-in-security", &IMAP_SECURITY, self.imap_security).on_change(pick_in).into_element();
         let security = menu("imap-security", &SMTP_SECURITY, self.security).on_change(pick_out).into_element();
-        let servers = BBox::new("Servers").child(status).child(
-            div().flex().flex_row().gap(px(m::SPACING * 2.0)).child(column(cx, "Incoming (IMAP)", &self.incoming, Which::Incoming, imap_security)).child(column(
-                cx,
-                "Outgoing (SMTP)",
-                &self.outgoing,
-                Which::Outgoing,
-                security,
-            )),
-        );
-
+        let divider = divider_for(&["Server:", "Port:", "Security:", "User name:"]);
+        let row = |label: &'static str, a: Element, b: Element| {
+            div().flex().items_center().gap(px(m::SPACING)).child(div().w(px(divider)).child(StringView::new(label))).child(div().flex_1().min_w_0().child(a)).child(div().flex_1().min_w_0().child(b))
+        };
+        let pair = |part: Part, label| {
+            let entry = |fields: &ServerFields, which| TextControl::new(cx, fields.of(part)).error(wrong == Some(Field::Server(which, part))).into_element();
+            row(label, entry(&self.incoming, Which::Incoming), entry(&self.outgoing, Which::Outgoing))
+        };
+        let servers = div()
+            .flex()
+            .flex_col()
+            .gap(px(m::STACK))
+            .child(heading("Servers"))
+            .child(row("", StringView::new("Incoming (IMAP)").bold(true).into_element(), StringView::new("Outgoing (SMTP)").bold(true).into_element()))
+            .child(pair(Part::Host, "Server:"))
+            .child(pair(Part::Port, "Port:"))
+            .child(row("Security:", imap_security, security))
+            .child(pair(Part::User, "User name:"));
+        let previous = if server_page {
+            Button::new("Back")
+                .enabled(!busy)
+                .on_click(cx.listener(|v: &mut ImapDialog, _: &ClickEvent, cx| {
+                    v.stage = Stage::Account;
+                    v.enable(cx);
+                    v.password.focus(cx);
+                    cx.invalidate();
+                }))
+                .into_element()
+        } else if self.stage == Stage::Start {
+            Button::new("Server Settings…")
+                .on_click(cx.listener(|v: &mut ImapDialog, _: &ClickEvent, cx| {
+                    v.status = Status::said(words::tr("Review both servers before Olo connects."), "");
+                    v.wrong = None;
+                    v.show_servers(cx);
+                }))
+                .into_element()
+        } else {
+            div().into_element()
+        };
         let default = match &self.stage {
-            Stage::Start | Stage::Looking => words::tr("Continue").to_owned(),
+            Stage::Start | Stage::Account | Stage::Looking => words::tr("Continue").to_owned(),
             Stage::Elsewhere(tab) => olo_kit::tr!("Open the {} Tab", tab),
             _ if self.editing.is_some() => words::tr("Save").to_owned(),
             _ => words::tr("Add Account").to_owned(),
@@ -1085,6 +1129,8 @@ impl View for ImapDialog {
             .justify_end()
             .gap(px(m::SPACING))
             .pt(px(m::TIGHT))
+            .child(previous)
+            .child(div().flex_1())
             // (Not while the account is being kept: it would be kept all
             // the same, with the dialog gone.)
             .child(Button::new("Cancel").id("imap-cancel").min_width(bw).enabled(self.stage != Stage::Saving).on_click(cx.listener(|v: &mut ImapDialog, _: &ClickEvent, cx| v.cancel(cx))))
@@ -1101,9 +1147,29 @@ impl View for ImapDialog {
                     v.cancel(cx);
                 }
             }))
-            .child(account)
-            .child(servers)
+            .child(if server_page { servers } else { account })
+            .child(status)
+            .child(separator())
             .child(footer)
             .into_element()
     }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "live: rendering, headless windows"]
+fn ui_lint_imap_missing_password_returns_to_the_account() {
+    let mut lint = olo_kit::lint::Lint::new();
+    // Both servers are filled in, but the account has no saved or typed password.
+    let nodes = lint.tree_after(
+        &options(false),
+        |cx| ImapDialog::made_up(MadeUp::Found, cx),
+        |_, cx| {
+            let add = cx.agent_nodes().into_iter().find(|n| n.name.as_ref().is_some_and(|s| s.as_ref() == words::tr("Add Account"))).expect("Add Account");
+            cx.click_at(add.bounds.center());
+        },
+    );
+    assert!(nodes.iter().any(|n| n.name.as_deref() == Some(words::tr("Password")) && n.enabled && n.focused));
+    assert!(nodes.iter().any(|n| n.value.as_deref() == Some("ada.lovelace@analytical-engine.example")));
+    assert!(!nodes.iter().any(|n| n.name.as_deref() == Some(words::tr("Incoming server"))));
 }

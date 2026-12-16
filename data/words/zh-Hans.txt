@@ -32145,3 +32145,171 @@ Show a red dot for unread items
 
 System tools
 系统工具
+
+Find an account…
+查找账户…
+
+Used by
+使用者
+
+No matching accounts
+没有匹配的账户
+
+No {} accounts
+没有{}账户
+
+Add an account to choose what Olo can use.
+添加账户并选择 Olo 可用的内容。
+
+An agent sets up one Google Cloud project per account.
+代理会为每个账户设置一个 Google Cloud 项目。
+
+Use an app password with mail and calendar access.
+请使用有权访问邮件和日历的应用密码。
+
+Edits sync back to your CalDAV server.
+更改会同步回 CalDAV 服务器。
+
+Mail sends through SMTP and receives through IMAP.
+邮件通过 SMTP 发送，通过 IMAP 接收。
+
+Terminal shows pull requests from public repositories only.
+终端仅显示公共仓库的拉取请求。
+
+Connect to see pull requests and checks for private repositories.
+连接后可查看私有仓库的拉取请求和检查。
+
+Olo stores the sign-in in your keyring.
+Olo 会将登录信息保存在密钥环中。
+
+Get an API ID and hash from API development tools at my.telegram.org.
+从 my.telegram.org 的“API development tools”获取 API ID 和哈希值。
+
+Olo notifications
+Olo 通知
+
+Notifications…
+通知…
+
+Banners, history and app overrides
+横幅、历史记录和应用例外设置
+
+Server Settings…
+服务器设置…
+
+Olo checks only the domain for server settings.
+Olo 只使用域名查找服务器设置。
+
+Olo contacts the mail servers when you choose Add Account.
+选择“添加账户”后，Olo 才会连接邮件服务器。
+
+Use an app password if required. Olo saves it in the login keyring.
+如有需要，请使用应用密码。Olo 会将其保存在登录密钥环中。
+
+Review both servers before Olo connects.
+请在 Olo 连接前检查两台服务器。
+
+Choose what to save in the backup.
+选择要备份的内容。
+
+Select all
+全选
+
+Data
+数据
+
+Protection
+保护
+
+sealed
+已加密
+
+sealed only
+必须加密
+
+Include passwords and sign-ins
+包含密码和登录信息
+
+Olo seals them with the password below.
+Olo 使用下方密码对其加密。
+
+Backup file
+备份文件
+
+Choose a backup
+选择备份
+
+You can review its contents before importing.
+可在导入前查看内容。
+
+Olo saves your current data before replacing the items you choose.
+Olo 会先保存当前数据，再替换所选项目。
+
+Index
+索引
+
+Space limit
+空间上限
+
+Auto (5%)
+自动 (5%)
+
+Auto ({})
+自动 ({})
+
+No age limit
+不限时长
+
+Include shared target files in the limit
+计入共享目标文件
+
+Unused entries
+未使用的条目
+
+Target folders
+目标文件夹
+
+Clean when idle
+闲置后清理
+
+Clean target folders whose project is gone
+清理已删除项目的目标文件夹
+
+After a crash, kache may need to rebuild index.db.
+崩溃后，kache 可能需要重建 index.db。
+
+Compiles and tests
+编译和测试
+
+Compiles at once
+并行编译数
+
+One per processor
+每个处理器一个
+
+Slots per test
+每次测试的槽位
+
+Test wait
+测试等待时间
+
+A test runs without slots when its wait expires.
+等待超时后，测试将不占用槽位直接运行。
+
+Processor use
+处理器使用率
+
+Admit more work when there’s spare capacity
+有空余容量时接受更多任务
+
+Up to
+上限
+
+Only index.db changes. The store keeps copy-on-write.
+仅更改 index.db。存储区继续使用写时复制。
+
+This briefly restarts kache.
+这会短暂重启 kache。
+
+Saved settings take effect when kache restarts.
+保存的设置将在 kache 重启后生效。

@@ -40,14 +40,17 @@ use olo_google::{
 use olo_keychain::Shareable;
 use olo_kit::{
     Child, Cx, Element, IntoElement, ParentElement as _, SharedString, Styled as _, div, metrics as m, px,
-    widgets::{BBox, Button, CheckBox, LinkButton, MenuField, StringView, TextControl, TextField, button_width},
+    widgets::{Button, CheckBox, LinkButton, MenuField, StringView, TextControl, TextField},
 };
 use olo_sync::Mutex;
 
 use crate::{
     Msg, PanelView,
     form::Ui,
-    integrations::{buttons, sentence, service},
+    integrations::{
+        accounts::{Row, Table, actions},
+        buttons, sentence,
+    },
 };
 
 /// How an account's sign-in stands.
@@ -96,6 +99,7 @@ enum Doing {
 }
 
 pub struct State {
+    table: Table,
     /// The accounts and how each stands (None: not read yet).
     accounts: Arc<Mutex<Option<Vec<(Account, Stands)>>>>,
     /// DiskBackup backs up to this account's Drive with its own app
@@ -162,6 +166,7 @@ impl State {
         let client_id = field(cx, "….apps.googleusercontent.com", false);
         let client_secret = field(cx, "GOCSPX-…", true);
         let mut st = State {
+            table: Table::new(),
             accounts: Arc::default(),
             legacy: Arc::default(),
             drive: Arc::default(),
@@ -450,9 +455,6 @@ fn act(ui: &Ui, f: impl Fn(&mut State, &mut Cx<PanelView>) + 'static) -> impl Fn
     })
 }
 
-/// A service's column: wide enough for its name.
-const COLUMN: f32 = 76.0;
-
 pub fn ui(ui: &mut Ui, st: &mut State) {
     {
         let mut d = st.doing.lock().unwrap();
@@ -466,86 +468,90 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     let listed = st.accounts.lock().unwrap().clone();
     let doing = st.doing.lock().unwrap().clone();
     let busy = matches!(doing, Doing::Busy(_));
-    let status = crate::integrations::how_many(listed.as_ref().map(|l| (l.iter().any(|(_, s)| *s == Stands::Checking), l.iter().filter(|(_, s)| *s == Stands::Signed).count(), l.len())));
-    let mut items: Vec<Element> = vec![
-        service(
-            "people",
-            "Mail, Calendar and DiskBackup sign in to Google through an app of each account’s own, “Olo (its address)”, in its Google Cloud project: an agent makes it for you. Tick what each account is used for.",
-            status,
-        )
-        .into_element(),
-    ];
-    // The grid: each account, what it's used for, and its buttons; and
-    // the account DiskBackup backs up to with its own app from before, as
-    // a row of it.
-    let wide = button_width("Sign In Again", false) + m::SPACING + button_width("Remove", false);
-    let row = || div().flex().flex_row().items_center().gap(px(m::SPACING));
-    let legacy = st.legacy.lock().unwrap().clone();
-    let none = Vec::new();
-    let list = listed.as_ref().unwrap_or(&none);
-    if !list.is_empty() || legacy.is_some() {
-        let mut head = row().child(div().flex_1().min_w_0().child(StringView::new("Account").dim(true)));
-        for s in Service::ALL {
-            head = head.child(div().w(px(COLUMN)).flex_shrink_0().flex().justify_center().child(StringView::new(s.name()).dim(true)));
+    let mut items = Vec::new();
+    let list = listed.as_deref().unwrap_or_default();
+    let checking = list.iter().any(|(_, s)| *s == Stands::Checking);
+    let mut controls = Vec::new();
+    if st.adding.is_none() {
+        items.push(StringView::new("An agent sets up one Google Cloud project per account.").dim(true).wrap(true).into_element());
+        let mut rows: Vec<_> = list
+            .iter()
+            .map(|(account, stands)| {
+                let used = Service::ALL.into_iter().filter(|s| account.ticked(*s) && account.allowed(*s)).map(|s| olo_kit::words::tr(s.name())).collect::<Vec<_>>().join(", ");
+                let (status, detail) = match stands {
+                    Stands::Checking => (olo_kit::words::tr("Checking…").to_owned(), String::new()),
+                    Stands::Failed(why) => (olo_kit::words::tr("Can’t sign in").to_owned(), why.clone()),
+                    Stands::Signed => (olo_kit::words::tr("Connected.").to_owned(), String::new()),
+                };
+                Row { id: account.address.clone(), name: account.address.clone(), used, status, detail, problem: matches!(stands, Stands::Failed(_)) }
+            })
+            .collect();
+        let legacy = st.legacy.lock().unwrap().clone();
+        if let Some((address, _)) = &legacy {
+            rows.push(Row {
+                id: format!("legacy:{address}"),
+                name: address.clone(),
+                used: "DiskBackup".into(),
+                status: olo_kit::words::tr("Connected.").to_owned(),
+                detail: olo_kit::words::tr("DiskBackup’s own app, from before. Bring it in for Mail and Calendar too; the backups stay put.").to_owned(),
+                problem: false,
+            });
         }
-        items.push(head.child(div().w(px(wide)).flex_shrink_0()).into_element());
-        for (account, stands) in list {
-            let how = match stands {
-                Stands::Checking => "checking…".to_owned(),
-                Stands::Signed => olo_kit::words::tr("signed in").to_owned(),
-                Stands::Failed(why) => why.clone(),
-            };
-            let not_allowed: Vec<&str> = Service::ALL.iter().filter(|s| !account.allowed(**s)).map(|s| s.name()).collect();
-            let how = if not_allowed.is_empty() || *stands != Stands::Signed { how } else { olo_kit::tr!("{}; not allowed {} (sign in again)", how, not_allowed.join(", ")) };
-            let mut r = row().child(div().flex_1().min_w_0().flex().flex_col().child(StringView::new(account.address.clone()).cut(true)).child(StringView::new(how).small(true).dim(true).wrap(true)));
+        let picked = st.table.show(ui, &mut items, "Google", rows, listed.is_none(), None);
+        let chosen = list.iter().find(|(a, _)| Some(&a.address) == picked.as_ref());
+        if let Some((account, stands)) = chosen {
+            let mut uses = div().flex().flex_row().flex_wrap().gap(px(m::SPACING));
             for s in Service::ALL {
                 let address = account.address.clone();
-                let tick = CheckBox::new(format!("{} for {}", s.name(), account.address), account.ticked(s) && account.allowed(s))
-                    .mark_only()
-                    .id(format!("google-{}-{}", s.name(), account.address))
-                    .enabled(account.allowed(s) && !busy)
-                    .on_toggle(ui.on_view(move |v: &mut PanelView, on: &bool, cx| {
+                let tick = CheckBox::new(s.name(), account.ticked(s) && account.allowed(s)).id(format!("google-{}-{}", s.name(), account.address)).enabled(!busy && account.allowed(s)).on_toggle(
+                    ui.on_view(move |v: &mut PanelView, on: &bool, cx| {
                         if let Some(st) = state_of(v) {
                             st.set(address.clone(), s, *on);
                         }
                         cx.notify();
-                    }));
-                r = r.child(div().w(px(COLUMN)).flex_shrink_0().flex().justify_center().child(tick));
+                    }),
+                );
+                uses = uses.child(tick);
             }
-            let mut acts = div().w(px(wide)).flex_shrink_0().flex().flex_row().justify_end().gap(px(m::SPACING));
+            items.push(uses.into_element());
+            let not_allowed: Vec<_> = Service::ALL.into_iter().filter(|s| !account.allowed(*s)).map(Service::name).collect();
+            if !not_allowed.is_empty() && *stands == Stands::Signed {
+                items.push(StringView::new(olo_kit::tr!("{}; not allowed {} (sign in again)", olo_kit::words::tr("signed in"), not_allowed.join(", "))).wrap(true).into_element());
+            }
             if *stands != Stands::Signed && *stands != Stands::Checking || !not_allowed.is_empty() {
                 let address = account.address.clone();
-                acts = acts.child(Button::new("Sign In Again").id(format!("google-again-{address}")).enabled(!busy).on_click(act(ui, move |st, _| {
-                    let client = accounts::secret(&address).map(|s| s.client);
-                    st.sign_in(client, Some(address.clone()));
-                })));
+                controls.push(
+                    Button::new("Sign In Again")
+                        .id(format!("google-again-{address}"))
+                        .enabled(!busy)
+                        .on_click(act(ui, move |st, _| {
+                            let client = accounts::secret(&address).map(|s| s.client);
+                            st.sign_in(client, Some(address.clone()));
+                        }))
+                        .into_element(),
+                );
             }
-            let address = account.address.clone();
-            acts = acts.child(Button::new("Remove").id(format!("google-remove-{address}")).enabled(!busy).on_click(act(ui, move |st, _| st.remove(address.clone()))));
-            items.push(r.child(acts).into_element());
-        }
-        // (Its DiskBackup tick shown as it is: the app is DiskBackup's.)
-        if let Some((address, client_id)) = &legacy {
-            let mut r = row().child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(StringView::new(address.clone()).cut(true))
-                    .child(StringView::new("DiskBackup’s own app, from before. Bring it in for Mail and Calendar too; the backups stay put.").small(true).dim(true).wrap(true)),
+        } else if let Some((a, c)) = legacy.filter(|(a, _)| picked == Some(format!("legacy:{a}"))) {
+            controls.push(
+                Button::new("Bring It Into Olo…")
+                    .id("google-bring-in")
+                    .enabled(!busy)
+                    .on_click(act(ui, move |st, _| st.start(Adding::Agent(Task::Extend { address: a.clone(), client_id: c.clone() }))))
+                    .into_element(),
             );
-            for s in Service::ALL {
-                let tick = CheckBox::new(format!("{} for {}", s.name(), address), s == Service::DiskBackup).mark_only().id(format!("google-{}-{}", s.name(), address)).enabled(false);
-                r = r.child(div().w(px(COLUMN)).flex_shrink_0().flex().justify_center().child(tick));
-            }
-            let (a, c) = (address.clone(), client_id.clone());
-            let bring = Button::new("Bring It Into Olo…")
-                .id("google-bring-in")
-                .enabled(!busy && st.adding.is_none())
-                .on_click(act(ui, move |st, _| st.start(Adding::Agent(Task::Extend { address: a.clone(), client_id: c.clone() }))));
-            items.push(r.child(div().w(px(wide)).flex_shrink_0().flex().flex_row().justify_end().child(bring)).into_element());
         }
+        let address = chosen.map(|(a, _)| a.address.clone());
+        controls.push(
+            Button::new("Remove")
+                .id("google-remove")
+                .enabled(!busy && address.is_some())
+                .on_click(act(ui, move |st, _| {
+                    if let Some(address) = &address {
+                        st.remove(address.clone());
+                    }
+                }))
+                .into_element(),
+        );
     }
     match st.adding.clone() {
         Some(Adding::Agent(task)) => {
@@ -633,18 +639,12 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         }
         None => {
             say(&mut items, &doing);
-            let mut row = Vec::new();
-            if listed.as_ref().is_some_and(|l| !l.is_empty()) {
-                let checking = listed.iter().flatten().any(|(_, s)| *s == Stands::Checking);
-                row.push(Button::new("Check Again").id("google-check").enabled(!checking && !busy).on_click(act(ui, |st, _| st.check())).into_element());
-            }
-            row.push(Button::new("Add a Google Account…").id("google-add").enabled(!busy).on_click(act(ui, |st, _| st.start(Adding::Agent(Task::Make)))).into_element());
-            // (The first given is rightmost.)
-            row.reverse();
-            items.push(buttons(row).into_element());
+            let check = Button::new("Check Again").id("google-check").enabled(!checking && !busy && !list.is_empty()).on_click(act(ui, |st, _| st.check()));
+            controls.insert(0, Button::new("Add Account…").id("google-add").enabled(!busy).on_click(act(ui, |st, _| st.start(Adding::Agent(Task::Make)))).into_element());
+            items.push(actions(controls, check));
         }
     }
-    ui.add(BBox::new("Google").children(items));
+    crate::windows::section(ui, "Google", items);
 }
 
 /// What's under way, or how it went, under the rest.

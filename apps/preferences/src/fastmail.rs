@@ -13,15 +13,18 @@ use std::sync::Arc;
 
 use olo_fastmail::{self as fastmail, Account, Service};
 use olo_kit::{
-    Child, Cx, Element, IntoElement, ParentElement as _, Styled as _, div, metrics as m, px,
-    widgets::{BBox, Button, CheckBox, StringView, TextControl, TextField, TextFieldEvent, button_width},
+    Child, Cx, IntoElement, ParentElement as _, Styled as _, div, metrics as m, px,
+    widgets::{Button, CheckBox, StringView, TextControl, TextField, TextFieldEvent},
 };
 use olo_sync::Mutex;
 
 use crate::{
     Msg, PanelView,
     form::Ui,
-    integrations::{buttons, sentence, service},
+    integrations::{
+        accounts::{Row, Table, actions},
+        buttons, sentence,
+    },
 };
 
 /// How an account stands.
@@ -47,6 +50,7 @@ enum Adding {
 type Listed = Arc<Mutex<Option<Vec<(Account, Stands)>>>>;
 
 pub struct State {
+    table: Table,
     /// The accounts and how each stands (None: not read yet).
     accounts: Listed,
     adding: bool,
@@ -137,6 +141,7 @@ impl State {
             f
         };
         let mut st = State {
+            table: Table::new(),
             accounts: Arc::default(),
             adding: false,
             trying: Arc::default(),
@@ -264,9 +269,6 @@ fn act(ui: &Ui, f: impl Fn(&mut State, &mut Cx<PanelView>) + 'static) -> impl Fn
     })
 }
 
-/// A tick's column's width, as Google's tab has it.
-const COLUMN: f32 = 76.0;
-
 pub fn ui(ui: &mut Ui, st: &mut State) {
     if *st.trying.lock().unwrap() == Adding::Done {
         st.stop_adding(ui.cx);
@@ -274,57 +276,55 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     let listed = st.accounts.lock().unwrap().clone();
     let trying = st.trying.lock().unwrap().clone();
     let busy = matches!(trying, Adding::Trying(_));
-    let status = crate::integrations::how_many(listed.as_ref().map(|l| (l.iter().any(|(_, s)| *s == Stands::Checking), l.iter().filter(|(_, s)| matches!(s, Stands::Signed(_))).count(), l.len())));
-    let mut items: Vec<Element> = vec![
-        service(
-            "mail",
-            "Mail and Calendar sign in to Fastmail with an app password of each account’s own, with access to mail and calendars. Tick what each account is used for: Mail looks in its new mail for one-time codes, Calendar shows its calendars.",
-            status,
-        )
-        .into_element(),
-    ];
-    // The grid: each account, what it's used for, and its button.
-    let wide = button_width("Remove", false);
-    let row = || div().flex().flex_row().items_center().gap(px(m::SPACING));
-    let none = Vec::new();
-    let list = listed.as_ref().unwrap_or(&none);
-    if !list.is_empty() {
-        let mut head = row().child(div().flex_1().min_w_0().child(StringView::new("Account").dim(true)));
-        for s in Service::ALL {
-            head = head.child(div().w(px(COLUMN)).flex_shrink_0().flex().justify_center().child(StringView::new(s.name()).dim(true)));
-        }
-        items.push(head.child(div().w(px(wide)).flex_shrink_0()).into_element());
-        for (account, stands) in list {
-            let how = match stands {
-                Stands::Checking => "checking…".to_owned(),
-                Stands::Signed(Some(1)) => olo_kit::words::tr("signed in, 1 calendar").to_owned(),
-                Stands::Signed(Some(n)) => olo_kit::tr!("signed in, {} calendars", n),
-                Stands::Signed(None) => olo_kit::words::tr("signed in").to_owned(),
-                Stands::Failed(why) => why.clone(),
-            };
-            let mut r = row().child(div().flex_1().min_w_0().flex().flex_col().child(StringView::new(account.address.clone()).cut(true)).child(StringView::new(how).small(true).dim(true).wrap(true)));
+    let mut items = Vec::new();
+    let list = listed.as_deref().unwrap_or_default();
+    let checking = list.iter().any(|(_, s)| *s == Stands::Checking);
+    let mut controls = Vec::new();
+    if !st.adding {
+        items.push(StringView::new("Use an app password with mail and calendar access.").dim(true).wrap(true).into_element());
+        let rows: Vec<_> = list
+            .iter()
+            .map(|(account, stands)| {
+                let used = Service::ALL.into_iter().filter(|s| account.ticked(*s)).map(|s| olo_kit::words::tr(s.name())).collect::<Vec<_>>().join(", ");
+                let (status, detail) = match stands {
+                    Stands::Checking => (olo_kit::words::tr("Checking…").to_owned(), String::new()),
+                    Stands::Failed(why) => (olo_kit::words::tr("Can’t sign in").to_owned(), why.clone()),
+                    Stands::Signed(Some(n)) => (if *n == 1 { olo_kit::tr!("signed in, 1 calendar").to_string() } else { olo_kit::tr!("signed in, {} calendars", n) }, String::new()),
+                    Stands::Signed(None) => (olo_kit::words::tr("Connected.").to_owned(), String::new()),
+                };
+                Row { id: account.address.clone(), name: account.address.clone(), used, status, detail, problem: matches!(stands, Stands::Failed(_)) }
+            })
+            .collect();
+        let picked = st.table.show(ui, &mut items, "Fastmail", rows, listed.is_none(), None);
+        let chosen = list.iter().find(|(a, _)| Some(&a.address) == picked.as_ref());
+        if let Some((account, stands)) = chosen {
+            let mut uses = div().flex().flex_row().flex_wrap().gap(px(m::SPACING));
             for s in Service::ALL {
                 let address = account.address.clone();
-                // (Its name for agents, a sentence of its own in each
-                // language: "{} for {}" left "for" in English.)
-                let named = match s {
-                    Service::Mail => olo_kit::tr!("Mail for {}", account.address),
-                    Service::Calendar => olo_kit::tr!("Calendar for {}", account.address),
-                };
-                let tick = CheckBox::new(named, account.ticked(s)).mark_only().id(format!("fastmail-{}-{}", s.name(), account.address)).enabled(!busy && *stands != Stands::Checking).on_toggle(
-                    ui.on_view(move |v: &mut PanelView, on: &bool, cx| {
+                let tick = CheckBox::new(s.name(), account.ticked(s)).id(format!("fastmail-{}-{}", s.name(), account.address)).enabled(!busy && *stands != Stands::Checking).on_toggle(ui.on_view(
+                    move |v: &mut PanelView, on: &bool, cx| {
                         if let Some(st) = state_of(v) {
                             st.set(address.clone(), s, *on);
                         }
                         cx.notify();
-                    }),
-                );
-                r = r.child(div().w(px(COLUMN)).flex_shrink_0().flex().justify_center().child(tick));
+                    },
+                ));
+                uses = uses.child(tick);
             }
-            let address = account.address.clone();
-            let remove = Button::new("Remove").id(format!("fastmail-remove-{address}")).enabled(!busy).on_click(act(ui, move |st, _| st.remove(address.clone())));
-            items.push(r.child(div().w(px(wide)).flex_shrink_0().flex().flex_row().justify_end().child(remove)).into_element());
+            items.push(uses.into_element());
         }
+        let address = chosen.map(|(a, _)| a.address.clone());
+        controls.push(
+            Button::new("Remove")
+                .id("fastmail-remove")
+                .enabled(!busy && address.is_some())
+                .on_click(act(ui, move |st, _| {
+                    if let Some(address) = &address {
+                        st.remove(address.clone());
+                    }
+                }))
+                .into_element(),
+        );
     }
     if st.adding {
         let divider = crate::form::divider_for(&["Address:", "App password:"]);
@@ -357,14 +357,11 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
             .into_element(),
         );
     } else {
-        let mut row = Vec::new();
-        if !list.is_empty() {
-            let checking = list.iter().any(|(_, s)| *s == Stands::Checking);
-            row.push(Button::new("Check Again").id("fastmail-check").enabled(!checking).on_click(act(ui, |st, _| st.check())).into_element());
-        }
+        let check = Button::new("Check Again").id("fastmail-check").enabled(!checking && !busy && !list.is_empty()).on_click(act(ui, |st, _| st.check()));
         let address = st.address.downgrade();
-        row.push(
-            Button::new("Add a Fastmail Account…")
+        controls.insert(
+            0,
+            Button::new("Add Account…")
                 .id("fastmail-add")
                 .on_click(ui.on_click_view(move |v, cx| {
                     if let Some(st) = state_of(v) {
@@ -376,9 +373,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                 }))
                 .into_element(),
         );
-        // (The first given is rightmost.)
-        row.reverse();
-        items.push(buttons(row).into_element());
+        items.push(actions(controls, check));
     }
-    ui.add(BBox::new("Fastmail").children(items));
+    crate::windows::section(ui, "Fastmail", items);
 }

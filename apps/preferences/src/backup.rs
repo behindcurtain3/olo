@@ -54,7 +54,7 @@ use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
 };
 use olo_kit::{
-    Bounds, Child, ClickEvent, Cx, Element, FontWeight, InteractiveElement as _, IntoElement as _, Painter, ParentElement as _, Pixels, ScrollHandle, Styled as _, WindowCx, canvas, div,
+    Bounds, Child, ClickEvent, Cx, Element, InteractiveElement as _, IntoElement as _, Painter, ParentElement as _, Pixels, ScrollHandle, Styled as _, WindowCx, canvas, div,
     file_panel::{self, FilePanel, PanelResult},
     metrics as m, px,
     style::{self, c},
@@ -1522,6 +1522,7 @@ const PART_ROW: f32 = m::MARK_ROW + m::TIGHT;
 type Parts = Vec<(String, usize, u64)>;
 
 pub struct State {
+    tab: usize,
     phase: Phase,
     rx: Option<Receiver<Report>>,
     /// The backup chosen to import, and what it holds.
@@ -1579,6 +1580,7 @@ impl State {
             f
         };
         let mut st = State {
+            tab: 0,
             phase: Phase::Idle,
             rx: None,
             chosen: None,
@@ -1656,6 +1658,7 @@ impl State {
 
     /// The file panel chose where to export to.
     pub fn export_to(&mut self, dest: PathBuf, cx: &mut Cx<PanelView>) {
+        self.tab = 0;
         let how = if self.sealed { Seal::Passphrase(Zeroizing::new(self.password.read(cx).text().to_owned())) } else { Seal::Open };
         for f in [&self.password, &self.again] {
             f.update(cx, |f, cx| f.set_text("", cx));
@@ -1673,6 +1676,7 @@ impl State {
         if matches!(self.phase, Phase::Working { .. }) {
             return;
         }
+        self.tab = 1;
         self.chosen = None;
         self.work(false, false, move |send, _| {
             let r = inspect(&src);
@@ -1832,17 +1836,8 @@ fn progress(done: u64, total: u64, cancel: &Arc<AtomicBool>, cancellable: bool) 
 
 /// A part of a backup in a list: its check box, and what it holds on the
 /// right (small, dim).
-fn part_row(id: String, part: String, detail: String, on: bool, enabled: bool, toggle: impl Fn(&bool, &mut WindowCx) + 'static) -> olo_kit::Element {
-    let detail = canvas(move |g, r| {
-        let p = theme::palette();
-        // On the check box's label's baseline (its size, centred in
-        // the row): centred itself, the smaller text sat a point high.
-        let baseline = style::baseline_at(g, r.center().y, style::PLAIN_SIZE);
-        style::label_on_baseline(g, r.right(), baseline, style::Align::Right, detail.clone(), style::SMALL_SIZE, style::ui_font(FontWeight::NORMAL), style::disabled_text(&p));
-    })
-    .w(px(140.0))
-    .h_full()
-    .flex_shrink_0();
+fn part_row(id: String, part: String, detail: (String, String), on: bool, enabled: bool, toggle: impl Fn(&bool, &mut WindowCx) + 'static) -> olo_kit::Element {
+    let column = |text: String, width| div().w(px(width)).flex_shrink_0().child(StringView::new(text).small(true).dim(true).cut(true));
     // An item of a list to agents (and so, being what's in it on this
     // computer, not one of the panel's settings to the palette's index).
     let name = part.clone();
@@ -1864,10 +1859,9 @@ fn part_row(id: String, part: String, detail: String, on: bool, enabled: bool, t
         .h(px(PART_ROW))
         .pl(px(m::TEXT_INSET))
         .pr(px(m::SPACING))
-        // (The row's height, so its middle is the row's, where the detail's
-        // baseline is taken: 20 points in 26, it sat a pixel off at 1.25×.)
         .child(div().flex_1().min_w_0().child(CheckBox::new(part, on).id(id).height(PART_ROW).enabled(enabled).on_toggle(toggle)))
-        .child(detail)
+        .child(column(detail.0, CONTENTS))
+        .child(column(detail.1, PROTECTION))
         .into_element()
 }
 
@@ -1916,7 +1910,7 @@ fn all_box(ui: &Ui, id: &str, parts: Vec<String>, choice: &Choice, enabled: bool
         .flex_row()
         .items_center()
         .pl(px(rim + m::TEXT_INSET))
-        .child(mixed_to_agents(CheckBox::new("All", all).mixed(some).id(format!("{id}-all")).enabled(enabled).on_toggle(toggle).into_element(), some))
+        .child(mixed_to_agents(CheckBox::new("Select all", all).mixed(some).id(format!("{id}-all")).enabled(enabled).on_toggle(toggle).into_element(), some))
         .into_element()
 }
 
@@ -1937,14 +1931,12 @@ fn all_marked(parts: &[String], choice: &Choice) -> (bool, bool) {
     (some_in && !some_out, some_in && some_out)
 }
 
-/// The row the check box for all of a list's parts takes over it (and
-/// what the Import box keeps in its place while nothing is chosen, so its
-/// list starts where Export's does).
 const ALL_ROW: f32 = m::MARK_ROW;
+const CONTENTS: f32 = 144.0;
+const PROTECTION: f32 = 108.0;
 
-/// "3 files, 12 KB", or what a part with none is.
-fn part_detail(files: usize, bytes: u64, none: &str) -> String {
-    if files == 0 { none.to_owned() } else { format!("{} {}, {}", files, if files == 1 { "file" } else { "files" }, size_text(bytes)) }
+fn part_detail(files: usize, bytes: u64, none: &'static str) -> (String, String) {
+    if files == 0 { (String::new(), olo_kit::words::tr(none).to_owned()) } else { (format!("{}, {}", olo_kit::words::count(files as u64, "1 file", "{n} files"), size_text(bytes)), String::new()) }
 }
 
 pub fn ui(ui: &mut Ui, st: &mut State) {
@@ -1961,19 +1953,9 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     let ready = !sealed || (!password.is_empty() && password == again);
     let ink = |ok: bool| if ok { c(p.panel_text) } else { c(p.failure) };
 
-    // Side by side: one over the other, the panel was taller than a
-    // 1280×800 screen once the lists had a row over them for all of their
-    // parts. Level, their lists' tops and their feet lined up: Import's
-    // list takes what's spare, and has its All box as Export's has
-    // (Gemini's look, 2026-11-28).
-    // Narrower than the two need (beside Deskbar at 2×): one over the
-    // other, scrolled only down (side by side, scrolled across, Import was
-    // cut mid-word and Export… half under the bar: Opus's look,
-    // 2026-11-28).
-    let stacked = f32::from(ui.cx.viewport_size().width) < TWO_COLUMNS;
-    let export = |ui: &mut Ui| {
-        boxed(ui, stacked, "Export", |ui| {
-            ui.note("Saves Olo’s settings and what apps keep between runs in one file, to bring back here or to another computer. What goes in:");
+    let items = ui.collect(|ui| {
+        if st.tab == 0 {
+            ui.add(StringView::new("Choose what to save in the backup.").wrap(true));
             // A check box for each part (passwords, sign-ins and Wi-Fi
             // networks only in a sealed one).
             let mut rows: Vec<olo_kit::Element> = Vec::new();
@@ -2004,6 +1986,16 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
             let some = !usable.is_empty();
             let all = all_box(ui, "export-parts", usable, &st.export_choice, idle && some, |st| &mut st.export_choice);
             ui.add(all);
+            ui.add(
+                div()
+                    .flex()
+                    .items_center()
+                    .pl(px(m::TEXT_INSET))
+                    .pr(px(m::SPACING + olo_kit::widgets::SCROLL_BAR))
+                    .child(div().flex_1().child(StringView::new("Data").bold(true)))
+                    .child(div().w(px(CONTENTS)).child(StringView::new("Contents").bold(true)))
+                    .child(div().w(px(PROTECTION)).child(StringView::new("Protection").bold(true))),
+            );
             // (As tall as its rows, its frame and their room above and
             // below: at the rows and 4, the last was 2 points down,
             // under the bottom bevel.)
@@ -2023,7 +2015,8 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                 }
                 cx.notify();
             });
-            ui.add_mark(CheckBox::new("Include passwords and sign-ins, sealed with a password", sealed).enabled(idle).on_toggle(toggle));
+            ui.add_mark(CheckBox::new("Include passwords and sign-ins", sealed).enabled(idle).on_toggle(toggle));
+            ui.note("Olo seals them with the password below.");
             ui.enabled_if(idle && sealed, |ui| {
                 ui.add(TextControl::new(ui.cx, &st.password).label("Password:").divider(divider));
                 ui.add(TextControl::new(ui.cx, &st.again).label("Again:").divider(divider));
@@ -2040,11 +2033,8 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
             };
             let export = Button::new("Export…").enabled(idle && ready && st.export_has_some()).on_click(export_it);
             ui.add(div().flex().flex_row().items_center().gap(px(m::SPACING)).child(div().flex_1().child(status)).child(export));
-        });
-    };
-    let import = |ui: &mut Ui| {
-        boxed(ui, stacked, "Import", |ui| {
-            ui.note("Puts what you choose from a backup in place of what’s here; the rest stays as it is. What you have now is saved first.");
+        } else {
+            ui.add(div().flex().items_center().justify_between().child(StringView::new("Backup file")).child(Button::new("Choose…").enabled(idle).on_click(choose_it)));
             // What the backup chosen holds; else what the last import did.
             let mut rows: Vec<olo_kit::Element> = Vec::new();
             // (Paragraphs a `STACK` apart, as notes are from what follows, and
@@ -2082,16 +2072,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                     rows.push(text(format!("• {note}"), c(p.document_text)));
                 }
             }
-            // (Nothing chosen: the room the check box for all of them takes
-            // when something is, so its well starts where Export's list
-            // does. Room, not the box greyed: it would be a setting to the
-            // palette's index of what panels hold.)
-            if st.chosen.is_none() {
-                ui.add(div().h(px(ALL_ROW)).mb(px(m::TIGHT - m::STACK)).flex_shrink_0());
-            }
-            // (Taking what the box has spare, so its foot is level with
-            // Export's.)
-            let well = if stacked { div().h(px(WELL_ROWS * m::LIST_ROW + 4.0)) } else { div().flex_1().min_h(px(WELL_ROWS * m::LIST_ROW + 4.0)) };
+            let well = div().h(px(WELL_ROWS * m::LIST_ROW + 4.0));
             if rows.is_empty() {
                 // Nothing chosen yet, nothing imported: what the well is
                 // for, a third of the way down it (an empty state, not a
@@ -2101,7 +2082,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                 // choose a backup, under the one chosen: both looks,
                 // 2026-11-29).
                 let empty = match st.chosen {
-                    None => EmptyState::new("None chosen").icon("backup").detail("Choose a backup to see what it holds before importing it."),
+                    None => EmptyState::new("Choose a backup").icon("backup").detail("You can review its contents before importing."),
                     Some(_) => EmptyState::new("Empty").icon("backup"),
                 };
                 // (As tall as it is, the room above it a third of what's
@@ -2158,46 +2139,22 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                 }
                 cx.notify();
             });
-            ui.add(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(m::SPACING))
-                    .child(div().flex_1().child(status))
-                    .child(Button::new("Choose…").enabled(idle).on_click(choose_it))
-                    // (The default only while it can import: greyed,
-                    // it wore the default ring: both looks, 2026-11-29.
-                    // The ring's room kept beside it either way, so
-                    // Choose… stays where it is as parts are checked: the
-                    // kit gives that room to a default button alone.)
-                    .child({
-                        let import = Button::new("Import").default(can).enabled(can).on_click(go).into_element();
-                        if can { import } else { import.mx(px(DEFAULT_RING)) }
-                    }),
-            );
-        });
-    };
-    if stacked {
-        export(ui);
-        import(ui);
-    } else {
-        ui.columns_level(export, import);
-    }
-}
-
-/// How wide Backup's window is at least for Export and Import side by
-/// side; narrower, one is over the other.
-const TWO_COLUMNS: f32 = 860.0;
-
-/// A box of Backup's: one of two level side by side, growing; one over
-/// the other (`stacked`), as tall as it is.
-fn boxed<'a, 'b, 'c>(ui: &mut Ui<'a, 'b, 'c>, stacked: bool, title: &str, build: impl FnOnce(&mut Ui<'a, 'b, 'c>)) {
-    if stacked {
-        ui.bbox(title, build);
-    } else {
-        ui.growing_bbox(title, build);
-    }
+            ui.add(div().flex().flex_row().items_center().gap(px(m::SPACING)).child(div().flex_1().child(status)).child({
+                let import = Button::new("Import").default(can).enabled(can).on_click(go).into_element();
+                if can { import } else { import.mx(px(DEFAULT_RING)) }
+            }));
+            ui.note("Olo saves your current data before replacing the items you choose.");
+        }
+    });
+    let tabs = olo_kit::widgets::TabView::new("backup-tabs", vec!["Export".into(), "Import".into()], st.tab).enabled(idle).on_select(ui.on_view(|v, tab: &usize, cx| {
+        if let Some(st) = state_of(v)
+            && matches!(st.phase, Phase::Idle)
+        {
+            st.tab = *tab;
+            cx.notify();
+        }
+    }));
+    crate::windows::tabbed(ui, tabs, items, 548.0);
 }
 
 #[cfg(test)]

@@ -346,6 +346,14 @@ impl Panel {
         ];
         const TRACKER: &[Section] = &[section("Windows", "tracker", Page::Tracker), section("Default Apps", "default-apps", Whole(Panel::DefaultApps))];
         const CHROME: &[Section] = &[section("General", "google-chrome", Page::Chrome), section("Default Apps", "default-apps", Whole(Panel::DefaultApps))];
+        const PROVIDERS: &[Section] = &[
+            section("Google", "people", Accounts(&["Google"])),
+            section("Fastmail", "mail", Accounts(&["Fastmail"])),
+            section("CalDAV", "calendar", Accounts(&["CalDAV"])),
+            section("IMAP", "mail", Accounts(&["IMAP"])),
+            section("GitHub", "terminal", Accounts(&["GitHub"])),
+            section("Telegram", "telegram", Accounts(&["Telegram"])),
+        ];
         const MAIL: &[Section] = &[section("Accounts", "integrations", Accounts(&["Google", "Fastmail", "IMAP"])), section("Assistant", "ai", Ai(&[ai::Part::Mail]))];
         const CALENDAR: &[Section] = &[section("Accounts", "integrations", Accounts(&["Google", "Fastmail", "CalDAV"])), section("Assistant", "ai", Ai(&[ai::Part::Calendar]))];
         const CAMERA: &[Section] = &[section("General", "camera", Page::Camera)];
@@ -367,6 +375,7 @@ impl Panel {
             Panel::Terminal => TERMINAL,
             Panel::Tracker => TRACKER,
             Panel::Chrome => CHROME,
+            Panel::Integrations => PROVIDERS,
             Panel::Mail => MAIL,
             Panel::Calendar => CALENDAR,
             Panel::Camera => CAMERA,
@@ -392,7 +401,7 @@ impl Panel {
 
     /// Short, fixed sections fit across the top of the window.
     pub fn has_tabs(self) -> bool {
-        matches!(self, Panel::Pool)
+        matches!(self, Panel::Pool | Panel::Mail | Panel::Calendar | Panel::Telegram)
     }
 
     pub fn has_sidebar(self) -> bool {
@@ -432,6 +441,12 @@ impl Panel {
     /// in any window that follows what it shows.
     pub fn design(self) -> (f32, f32) {
         let pages = || (0..self.sections().len().max(1)).map(|at| self.page(at).size());
+        if self == Panel::Integrations {
+            return (540.0 + self.sidebar().1, 344.0);
+        }
+        if self == Panel::Telegram {
+            return (528.0 + self.sidebar().1, 352.0);
+        }
         let (w, h) = (pages().map(|(w, _)| w).max().unwrap_or(0), pages().map(|(_, h)| h).max().unwrap_or(0));
         (w as f32 + self.sidebar().1, h as f32)
     }
@@ -689,9 +704,7 @@ impl Panel {
             Panel::AirPods => (960, 622),
             Panel::Appearance => (420, 482),
             Panel::Backgrounds => (760, 720),
-            // Export and Import side by side, each with its list of what
-            // goes in (or comes back) and what an import left behind.
-            Panel::Backup => (920, 400),
+            Panel::Backup => (548, 462),
             Panel::Bluetooth => (560, 340),
             // (The calendar, the clock beside it and the zones' list are
             // 372 points across: the tab's page, within the window's inset
@@ -707,8 +720,7 @@ impl Panel {
             // and why. Leave room for both columns after their translated
             // labels, and let the height follow the display's rows.
             Panel::Display => (1000, 300),
-            // GitHub and Mail beside Telegram.
-            Panel::Integrations => (900, 480),
+            Panel::Integrations => (540, 344),
             Panel::Keyboard => (580, 680),
             Panel::Language => (460, 240),
             // Eight tabs, each name whole in the language shown (the
@@ -1080,7 +1092,10 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
                 (Panel::DefaultApps, State::DefaultApps(st)) => default_apps::ui(&mut ui, st),
                 (Panel::Deskbar, State::Deskbar(st)) => deskbar::ui(&mut ui, st, false),
                 (Panel::Network, State::Network(st)) => network::ui(&mut ui, st),
-                (Panel::Notifications, State::Notifications(st)) => notifications::ui(&mut ui, st),
+                (Panel::Notifications, State::Notifications(st)) => {
+                    st.telegram = v.panel == Panel::Telegram;
+                    notifications::ui(&mut ui, st);
+                }
                 (Panel::Performance, State::Performance(st)) => performance::ui(&mut ui, st),
                 (Panel::Phone, State::Phone(st)) => phone::ui(&mut ui, st),
                 (Panel::Backup, State::Backup(st)) => backup::ui(&mut ui, st),
@@ -1421,10 +1436,12 @@ mod tests {
         assert!(Panel::Rex.has_sidebar());
         assert_eq!(Panel::Rex.design(), (rex::SIZE.0 as f32 + SIDEBAR_MIN, rex::SIZE.1 as f32));
         // A pane is one size, with room for the largest of its sections:
-        // Mail's accounts are wider and taller than its assistant's box.
+        // Mail's accounts are wider and taller than its assistant's box,
+        // and its two sections use tabs instead of a sidebar.
         let (accounts, assistant) = (Panel::Mail.page(0).size(), Panel::Mail.page(1).size());
         assert!(accounts.0 > assistant.0 && accounts.1 > assistant.1);
-        assert_eq!(Panel::Mail.design(), (accounts.0 as f32 + SIDEBAR_MIN, accounts.1 as f32));
+        assert!(Panel::Mail.has_tabs() && !Panel::Mail.has_sidebar());
+        assert_eq!(Panel::Mail.design(), (accounts.0 as f32, accounts.1 as f32));
         // No panel or pane is wider than the smallest screen has room for
         // beside Deskbar, but one that can be laid out narrower: it would
         // scroll across there. (AI's three columns were 1100 points, six

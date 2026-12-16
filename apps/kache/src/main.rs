@@ -109,6 +109,8 @@ impl Section {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
+    #[serde(default)]
+    settings_tab: usize,
     section: Section,
 }
 
@@ -135,8 +137,6 @@ struct Kache {
     /// What's being done (a restart, a clean-up), and the last word.
     doing: Option<&'static str>,
     note: Option<(String, bool)>,
-    /// Settings: a field each for those typed, a switch each for the
-    /// others, as in the file now.
     /// Each stepped setting's steps (`data::steps`) and the one chosen;
     /// each switch's state.
     steps: Vec<Vec<(Option<String>, String)>>,
@@ -148,6 +148,7 @@ struct Kache {
     row_clock: Option<(&'static str, bool)>,
     /// Status's and Settings' scroll.
     status_scroll: olo_kit::ScrollHandle,
+    settings_tab: usize,
     settings_scroll: olo_kit::ScrollHandle,
     _watch: Option<olo_kit::watch::Watch>,
 }
@@ -190,6 +191,7 @@ impl Kache {
             rows: Rc::default(),
             row_clock: None,
             status_scroll: olo_kit::ScrollHandle::new(),
+            settings_tab: saved.settings_tab.min(2),
             settings_scroll: olo_kit::ScrollHandle::new(),
             _watch: watch,
         };
@@ -652,121 +654,82 @@ impl Kache {
     }
 
     fn settings(&mut self, cx: &mut Cx<Self>) -> Element {
-        let mut col = div()
-            .flex()
-            .flex_col()
-            .gap(px(m::SPACING))
-            .child(StringView::new(olo_kit::tr!("kache's own settings, in {}; kache takes them as it starts again.", data::config_path().display())).dim(true).wrap(true));
-        // Each setting's block: a slider over its steps alone, the one
-        // chosen said with its unit, what it is under it; a switch, its
-        // check box. Then laid out in rows of two, the store's on the
-        // left and the pool's on the right, each row's two starting level,
-        // each switch in the block of the setting it qualifies.
-        let mut blocks: Vec<Option<Element>> = Vec::new();
-        for (i, s) in data::SETTINGS.iter().enumerate() {
-            if s.kind == data::Kind::Switch {
-                let on = self.switches[i];
-                blocks.push(Some(
-                    div()
-                        .child(CheckBox::new(s.about, on).on_toggle(cx.listener(move |v: &mut Kache, on: &bool, cx| {
-                            v.switches[i] = *on;
-                            cx.invalidate();
-                        })))
-                        .into_element(),
-                ));
-                continue;
-            }
-            if s.kind == data::Kind::IndexModeOff {
-                let on = self.switches[i];
-                blocks.push(Some(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(m::TIGHT))
-                        .child(CheckBox::new(s.label, on).on_toggle(cx.listener(move |v: &mut Kache, on: &bool, cx| {
-                            v.switches[i] = *on;
-                            cx.invalidate();
-                        })))
-                        .child(div().pl(px(m::MARK_SIZE + m::MARK_GAP)).child(StringView::new(s.about).dim(true).small(true).wrap(true)))
-                        .into_element(),
-                ));
-                continue;
-            }
-            let steps = &self.steps[i];
-            let at = self.chosen[i].min(steps.len().saturating_sub(1));
-            let mut said = steps.get(at).map(|(_, n)| n.clone()).unwrap_or_default();
-            // (kache's own store limit as it stands now, from its daemon.)
-            if s.key == "local_max_size"
-                && at == 0
-                && let Some(d) = self.snap.daemon.as_ref().filter(|d| d.limit > 0)
-            {
-                said = olo_kit::tr!("kache's own: {} now", data::bytes(d.limit));
-            }
-            let short = |n: &str| n.split(':').next().unwrap_or(n).to_owned();
-            let slider = olo_kit::widgets::Slider::new(format!("kache-{}", s.key), at as f32, 0.0..=(steps.len().max(2) - 1) as f32)
-                .step(1.0)
-                .label(s.label)
-                .value_text(said)
-                .limits(steps.first().map_or(String::new(), |(_, n)| short(n)), steps.last().map_or(String::new(), |(_, n)| n.clone()))
-                .on_change(cx.listener(move |v: &mut Kache, x: &f32, cx| {
-                    let k = x.round().max(0.0) as usize;
-                    if v.chosen[i] != k {
-                        v.chosen[i] = k;
-                        cx.invalidate();
-                    }
-                }));
-            blocks.push(Some(div().flex().flex_col().gap(px(m::TIGHT)).child(slider).child(StringView::new(s.about).dim(true).small(true).wrap(true)).into_element()));
+        use olo_kit::widgets::{TabView, divider_for};
+        let width = self.content_width(cx).min(548.0);
+        let page_width = width - m::SPACING - 2.0 * m::WINDOW_INSET;
+        let heading = |name: &'static str| div().flex().items_center().gap(px(m::SPACING)).child(StringView::new(name).bold(true)).child(div().flex_1().child(separator()));
+        let note = |text: &'static str| StringView::new(text).dim(true).small(true).wrap(true);
+        let btrfs = self.snap.index_file.as_ref().filter(|f| f.btrfs);
+        let mut names = vec!["Store".into(), "Pool".into()];
+        if btrfs.is_some() {
+            names.push("Index".into());
         }
-        let at = |key: &str| data::SETTINGS.iter().position(|s| s.key == key);
-        let mut take = |keys: &[&str]| -> Element {
-            let mut cell = div().flex_1().min_w_0().flex().flex_col().gap(px(m::STACK));
-            for k in keys {
-                if let Some(b) = at(k).and_then(|i| blocks.get_mut(i)).and_then(Option::take) {
-                    cell = cell.child(b);
-                }
-            }
-            cell.into_element()
+        let at = if self.settings_tab < names.len() { self.settings_tab } else { 0 };
+        let tabs = TabView::new("kache-settings", names, at).on_select(cx.listener(|v: &mut Kache, i: &usize, cx| {
+            v.settings_tab = *i;
+            v.settings_scroll = olo_kit::ScrollHandle::new();
+            cx.invalidate();
+        }));
+        let mut col = div().flex().flex_col().gap(px(m::SPACING));
+        let groups: &[(&str, &[&str])] = match at {
+            0 => &[("Store", &["local_max_size", "count_held_in_max_size", "gc_max_age_hours", "index_mode"]), ("Target folders", &["auto_clean_idle_targets_days", "auto_clean_orphaned_targets"])],
+            1 => &[("Compiles and tests", &["scheduler_permits", "scheduler_test_slots", "scheduler_test_wait_secs"]), ("Processor use", &["scheduler_dynamic", "scheduler_cpu_percent"])],
+            _ => &[],
         };
-        let rows: [(&[&str], &[&str]); 4] = [
-            (&["local_max_size", "count_held_in_max_size"], &["scheduler_permits"]),
-            (&["gc_max_age_hours"], &["scheduler_test_slots"]),
-            (&["auto_clean_idle_targets_days", "auto_clean_orphaned_targets"], &["scheduler_test_wait_secs"]),
-            (&["index_mode"], &["scheduler_dynamic", "scheduler_cpu_percent"]),
-        ];
-        let gap = m::SPACING * 3.0;
-        let wide = self.content_width(cx) >= 2.0 * CARD_LEAST + gap;
-        if wide {
-            let mut grid = div().flex().flex_col().gap(px(m::SPACING));
-            let mut head_and_first = div().flex().flex_col().gap(px(m::STACK)).child(
-                div().flex().gap(px(gap)).child(div().flex_1().min_w_0().child(StringView::new("The store").bold(true))).child(div().flex_1().min_w_0().child(StringView::new("The pool").bold(true))),
-            );
-            for (idx, (left, right)) in rows.into_iter().enumerate() {
-                let row = div().flex().items_start().gap(px(gap)).child(take(left)).child(take(right));
-                if idx == 0 {
-                    head_and_first = head_and_first.child(row);
-                    grid = grid.child(head_and_first);
-                    head_and_first = div();
+        let divider = divider_for(&["Space limit", "Unused entries", "Clean when idle", "Compiles at once", "Slots per test", "Test wait"]);
+        for &(title, keys) in groups {
+            let mut group = div().flex().flex_col().gap(px(m::STACK)).child(heading(title));
+            for key in keys {
+                let i = data::SETTINGS.iter().position(|s| s.key == *key).expect("known setting");
+                let s = &data::SETTINGS[i];
+                if s.kind.is_switch() {
+                    let label = if s.label.is_empty() { s.about } else { s.label };
+                    group = group.child(CheckBox::new(label, self.switches[i]).on_toggle(cx.listener(move |v: &mut Kache, on: &bool, cx| {
+                        v.switches[i] = *on;
+                        cx.invalidate();
+                    })));
+                    if s.kind == data::Kind::IndexModeOff {
+                        group = group.child(note(s.about));
+                    }
+                    continue;
+                }
+                let steps = &self.steps[i];
+                let selected = self.chosen[i].min(steps.len().saturating_sub(1));
+                if s.key == "scheduler_cpu_percent" {
+                    group = group.child(
+                        olo_kit::widgets::Slider::new("kache-scheduler_cpu_percent", selected as f32, 0.0..=(steps.len() - 1) as f32)
+                            .label(s.label)
+                            .step(1.0)
+                            .value_text(steps[selected].1.clone())
+                            .on_change(cx.listener(move |v: &mut Kache, x: &f32, cx| {
+                                v.chosen[i] = x.round() as usize;
+                                cx.invalidate();
+                            })),
+                    );
+                    continue;
+                }
+                let mut options: Vec<olo_kit::SharedString> = steps.iter().map(|(_, name)| name.clone().into()).collect();
+                if s.key == "local_max_size"
+                    && let Some(d) = self.snap.daemon.as_ref().filter(|d| d.limit > 0)
+                {
+                    options[0] = olo_kit::tr!("Auto ({})", data::bytes(d.limit)).into();
+                }
+                let menu = MenuField::new(format!("kache-{}", s.key), options, selected).on_change(cx.listener(move |v: &mut Kache, k: &usize, cx| {
+                    v.chosen[i] = *k;
+                    cx.invalidate();
+                }));
+                if page_width < divider + 168.0 {
+                    group = group.child(StringView::new(s.label)).child(menu.name(s.label).width(page_width));
                 } else {
-                    grid = grid.child(row);
+                    group = group.child(menu.label(s.label).divider(divider).width(page_width));
+                }
+                if s.key == "scheduler_test_wait_secs" {
+                    group = group.child(note(s.about));
                 }
             }
-            col = col.child(grid);
-        } else {
-            // (Too narrow for two columns, a third of a screen: the store's,
-            // then the pool's, one under the other, their words whole.)
-            col = col.child(StringView::new("The store").bold(true));
-            for (left, _) in rows.iter().filter(|(l, _)| !l.is_empty()) {
-                col = col.child(take(left));
-            }
-            col = col.child(div().pt(px(m::SPACING)).child(StringView::new("The pool").bold(true)));
-            for (_, right) in rows.iter().filter(|(_, r)| !r.is_empty()) {
-                col = col.child(take(right));
-            }
+            col = col.child(group);
         }
         let dirty = self.values() != self.saved_values;
-        // (Restart kache on the left, Revert and Save right-aligned with Save
-        // in the rightmost default slot; Revert and Save disabled until edited.
-        // Opus's look.)
         let buttons = div()
             .flex()
             .flex_row()
@@ -779,14 +742,8 @@ impl Kache {
                     .child(Button::new("Revert").enabled(dirty).on_click(cx.listener(|v: &mut Kache, _: &ClickEvent, cx| v.revert_settings(cx))))
                     .child(Button::new("Save").default(true).enabled(dirty).on_click(cx.listener(|v: &mut Kache, _: &ClickEvent, cx| v.save_settings(cx)))),
             );
-        col = col.child(buttons);
-        if let Some(index) = self.snap.index_file.as_ref().filter(|f| f.btrfs) {
+        let footer = if let (2, Some(index)) = (at, btrfs) {
             let want = !index.nocow;
-            let about = if index.nocow {
-                "Copy-on-write is off on index.db to prevent Btrfs fragmentation; the store stays copy-on-write for reflinks. Restoring it briefly restarts kache."
-            } else {
-                "SQLite's random 4 KB writes fragment a copy-on-write file on Btrfs and slow clean-ups. Only index.db is changed; the store stays copy-on-write for reflinks. Briefly restarts kache."
-            };
             let label = if index.nocow { "Restore copy-on-write" } else { "Disable copy-on-write" };
             let action = if self.doing == Some(REWRITING_INDEX) {
                 Button::new(label).working(None)
@@ -802,43 +759,23 @@ impl Kache {
             }
             let p = theme::palette();
             let facts_view = Facts::new(facts).colors(style::secondary_text(&p), style::c(p.panel_text)).row_height(style::PLAIN_SIZE * style::LINE_HEIGHT);
-            // (Extra top room so Save's outer default ring sits as far above
-            // the groove as the Index file heading sits below it. Both looks.)
-            col = col.child(div().pt(px(m::TIGHT)).child(separator()));
-            if wide {
-                let header = div()
-                    .flex()
-                    .flex_row()
-                    .items_start()
-                    .justify_between()
-                    .gap(px(m::SPACING * 2.0))
-                    .child(StringView::new("Index file (Btrfs)").bold(true))
-                    .child(div().flex_shrink_0().child(action));
-                let body = div()
-                    .flex()
-                    .flex_row()
-                    .items_start()
-                    .gap(px(gap))
-                    .child(div().flex_1().min_w_0().child(StringView::new(about).dim(true).small(true).wrap(true)))
-                    .child(div().flex_1().min_w_0().child(facts_view));
-                col = col.child(div().flex().flex_col().gap(px(m::STACK)).child(header).child(body));
-            } else {
-                col = col.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(m::STACK))
-                        .child(StringView::new("Index file (Btrfs)").bold(true))
-                        .child(StringView::new(about).dim(true).small(true).wrap(true))
-                        .child(facts_view)
-                        .child(div().flex().flex_row().child(action)),
-                );
-            }
-        }
+            col = col
+                .child(heading("Index file (Btrfs)"))
+                .child(facts_view)
+                .child(heading(label))
+                .child(StringView::new("Only index.db changes. The store keeps copy-on-write.").wrap(true))
+                .child(note("This briefly restarts kache."));
+            div().flex().justify_end().child(action)
+        } else {
+            col = col.child(note("Saved settings take effect when kache restarts."));
+            buttons
+        };
         if let Some(line) = self.status_line() {
             col = col.child(line);
         }
-        olo_kit::widgets::ScrollView::new(&self.settings_scroll).border(false).auto_hide(true).child(col.pr(px(m::SPACING))).into_element()
+        let page = olo_kit::widgets::ScrollView::new(&self.settings_scroll).border(false).auto_hide(true).child(col.pr(px(m::SPACING)));
+        let form = div().w_full().max_w(px(width)).h_full().flex().flex_col().gap(px(m::SPACING)).child(div().flex_1().min_h_0().child(tabs.child(page))).child(separator()).child(footer);
+        div().size_full().flex().justify_center().child(form).into_element()
     }
 }
 
@@ -1052,7 +989,7 @@ impl View for Kache {
     }
 
     fn save_state(&mut self, _: &mut Cx<Self>) -> Option<String> {
-        serde_json::to_string(&Saved { section: self.section }).ok()
+        serde_json::to_string(&Saved { section: self.section, settings_tab: self.settings_tab }).ok()
     }
 }
 

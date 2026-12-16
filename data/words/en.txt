@@ -10713,3 +10713,59 @@ Reset Widgets…
 Settings matching “{}”
 Show a red dot for unread items
 System tools
+Find an account…
+Used by
+No matching accounts
+No {} accounts
+Add an account to choose what Olo can use.
+An agent sets up one Google Cloud project per account.
+Use an app password with mail and calendar access.
+Edits sync back to your CalDAV server.
+Mail sends through SMTP and receives through IMAP.
+Terminal shows pull requests from public repositories only.
+Connect to see pull requests and checks for private repositories.
+Olo stores the sign-in in your keyring.
+Get an API ID and hash from API development tools at my.telegram.org.
+Olo notifications
+Notifications…
+Banners, history and app overrides
+Server Settings…
+Olo checks only the domain for server settings.
+Olo contacts the mail servers when you choose Add Account.
+Use an app password if required. Olo saves it in the login keyring.
+Review both servers before Olo connects.
+Choose what to save in the backup.
+Select all
+Data
+Protection
+sealed
+sealed only
+Include passwords and sign-ins
+Olo seals them with the password below.
+Backup file
+Choose a backup
+You can review its contents before importing.
+Olo saves your current data before replacing the items you choose.
+Index
+Space limit
+Auto (5%)
+Auto ({})
+No age limit
+Include shared target files in the limit
+Unused entries
+Target folders
+Clean when idle
+Clean target folders whose project is gone
+After a crash, kache may need to rebuild index.db.
+Compiles and tests
+Compiles at once
+One per processor
+Slots per test
+Test wait
+A test runs without slots when its wait expires.
+Processor use
+Admit more work when there’s spare capacity
+Up to
+Only index.db changes. The store keeps copy-on-write.
+This briefly restarts kache.
+Saved settings take effect when kache restarts.

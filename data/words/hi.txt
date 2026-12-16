@@ -32437,3 +32437,171 @@ Show a red dot for unread items
 
 System tools
 सिस्टम टूल
+
+Find an account…
+खाता खोजें…
+
+Used by
+उपयोगकर्ता
+
+No matching accounts
+कोई खाता मेल नहीं खाता
+
+No {} accounts
+{} का कोई खाता नहीं
+
+Add an account to choose what Olo can use.
+खाता जोड़ें और चुनें कि Olo क्या इस्तेमाल कर सकता है।
+
+An agent sets up one Google Cloud project per account.
+एजेंट हर खाते के लिए एक Google Cloud प्रोजेक्ट बनाता है।
+
+Use an app password with mail and calendar access.
+मेल और कैलेंडर की अनुमति वाला ऐप पासवर्ड इस्तेमाल करें।
+
+Edits sync back to your CalDAV server.
+बदलाव आपके CalDAV सर्वर पर सिंक होते हैं।
+
+Mail sends through SMTP and receives through IMAP.
+मेल SMTP से भेजता है और IMAP से पाता है।
+
+Terminal shows pull requests from public repositories only.
+टर्मिनल सिर्फ़ सार्वजनिक रिपॉज़िटरी के पुल अनुरोध दिखाता है।
+
+Connect to see pull requests and checks for private repositories.
+निजी रिपॉज़िटरी के पुल अनुरोध और जाँच देखने के लिए कनेक्ट करें।
+
+Olo stores the sign-in in your keyring.
+Olo साइन इन की जानकारी आपकी कीरिंग में रखता है।
+
+Get an API ID and hash from API development tools at my.telegram.org.
+my.telegram.org पर “API development tools” से API ID और हैश लें।
+
+Olo notifications
+Olo सूचनाएँ
+
+Notifications…
+सूचनाएँ…
+
+Banners, history and app overrides
+बैनर, इतिहास और ऐप के अपवाद
+
+Server Settings…
+सर्वर सेटिंग…
+
+Olo checks only the domain for server settings.
+Olo सर्वर सेटिंग खोजने के लिए सिर्फ़ डोमेन का इस्तेमाल करता है।
+
+Olo contacts the mail servers when you choose Add Account.
+“खाता जोड़ें” चुनने पर Olo मेल सर्वर से संपर्क करता है।
+
+Use an app password if required. Olo saves it in the login keyring.
+ज़रूरत हो तो ऐप पासवर्ड इस्तेमाल करें। Olo इसे लॉगिन कीरिंग में रखता है।
+
+Review both servers before Olo connects.
+Olo के कनेक्ट होने से पहले दोनों सर्वर जाँचें।
+
+Choose what to save in the backup.
+चुनें कि बैकअप में क्या रखना है।
+
+Select all
+सभी चुनें
+
+Data
+डेटा
+
+Protection
+सुरक्षा
+
+sealed
+एन्क्रिप्टेड
+
+sealed only
+सिर्फ़ एन्क्रिप्टेड
+
+Include passwords and sign-ins
+पासवर्ड और साइन इन शामिल करें
+
+Olo seals them with the password below.
+Olo इन्हें नीचे दिए पासवर्ड से एन्क्रिप्ट करता है।
+
+Backup file
+बैकअप फ़ाइल
+
+Choose a backup
+बैकअप चुनें
+
+You can review its contents before importing.
+आयात करने से पहले सामग्री देख सकते हैं।
+
+Olo saves your current data before replacing the items you choose.
+चुनी हुई चीज़ों को बदलने से पहले Olo मौजूदा डेटा सहेजता है।
+
+Index
+इंडेक्स
+
+Space limit
+जगह की सीमा
+
+Auto (5%)
+अपने आप (5%)
+
+Auto ({})
+अपने आप ({})
+
+No age limit
+समय सीमा नहीं
+
+Include shared target files in the limit
+साझा लक्ष्य फ़ाइलें भी गिनें
+
+Unused entries
+अनुपयोगी प्रविष्टियाँ
+
+Target folders
+लक्ष्य फ़ोल्डर
+
+Clean when idle
+निष्क्रिय होने पर साफ़ करें
+
+Clean target folders whose project is gone
+हटाए गए प्रोजेक्ट के लक्ष्य फ़ोल्डर साफ़ करें
+
+After a crash, kache may need to rebuild index.db.
+क्रैश के बाद kache को index.db फिर से बनाना पड़ सकता है।
+
+Compiles and tests
+संकलन और परीक्षण
+
+Compiles at once
+एक साथ संकलन
+
+One per processor
+हर प्रोसेसर पर एक
+
+Slots per test
+हर परीक्षण के स्लॉट
+
+Test wait
+परीक्षण का इंतज़ार
+
+A test runs without slots when its wait expires.
+इंतज़ार की सीमा के बाद परीक्षण बिना स्लॉट के चलता है।
+
+Processor use
+प्रोसेसर का उपयोग
+
+Admit more work when there’s spare capacity
+क्षमता बची होने पर और काम शुरू करें
+
+Up to
+अधिकतम
+
+Only index.db changes. The store keeps copy-on-write.
+केवल index.db बदलेगी। स्टोर में लिखने पर कॉपी बनती रहेगी।
+
+This briefly restarts kache.
+इससे kache थोड़ी देर के लिए फिर शुरू होगा।
+
+Saved settings take effect when kache restarts.
+सहेजी गई सेटिंग kache के फिर शुरू होने पर लागू होती हैं।

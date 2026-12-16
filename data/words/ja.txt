@@ -32145,3 +32145,171 @@ Show a red dot for unread items
 
 System tools
 システムツール
+
+Find an account…
+アカウントを検索…
+
+Used by
+使用するアプリ
+
+No matching accounts
+一致するアカウントなし
+
+No {} accounts
+{} のアカウントなし
+
+Add an account to choose what Olo can use.
+アカウントを追加し、Olo が使えるものを選びます。
+
+An agent sets up one Google Cloud project per account.
+エージェントがアカウントごとに Google Cloud プロジェクトを設定します。
+
+Use an app password with mail and calendar access.
+メールとカレンダーにアクセスできるアプリパスワードを使います。
+
+Edits sync back to your CalDAV server.
+変更は CalDAV サーバーに同期されます。
+
+Mail sends through SMTP and receives through IMAP.
+メールは SMTP で送信し、IMAP で受信します。
+
+Terminal shows pull requests from public repositories only.
+ターミナルには公開リポジトリのプルリクエストだけが表示されます。
+
+Connect to see pull requests and checks for private repositories.
+接続すると非公開リポジトリのプルリクエストとチェックを表示できます。
+
+Olo stores the sign-in in your keyring.
+Olo はログイン情報をキーリングに保存します。
+
+Get an API ID and hash from API development tools at my.telegram.org.
+my.telegram.org の「API development tools」で API ID とハッシュを取得します。
+
+Olo notifications
+Olo の通知
+
+Notifications…
+通知…
+
+Banners, history and app overrides
+バナー、履歴、アプリ別の設定
+
+Server Settings…
+サーバー設定…
+
+Olo checks only the domain for server settings.
+Olo はドメインだけでサーバー設定を検索します。
+
+Olo contacts the mail servers when you choose Add Account.
+「アカウントを追加」を選ぶと、Olo がメールサーバーに接続します。
+
+Use an app password if required. Olo saves it in the login keyring.
+必要ならアプリパスワードを使います。Olo はログインキーリングに保存します。
+
+Review both servers before Olo connects.
+Olo が接続する前に両方のサーバーを確認してください。
+
+Choose what to save in the backup.
+バックアップに含める項目を選びます。
+
+Select all
+すべて選択
+
+Data
+データ
+
+Protection
+保護
+
+sealed
+暗号化
+
+sealed only
+暗号化のみ
+
+Include passwords and sign-ins
+パスワードとログイン情報を含める
+
+Olo seals them with the password below.
+Olo は下のパスワードで暗号化します。
+
+Backup file
+バックアップファイル
+
+Choose a backup
+バックアップを選択
+
+You can review its contents before importing.
+読み込む前に内容を確認できます。
+
+Olo saves your current data before replacing the items you choose.
+Olo は選択した項目を置き換える前に現在のデータを保存します。
+
+Index
+インデックス
+
+Space limit
+容量の上限
+
+Auto (5%)
+自動 (5%)
+
+Auto ({})
+自動 ({})
+
+No age limit
+期限なし
+
+Include shared target files in the limit
+共有ターゲットファイルを上限に含める
+
+Unused entries
+未使用の項目
+
+Target folders
+ターゲットフォルダ
+
+Clean when idle
+未使用なら削除
+
+Clean target folders whose project is gone
+削除したプロジェクトのターゲットフォルダを整理
+
+After a crash, kache may need to rebuild index.db.
+クラッシュ後に kache が index.db を再構築する場合があります。
+
+Compiles and tests
+コンパイルとテスト
+
+Compiles at once
+同時コンパイル数
+
+One per processor
+プロセッサごとに 1
+
+Slots per test
+テストごとのスロット数
+
+Test wait
+テストの待ち時間
+
+A test runs without slots when its wait expires.
+待ち時間を過ぎるとスロットなしでテストを実行します。
+
+Processor use
+プロセッサ使用率
+
+Admit more work when there’s spare capacity
+余裕があるときに追加の処理を開始
+
+Up to
+上限
+
+Only index.db changes. The store keeps copy-on-write.
+変更するのは index.db だけです。ストアは引き続きコピーオンライトを使います。
+
+This briefly restarts kache.
+kache を一時的に再起動します。
+
+Saved settings take effect when kache restarts.
+保存した設定は kache の再起動後に有効になります。

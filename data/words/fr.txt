@@ -32438,3 +32438,171 @@ Afficher un point rouge pour les éléments non lus
 
 System tools
 Outils système
+
+Find an account…
+Rechercher un compte…
+
+Used by
+Utilisé par
+
+No matching accounts
+Aucun compte correspondant
+
+No {} accounts
+Aucun compte {}
+
+Add an account to choose what Olo can use.
+Ajoutez un compte et choisissez ce qu’Olo peut utiliser.
+
+An agent sets up one Google Cloud project per account.
+Un agent configure un projet Google Cloud par compte.
+
+Use an app password with mail and calendar access.
+Utilisez un mot de passe d’application avec accès aux courriels et à l’agenda.
+
+Edits sync back to your CalDAV server.
+Les modifications sont synchronisées avec votre serveur CalDAV.
+
+Mail sends through SMTP and receives through IMAP.
+Mail envoie par SMTP et reçoit par IMAP.
+
+Terminal shows pull requests from public repositories only.
+Terminal n’affiche que les demandes de fusion des dépôts publics.
+
+Connect to see pull requests and checks for private repositories.
+Connectez-vous pour voir les demandes de fusion et les vérifications des dépôts privés.
+
+Olo stores the sign-in in your keyring.
+Olo garde les identifiants dans votre trousseau.
+
+Get an API ID and hash from API development tools at my.telegram.org.
+Récupérez l’ID et le hachage dans « API development tools » sur my.telegram.org.
+
+Olo notifications
+Notifications d’Olo
+
+Notifications…
+Notifications…
+
+Banners, history and app overrides
+Bannières, historique et exceptions par application
+
+Server Settings…
+Réglages des serveurs…
+
+Olo checks only the domain for server settings.
+Olo utilise uniquement le domaine pour trouver les réglages des serveurs.
+
+Olo contacts the mail servers when you choose Add Account.
+Olo contacte les serveurs de messagerie quand vous choisissez « Ajouter un compte ».
+
+Use an app password if required. Olo saves it in the login keyring.
+Si nécessaire, utilisez un mot de passe d’application. Olo le conserve dans votre trousseau de connexion.
+
+Review both servers before Olo connects.
+Vérifiez les deux serveurs avant la connexion d’Olo.
+
+Choose what to save in the backup.
+Choisissez les éléments à sauvegarder.
+
+Select all
+Tout sélectionner
+
+Data
+Données
+
+Protection
+Protection
+
+sealed
+chiffré
+
+sealed only
+chiffré seulement
+
+Include passwords and sign-ins
+Inclure les mots de passe et identifiants
+
+Olo seals them with the password below.
+Olo les chiffre avec le mot de passe ci-dessous.
+
+Backup file
+Fichier de sauvegarde
+
+Choose a backup
+Choisissez une sauvegarde
+
+You can review its contents before importing.
+Vous pouvez vérifier le contenu avant l’importation.
+
+Olo saves your current data before replacing the items you choose.
+Olo enregistre vos données avant de remplacer les éléments sélectionnés.
+
+Index
+Index
+
+Space limit
+Espace maximal
+
+Auto (5%)
+Auto (5 %)
+
+Auto ({})
+Auto ({})
+
+No age limit
+Sans limite de durée
+
+Include shared target files in the limit
+Inclure les fichiers cibles partagés dans la limite
+
+Unused entries
+Entrées inutilisées
+
+Target folders
+Dossiers cibles
+
+Clean when idle
+Nettoyer après inactivité
+
+Clean target folders whose project is gone
+Nettoyer les dossiers cibles des projets supprimés
+
+After a crash, kache may need to rebuild index.db.
+Après un plantage, kache devra peut-être reconstruire index.db.
+
+Compiles and tests
+Compilations et tests
+
+Compiles at once
+Compilations simultanées
+
+One per processor
+Une par processeur
+
+Slots per test
+Places par test
+
+Test wait
+Attente des tests
+
+A test runs without slots when its wait expires.
+Une fois le délai écoulé, le test démarre sans place libre.
+
+Processor use
+Utilisation du processeur
+
+Admit more work when there’s spare capacity
+Lancer plus de tâches si la capacité le permet
+
+Up to
+Jusqu’à
+
+Only index.db changes. The store keeps copy-on-write.
+Seul index.db change. Le stockage conserve la copie sur écriture.
+
+This briefly restarts kache.
+kache redémarre brièvement.
+
+Saved settings take effect when kache restarts.
+Les réglages enregistrés s’appliquent au redémarrage de kache.

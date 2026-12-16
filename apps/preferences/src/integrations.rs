@@ -1,30 +1,23 @@
-//! Integrations: the services Olo works with, each connected here (and
-//! only here), a tab each (Ben, 2026-11-18: a tab for each provider, the
-//! Mail & Calendars tab, which mixed them, gone). Google: the Google
-//! accounts connected to Olo, and which of Mail, Calendar and DiskBackup
-//! use each (`google.rs`). Fastmail: its accounts, and which of Mail and
-//! Calendar use each (`fastmail.rs`). CalDAV: other servers' calendars
-//! (`caldav.rs`). IMAP: Mail's accounts on other mail servers
-//! (`imap.rs`). GitHub: its token. Telegram: its API ID and signing in
-//! (`telegram.rs`).
-//! GitHub: Terminal shows each tab's pull request and its
-//! checks with it. The sign-in is `olo_system::github`'s: a token Olo keeps
-//! in the login keyring, else `GH_TOKEN`, else the GitHub CLI's. Checking
-//! and connecting talk to GitHub on a worker.
+//! Integrations, Mail, Calendar and Telegram share provider settings.
+//! Each provider owns its sign-in steps. Mail and Calendar filter the
+//! provider menu to the services they can use.
+//!
+//! Terminal uses GitHub to show pull requests and checks. The sign-in
+//! comes from the login keyring, GH_TOKEN or the GitHub CLI. Checking
+//! and connecting run on a worker.
+
+pub(super) mod accounts;
 
 use olo_sync::Mutex;
 use std::sync::Arc;
 
 use olo_kit::{
-    Child, ClickEvent, Cx, Element, IntoElement, ParentElement as _, SharedString, Styled as _, WindowCx, canvas, div, icons, metrics as m, px,
-    widgets::{BBox, Button, StringView, TabView, TextControl, TextField, TextFieldEvent},
+    Child, ClickEvent, Cx, Element, IntoElement, ParentElement as _, SharedString, Styled as _, WindowCx, div, metrics as m, px,
+    widgets::{Button, MenuField, StringView, TabView, TextControl, TextField, TextFieldEvent},
 };
 use olo_system::github::{self, Source};
 
 use crate::{Msg, PanelView, form::Ui, panel};
-
-/// How big each service's icon is, beside its section.
-const INTEGRATION_ICON: f32 = 48.0;
 
 /// Where to make a token: a classic one with the `repo` scope, named.
 const NEW_TOKEN: &str = "https://github.com/settings/tokens/new?scopes=repo&description=Olo";
@@ -111,27 +104,6 @@ pub fn buttons(items: Vec<Element>) -> impl IntoElement {
     div().flex().flex_row().justify_end().gap(px(m::SPACING + 2.0)).pt(px(m::TIGHT)).children(items.into_iter().rev())
 }
 
-/// A service's icon beside what it does and how it is connected.
-pub fn service(icon: &'static str, about: &str, status: String) -> impl IntoElement {
-    let art = canvas(move |g, b| {
-        icons::paint(g, b, icon);
-    })
-    .w(px(INTEGRATION_ICON))
-    .h(px(INTEGRATION_ICON))
-    .flex_shrink_0();
-    div()
-        .flex()
-        .flex_row()
-        .gap(px(m::SPACING))
-        .child(art)
-        // (How it stands a little apart from what it does: right under
-        // the paragraph, it read as its last line, Ben, 2026-11-18.)
-        // (What it does in the language chosen: handed on as owned text,
-        // no header was translated, nor even listed among Olo's words. How
-        // it stands comes in the language chosen already: `how_many`.)
-        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(m::TIGHT)).child(StringView::new(olo_kit::words::of_text(about)).dim(true).wrap(true)).child(StringView::new(status).wrap(true)))
-}
-
 /// What went wrong, as a sentence: a capital first, a full stop last
 /// (none after one that ends in "…" or "?").
 pub fn sentence(why: &str) -> String {
@@ -143,20 +115,6 @@ pub fn sentence(why: &str) -> String {
         s.push('.');
     }
     s
-}
-
-/// How a tab's accounts stand, in the language chosen: `read`, once they
-/// are, says whether any is still being tried, how many are connected,
-/// and how many there are.
-pub fn how_many(read: Option<(bool, usize, usize)>) -> String {
-    use olo_kit::words::tr;
-    match read {
-        None | Some((true, ..)) => tr("Checking…").to_owned(),
-        Some((_, _, 0)) => tr("None connected to Olo yet.").to_owned(),
-        Some((_, 1, 1)) => tr("Connected.").to_owned(),
-        Some((_, c, n)) if c == n => olo_kit::tr!("All {} connected.", n),
-        Some((_, c, n)) => olo_kit::tr!("{} of {} connected.", c, n),
-    }
 }
 
 /// Who `token` signs in as, by asking GitHub.
@@ -254,19 +212,14 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     ui_of(ui, st, &TABS);
 }
 
-/// A page of some of the panel's tabs in an app's pane (Mail's accounts,
-/// Terminal's GitHub): the panel's own width, so each is laid out as it
-/// is there, and as tall as the tallest of its tabs needs. The panel's
-/// height is GitHub's and Telegram's; the mail and calendar accounts'
-/// tabs are 50 points shorter, which under them alone was empty.
+/// Terminal shares the GitHub page. App accounts have a provider menu.
 pub fn page_size(only: &[&str]) -> (u32, u32) {
-    // (GitHub's box by itself, in Terminal's pane: no wider than
-    // Terminal's own pages, which it sits among.)
-    if only == ["GitHub"] {
-        return (600, 200);
+    match only {
+        ["GitHub"] => (540, 200),
+        ["Telegram"] => (528, 408),
+        [_] => (540, 344),
+        _ => (598, 360),
     }
-    let tall = only.iter().any(|tab| matches!(*tab, "GitHub" | "Telegram"));
-    (900, if tall { 480 } else { 430 })
 }
 
 /// The tabs named in `only` ([`TABS`]'s names), and no other: the whole
@@ -301,6 +254,13 @@ pub fn ui_of(ui: &mut Ui, st: &mut State, only: &[&str]) {
     });
     let tabs: Vec<SharedString> = shown.iter().map(|i| SharedString::from(TABS[*i])).collect();
     let chosen = shown.iter().position(|i| *i == tab).unwrap_or(0);
+    if only != TABS {
+        ui.add(div().flex().child(MenuField::new("account-provider", tabs, chosen).name("Provider").width(212.0).on_change(pick)));
+        for item in items {
+            ui.add(item);
+        }
+        return;
+    }
     ui.add(div().flex_1().flex().flex_col().child(TabView::new("integrations-tabs", tabs, chosen).grows().on_select(pick).child(div().flex_1().flex().flex_col().gap(px(m::SPACING)).children(items))));
 }
 
@@ -309,12 +269,15 @@ fn github(ui: &mut Ui, st: &mut State) {
     let now = st.github.lock().unwrap().clone();
     let status = match &now {
         GitHub::Checking => olo_kit::words::tr("Checking…").to_owned(),
-        GitHub::None => olo_kit::words::tr("Not connected: only public repositories’ pull requests show.").to_owned(),
+        GitHub::None => olo_kit::words::tr("Terminal shows pull requests from public repositories only.").to_owned(),
         GitHub::Connected { login, source } => olo_kit::tr!("Connected as {}, through {}.", login, source.describe()),
         GitHub::Failed { source: Some(s), why } => format!("{why} (From {}.)", s.describe()),
         GitHub::Failed { source: None, why } => why.clone(),
     };
-    let mut items: Vec<Element> = vec![service("github", "Terminal shows each tab’s pull request on GitHub and whether its checks pass.", status).into_element()];
+    let mut items = vec![StringView::new(status).wrap(true).into_element()];
+    if matches!(now, GitHub::None) {
+        items.push(StringView::new("Connect to see pull requests and checks for private repositories.").dim(true).wrap(true).into_element());
+    }
     if st.adding {
         items.push(TextControl::new(ui.cx, &st.token).label("Token:").into_element());
         items.push(
@@ -363,5 +326,5 @@ fn github(ui: &mut Ui, st: &mut State) {
         row
     };
     items.push(buttons(row).into_element());
-    ui.add(BBox::new("GitHub").children(items));
+    crate::windows::section(ui, "GitHub", items);
 }

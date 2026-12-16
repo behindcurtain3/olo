@@ -15,8 +15,8 @@ use std::sync::{
 };
 
 use olo_kit::{
-    Cx, Element, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, metrics as m, px, style, theme,
-    widgets::{BBox, Button, Column, ColumnListView, ListModel, StringView, Tone, alert_card},
+    Cx, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, metrics as m, px, style, theme,
+    widgets::{Button, StringView, Tone, alert_card},
 };
 use olo_mail::{Failed, ImapAccount, Trouble, servers};
 use olo_sync::Mutex;
@@ -24,7 +24,10 @@ use olo_sync::Mutex;
 use crate::{
     Msg, PanelView,
     form::Ui,
-    integrations::{sentence, service},
+    integrations::{
+        accounts::{Row, Table},
+        sentence,
+    },
 };
 
 /// How an account stands.
@@ -47,8 +50,8 @@ impl Stands {
 type Listed = Arc<Mutex<Option<Vec<(ImapAccount, Stands)>>>>;
 
 pub struct State {
-    /// The accounts and how each stands, problems first (None: not read
-    /// yet).
+    table: Table,
+    /// A check fills in each result in account order. The table puts problems first.
     accounts: Listed,
     /// When they were last tried ("14:05").
     checked: Arc<Mutex<Option<String>>>,
@@ -56,10 +59,6 @@ pub struct State {
     /// it on, and a check whose number it no longer is stops and writes
     /// nothing more.
     round: Arc<AtomicU64>,
-    list: ListModel,
-    /// The account selected, by its id: the rows move as checks find
-    /// problems, and Edit and Remove act on this account, not on a row.
-    picked: Option<String>,
     /// Whether the tab has been shown, and its checks begun.
     started: bool,
     /// The account whose Remove is being confirmed: its id, and the save
@@ -75,12 +74,6 @@ pub struct State {
 
 fn state_of(v: &mut PanelView) -> Option<&mut State> {
     crate::integrations::state_of(v).map(|i| &mut i.imap)
-}
-
-/// The problems first, the rest in the order they were added.
-fn ordered(mut list: Vec<(ImapAccount, Stands)>) -> Vec<(ImapAccount, Stands)> {
-    list.sort_by_key(|(_, s)| !s.wrong());
-    list
 }
 
 /// Why a server couldn't be signed in to, in the person's language. The
@@ -130,11 +123,10 @@ fn check(accounts: Listed, checked: Arc<Mutex<Option<String>>>, round: Arc<Atomi
             if !current() {
                 return;
             }
-            if let Some(list) = accounts.lock().unwrap().as_mut() {
-                if let Some(entry) = list.iter_mut().find(|(b, _)| b.address == a.address) {
-                    entry.1 = now;
-                }
-                *list = ordered(std::mem::take(list));
+            if let Some(list) = accounts.lock().unwrap().as_mut()
+                && let Some(entry) = list.iter_mut().find(|(b, _)| b.address == a.address)
+            {
+                entry.1 = now;
             }
             proxy.send(Msg::Redraw);
         }
@@ -146,11 +138,10 @@ fn check(accounts: Listed, checked: Arc<Mutex<Option<String>>>, round: Arc<Atomi
 impl State {
     pub fn new() -> State {
         let mut st = State {
+            table: Table::new(),
             accounts: Arc::default(),
             checked: Arc::default(),
             round: Arc::default(),
-            list: ListModel::new(false),
-            picked: None,
             started: false,
             unremoved: Arc::default(),
             removing: None,
@@ -172,7 +163,7 @@ impl State {
                 secret: None,
                 revision: None,
             };
-            *st.accounts.lock().unwrap() = Some(ordered(vec![
+            *st.accounts.lock().unwrap() = Some(vec![
                 (made_up("mailbox.org", "ada@lovelace.example", "mailbox.org"), Stands::Connected(14)),
                 (
                     made_up("Posteo", "ada@posteo.example", "posteo.example"),
@@ -184,7 +175,7 @@ impl State {
                         untrusted: None,
                     }),
                 ),
-            ]));
+            ]);
             *st.checked.lock().unwrap() = Some("14:05".into());
             st.started = true;
         }
@@ -214,8 +205,7 @@ impl State {
     }
 
     fn remove(&mut self, id: String, revision: Option<String>) {
-        self.list.state_mut().selected.clear();
-        self.picked = None;
+        self.table.clear();
         self.removing = None;
         *self.unremoved.lock().unwrap() = None;
         // (The save shown when Remove was asked: one changed since, even
@@ -252,112 +242,36 @@ fn act(ui: &Ui, f: impl Fn(&mut State, &mut Cx<PanelView>) + 'static) -> impl Fn
     })
 }
 
-/// How many rows the list shows: room for a few, the same however many
-/// there are, so the tab keeps its height.
-const ROWS: usize = 3;
-
-/// What a row shows: its first line (the account and its address, or
-/// the account and that it can't sign in), the line under it (its
-/// incoming server, or why), how it stands, and whether that's a problem.
-struct Row {
-    name: String,
-    under: String,
-    how: String,
-    wrong: bool,
-}
-
 pub fn ui(ui: &mut Ui, st: &mut State) {
     if !st.started {
         st.start();
     }
     let listed = st.accounts.lock().unwrap().clone();
     let checked = st.checked.lock().unwrap().clone();
-    let none = Vec::new();
-    let list = listed.as_ref().unwrap_or(&none);
+    let mut items = Vec::new();
+    let list = listed.as_deref().unwrap_or_default();
     let checking = list.iter().any(|(_, s)| *s == Stands::Checking);
-    let status = crate::integrations::how_many(listed.as_ref().map(|l| (checking, l.iter().filter(|(_, s)| matches!(s, Stands::Connected(_))).count(), l.len())));
-    let mut items: Vec<Element> =
-        vec![service("mail", "Mail reads and sends mail for your accounts on other IMAP servers, such as mailbox.org, Posteo, iCloud or a domain of your own.", status).into_element()];
-    // (The selection kept on the account picked, wherever its row is now.)
-    let at = st.picked.as_ref().and_then(|id| list.iter().position(|(a, _)| a.account().is(id)));
-    if st.list.state().single() != at {
-        match at {
-            Some(i) => st.list.select_row(i),
-            None => st.list.state_mut().selected.clear(),
-        }
-    }
-    let selected = st.picked.clone().filter(|_| at.is_some());
-    // (Each problem said once, on its own row: "Name · Can't sign in" in
-    // red, why in grey under it, and Edit Account… on the row where its
-    // status would be. A healthy row has no button.)
-    let rows: Vec<Row> = list
+    items.push(StringView::new("Mail sends through SMTP and receives through IMAP.").dim(true).wrap(true).into_element());
+    let rows = list
         .iter()
         .map(|(a, s)| {
-            let failing = || olo_kit::words::tr("Can’t sign in").to_owned();
-            match s {
-                Stands::Checking => Row { name: format!("{} · {}", a.name, a.address), under: a.servers.imap.host.clone(), how: olo_kit::words::tr("Checking…").to_owned(), wrong: false },
-                Stands::Connected(n) => Row {
-                    name: format!("{} · {}", a.name, a.address),
-                    under: a.servers.imap.host.clone(),
-                    how: olo_kit::words::count(*n as u64, "Connected, {n} mailbox", "Connected, {n} mailboxes"),
-                    wrong: false,
-                },
-                Stands::NoPassword => Row {
-                    name: format!("{} · {}", a.name, failing()),
-                    under: olo_kit::words::tr("Its password isn’t in the keyring. Edit the account and type it again.").to_owned(),
-                    how: failing(),
-                    wrong: true,
-                },
-                Stands::Failed(f) => Row { name: format!("{} · {}", a.name, failing()), under: said(f), how: failing(), wrong: true },
+            let (status, detail) = match s {
+                Stands::Checking => (olo_kit::words::tr("Checking…").to_owned(), a.servers.imap.host.clone()),
+                Stands::Connected(n) => (olo_kit::words::count(*n as u64, "Connected, {n} mailbox", "Connected, {n} mailboxes"), a.servers.imap.host.clone()),
+                Stands::NoPassword => (olo_kit::words::tr("Can’t sign in").to_owned(), olo_kit::words::tr("Its password isn’t in the keyring. Edit the account and type it again.").to_owned()),
+                Stands::Failed(f) => (olo_kit::words::tr("Can’t sign in").to_owned(), said(f)),
+            };
+            Row {
+                id: a.account().id(),
+                name: format!("{} · {}", a.name, if s.wrong() { &status } else { &a.address }),
+                detail,
+                used: olo_kit::words::tr("Mail").to_owned(),
+                status,
+                problem: s.wrong(),
             }
         })
         .collect();
-    let count = rows.len();
-    let wrong_rows: Vec<(usize, String)> = list.iter().enumerate().filter(|(_, (_, s))| s.wrong()).map(|(i, (a, _))| (i, a.account().id())).collect();
-    let mut table = ColumnListView::new(ui.cx, "imap-accounts", &st.list, vec![Column::new("Account", 400.0), Column::new("Status", 180.0).fits_title()], count, move |_: &PanelView, cell, g| {
-        let p = theme::palette();
-        let row = &rows[cell.row];
-        let left = cell.bounds.left() + px(m::CELL_INSET);
-        let width = cell.bounds.size.width - px(2.0 * m::CELL_INSET);
-        let (first, second) = style::two_line_centres(cell.bounds);
-        let font = style::ui_font(olo_kit::FontWeight::NORMAL);
-        let quiet = if cell.selected { cell.text_color } else { style::secondary_text(&p) };
-        let ink = if row.wrong && !cell.selected { style::c(p.failure) } else { cell.text_color };
-        if cell.column == 0 {
-            style::label_fit(g, left, first, style::Align::Left, row.name.clone(), style::PLAIN_SIZE, font.clone(), ink, width);
-            style::label_fit(g, left, second, style::Align::Left, row.under.clone(), style::SMALL_SIZE, font, quiet, width);
-            cell.say(format!("{} ({})", row.name, row.under));
-        } else if row.wrong {
-            // (Its Edit Account… is over this cell.)
-            cell.say(row.how.clone());
-        } else {
-            style::label_fit(g, left, first, style::Align::Left, row.how.clone(), style::PLAIN_SIZE, font, cell.text_color, width);
-            cell.say(row.how.clone());
-        }
-    });
-    for (i, id) in wrong_rows {
-        let edit = Button::new("Edit Account…").id(format!("imap-edit-{i}")).small().on_click(move |_: &olo_kit::ClickEvent, _| crate::imap_dialog::open(Some(id.clone())));
-        table = table.over_cell(i, 1, div().size_full().flex().items_center().px(px(m::CELL_INSET)).child(edit));
-    }
-    let table = table
-        .row_height(style::TWO_LINE_ROW)
-        .empty_text("No IMAP accounts yet")
-        .on_open(ui.on_view(|v, i: &usize, cx| {
-            if let Some(st) = state_of(v)
-                && let Some((a, _)) = st.accounts.lock().unwrap().as_ref().and_then(|l| l.get(*i).cloned())
-            {
-                crate::imap_dialog::open(Some(a.account().id()));
-            }
-            cx.notify();
-        }))
-        .on_select(ui.cx.listener(|v: &mut PanelView, _: &(), cx| {
-            if let Some(st) = state_of(v) {
-                let picked = st.list.state().single().and_then(|i| st.accounts.lock().unwrap().as_ref().and_then(|l| l.get(i).map(|(a, _)| a.account().id())));
-                st.picked = picked;
-            }
-            cx.notify();
-        }));
-    items.push(div().h(px(olo_kit::widgets::list_height(ROWS, style::TWO_LINE_ROW, true))).child(table).into_element());
+    let selected = st.table.show(ui, &mut items, "IMAP", rows, listed.is_none(), Some(|id| crate::imap_dialog::open(Some(id))));
     // Remove Account, asked in place as an alert is: Cancel the default,
     // Return's and Escape's, so a stray key never removes an account.
     if let Some((id, revision)) = st.removing.clone() {
@@ -381,26 +295,29 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     }
     let edit = selected.clone();
     let remove = selected.clone();
+    if let Some(t) = checked {
+        items.push(StringView::new(olo_kit::tr!("Checked {}", t)).dim(true).into_element());
+    }
     let footer = div()
+        .flex_wrap()
         .flex()
         .flex_row()
         .items_center()
         .gap(px(m::SPACING))
         .pt(px(m::TIGHT))
-        .child(Button::new("Add an IMAP Account…").id("imap-add").on_click(|_: &olo_kit::ClickEvent, _| crate::imap_dialog::open(None)))
-        .child(Button::new("Edit Account…").id("imap-edit").enabled(selected.is_some()).on_click(move |_: &olo_kit::ClickEvent, _| crate::imap_dialog::open(edit.clone())))
+        .child(Button::new("Add Account…").id("imap-add").on_click(|_: &olo_kit::ClickEvent, _| crate::imap_dialog::open(None)))
+        .child(Button::new("Edit…").id("imap-edit").enabled(selected.is_some()).on_click(move |_: &olo_kit::ClickEvent, _| crate::imap_dialog::open(edit.clone())))
         .child(
-            Button::new("Remove Account")
+            Button::new("Remove")
                 .id("imap-remove")
                 .enabled(selected.is_some() && st.removing.is_none())
                 .on_click(act(ui, move |st, _| st.removing = remove.clone().map(|id| (id.clone(), st.revision_of(&id))))),
         )
         .child(div().flex_1())
-        .child(StringView::new(checked.map(|t| olo_kit::tr!("Checked {}", t)).unwrap_or_default()).dim(true))
         .child(Button::new("Check Again").id("imap-check").enabled(!checking && !list.is_empty()).on_click(act(ui, |st, _| st.check())));
     if let Some(why) = st.unremoved.lock().unwrap().clone() {
         items.push(StringView::new(why).wrap(true).color(style::c(theme::palette().failure)).into_element());
     }
     items.push(footer.into_element());
-    ui.add(BBox::new("IMAP").children(items));
+    crate::windows::section(ui, "IMAP", items);
 }

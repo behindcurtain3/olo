@@ -32145,3 +32145,171 @@ Show a red dot for unread items
 
 System tools
 系統工具
+
+Find an account…
+尋找帳號…
+
+Used by
+使用者
+
+No matching accounts
+沒有相符的帳號
+
+No {} accounts
+沒有{}帳號
+
+Add an account to choose what Olo can use.
+加入帳號並選擇 Olo 可用的內容。
+
+An agent sets up one Google Cloud project per account.
+代理程式會為每個帳號設定一個 Google Cloud 專案。
+
+Use an app password with mail and calendar access.
+請使用可存取郵件與行事曆的應用程式密碼。
+
+Edits sync back to your CalDAV server.
+變更會同步回 CalDAV 伺服器。
+
+Mail sends through SMTP and receives through IMAP.
+郵件透過 SMTP 傳送，透過 IMAP 接收。
+
+Terminal shows pull requests from public repositories only.
+終端機只顯示公開儲存庫的提取要求。
+
+Connect to see pull requests and checks for private repositories.
+連線後可查看私人儲存庫的提取要求與檢查。
+
+Olo stores the sign-in in your keyring.
+Olo 會將登入資訊儲存在鑰匙圈中。
+
+Get an API ID and hash from API development tools at my.telegram.org.
+從 my.telegram.org 的「API development tools」取得 API ID 與雜湊值。
+
+Olo notifications
+Olo 通知
+
+Notifications…
+通知…
+
+Banners, history and app overrides
+橫幅、記錄與個別應用程式設定
+
+Server Settings…
+伺服器設定…
+
+Olo checks only the domain for server settings.
+Olo 只會使用網域名稱查詢伺服器設定。
+
+Olo contacts the mail servers when you choose Add Account.
+選擇「加入帳號」後，Olo 才會連線至郵件伺服器。
+
+Use an app password if required. Olo saves it in the login keyring.
+如有需要，請使用應用程式密碼。Olo 會將它儲存在登入鑰匙圈中。
+
+Review both servers before Olo connects.
+請在 Olo 連線前檢查兩部伺服器。
+
+Choose what to save in the backup.
+選擇要備份的內容。
+
+Select all
+全選
+
+Data
+資料
+
+Protection
+保護
+
+sealed
+已加密
+
+sealed only
+必須加密
+
+Include passwords and sign-ins
+包含密碼與登入資訊
+
+Olo seals them with the password below.
+Olo 會使用下方密碼加密。
+
+Backup file
+備份檔案
+
+Choose a backup
+選擇備份
+
+You can review its contents before importing.
+可在匯入前檢查內容。
+
+Olo saves your current data before replacing the items you choose.
+Olo 會先儲存目前的資料，再取代所選項目。
+
+Index
+索引
+
+Space limit
+空間上限
+
+Auto (5%)
+自動 (5%)
+
+Auto ({})
+自動 ({})
+
+No age limit
+不限時間
+
+Include shared target files in the limit
+將共用目標檔案計入上限
+
+Unused entries
+未使用的項目
+
+Target folders
+目標檔案夾
+
+Clean when idle
+閒置後清理
+
+Clean target folders whose project is gone
+清理已刪除專案的目標檔案夾
+
+After a crash, kache may need to rebuild index.db.
+當機後，kache 可能需要重建 index.db。
+
+Compiles and tests
+編譯和測試
+
+Compiles at once
+同時編譯數
+
+One per processor
+每個處理器一個
+
+Slots per test
+每次測試的槽位
+
+Test wait
+測試等待時間
+
+A test runs without slots when its wait expires.
+等候逾時後，測試會直接執行，不占用槽位。
+
+Processor use
+處理器使用率
+
+Admit more work when there’s spare capacity
+有餘裕時接受更多工作
+
+Up to
+上限
+
+Only index.db changes. The store keeps copy-on-write.
+只會更改 index.db。儲存區繼續使用寫入時複製。
+
+This briefly restarts kache.
+這會短暫重新啟動 kache。
+
+Saved settings take effect when kache restarts.
+儲存的設定會在 kache 重新啟動後生效。

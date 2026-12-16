@@ -14,7 +14,7 @@ use std::{
 
 use olo_kit::{
     Cx, FontWeight, ParentElement as _, SharedString, Styled as _, WindowCx, div, metrics as m, px, style,
-    widgets::{CheckBox, Column, ColumnListView, MenuField, TabView},
+    widgets::{Button, CheckBox, Column, ColumnListView, MenuField, StringView, TabView},
 };
 use olo_protocol::{AppNotifications, ClockSettings, NotificationSettings};
 
@@ -34,6 +34,8 @@ type Loaded = (NotificationSettings, Vec<String>);
 
 pub struct State {
     settings: Option<NotificationSettings>,
+    pub telegram: bool,
+    opened: Option<NotificationSettings>,
     apps: Vec<String>,
     rx: Receiver<Loaded>,
     /// Our own last change: the watcher's echoes of older files are
@@ -55,7 +57,7 @@ impl State {
         if cfg!(test) {
             drop(tx);
             let apps = ["Telegram", "Google Chrome", "Olo Passwords", "Microsoft Teams (work or school)", "Visual Studio Code - Insiders"].map(str::to_owned).to_vec();
-            return State { settings: Some(NotificationSettings::default()), apps, rx, edited: None, _watch: None, tab: 0, ticking: false };
+            return State { telegram: false, opened: None, settings: Some(NotificationSettings::default()), apps, rx, edited: None, _watch: None, tab: 0, ticking: false };
         }
         let proxy = olo_kit::proxy();
         let read = Arc::new(move || {
@@ -67,7 +69,7 @@ impl State {
         std::thread::Builder::new().name("notifications-read".into()).spawn(move || now()).expect("thread");
         let history = olo_kit::state_dir().join("notifications").join("history.json");
         let watch = olo_kit::watch::watch([NotificationSettings::path(), history], move |_| read());
-        State { settings: None, apps: Vec::new(), rx, edited: None, _watch: watch, tab: 0, ticking: false }
+        State { telegram: false, opened: None, settings: None, apps: Vec::new(), rx, edited: None, _watch: watch, tab: 0, ticking: false }
     }
 }
 
@@ -147,6 +149,10 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         ui.note("Reading…");
         return;
     };
+    if st.telegram {
+        telegram(ui, st, &s);
+        return;
+    }
     let items = ui.collect(|ui| match st.tab {
         1 => history(ui, &s),
         2 => apps_ui(ui, st, &s),
@@ -162,7 +168,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     tabbed(ui, tabs, items, WIDTH);
 }
 
-fn alerts(ui: &mut Ui, st: &mut State, s: &NotificationSettings) {
+fn quiet_hours(ui: &mut Ui, st: &mut State, s: &NotificationSettings, title: &str) {
     let clock = ui.s.clock.clone();
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let quiet = ui.collect(|ui| {
@@ -198,7 +204,41 @@ fn alerts(ui: &mut Ui, st: &mut State, s: &NotificationSettings) {
         check(ui, "While sharing or recording the screen", s.while_sharing, |s, v| s.while_sharing = v);
         ui.note(if s.while_sharing { "Errors still appear unless you’re sharing or recording." } else { "Errors still appear." });
     });
-    section(ui, "Do Not Disturb", quiet);
+    section(ui, title, quiet);
+}
+
+/// The Telegram pane edits Olo's quiet hours. Reverting them must leave
+/// banner duration, history and per-app choices alone.
+fn telegram(ui: &mut Ui, st: &mut State, s: &NotificationSettings) {
+    quiet_hours(ui, st, s, "Olo notifications");
+    ui.add(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(m::SPACING))
+            .child(div().flex_1().min_w_0().child(StringView::new("Banners, history and app overrides").wrap(true)))
+            .child(Button::new("Notifications…").on_click(|_, _| crate::prefs().open("notifications"))),
+    );
+    ui.add(olo_kit::widgets::separator());
+    let opened = st.opened.get_or_insert_with(|| s.clone());
+    let button = |label: &'static str, from: &NotificationSettings| {
+        let (dnd, until, schedule, sharing) = (from.dnd, from.dnd_until, from.schedule, from.while_sharing);
+        let changed = (s.dnd, s.dnd_until, s.schedule, s.while_sharing) != (dnd, until, schedule, sharing);
+        Button::new(label).enabled(changed).on_click(ui.on_click_view(move |v, cx| {
+            change(v, |s| {
+                s.dnd = dnd;
+                s.dnd_until = until;
+                s.schedule = schedule;
+                s.while_sharing = sharing;
+            });
+            cx.notify();
+        }))
+    };
+    ui.add(div().flex().gap(px(m::SPACING)).child(button("Defaults", &NotificationSettings::default())).child(button("Revert", opened)));
+}
+
+fn alerts(ui: &mut Ui, st: &mut State, s: &NotificationSettings) {
+    quiet_hours(ui, st, s, "Do Not Disturb");
     let divider = crate::form::divider_for(&["Show banners for:", "Bell count colour:", "Fade over:"]);
     let banners = ui.collect(|ui| {
         // 0: never (errors still show).

@@ -6,6 +6,18 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Kache’s Pool settings
+
+*23:15* — The Pool tab shows how many compiles and tests can run together. Here kache can admit more work until processor use reaches 85%.
+
+![Kache’s Pool settings](2026-12-16/231559-kache-s-pool-settings.png)
+
+### IMAP and SMTP settings side by side
+
+*23:15* — Back returns to the address and password without clearing either server. Server Settings… lets you enter the servers by hand.
+
+![IMAP and SMTP settings side by side](2026-12-16/231558-imap-and-smtp-settings-side-by-side.png)
+
 ### Edit Deskbar widgets
 
 *23:08* — Pick a widget on the left to change its options on the right. Token Pool opens the same editor. Reset Widgets leaves the Deskbar layout alone.

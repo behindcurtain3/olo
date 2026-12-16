@@ -10054,14 +10054,16 @@ lint at a time).
   palette lists them; `olo-preferences PANEL --tab TAB --group BOX
   --show NAME` opens the panel (or brings it forward) with the control
   lit (`olo_kit::spotlight`), once the window has drawn.
-* **Integrations** (`integrations.rs`) is where every service Olo works
-  with is connected, and only there: one box per service with its own
-  icon (the service's mark made an Olo object, drawn for every theme as
-  any icon), what Olo does with it, whom it is connected as and where
-  the sign-in came from, and connect / disconnect; everything that
-  touches the network or the keyring runs on a worker. An integration
-  that can't work without a sign-in says so where it would have shown
-  something and leads here. GitHub: `olo_system::github::token()` is
+* **Integrations** (`integrations.rs`) lists the providers in the sidebar.
+  Mail and Calendar each show a provider menu on the Accounts tab.
+  Both routes use the same account list (`integrations/accounts.rs`).
+  Type in Find an account to narrow the list. The selection follows the
+  account ID when a check moves a problem to the top. Filtering out the
+  selected row disables its actions. Network and keyring work runs on
+  workers. Telegram shares its sign-in page with Integrations. Its
+  Notifications tab edits Olo's quiet hours. Defaults and Revert there
+  leave banner duration, history and per-app overrides alone.
+  GitHub: `olo_system::github::token()` is
   the token kept by Olo (Connect with a Token… asks GitHub who it is,
   `GET /user`, and only then keeps it in the login keyring,
   `application=olo service=github.com`), else `GH_TOKEN` /
@@ -10070,14 +10072,11 @@ lint at a time).
   username empty for the active account or the `user:` of hosts.yml;
   `go-keyring-base64:` values decoded). Test the keyring parts with
   `tools/dev/private-keyring` (`github::tests::tokens_from_a_keyring`).
-  The tabs are a provider's or a service's each: Google, Fastmail,
-  CalDAV, IMAP, GitHub, Telegram (Ben, 2026-11-18; the Mail & Calendars tab,
-  which mixed providers, is gone). Mail reads the Google accounts ticked
+  Mail reads the Google accounts ticked
   for Mail (see "Google accounts") and the Fastmail accounts ticked for
   it (below), looked in for one-time codes (see "Codes sent by mail").
-  **Fastmail** (`fastmail.rs`, `olo_fastmail`, as Google's tab and
-  `olo_google::accounts`): its accounts in a grid, each ticked for Mail
-  and Calendar, each with one app password (Fastmail's Settings ▸
+  **Fastmail** (`fastmail.rs`, `olo_fastmail`, like Google's accounts in
+  `olo_google::accounts`): select an account to choose Mail or Calendar, each with one app password (Fastmail's Settings ▸
   Privacy & Security, with access to mail and calendars; Make an App
   Password… opens it), kept in the login keyring
   (`application=olo service=fastmail account=ADDRESS`), the list in
@@ -10111,12 +10110,12 @@ lint at a time).
   tried first, kept in `calendar-accounts.json`. **IMAP** (`imap.rs`,
   `imap_dialog.rs`): Mail's accounts on other IMAP and SMTP servers
   (mailbox.org, Posteo, iCloud, a domain of one's own; see "Mail's
-  engine", `servers` and `discover`). The tab lists them in a column
+  engine", `servers` and `discover`). The IMAP page lists them in a column
   list of a fixed three rows of two lines each (`style::TWO_LINE_ROW`).
   A healthy row is quiet: "Name · address" over its incoming server,
   how it stands in the Status column. One that can't sign in, first in
   the list, reads "Name · Can't sign in" in error red over the reason
-  in grey, said once, and has Edit Account… over its Status cell
+  in grey, said once, and has Edit… over its Status cell
   (`over_cell`). The reason is the refusal's kind in the person's
   language (`imap::said` of an `olo_mail::Failed`), with only the
   code of the server's reply for a refused sign-in (`auth_code`:
@@ -10126,20 +10125,21 @@ lint at a time).
   case, garbled or not, is kept by those codes alone
   (`Session::refusal`; SMTP's `signed_in`), and this side's own
   errors (a connection lost) are kept apart. A row stays until its Remove is saved; where the list
-  or the keyring refuses, why is said under the list in error red. Below are Add an IMAP Account…,
-  Edit Account…, Remove Account, `Checked HH:MM` and Check Again.
+  or the keyring refuses, why is said under the list in error red. Below are Add Account…,
+  Edit…, Remove, `Checked HH:MM` and Check Again.
   Remove Account is confirmed under the list in a `widgets::alert_card`
   (Cancel the default, for Return and Escape); each account is tried as
   the panel opens and on Check Again, on a worker
   (`servers::try_servers`: both servers signed in to, nothing sent),
   and the tab follows `mail-imap.json`. Each check is numbered: a newer
   one, or the tab going, stops an older one at its next account, and
-  nothing it found after that is shown. An account is added or edited
-  in a dialog of its own, not in the tab, so neither changes height
-  and the window never jumps: every field is there from the start, the server fields
-  disabled until Continue has looked for them (`discover` on a thread,
-  each step said in a status block of three lines with a spinner and
-  Stop). Add Account signs in to both servers first, with a spinner
+  nothing it found after that is shown. The IMAP dialog starts with the
+  name, address and password. Continue looks up the domain on a worker
+  (`discover`). Server Settings… skips the lookup. Both paths show
+  incoming and outgoing servers side by side. Back lets you change the
+  password without losing the server details. Changing the address of
+  a new account starts discovery over on the next Continue.
+  Add Account signs in to both servers first, with a spinner
   and a Stop that goes back to the servers as they were (the answer of
   the try stopped is let go of when it comes), and only then
   keeps the password (`keep_account_password`, under the account's id)
@@ -10344,7 +10344,10 @@ lint at a time).
   notification” (`one_of_each`, on by default) expires active matches
   from the same app with the same title and text (`store::same_as`).
   An app can still replace its own notifications.
-* Backup (`backup.rs`) exports every Olo setting and piece of saved
+* Backup (`backup.rs`) keeps Export and Import on separate tabs. Each
+  has its own selection. Opening a backup from Tracker selects Import
+  and shows the contents before anything is replaced.
+  Export saves every selected Olo setting and piece of
   state (`config_dir()` and `state_dir()`, as `config/…` and `state/…`;
   not the automatic backups nor Agent Screens' own homes, `LEFT_OUT`;
   and the GPUs' tuning and power plan root keeps, `/etc/olo/gpus.json`,
@@ -15684,6 +15687,12 @@ other tab and ends with the panel. A setting the kernel hasn't says so
 in place of its switch; the Window Buffers box is there only where
 Intel's xe driver is, and Drawing as "No program held for large pieces
 of graphics memory" says.
+
+Kache ▸ Settings groups size and cleanup limits under Store. Pool
+sets compile slots, test waits and processor use. Save writes the file.
+Restart kache applies those settings. On Btrfs, Index shows the size,
+extent count when known and copy-on-write state of `index.db`. Changing
+copy-on-write there restarts kache immediately.
 
 Kache's SQLite index tuning (`kache:index-mode` and `kache:index-nocow`
 in `apps/doctor/src/checks.rs`, plus Kache ▸ Settings and

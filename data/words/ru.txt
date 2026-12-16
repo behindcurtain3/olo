@@ -33015,3 +33015,171 @@ Show a red dot for unread items
 
 System tools
 Системные инструменты
+
+Find an account…
+Найти учётную запись…
+
+Used by
+Приложения
+
+No matching accounts
+Нет подходящих учётных записей
+
+No {} accounts
+Нет учётных записей {}
+
+Add an account to choose what Olo can use.
+Добавьте учётную запись и выберите, что разрешить Olo.
+
+An agent sets up one Google Cloud project per account.
+Агент настраивает отдельный проект Google Cloud для каждой учётной записи.
+
+Use an app password with mail and calendar access.
+Используйте пароль приложения с доступом к почте и календарю.
+
+Edits sync back to your CalDAV server.
+Изменения синхронизируются с сервером CalDAV.
+
+Mail sends through SMTP and receives through IMAP.
+Почта отправляет через SMTP и получает через IMAP.
+
+Terminal shows pull requests from public repositories only.
+Терминал показывает запросы на слияние только из открытых репозиториев.
+
+Connect to see pull requests and checks for private repositories.
+Подключитесь, чтобы увидеть запросы на слияние и проверки закрытых репозиториев.
+
+Olo stores the sign-in in your keyring.
+Olo сохраняет данные для входа в связке ключей.
+
+Get an API ID and hash from API development tools at my.telegram.org.
+Получите API ID и хеш в разделе «API development tools» на my.telegram.org.
+
+Olo notifications
+Уведомления Olo
+
+Notifications…
+Уведомления…
+
+Banners, history and app overrides
+Баннеры, история и исключения для приложений
+
+Server Settings…
+Настройки серверов…
+
+Olo checks only the domain for server settings.
+Для поиска настроек серверов Olo использует только домен.
+
+Olo contacts the mail servers when you choose Add Account.
+Olo подключится к почтовым серверам после нажатия «Добавить учётную запись».
+
+Use an app password if required. Olo saves it in the login keyring.
+При необходимости используйте пароль приложения. Olo сохранит его в связке ключей входа.
+
+Review both servers before Olo connects.
+Проверьте оба сервера до подключения Olo.
+
+Choose what to save in the backup.
+Выберите, что сохранить в резервной копии.
+
+Select all
+Выбрать всё
+
+Data
+Данные
+
+Protection
+Защита
+
+sealed
+зашифровано
+
+sealed only
+нужен пароль
+
+Include passwords and sign-ins
+Включить пароли и данные для входа
+
+Olo seals them with the password below.
+Olo зашифрует их указанным ниже паролем.
+
+Backup file
+Файл резервной копии
+
+Choose a backup
+Выберите резервную копию
+
+You can review its contents before importing.
+Перед импортом можно проверить содержимое.
+
+Olo saves your current data before replacing the items you choose.
+Перед заменой выбранных элементов Olo сохранит текущие данные.
+
+Index
+Индекс
+
+Space limit
+Лимит места
+
+Auto (5%)
+Авто (5 %)
+
+Auto ({})
+Авто ({})
+
+No age limit
+Без ограничения срока
+
+Include shared target files in the limit
+Учитывать общие файлы сборки
+
+Unused entries
+Неиспользуемые записи
+
+Target folders
+Папки сборки
+
+Clean when idle
+Очистка при простое
+
+Clean target folders whose project is gone
+Очищать папки сборки удалённых проектов
+
+After a crash, kache may need to rebuild index.db.
+После сбоя kache может потребоваться заново создать index.db.
+
+Compiles and tests
+Компиляция и тесты
+
+Compiles at once
+Компиляций параллельно
+
+One per processor
+Одна на процессор
+
+Slots per test
+Слотов на тест
+
+Test wait
+Ожидание теста
+
+A test runs without slots when its wait expires.
+По истечении времени ожидания тест запустится без слотов.
+
+Processor use
+Загрузка процессора
+
+Admit more work when there’s spare capacity
+Запускать больше задач при наличии ресурсов
+
+Up to
+До
+
+Only index.db changes. The store keeps copy-on-write.
+Изменится только index.db. В хранилище останется копирование при записи.
+
+This briefly restarts kache.
+kache ненадолго перезапустится.
+
+Saved settings take effect when kache restarts.
+Сохранённые настройки вступят в силу после перезапуска kache.

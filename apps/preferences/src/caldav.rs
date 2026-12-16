@@ -17,15 +17,18 @@ use olo_calendar::{
     dav,
 };
 use olo_kit::{
-    Child, Cx, Element, IntoElement, ParentElement as _, Styled as _, div, metrics as m, px,
-    widgets::{BBox, Button, StringView, TextControl, TextField, TextFieldEvent},
+    Child, Cx, IntoElement,
+    widgets::{Button, StringView, TextControl, TextField, TextFieldEvent},
 };
 use olo_sync::Mutex;
 
 use crate::{
     Msg, PanelView,
     form::Ui,
-    integrations::{buttons, sentence, service},
+    integrations::{
+        accounts::{Row, Table, actions},
+        buttons, sentence,
+    },
 };
 
 /// How an account stands.
@@ -51,6 +54,7 @@ enum Adding {
 type Listed = Arc<Mutex<Option<Vec<(Account, Stands)>>>>;
 
 pub struct State {
+    table: Table,
     /// The accounts and how each stands (None: not read yet).
     accounts: Listed,
     adding: bool,
@@ -118,6 +122,7 @@ impl State {
             f
         };
         let mut st = State {
+            table: Table::new(),
             accounts: Arc::default(),
             adding: false,
             trying: Arc::default(),
@@ -228,40 +233,34 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     let listed = st.accounts.lock().unwrap().clone();
     let trying = st.trying.lock().unwrap().clone();
     let busy = matches!(trying, Adding::Trying(_));
-    let status = crate::integrations::how_many(listed.as_ref().map(|l| (l.iter().any(|(_, s)| *s == Stands::Checking), l.iter().filter(|(_, s)| matches!(s, Stands::Connected(_))).count(), l.len())));
-    let mut items: Vec<Element> = vec![
-        service(
-            "calendar",
-            "Calendar shows the calendars of your accounts on other CalDAV servers (Nextcloud, iCloud with an app-specific password, a server of your own) beside Google’s and Fastmail’s, and writes what you change back to them.",
-            status,
-        )
-        .into_element(),
-    ];
-    for (account, stands) in listed.iter().flatten() {
-        let how = match stands {
-            Stands::Checking => "checking…".to_owned(),
-            Stands::Connected(1) => "connected, 1 calendar".to_owned(),
-            Stands::Connected(n) => format!("connected, {n} calendars"),
-            Stands::Failed(why) => why.clone(),
-        };
-        let server = account.server.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/').to_owned();
-        let gone = account.clone();
-        items.push(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(m::SPACING))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(StringView::new(format!("{} at {server}", account.address)).cut(true))
-                        .child(StringView::new(how).small(true).dim(true).wrap(true)),
-                )
-                .child(Button::new("Remove").id(format!("caldav-remove-{}", account.id())).enabled(!busy).on_click(act(ui, move |st, _| st.remove(gone.clone()))))
+    let mut items = Vec::new();
+    let list = listed.as_deref().unwrap_or_default();
+    let checking = list.iter().any(|(_, s)| *s == Stands::Checking);
+    let mut controls = Vec::new();
+    if !st.adding {
+        items.push(StringView::new("Edits sync back to your CalDAV server.").dim(true).wrap(true).into_element());
+        let rows = list
+            .iter()
+            .map(|(account, stands)| {
+                let (status, detail) = match stands {
+                    Stands::Checking => (olo_kit::words::tr("Checking…").to_owned(), account.server.clone()),
+                    Stands::Connected(n) => (if *n == 1 { olo_kit::tr!("signed in, 1 calendar").to_string() } else { olo_kit::tr!("signed in, {} calendars", n) }, account.server.clone()),
+                    Stands::Failed(why) => (olo_kit::words::tr("Can’t sign in").to_owned(), why.clone()),
+                };
+                Row { id: account.id(), name: account.address.clone(), detail, used: olo_kit::words::tr("Calendar").to_owned(), status, problem: matches!(stands, Stands::Failed(_)) }
+            })
+            .collect();
+        let picked = st.table.show(ui, &mut items, "CalDAV", rows, listed.is_none(), None);
+        let gone = list.iter().find(|(a, _)| Some(a.id()) == picked).map(|(a, _)| a.clone());
+        controls.push(
+            Button::new("Remove")
+                .id("caldav-remove")
+                .enabled(!busy && gone.is_some())
+                .on_click(act(ui, move |st, _| {
+                    if let Some(account) = &gone {
+                        st.remove(account.clone());
+                    }
+                }))
                 .into_element(),
         );
     }
@@ -285,14 +284,11 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
             .into_element(),
         );
     } else {
-        let mut row = Vec::new();
-        if listed.as_ref().is_some_and(|l| !l.is_empty()) {
-            let checking = listed.iter().flatten().any(|(_, s)| *s == Stands::Checking);
-            row.push(Button::new("Check Again").id("caldav-check").enabled(!checking).on_click(act(ui, |st, _| st.check())).into_element());
-        }
+        let check = Button::new("Check Again").id("caldav-check").enabled(!checking && !busy && !list.is_empty()).on_click(act(ui, |st, _| st.check()));
         let server = st.server.downgrade();
-        row.push(
-            Button::new("Add a CalDAV Account…")
+        controls.insert(
+            0,
+            Button::new("Add Account…")
                 .id("caldav-add")
                 .on_click(ui.on_click_view(move |v, cx| {
                     if let Some(st) = state_of(v) {
@@ -304,9 +300,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                 }))
                 .into_element(),
         );
-        // (The first given is rightmost.)
-        row.reverse();
-        items.push(buttons(row).into_element());
+        items.push(actions(controls, check));
     }
-    ui.add(BBox::new("CalDAV").children(items));
+    crate::windows::section(ui, "CalDAV", items);
 }

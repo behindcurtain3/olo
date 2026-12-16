@@ -32145,3 +32145,171 @@ Show a red dot for unread items
 
 System tools
 시스템 도구
+
+Find an account…
+계정 찾기…
+
+Used by
+사용 앱
+
+No matching accounts
+일치하는 계정 없음
+
+No {} accounts
+{} 계정 없음
+
+Add an account to choose what Olo can use.
+계정을 추가하고 Olo에서 사용할 항목을 선택하세요.
+
+An agent sets up one Google Cloud project per account.
+에이전트가 계정마다 Google Cloud 프로젝트를 설정합니다.
+
+Use an app password with mail and calendar access.
+메일과 캘린더에 접근할 수 있는 앱 비밀번호를 사용하세요.
+
+Edits sync back to your CalDAV server.
+변경 사항을 CalDAV 서버와 동기화합니다.
+
+Mail sends through SMTP and receives through IMAP.
+메일은 SMTP로 보내고 IMAP으로 받습니다.
+
+Terminal shows pull requests from public repositories only.
+터미널에 공개 저장소의 풀 리퀘스트만 표시됩니다.
+
+Connect to see pull requests and checks for private repositories.
+연결하면 비공개 저장소의 풀 리퀘스트와 검사를 볼 수 있습니다.
+
+Olo stores the sign-in in your keyring.
+Olo가 로그인 정보를 키 모음에 저장합니다.
+
+Get an API ID and hash from API development tools at my.telegram.org.
+my.telegram.org의 “API development tools”에서 API ID와 해시를 받으세요.
+
+Olo notifications
+Olo 알림
+
+Notifications…
+알림…
+
+Banners, history and app overrides
+배너, 기록 및 앱별 설정
+
+Server Settings…
+서버 설정…
+
+Olo checks only the domain for server settings.
+Olo는 도메인만 사용해 서버 설정을 찾습니다.
+
+Olo contacts the mail servers when you choose Add Account.
+“계정 추가”를 선택하면 Olo가 메일 서버에 연결합니다.
+
+Use an app password if required. Olo saves it in the login keyring.
+필요하면 앱 비밀번호를 사용하세요. Olo가 로그인 키 모음에 저장합니다.
+
+Review both servers before Olo connects.
+Olo가 연결하기 전에 두 서버를 확인하세요.
+
+Choose what to save in the backup.
+백업에 저장할 항목을 선택하세요.
+
+Select all
+모두 선택
+
+Data
+데이터
+
+Protection
+보호
+
+sealed
+암호화됨
+
+sealed only
+암호화 필수
+
+Include passwords and sign-ins
+비밀번호 및 로그인 정보 포함
+
+Olo seals them with the password below.
+아래 비밀번호로 암호화합니다.
+
+Backup file
+백업 파일
+
+Choose a backup
+백업 선택
+
+You can review its contents before importing.
+가져오기 전에 내용을 검토할 수 있습니다.
+
+Olo saves your current data before replacing the items you choose.
+선택한 항목을 바꾸기 전에 Olo가 현재 데이터를 저장합니다.
+
+Index
+인덱스
+
+Space limit
+공간 한도
+
+Auto (5%)
+자동(5%)
+
+Auto ({})
+자동({})
+
+No age limit
+기간 제한 없음
+
+Include shared target files in the limit
+공유 대상 파일도 한도에 포함
+
+Unused entries
+미사용 항목
+
+Target folders
+대상 폴더
+
+Clean when idle
+미사용 시 정리
+
+Clean target folders whose project is gone
+삭제된 프로젝트의 대상 폴더 정리
+
+After a crash, kache may need to rebuild index.db.
+충돌 후 kache가 index.db를 다시 만들어야 할 수 있습니다.
+
+Compiles and tests
+컴파일 및 테스트
+
+Compiles at once
+동시 컴파일 수
+
+One per processor
+프로세서당 하나
+
+Slots per test
+테스트당 슬롯 수
+
+Test wait
+테스트 대기 시간
+
+A test runs without slots when its wait expires.
+대기 시간이 지나면 슬롯 없이 테스트를 실행합니다.
+
+Processor use
+프로세서 사용률
+
+Admit more work when there’s spare capacity
+여유가 있으면 작업 추가 허용
+
+Up to
+최대
+
+Only index.db changes. The store keeps copy-on-write.
+index.db만 변경됩니다. 저장소는 쓰기 시 복사를 유지합니다.
+
+This briefly restarts kache.
+kache가 잠시 재시작됩니다.
+
+Saved settings take effect when kache restarts.
+저장한 설정은 kache를 재시작하면 적용됩니다.
