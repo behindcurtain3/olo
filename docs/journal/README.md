@@ -36,6 +36,18 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ![The password box follows the main display](2026-12-16/180029-the-password-box-follows-the-main-display.png)
 
+### The live picture leaves with its tab
+
+*14:44* — The window now tells the compositor to hide the picture when the Live tab is put away. It comes back when you choose Live again.
+
+![The live picture leaves with its tab](2026-12-16/144449-the-live-picture-leaves-with-its-tab.png)
+
+### A live picture over the Stats tab
+
+*14:44* — Agent Screens before the fix. The screen's live picture stayed on top after switching from Live to another tab.
+
+![A live picture over the Stats tab](2026-12-16/144448-a-live-picture-over-the-stats-tab.png)
+
 ### Open a folder from the O menu
 
 *11:16* — Choose Home, then Garden, to go straight to that folder in Tracker. Choose Open Home for your home folder. Both work with the widget off.

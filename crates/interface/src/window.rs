@@ -2074,12 +2074,20 @@ impl<'a> WindowCx<'a> {
         core.started = None;
         // Where other programs' pictures show now: where each was drawn,
         // moved as its node has been since (laid out elsewhere, scrolled).
+        // A view taken out of the tree keeps its node and its last drawing
+        // for when it is placed again, and a tab view keeps its other pages
+        // hidden. The pictures of both are left out, so the platform hides
+        // them, and their nodes stay listed to show them again later.
         let mut externals = Vec::new();
         if !core.with_externals.is_empty() {
             let nodes = std::mem::take(&mut core.with_externals);
             for id in nodes {
                 let Some(node) = core.nodes.get(id) else { continue };
                 let Some(notes) = node.notes.as_ref().filter(|n| !n.externals.is_empty()) else { continue };
+                if !core.is_shown(id) {
+                    core.with_externals.push(id);
+                    continue;
+                }
                 let shift = core.shift_at(id);
                 let moved = crate::point(node.bounds.origin.x - node.painted_at.x + shift.x, node.bounds.origin.y - node.painted_at.y + shift.y);
                 externals.extend(notes.externals.iter().map(|(key, b)| (*key, Bounds { origin: crate::point(b.origin.x + moved.x, b.origin.y + moved.y), size: b.size })));
@@ -2839,6 +2847,19 @@ impl<'a> WindowCx<'a> {
             let delta = crate::ScrollDelta::Pixels(crate::point(-delta.x, -delta.y));
             window.headless_input(crate::PlatformInput::ScrollWheel(crate::ScrollWheelEvent { position: at, delta, ..Default::default() }));
             let _ = tx.send(());
+        });
+        rx
+    }
+
+    /// Where a window with no display was last told its external
+    /// pictures show (`Painter::place_external`), as a compositor would
+    /// be told: those not listed are hidden. Read on the display thread,
+    /// after what it was sent before.
+    #[doc(hidden)]
+    pub fn headless_externals(&self) -> std::sync::mpsc::Receiver<Vec<(u64, Bounds<Pixels>)>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.on_display(move |window| {
+            let _ = tx.send(window.placed_externals());
         });
         rx
     }
