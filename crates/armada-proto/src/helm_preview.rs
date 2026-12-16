@@ -1,14 +1,16 @@
 //! Visible lead terminals on a dedicated, ordered connection. The index of a
 //! tile is local to one watch. Never include terminal text in diagnostics.
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, VecDeque};
 
 pub const HELM_PREVIEW_HEADER: &str = "HELM_PREVIEW";
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 pub const FRAME_LIMIT: usize = 8 * 1024;
 pub const MAX_TILES: usize = 64;
-pub const MAX_COLS: u16 = 160;
-pub const MAX_ROWS: u16 = 60;
+pub const LEGACY: (u16, u16) = (160, 60);
+pub const WHOLE: (u16, u16) = (500, 300);
 
 #[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Tile {
@@ -21,10 +23,15 @@ pub struct Tile {
 }
 
 impl Tile {
+    // Only v2 clients request the full Rex grid. A v1 client on a
+    // newer host still receives ordinary, single-line frames.
+    pub fn whole(&self) -> bool {
+        (self.max_cols, self.max_rows) == WHOLE
+    }
+
     pub fn valid(&self) -> bool {
         self.run != 0
-            && (1..=MAX_COLS).contains(&self.max_cols)
-            && (1..=MAX_ROWS).contains(&self.max_rows)
+            && (self.whole() || ((1..=LEGACY.0).contains(&self.max_cols) && (1..=LEGACY.1).contains(&self.max_rows)))
             && [&self.tree_id, &self.lead_id, &self.pty_id].iter().all(|id| (1..=256).contains(&id.len()))
     }
 }
@@ -42,6 +49,7 @@ pub enum Reply {
     Watching { watch: u64 },
     Unavailable { watch: u64, tile: u16 },
     Frame(Frame),
+    Part { watch: u64, tile: u16, revision: u64, offset: usize, more: bool, data: String },
 }
 
 impl Reply {
@@ -51,6 +59,129 @@ impl Reply {
         serde_json::to_writer(&mut bytes, self).ok()?;
         bytes.push(b'\n');
         (bytes.len() <= FRAME_LIMIT).then_some(bytes)
+    }
+}
+
+// Keep the existing line limit and the rolling host budget. A busy screen
+// can take several turns. Only its final part earns a receipt.
+const PART: usize = 6000;
+const MAX_PACKED: usize = 128 * 1024;
+const MAX_PLAIN: usize = 4 * 1024 * 1024;
+
+#[derive(Default)]
+struct Buffer(Vec<u8>);
+
+impl std::io::Write for Buffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.0.len() + bytes.len() > MAX_PLAIN {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Frame {
+    pub fn packets(self) -> Option<VecDeque<Vec<u8>>> {
+        let (watch, tile, revision) = (self.watch, self.tile, self.revision);
+        let mut buf = Buffer::default();
+        serde_json::to_writer(&mut buf, &Reply::Frame(self)).ok()?;
+        if buf.0.len() < FRAME_LIMIT {
+            buf.0.push(b'\n');
+            return Some(VecDeque::from([buf.0]));
+        }
+        let packed = lz4_flex::block::compress_prepend_size(&buf.0);
+        if packed.len() > MAX_PACKED {
+            return None;
+        }
+        packed
+            .chunks(PART)
+            .enumerate()
+            .map(|(i, chunk)| {
+                let offset = i * PART;
+                let more = offset + chunk.len() < packed.len();
+                Reply::Part { watch, tile, revision, offset, more, data: STANDARD.encode(chunk) }.encode()
+            })
+            .collect()
+    }
+
+    // Bound the retained screen too. A sequence of small deltas could
+    // otherwise accumulate much more text than any one packet carries.
+    pub fn fits_memory(&self) -> bool {
+        fits_memory(self.changed.iter())
+    }
+
+    pub fn complete(&self) -> bool {
+        self.top == 0 && self.rows == self.source_rows && self.cols == self.source_cols
+    }
+}
+
+fn fits_memory<'a>(rows: impl Iterator<Item = &'a Row>) -> bool {
+    let mut used = 0;
+    for row in rows {
+        used += row.runs.capacity() * size_of::<Run>() + row.runs.iter().map(|run| run.text.capacity()).sum::<usize>();
+        if used > 2 * 1024 * 1024 {
+            return false;
+        }
+    }
+    true
+}
+
+/// One ordered connection. Keep at most one unfinished revision per slot.
+/// A new watch or loss of access discards the corresponding partial data.
+#[derive(Default)]
+pub struct Decoder {
+    parts: HashMap<u16, (u64, u64, Vec<u8>)>,
+}
+
+impl Decoder {
+    pub fn accept(&mut self, reply: Reply) -> Result<Option<Reply>, &'static str> {
+        const BAD: &str = "invalid preview part";
+        match reply {
+            Reply::Watching { .. } => self.parts.clear(),
+            Reply::Unavailable { tile, .. } => {
+                self.parts.remove(&tile);
+            }
+            Reply::Frame(ref f) if self.parts.contains_key(&f.tile) => return Err(BAD),
+            Reply::Frame(_) => (),
+            Reply::Part { watch, tile, revision, offset, more, data } => {
+                if tile as usize >= MAX_TILES || data.len() > PART * 4 / 3 {
+                    return Err(BAD);
+                }
+                let (w, r, buf) = self.parts.entry(tile).or_insert_with(|| (watch, revision, Vec::new()));
+                if (*w, *r, buf.len()) != (watch, revision, offset) {
+                    return Err(BAD);
+                }
+                let chunk = STANDARD.decode(data).map_err(|_| BAD)?;
+                if chunk.is_empty() || (more && chunk.len() != PART) || offset + chunk.len() > MAX_PACKED {
+                    return Err(BAD);
+                }
+                buf.extend_from_slice(&chunk);
+                if more {
+                    return Ok(None);
+                }
+                let (_, _, bytes) = self.parts.remove(&tile).ok_or(BAD)?;
+                let (size, block) = bytes.split_first_chunk::<4>().ok_or(BAD)?;
+                let len = u32::from_le_bytes(*size) as usize;
+                if len > MAX_PLAIN {
+                    return Err(BAD);
+                }
+                let mut plain = vec![0; len];
+                if lz4_flex::block::decompress_into(block, &mut plain).map_err(|_| BAD)? != len {
+                    return Err(BAD);
+                }
+                let frame = serde_json::from_slice(&plain).map_err(|_| BAD)?;
+                return match frame {
+                    Reply::Frame(ref f) if (f.watch, f.tile, f.revision) == (watch, tile, revision) => Ok(Some(frame)),
+                    _ => Err(BAD),
+                };
+            }
+        }
+        Ok(Some(reply))
     }
 }
 
@@ -114,7 +245,7 @@ impl Row {
                 if run.text.len() != usize::from(run.width) {
                     return false;
                 }
-            } else if run.width > 2 {
+            } else if run.width > 2 || run.text.len() > 256 {
                 return false;
             }
             end = run.x + run.width;
@@ -128,7 +259,8 @@ impl Frame {
     /// The caller discards old connection and watch IDs before this step.
     /// A missing base leaves the previous screen intact and needs a NACK.
     pub fn apply(self, screen: &mut Option<Self>, bounds: &Tile) -> bool {
-        if self.cols == 0
+        if (bounds.whole() && !self.complete())
+            || self.cols == 0
             || self.rows == 0
             || self.cols > bounds.max_cols
             || self.rows > bounds.max_rows
@@ -145,6 +277,10 @@ impl Frame {
             if !self.same_bounds(old) || self.watch != old.watch || self.tile != old.tile || old.revision != base || self.revision <= base || old.changed.len() != self.rows as usize {
                 return false;
             }
+            let mut changes = self.changed.iter().peekable();
+            if !fits_memory(old.changed.iter().map(|r| changes.next_if(|new| new.y == r.y).unwrap_or(r))) {
+                return false;
+            }
             for row in self.changed {
                 let index = row.y as usize;
                 old.changed[index] = row;
@@ -152,7 +288,7 @@ impl Frame {
             old.seq = self.seq;
             old.revision = self.revision;
         } else {
-            if self.changed.len() != self.rows as usize || screen.as_ref().is_some_and(|old| old.watch == self.watch && self.revision <= old.revision) {
+            if !self.fits_memory() || self.changed.len() != self.rows as usize || screen.as_ref().is_some_and(|old| old.watch == self.watch && self.revision <= old.revision) {
                 return false;
             }
             *screen = Some(self);
@@ -160,7 +296,7 @@ impl Frame {
         true
     }
 
-    /// Keep the latest rows and entire glyphs. Fit the full frame first so
+    /// For a v1 viewer, keep the latest rows and entire glyphs. Fit the full frame first so
     /// a receiver can request it again without changing the crop.
     pub fn bounded(mut self) -> Option<Self> {
         if self.frame_base.is_some()
@@ -236,6 +372,16 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_rejects_oversize_or_interrupted_transfers() {
+        let mut decoder = Decoder::default();
+        let part = |offset, more, data| Reply::Part { watch: 1, tile: 0, revision: 1, offset, more, data };
+        assert!(decoder.accept(part(0, false, STANDARD.encode(u32::MAX.to_le_bytes()))).is_err());
+        assert!(decoder.accept(part(0, true, STANDARD.encode([0; PART]))).unwrap().is_none());
+        decoder.accept(Reply::Watching { watch: 2 }).unwrap();
+        assert!(decoder.accept(part(PART, false, STANDARD.encode([1]))).is_err());
+    }
 
     #[test]
     fn preview_budget_counts_json_escapes_without_splitting_a_wide_glyph() {

@@ -780,7 +780,8 @@ impl ArmadaApp {
         let switch = SegmentedControl::new("helm-layout", ["Table", "Tiles"], usize::from(tiles)).on_choose(cx.msg_with(|i: &usize| Msg::Helm(Message::Tiles(*i == 1))));
         let mut heading = div().flex().w_full().h(px(m::CONTROL_HEIGHT)).flex_shrink_0().items_center().gap(px(m::SPACING)).child(title);
         let projects = if tiles {
-            let (element, range) = self.helm.deck.body(rows.cards, &self.connections, !rows.waiting, cx);
+            let metrics = olo_rex_term::terminal_pane::Metrics::from_settings(scale, &self.config.terminal);
+            let (element, range) = self.helm.deck.body(rows.cards, &self.connections, !rows.waiting, metrics, cx);
             heading = heading.child(switch).child(div().flex_1().min_w_0().child(StringView::new(range).dim(true).right(true).cut_words(true)));
             element
         } else {

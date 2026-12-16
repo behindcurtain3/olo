@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 base64 = "0.22"
 libc = "0.2"
+lz4_flex = { version = "0.12.2", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 olo-armada-host-identity = { path = "../armada-host-identity" }
 olo-screen-fill-wire.workspace = true
 serde.workspace = true

@@ -35,10 +35,10 @@ impl HostFixture {
     // Keep the answers to Project independent of Helm. A row may be out
     // of date by the time the person chooses it.
     fn new(id: &'static str, lead: &'static str, path: &std::path::Path) -> Self {
-        Self::serving(id, lead, path, false)
+        Self::serving(id, lead, path, 0)
     }
 
-    fn serving(id: &'static str, lead: &'static str, path: &std::path::Path, supports: bool) -> Self {
+    fn serving(id: &'static str, lead: &'static str, path: &std::path::Path, version: u8) -> Self {
         let (preview, previews) = mpsc::channel();
         let listener = UnixListener::bind(path).unwrap();
         let (tx, listings) = mpsc::channel();
@@ -71,7 +71,7 @@ impl HostFixture {
                     let mut status = crate::projects::test_host::status(true);
                     status.presence_channel = true;
                     status.helm = 1;
-                    status.helm_preview = u8::from(supports);
+                    status.helm_preview = version;
                     let mut tree = project("t", "Site", 2);
                     tree.lead = Some(lead.into());
                     for line in std::iter::once(first).chain(lines.map_while(Result::ok)) {
@@ -350,13 +350,14 @@ fn helm_tiles_share_a_preview_only_while_a_window_shows_it() {
     use olo_armada_proto::helm_preview::{Frame, Reply, Request, Row};
     let _lint = olo_kit::lint::Lint::new();
     let dir = crate::test_dir::TestDir::new("helm");
-    let host = HostFixture::serving("Office", "a", &dir.join("office.sock"), true);
+    let host = HostFixture::serving("Office", "a", &dir.join("office.sock"), olo_armada_proto::helm_preview::VERSION);
     let (first, _a) = open_tiles(&host);
     let (mut lines, mut out) = host.previews.recv_timeout(WAIT).expect("a preview stream");
     let mut read = || serde_json::from_str::<Request>(&lines.next().expect("still connected").unwrap()).unwrap();
     let Request::Watch { watch, tiles } = read() else { panic!("missing watch") };
     assert_eq!(tiles.len(), 1);
     assert_eq!(tiles[0].run, 7);
+    assert!(tiles[0].whole());
     let (second, _b) = open_tiles(&host);
     let table = |window: &WindowHandle<ArmadaApp>| ask(window, |app, cx| app.message(Msg::Helm(helm::Message::Tiles(false)), cx));
     table(&first);
@@ -385,6 +386,41 @@ fn helm_tiles_share_a_preview_only_while_a_window_shows_it() {
     assert!(matches!(next(), Request::Watch { tiles, .. } if tiles.is_empty()));
     first.close();
     second.close();
+}
+
+#[test]
+fn helm_v1_keeps_a_partial_preview_live_on_one_connection() {
+    use olo_armada_proto::helm_preview::{Frame, LEGACY, Reply, Request, Row};
+    let _lint = olo_kit::lint::Lint::new();
+    let dir = crate::test_dir::TestDir::new("helm");
+    let host = HostFixture::serving("Office", "a", &dir.join("office.sock"), 1);
+    let (window, _listing) = open_tiles(&host);
+    let (mut lines, mut out) = host.previews.recv_timeout(WAIT).unwrap();
+    let mut read = || serde_json::from_str::<Request>(&lines.next().unwrap().unwrap()).unwrap();
+    let Request::Watch { watch, tiles } = read() else { panic!("missing watch") };
+    assert_eq!((tiles[0].max_cols, tiles[0].max_rows), LEGACY);
+    out.write_all(&Reply::Watching { watch }.encode().unwrap()).unwrap();
+    for revision in 1..=2 {
+        let frame = Frame {
+            watch,
+            tile: 0,
+            revision,
+            seq: revision,
+            frame_base: None,
+            source_cols: 100,
+            source_rows: 30,
+            top: 29,
+            cols: 80,
+            rows: 1,
+            omitted_right: true,
+            changed: vec![Row { y: 0, runs: vec![] }],
+        };
+        out.write_all(&Reply::Frame(frame).encode().unwrap()).unwrap();
+        assert!(matches!(read(), Request::Consumed { revision: r, applied: true, .. } if r == revision));
+    }
+    assert!(olo_kit::lint::nodes(&window).iter().any(|n| n.value.as_deref().is_some_and(|v| v.contains("Cropped to 80 × 1") && v.contains("Update required"))));
+    assert!(host.previews.try_recv().is_err());
+    window.close();
 }
 
 #[test]

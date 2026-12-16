@@ -1,7 +1,7 @@
 //! Windows on the same account and daemon share a single watch. The socket
 //! threads only handle frames for the union of the visible terminal bodies.
 use super::*;
-use olo_armada_proto::helm_preview::{FRAME_LIMIT, Frame, MAX_TILES, Reply, Request, Tile};
+use olo_armada_proto::helm_preview::{Decoder, FRAME_LIMIT, Frame, MAX_TILES, Reply, Request, Tile};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -115,13 +115,18 @@ impl Channel {
                 scope.spawn(|| {
                     let mut input = BufReader::new(&socket);
                     let mut line = Vec::new();
+                    let mut decoder = Decoder::default();
                     loop {
                         line.clear();
                         if input.by_ref().take(FRAME_LIMIT as u64).read_until(b'\n', &mut line).is_err() || line.last() != Some(&b'\n') {
                             break;
                         }
                         let Ok(reply) = serde_json::from_slice(&line) else { break };
-                        self.state.lock().unwrap().receive(reply, &self.write);
+                        match decoder.accept(reply) {
+                            Ok(Some(complete)) => self.state.lock().unwrap().receive(complete, &self.write),
+                            Ok(None) => (),
+                            Err(_) => break,
+                        }
                     }
                     self.lost();
                     let _ = socket.shutdown(Shutdown::Both);

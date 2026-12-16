@@ -3,7 +3,7 @@
 use super::*;
 use grid::{Body, Grid, Heading, Visible};
 use olo_armada_proto::helm::State;
-use olo_armada_proto::helm_preview::Tile;
+use olo_armada_proto::helm_preview::{LEGACY, Tile, VERSION, WHOLE};
 use olo_kit::{
     FocusHandle, ScrollHandle,
     widgets::{SCROLL_BAR, ScrollView},
@@ -20,12 +20,14 @@ pub(super) struct Card {
 }
 
 impl Card {
-    fn tile(&self, grid: Grid) -> Option<Tile> {
+    fn tile(&self, connections: &connections::Connections) -> Option<Tile> {
         let lead = self.project.lead.as_ref()?;
         if !self.live || lead.state == State::Stopped {
             return None;
         }
-        let tile = Tile { tree_id: self.key.tree.clone(), lead_id: lead.id.clone(), run: lead.spawn?, pty_id: lead.run.clone()?, max_cols: grid.cols, max_rows: grid.rows };
+        let (_, _, _, _, version) = connections.preview(&self.key.host)?;
+        let (max_cols, max_rows) = if version >= VERSION { WHOLE } else { LEGACY };
+        let tile = Tile { tree_id: self.key.tree.clone(), lead_id: lead.id.clone(), run: lead.spawn?, pty_id: lead.run.clone()?, max_cols, max_rows };
         tile.valid().then_some(tile)
     }
 }
@@ -88,7 +90,7 @@ impl Deck {
         }
         let mut wanted = HashMap::<String, Vec<Tile>>::new();
         for card in &cards[grid.visible(self.top)] {
-            if let Some(tile) = card.tile(grid) {
+            if let Some(tile) = card.tile(connections) {
                 wanted.entry(card.key.host.clone()).or_default().push(tile);
             }
         }
@@ -96,7 +98,7 @@ impl Deck {
         let now = Instant::now();
         let moved = std::mem::take(&mut self.moved);
         for (id, tiles) in wanted {
-            let Some((host, conn, epoch, generation)) = connections.preview(&id) else { continue };
+            let Some((host, conn, epoch, generation, _)) = connections.preview(&id) else { continue };
             let watching = self.interests.entry(id).or_default();
             if watching.lease.as_ref().is_some_and(|l| !l.matches(epoch, generation)) {
                 *watching = Interest::default();
@@ -163,7 +165,14 @@ impl Deck {
         self.grid = Some(grid);
     }
 
-    pub(super) fn body(&mut self, cards: Vec<Card>, connections: &connections::Connections, complete: bool, cx: &mut Cx<ArmadaApp>) -> (Element, String) {
+    pub(super) fn body(
+        &mut self,
+        cards: Vec<Card>,
+        connections: &connections::Connections,
+        complete: bool,
+        metrics: olo_rex_term::terminal_pane::Metrics,
+        cx: &mut Cx<ArmadaApp>,
+    ) -> (Element, String) {
         let (width, height) = self.size;
         let grid = Grid::new((width - SCROLL_BAR).max(0.), height, cards.len());
         self.arrange(grid, &cards, complete && height > 0., cx);
@@ -186,7 +195,23 @@ impl Deck {
                 "Open Agent"
             };
             let label = format!("{} · {} · {} · {}", card.project.name, card.host, handle, tr(action));
-            let value = format!("{} · {}", card.status, olo_kit::tr!("Needs You ({})", card.project.requests.len()));
+            let onscreen = visible.contains(&i);
+            let frame = onscreen.then(|| card.tile(connections)).flatten().and_then(|t| {
+                let watching = self.interests.get(&card.key.host)?;
+                if !watching.visible.active().contains(&t) {
+                    return None;
+                }
+                Some(watching.lease.as_ref()?.screen(&t))
+            });
+            let partial = match &frame {
+                Some(Ok(Some(f))) if !f.complete() => Some(format!("{} · {}", olo_kit::tr!("Cropped to {} × {}", f.cols, f.rows), tr("Update required"))),
+                _ => None,
+            };
+            let mut value = format!("{} · {}", card.status, olo_kit::tr!("Needs You ({})", card.project.requests.len()));
+            if let Some(hint) = &partial {
+                value.push_str(" · ");
+                value.push_str(hint);
+            }
             let mut target = div()
                 .absolute()
                 .left(rect.left())
@@ -240,15 +265,9 @@ impl Deck {
                         }
                     }
                 }));
-            if visible.contains(&i) || (i < visible.start && f32::from(rect.bottom()) > self.top) || (i >= visible.end && f32::from(rect.top()) < self.top + height) {
+            if onscreen || (i < visible.start && f32::from(rect.bottom()) > self.top) || (i >= visible.end && f32::from(rect.top()) < self.top + height) {
                 let supported = connections.preview(&card.key.host).is_some();
-                let frame = card.tile(grid).and_then(|t| {
-                    let watching = self.interests.get(&card.key.host)?;
-                    if !watching.visible.active().contains(&t) {
-                        return None;
-                    }
-                    Some(watching.lease.as_ref()?.screen(&t))
-                });
+                let metrics = metrics.clone();
                 target = target.child(
                     canvas(move |g, b| {
                         let p = theme::palette();
@@ -273,7 +292,7 @@ impl Deck {
                             _ if !supported => Body::OlderHost(tr("Update required")),
                             Some(l) if l.run.is_none() || l.spawn.is_none() => Body::Stale(tr("Preview unavailable")),
                             _ => match &frame {
-                                Some(Ok(Some(f))) => Body::Live(f),
+                                Some(Ok(Some(f))) => Body::Live(f, &metrics, partial.as_deref()),
                                 Some(Err(())) => Body::Stale(tr("Preview unavailable")),
                                 _ => Body::Waiting,
                             },

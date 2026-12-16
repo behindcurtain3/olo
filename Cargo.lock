@@ -7482,6 +7482,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "libc",
+ "lz4_flex 0.12.2",
  "olo-armada-host-identity",
  "olo-protocol",
  "olo-screen-fill-wire",

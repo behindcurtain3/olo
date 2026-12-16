@@ -1,7 +1,7 @@
 //! A window lends the grid a viewport below Needs You. Each tile has one
 //! focus target. Its terminal is painted from cells and owns no input.
 
-use olo_armada_proto::helm_preview::{Frame, Ink, MAX_COLS, MAX_ROWS, Tile};
+use olo_armada_proto::helm_preview::{Frame, Ink, Tile};
 use olo_kit::{Bounds, ContentMask, FontStyle, FontWeight, Painter, Pixels, TextRun, fill, metrics as m, point, px, size, style, theme, widgets::WARNING_AMBER};
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 const HEADER: f32 = m::CONTROL_HEIGHT;
 const GAP: f32 = m::TIGHT;
 const PAD: f32 = m::SELECTION_PAD;
-const LINE: f32 = style::MONO_SIZE + 4.0;
+const MIN_WIDTH: f32 = 420.;
+const MIN_HEIGHT: f32 = 180.;
 const PAUSE: Duration = Duration::from_millis(60);
 
 #[derive(Clone, Copy)]
@@ -17,36 +18,20 @@ pub struct Grid {
     pub columns: usize,
     pub width: f32,
     pub height: f32,
-    pub cols: u16,
-    pub rows: u16,
     pub extent: f32,
-    cell: f32,
     viewport: f32,
     count: usize,
 }
 
 impl Grid {
-    pub fn new(width: f32, height: f32, count: usize) -> Self {
-        let advance = f32::from(style::text_width("0", style::MONO_SIZE, style::mono_font(FontWeight::NORMAL)));
-        Self::layout(width, height, count, advance)
-    }
-
-    fn layout(width: f32, viewport: f32, count: usize, cell: f32) -> Self {
-        let fit = ((width + GAP) / (39.0 * cell + 2.0 * PAD + GAP)).floor() as usize;
-        let columns = (count as f32).sqrt().ceil().clamp(1., 4.) as usize;
-        let columns = columns.min(fit.max(1));
+    pub fn new(width: f32, viewport: f32, count: usize) -> Self {
+        let columns = if count > 1 && width >= 2. * MIN_WIDTH + GAP { 2 } else { 1 };
         let bands = count.div_ceil(columns);
+        let shown = if bands > 1 && viewport >= 2. * MIN_HEIGHT + GAP { 2. } else { 1. };
         let width = ((width + GAP) / columns as f32 - GAP).max(0.);
-        let fixed = HEADER + 2. * PAD + GAP;
-        let target = if columns <= 2 { 7. } else { 12. };
-        let across = ((viewport + GAP) / (target * LINE + fixed)).round() as usize;
-        let capacity = ((viewport + GAP) / (5. * LINE + fixed)).floor() as usize;
-        let shown = across.min(capacity).min(bands).max(1);
-        let height = ((viewport + GAP) / shown as f32 - GAP).max(5. * LINE + fixed - GAP);
-        let cols = (((width - 2. * PAD) / cell).floor() - 1.).clamp(1., MAX_COLS as f32) as u16;
-        let rows = ((height - HEADER - 2. * PAD) / LINE).floor().clamp(1., MAX_ROWS as f32) as u16;
+        let height = ((viewport + GAP) / shown - GAP).max(HEADER + 2. * PAD);
         let extent = (bands as f32 * (height + GAP) - GAP).max(0.);
-        Self { columns, width, height, cols, rows, extent, cell, viewport, count }
+        Self { columns, width, height, extent, viewport, count }
     }
 
     pub fn bounds(&self, index: usize) -> Bounds<Pixels> {
@@ -119,7 +104,7 @@ impl Visible {
 /// The window supplies localized status and reason text. A lost connection,
 /// stopped lead or older host never paints the last live terminal underneath.
 pub enum Body<'a> {
-    Live(&'a Frame),
+    Live(&'a Frame, &'a olo_rex_term::terminal_pane::Metrics, Option<&'a str>),
     Waiting,
     Stale(&'a str),
     Disconnected(&'a str),
@@ -147,7 +132,24 @@ impl Grid {
         g.with_content_mask(Some(ContentMask { bounds: header }), |g| heading.paint(g, header));
         style::fill_rect(g, screen, style::c(p.terminal.background));
         g.with_content_mask(Some(ContentMask { bounds: screen }), |g| match body {
-            Body::Live(frame) => self.cells(g, screen, frame),
+            Body::Live(frame, metrics, hint) => {
+                let mut area = screen;
+                if let Some(hint) = hint {
+                    area.size.height -= px(HEADER);
+                    style::label_fit(
+                        g,
+                        screen.center().x,
+                        area.bottom() + px(HEADER / 2.),
+                        style::Align::Center,
+                        hint.to_owned(),
+                        style::DETAIL_SIZE,
+                        style::ui_font(FontWeight::NORMAL),
+                        style::c(p.terminal.foreground),
+                        screen.size.width - px(2. * PAD),
+                    );
+                }
+                self.cells(g, area, frame, metrics);
+            }
             Body::Waiting => (),
             Body::Stale(reason) | Body::Disconnected(reason) | Body::Stopped(reason) | Body::OlderHost(reason) => {
                 style::label_fit(
@@ -166,12 +168,26 @@ impl Grid {
         style::sunken(g, screen, &p, focused);
     }
 
-    fn cells(&self, g: &mut Painter, screen: Bounds<Pixels>, frame: &Frame) {
+    fn cells(&self, g: &mut Painter, screen: Bounds<Pixels>, frame: &Frame, metrics: &olo_rex_term::terminal_pane::Metrics) {
         let p = theme::palette();
         let palette = &p.terminal;
         let color = |rgb: Option<[u8; 3]>, fallback| rgb.map_or(fallback, |[r, g, b]| [r, g, b, 255]);
-        let left = screen.left() + px(PAD);
-        let top = screen.top() + px(PAD);
+        // Fit the whole surface about its centre as in Ctrl+Up. Scale
+        // the cell pitch once. Rounding every cell would move the last
+        // column away from the right edge on fractional displays.
+        let (cw, ch) = metrics.cell;
+        let width = cw * f32::from(frame.cols);
+        let height = ch * f32::from(frame.rows);
+        let zoom = ((f32::from(screen.size.width) - 2. * PAD) / width).min((f32::from(screen.size.height) - 2. * PAD) / height).min(1.);
+        if zoom <= 0. {
+            return;
+        }
+        let left = screen.center().x - px(width * zoom / 2.);
+        let top = screen.center().y - px(height * zoom / 2.);
+        let (cw, ch) = (cw * zoom, ch * zoom);
+        let font_size = px(metrics.size * zoom);
+        let mut faces = [None; 4];
+        let mut glyphs = Vec::new();
         for row in &frame.changed {
             for run in &row.runs {
                 let mut fg = color(run.ink.fg, palette.foreground);
@@ -183,23 +199,39 @@ impl Grid {
                 if marked(Ink::FAINT) {
                     fg = olo_theme::mix(fg, bg, 0.4);
                 }
-                let rect = style::snap(g, Bounds { origin: point(left + px(self.cell * run.x as f32), top + px(LINE * row.y as f32)), size: size(px(self.cell * run.width as f32), px(LINE)) });
+                let origin = point(left + px(cw * f32::from(run.x)), top + px(ch * f32::from(row.y)));
+                let rect = style::snap(g, Bounds { origin, size: size(px(cw * f32::from(run.width)), px(ch)) });
                 if bg != palette.background {
                     style::fill_rect(g, rect, style::c(bg));
                 }
                 let ink = style::c(fg);
-                let mut font = style::mono_font(if marked(Ink::BOLD) { FontWeight::BOLD } else { FontWeight::NORMAL });
-                if marked(Ink::ITALIC) {
-                    font.style = FontStyle::Italic;
+                let baseline = style::snap_coord(g, origin.y + px(metrics.baseline * zoom));
+                let font = || {
+                    let mut font = style::mono_font(if marked(Ink::BOLD) { FontWeight::BOLD } else { FontWeight::NORMAL });
+                    if marked(Ink::ITALIC) {
+                        font.style = FontStyle::Italic;
+                    }
+                    font
+                };
+                // ASCII has one glyph per cell. Shape a grapheme as a
+                // unit so combining marks and wide characters stay intact.
+                if run.text.is_ascii() {
+                    let ts = g.text_system();
+                    let face = usize::from(marked(Ink::BOLD)) + 2 * usize::from(marked(Ink::ITALIC));
+                    let (id, table) = faces[face].get_or_insert_with(|| (ts.resolve_font(&font()), [None; 128]));
+                    for (i, c) in run.text.bytes().enumerate() {
+                        if c != b' '
+                            && let Some(glyph) = *table[usize::from(c)].get_or_insert_with(|| ts.glyph_for_char(*id, char::from(c)))
+                        {
+                            glyphs.push((point(origin.x + px(i as f32 * cw), baseline), *id, glyph, font_size, ink));
+                        }
+                    }
+                } else {
+                    let text = TextRun { len: run.text.len(), font: font(), color: ink, background_color: None, underline: None, strikethrough: None, size: None };
+                    let line = g.text_system().shape_line(run.text.clone().into(), font_size, &[text], None);
+                    let x = origin.x + (px(cw * f32::from(run.width)) - line.width) / 2.;
+                    let _ = line.paint(point(x, baseline - line.ascent), line.ascent + line.descent, g);
                 }
-                // Paint glyphs directly. Kit labels would record terminal
-                // text in the window's layout review and clipping reports.
-                let text = TextRun { len: run.text.len(), font, color: ink, background_color: None, underline: None, strikethrough: None, size: None };
-                let line = g.text_system().shape_line(run.text.clone().into(), px(style::MONO_SIZE), &[text], None);
-                let baseline = style::snap_coord(g, rect.center().y + px(style::MONO_SIZE * style::CAP_HEIGHT / 2.));
-                g.with_content_mask(Some(ContentMask { bounds: rect }), |g| {
-                    let _ = line.paint(point(rect.left(), baseline - line.ascent), line.ascent + line.descent, g);
-                });
                 if marked(Ink::UNDERLINE) {
                     style::hline(g, rect.left(), rect.right(), baseline + px(1.), ink);
                 }
@@ -211,22 +243,7 @@ impl Grid {
                 }
             }
         }
-        if frame.omitted_right {
-            let marker = "…";
-            let text = TextRun {
-                len: marker.len(),
-                font: style::mono_font(FontWeight::NORMAL),
-                color: style::c(palette.foreground),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-                size: None,
-            };
-            let line = g.text_system().shape_line(marker.into(), px(style::MONO_SIZE), &[text], None);
-            let x = style::snap_coord(g, left + px(self.cell * (frame.cols as f32 + 0.5)) - line.width / 2.);
-            let baseline = style::snap_coord(g, screen.center().y + px(style::MONO_SIZE * style::CAP_HEIGHT / 2.));
-            let _ = line.paint(point(x, baseline - line.ascent), line.ascent + line.descent, g);
-        }
+        g.paint_glyphs(glyphs);
     }
 }
 
@@ -276,11 +293,11 @@ mod tests {
 
     #[test]
     fn only_tile_bodies_in_the_viewport_receive_previews() {
-        for (w, h, n, x, y) in [(1382., 446., 7, 3, 2), (1382., 691., 16, 4, 3), (591., 465., 7, 2, 3), (591., 134., 7, 2, 1), (390., 320., 7, 1, 2)] {
-            let grid = Grid::layout(w, h, n, 7.2);
+        for (w, h, n, x, y) in [(1350., 668., 7, 2, 2), (1382., 446., 7, 2, 2), (1382., 691., 16, 2, 2), (591., 465., 7, 1, 2), (591., 134., 7, 1, 1), (390., 320., 7, 1, 1)] {
+            let grid = Grid::new(w, h, n);
             assert_eq!((grid.columns, grid.visible(0.)), (x, 0..x * y));
             assert_eq!(grid.visible(-h), grid.visible(0.));
-            assert!(grid.cols >= 38 && grid.rows >= 5);
+            assert_eq!(grid.bounds(x * y - 1).bottom(), px(h));
             let projects = (0..n).collect::<Vec<_>>();
             let top = grid.restore(&projects, &(n - 1)).unwrap();
             assert!(grid.visible(top).contains(&(n - 1)));

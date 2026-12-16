@@ -53,12 +53,14 @@ struct Slot {
     reported: bool,
     last: Option<Frame>,
     pending: bool,
+    pieces: VecDeque<Vec<u8>>,
 }
 
 impl Slot {
     fn clear(&mut self) {
         self.source = None;
         self.last = None;
+        self.pieces.clear();
         self.pending = false;
     }
 
@@ -127,7 +129,7 @@ impl Stream {
                             Preview::subscribe(&pty).ok()
                         }
                     });
-                    self.slots.push(Slot { tile, source, last: None, pending: false, reported: false });
+                    self.slots.push(Slot { tile, source, last: None, pending: false, reported: false, pieces: VecDeque::new() });
                 }
                 Ok(Some(Reply::Watching { watch }))
             }
@@ -195,7 +197,7 @@ impl Stream {
                 continue;
             }
             let Some(source) = &mut slot.source else { return slot.unavailable(self.watch, tile) };
-            if !source.dirty() {
+            if !source.dirty() && slot.pieces.is_empty() {
                 continue;
             }
             if !source.alive() {
@@ -205,33 +207,40 @@ impl Stream {
                 continue;
             }
             let last = self.sent.iter().rev().find(|s| s.pty == slot.tile.pty_id);
-            let due = last.map_or(room, |s| room.max(s.at + INTERVAL));
+            let due = if slot.pieces.is_empty() { last.map_or(room, |s| room.max(s.at + INTERVAL)) } else { room };
             if due > now {
                 wake = Some(wake.map_or(due, |w: Instant| w.min(due)));
                 continue;
             }
+            // Rotate after each piece. Check access again on every turn,
+            // including when a quiet terminal has bytes left to send.
+            if slot.pieces.is_empty() {
+                if current(&self.engine, &self.caller, &slot.tile).is_none() || !allowed() {
+                    return slot.unavailable(self.watch, tile);
+                }
+                #[cfg(test)]
+                {
+                    self.captures += 1;
+                }
+                let full = match source.capture(self.watch, tile, self.revision + 1, slot.tile.max_cols, slot.tile.max_rows) {
+                    Ok(None) => continue,
+                    Ok(Some(full)) => full,
+                    Err(_) => return slot.unavailable(self.watch, tile),
+                };
+                let full = if slot.tile.whole() { (full.complete() && full.fits_memory()).then_some(full) } else { full.bounded() };
+                let Some(full) = full else { return slot.unavailable(self.watch, tile) };
+                let Some(delta) = full.changes(slot.last.as_ref()) else { continue };
+                let Some(pieces) = delta.packets() else { return slot.unavailable(self.watch, tile) };
+                slot.pieces = pieces;
+                slot.last = Some(full);
+                self.revision += 1;
+            }
             if current(&self.engine, &self.caller, &slot.tile).is_none() || !allowed() {
                 return slot.unavailable(self.watch, tile);
             }
-            #[cfg(test)]
-            {
-                self.captures += 1;
-            }
-            let full = match source.capture(self.watch, tile, self.revision + 1, slot.tile.max_cols, slot.tile.max_rows) {
-                Ok(None) => continue,
-                Ok(Some(full)) => full,
-                Err(_) => return slot.unavailable(self.watch, tile),
-            };
-            let Some(full) = full.bounded() else { return slot.unavailable(self.watch, tile) };
-            let Some(delta) = full.changes(slot.last.as_ref()) else { continue };
-            let Some(bytes) = Reply::Frame(delta).encode() else { return slot.unavailable(self.watch, tile) };
-            if current(&self.engine, &self.caller, &slot.tile).is_none() || !allowed() {
-                return slot.unavailable(self.watch, tile);
-            }
-            self.revision += 1;
+            let bytes = slot.pieces.pop_front().expect("at least one packet per frame");
             self.sent.push_back(Sent { at: now, pty: slot.tile.pty_id.clone(), bytes: bytes.len() });
-            slot.last = Some(full);
-            slot.pending = true;
+            slot.pending = slot.pieces.is_empty();
             return Next::Send(bytes);
         }
         Next::Sleep(wake)
@@ -436,6 +445,92 @@ mod tests {
 
     fn receipt(stream: &mut Stream, f: &Frame, applied: bool) {
         stream.command(Request::Consumed { watch: f.watch, tile: f.tile, revision: f.revision, applied }).unwrap();
+    }
+
+    #[test]
+    fn a_busy_grid_reaches_both_corners_without_resizing_the_pty() {
+        let (engine, _dir) = host();
+        let mut busy = Lead::start(&engine, "one");
+        use olo_armada_proto::helm_preview::{Decoder, WHOLE};
+        (busy.tile.max_cols, busy.tile.max_rows) = WHOLE;
+        for y in 1..=30 {
+            busy.write(&format!("\x1b[{y};1H{y:02} {}\x1b[30;1H", "word ".repeat(19)));
+        }
+        busy.write("\x1b[30;1Hlast\x1b[30;100H");
+        let mut stream = Stream::new(engine.clone(), person());
+        watch(&mut stream, 1, &[&busy]);
+        let mut decoder = Decoder::default();
+        let now = Instant::now();
+        let mut sent = 0;
+        let screen = loop {
+            let Next::Send(bytes) = stream.poll(now) else { panic!("missing frame") };
+            assert!(bytes.len() <= FRAME_LIMIT);
+            sent += bytes.len();
+            if let Some(Reply::Frame(f)) = decoder.accept(serde_json::from_slice(&bytes).unwrap()).unwrap() {
+                break f;
+            }
+        };
+        let plain = serde_json::to_vec(&screen).unwrap().len();
+        eprintln!("100x30 busy preview {sent} bytes on the wire, {plain} bytes as JSON");
+        assert!(sent < FRAME_LIMIT && plain > FRAME_LIMIT);
+        assert_eq!((screen.top, screen.cols, screen.rows), (0, 100, 30));
+        assert!(screen.changed[0].runs[0].text.starts_with("01"));
+        assert!(screen.changed[29].runs.iter().any(|r| r.x + r.width == 100 && r.text.ends_with('!')));
+        receipt(&mut stream, &screen, true);
+        busy.write("\x1b[1;1Hstart\x1b[30;99Hz");
+        let patch = frame(&mut stream, now + INTERVAL);
+        let mut received = Some(screen);
+        assert!(patch.apply(&mut received, &busy.tile));
+        let updated = received.unwrap();
+        assert!(updated.changed[0].runs[0].text.starts_with("start"));
+        assert!(updated.changed[29].runs.last().unwrap().text.ends_with("z!"));
+        // A v1 viewer still receives a live frame in a single line.
+        (busy.tile.max_cols, busy.tile.max_rows) = olo_armada_proto::helm_preview::LEGACY;
+        watch(&mut stream, 2, &[&busy]);
+        assert!(!frame(&mut stream, now + SECOND).complete());
+        assert_eq!(busy.pty.input_screen().unwrap().cols, 100);
+    }
+
+    #[test]
+    fn multipart_preview_yields_to_quiet_tiles_and_stops_on_revocation() {
+        let (engine, _dir) = host();
+        let mut busy = Lead::start(&engine, "one");
+        let quiet = Lead::start(&engine, "two");
+        (busy.tile.max_cols, busy.tile.max_rows) = olo_armada_proto::helm_preview::WHOLE;
+        let mut seed = 3_u32;
+        for y in 1..=30 {
+            let mut row = format!("\x1b[{y};1H");
+            for _ in 0..48 {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                row.push_str(&format!("\x1b[38;2;{};{};{}mx ", seed >> 24, seed >> 16 & 255, seed >> 8 & 255));
+            }
+            row.push_str("\x1b[30;1H");
+            busy.write(&row);
+        }
+        let mut stream = Stream::new(engine.clone(), person());
+        let now = Instant::now();
+        watch(&mut stream, 1, &[&busy, &quiet]);
+        let next = |stream: &mut Stream| {
+            let Next::Send(bytes) = stream.poll(now) else { panic!("missing part") };
+            assert!(bytes.len() <= FRAME_LIMIT);
+            serde_json::from_slice::<Reply>(&bytes).unwrap()
+        };
+        let mut decoder = olo_armada_proto::helm_preview::Decoder::default();
+        assert!(decoder.accept(next(&mut stream)).unwrap().is_none());
+        assert_eq!(frame(&mut stream, now).tile, 1);
+        let received = loop {
+            if let Some(Reply::Frame(f)) = decoder.accept(next(&mut stream)).unwrap() {
+                break f;
+            }
+        };
+        assert!(received.complete() && received.changed[0].runs.len() >= 48);
+        receipt(&mut stream, &received, false);
+        let Next::Send(first) = stream.poll(now + INTERVAL) else { panic!("missing replacement") };
+        assert!(decoder.accept(serde_json::from_slice(&first).unwrap()).unwrap().is_none());
+        engine.endpoints.retire_run("one", "lead", busy.tile.run);
+        let Next::Send(notice) = stream.poll(now + SECOND) else { panic!("missing revocation") };
+        assert!(matches!(decoder.accept(serde_json::from_slice(&notice).unwrap()), Ok(Some(Reply::Unavailable { tile: 0, .. }))));
+        assert!(matches!(stream.poll(now + SECOND), Next::Sleep(None)));
     }
 
     #[test]

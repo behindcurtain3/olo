@@ -72,11 +72,11 @@ impl Connections {
         Some((&host.book, matches!(&host.state, State::Live(live) if live.helm.is_none())))
     }
 
-    pub(super) fn preview(&self, id: &str) -> Option<(&HostEntry, &Arc<ArmadaConn>, &str, u64)> {
+    pub(super) fn preview(&self, id: &str) -> Option<(&HostEntry, &Arc<ArmadaConn>, &str, u64, u8)> {
         let host = self.hosts.get(id)?;
         let State::Live(live) = &host.state else { return None };
-        (host.book.live && live.payload.status.helm_preview >= olo_armada_proto::helm_preview::VERSION)
-            .then_some((&host.entry, &live.payload.conn, &host.book.epoch, host.generation))
+        let version = live.payload.status.helm_preview;
+        (host.book.live && version > 0).then_some((&host.entry, &live.payload.conn, &host.book.epoch, host.generation, version))
     }
 
     pub(super) fn helm_only(&self, id: &str) -> bool {

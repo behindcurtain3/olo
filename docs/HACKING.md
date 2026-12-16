@@ -43783,6 +43783,28 @@ words a person reads say project; commands, the environment
 once, in the rules it gets as it starts (`hooks::agent_rules`), and the
 skill says it once.
 
+**Helm ▸ Tiles.** The grid shows up to two columns and two full rows.
+Narrow windows have one column. Scroll down for the other projects or
+use the arrow keys to move between tiles. A click or Return opens the
+lead. The tile fits the current terminal grid about the centre, like
+Ctrl+Up. Resizing the window changes the local drawing scale and leaves
+the lead's PTY alone.
+
+The client reads `DaemonStatus.helm_preview` once per connection. Version 2
+requests the whole grid with limits of 500 columns and 300 rows. A v1
+peer in either direction uses the original single-line frames up to
+160 columns and 60 rows. On a cropped preview, the new client shows
+the size and an update hint. Hosts without previews show status only.
+
+The host sends changes from the last acknowledged screen. For v2 it
+packs large frames with LZ4 and splits them across lines of at most
+8 KiB each. Each piece counts against the same 64 KiB per second per
+connection. The worker rotates between tiles and checks access before
+each send. The receiver applies a revision only when complete. A new
+watch, revocation or disconnect discards unfinished revisions. Quiet
+terminals wake the worker on output or exit. Hidden windows release
+their watches.
+
 - **Made by a person, from a name and a folder**
   (`Request::ProjectCreate`; `oa project create NAME --folder DIR
   [--make-folder]`; Project ▸ New Project…, ⌥⌘N, Ctrl+Alt+N on
