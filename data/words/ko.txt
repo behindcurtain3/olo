@@ -31485,3 +31485,159 @@ Check the agent’s terminal.
 
 The terminal shows an active goal.
 터미널에 진행 중인 목표가 표시됩니다.
+
+Add App…
+앱 추가…
+
+After:
+경과 시간:
+
+Alerts
+알림
+
+Always float
+항상 띄우기
+
+Always float {}
+{} 항상 띄우기
+
+App Rules
+앱 규칙
+
+Applies to standard and floating windows.
+표준 창과 떠 있는 창에 적용합니다.
+
+Apply immediately
+즉시 적용
+
+At screen edges
+화면 가장자리
+
+Auto-tiling
+자동 타일 배치
+
+Banners and Deskbar
+배너와 Deskbar
+
+Bell count colour:
+종 아이콘의 개수 색상:
+
+Between windows
+창 사이
+
+Choose Current workspace to remove only the workspace rule.
+작업 공간 규칙만 지우려면 “현재 작업 공간”을 선택하세요.
+
+Current workspace
+현재 작업 공간
+
+Drag inside windows:
+창 안에서 드래그:
+
+Dragging
+드래그
+
+Errors still appear unless you’re sharing or recording.
+화면 공유 또는 녹화 중이 아니면 오류는 계속 표시됩니다.
+
+Errors still appear.
+오류는 계속 표시됩니다.
+
+Fade over:
+사라지는 시간:
+
+Fade unread dots after viewing
+확인 후 읽지 않음 표시 흐리게 하기
+
+Find an app…
+앱 찾기…
+
+Keep only the latest matching notification
+같은 알림 중 최신 알림만 유지
+
+Layout
+배치
+
+Main windows:
+기본 창 수:
+
+Move read notifications to Cleared
+읽은 알림을 지운 알림으로 이동
+
+New windows
+새 창
+
+New windows:
+새 창:
+
+No app rules
+앱 규칙 없음
+
+No matching apps
+일치하는 앱 없음
+
+Olo keeps the last 200 until you clear them.
+지울 때까지 Olo가 최근 200개를 보관합니다.
+
+Olo matches the app, title and text.
+Olo가 앱, 제목, 내용을 비교합니다.
+
+Only errors show. Other notifications go to History.
+오류만 표시합니다. 다른 알림은 기록으로 이동합니다.
+
+Open on
+열 위치
+
+Open {} on
+{} 열 위치
+
+Placement & Dragging
+위치와 드래그
+
+Press a letter to place or swap. Escape puts the window back.
+문자 키로 배치하거나 맞바꿉니다. Esc를 누르면 창이 원위치로 돌아갑니다.
+
+Read notifications
+읽은 알림
+
+Remove Rule
+규칙 삭제
+
+Repeated notifications
+반복 알림
+
+Reset Floating
+띄우기 초기화
+
+Restore Mode Defaults
+모드 기본값 복원
+
+Show the placement guide when dragging a tab
+탭을 드래그할 때 배치 안내 표시
+
+Skip spacing for a single auto-tiled window
+자동 타일 배치된 창이 하나면 여백 없애기
+
+Spacing
+간격
+
+Unread notifications stay in the list.
+읽지 않은 알림은 목록에 남습니다.
+
+While sharing or recording the screen
+화면 공유 또는 녹화 중
+
+With the key held, left drag moves and right drag resizes.
+키를 누른 채 왼쪽 버튼으로 드래그하면 이동하고 오른쪽으로 드래그하면 크기를 바꿉니다.
+
+Workspace {}
+작업 공간 {}
+
+{} pt
+{} pt
+
+Silence banners and sounds
+배너와 소리 끄기
+
+Choose when to require a password.
+암호를 요구할 시점을 선택하세요.

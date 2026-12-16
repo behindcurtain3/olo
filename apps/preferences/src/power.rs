@@ -7,7 +7,7 @@ use crate::{
 };
 use olo_kit::{
     Cx, Element, FontWeight, IntoElement as _, ParentElement as _, SharedString, Styled as _, TextRun, WindowCx, div, metrics as m, px, relative, styled_text,
-    widgets::{BBox, Button, CheckBox, MenuField, PaneSwitch, RadioButton, StringView, TabView},
+    widgets::{Button, CheckBox, MenuField, PaneSwitch, RadioButton, StringView, TabView},
 };
 use olo_protocol::{
     PowerStatus, Settings,
@@ -27,10 +27,15 @@ use std::{
     time::Duration,
 };
 
-pub const TABS: [&str; 2] = ["Power Mode", "Battery & Idle"];
+const WIDTH: f32 = 532.0;
+const PAGE: f32 = crate::windows::page_width(WIDTH);
+
+pub const TABS: [&str; 3] = ["Power Mode", "Tuning", "Battery & Idle"];
+// Saved windows and older builds use 1 for Battery & Idle.
+const PAGE_IDS: [usize; 3] = [0, 2, 1];
 
 pub fn show_tab(st: &mut State, name: &str) {
-    st.tab = usize::from(name.eq_ignore_ascii_case(TABS[1]));
+    st.tab = TABS.iter().position(|t| t.eq_ignore_ascii_case(name)).map_or(0, |i| PAGE_IDS[i]);
     if name.eq_ignore_ascii_case("Graphics") {
         st.set_details(true);
     }
@@ -297,7 +302,7 @@ impl State {
         Saved { tab: self.tab, hardware: self.details, idle_options: false }
     }
     pub fn restore(&mut self, saved: Saved) {
-        self.tab = saved.tab.min(1);
+        self.tab = saved.tab.min(2);
         self.set_details(saved.hardware);
     }
     pub fn new(_cx: &mut Cx<PanelView>) -> Self {
@@ -450,23 +455,18 @@ pub fn ui(ui: &mut Ui, power: Option<&PowerStatus>, server: &Server, st: &mut St
         }
     }
     let items = ui.collect(|ui| match st.tab {
-        0 => modes_ui(ui, power, facts.as_ref(), server, st),
-        _ => idle_ui(ui, facts.as_ref(), st),
+        1 => idle_ui(ui, facts.as_ref(), st),
+        _ => modes_ui(ui, power, facts.as_ref(), server, st),
     });
     let pick = ui.on_view(|v, i: &usize, cx| {
         if let crate::panel::State::Power(st) = &mut v.state {
-            st.tab = *i;
+            st.tab = PAGE_IDS[*i];
         }
         cx.notify();
     });
-    ui.add(
-        div().flex_1().flex().flex_col().child(
-            TabView::new("power-tabs", TABS.into_iter().map(SharedString::from).collect::<Vec<_>>(), st.tab)
-                .grows()
-                .on_select(pick)
-                .child(div().flex_1().flex().flex_col().gap(px(m::SPACING)).children(items)),
-        ),
-    );
+    let selected = PAGE_IDS.iter().position(|id| *id == st.tab).unwrap_or(0);
+    let tabs = TabView::new("power-tabs", TABS.into_iter().map(SharedString::from).collect::<Vec<_>>(), selected).grows().on_select(pick);
+    crate::windows::tabbed(ui, tabs, items, WIDTH);
 }
 
 /// A change to what the modes do, from a control: what is shown,
@@ -485,29 +485,18 @@ fn plan_change(ui: &Ui, shown: &gpu_tuning::Plan, kept: &gpu_tuning::Plan, set: 
     }))
 }
 
-/// What the mode in use does, each thing a control: beside the modes,
-/// following the one chosen (Ben, 2026-11-20: "2 columns and the second
-/// column has the customization options specific for each mode, so
-/// changing modes changes those options … let me customize all the
-/// things that the mode does"). A change is that mode's alone and is
-/// kept; the box then says it is customized and offers the way back.
-/// What the session itself does (the display, the app in front) is
-/// changed at once; what root does for the mode (the processors, the
-/// GPUs, the fans, the drives) is changed here and set with Apply,
-/// which asks for an administrator's password once for all of it.
+/// Hardware changes stay in the plan until Apply. The plan can contain
+/// edits for several modes and one NVIDIA choice for the whole computer.
 fn mode_box(ui: &mut Ui, mode: Mode, on_battery: bool, facts: &Facts, st: &State) {
     use fans::Profile;
     use gpu_tuning::{Plan, Preset, When};
-    use olo_kit::IntoElement as _;
     use olo_system::{cpu_tuning::CpuPreset, nvme_power::NvmePreset};
     const PRESETS: [Preset; 3] = [Preset::Cooler, Preset::Balanced, Preset::Fastest];
     let kept = facts.plan.clone();
     let plan = st.edited.clone().unwrap_or_else(|| kept.clone());
     let applying = st.applying.lock().unwrap().clone();
     let enabled = applying != Applying::Now;
-    // A row: its label at the box's left, its menus ending at the box's
-    // right, each row's as wide together as every other's (so they start
-    // on one line too).
+    // Keep each preset aligned with the fan and drive menus.
     let row = |ui: &mut Ui, label: SharedString, fields: Vec<olo_kit::Element>| {
         ui.add(
             div()
@@ -536,9 +525,6 @@ fn mode_box(ui: &mut Ui, mode: Mode, on_battery: bool, facts: &Facts, st: &State
     let limit_text = olo_kit::style::text_width(limit, olo_kit::style::PLAIN_SIZE, font);
     let limit_width = UP_TO.max(f32::from(limit_text).ceil() + 2.0 * m::SPACING);
     let up_to = || div().w(px(limit_width)).flex_shrink_0().flex().justify_center().child(StringView::new(limit)).into_element();
-    // (Where a row has no top speed: the room of one, so its menu starts
-    // where the presets do.)
-    let beside = || div().w(px(limit_width + TOP)).flex_shrink_0().into_element();
     let tops = || TOPS.iter().map(|t| SharedString::from(format!("{t}%"))).collect::<Vec<_>>();
     let top_at = |pct: u8| TOPS.iter().position(|t| *t <= pct).unwrap_or(0);
     let items = ui.collect(|ui| {
@@ -580,6 +566,36 @@ fn mode_box(ui: &mut Ui, mode: Mode, on_battery: bool, facts: &Facts, st: &State
             ];
             row(ui, olo_kit::tr!("{} graphics:", maker).into(), fields);
         }
+        if facts.fans || !facts.drives.is_empty() {
+            ui.space(2.0);
+        }
+        if facts.fans {
+            let now = plan.mode_fans(mode);
+            let fields = vec![field(
+                ui,
+                "power-mode-fans".into(),
+                Profile::ALL.iter().map(|p| olo_kit::words::tr(p.label()).into()).collect(),
+                Profile::ALL.iter().position(|p| *p == now).unwrap_or(0),
+                preset_width + limit_width + TOP,
+                Box::new(move |p, i| p.set_mode(mode, "fans", (Profile::ALL[i] != gpu_tuning::fans_for_mode(mode)).then(|| Profile::ALL[i].word().into()))),
+            )];
+            row(ui, olo_kit::words::tr("Fans:").into(), fields);
+        }
+        for (n, (serial, _model)) in facts.drives.iter().enumerate() {
+            let now = plan.nvme(When::Mode(mode), serial).unwrap_or_default();
+            let key = serial.clone();
+            let fields = vec![field(
+                ui,
+                format!("power-mode-drive-{serial}"),
+                NvmePreset::ALL.iter().map(|p| olo_kit::words::tr(p.name()).into()).collect(),
+                NvmePreset::ALL.iter().position(|p| *p == now).unwrap_or(0),
+                preset_width + limit_width + TOP,
+                Box::new(move |p, i| p.set_nvme(When::Mode(mode), &key, Some(NvmePreset::ALL[i]))),
+            )];
+            // (Its model is long, and set the whole column's width: the
+            // drives by number where there is more than one.)
+            row(ui, if facts.drives.len() == 1 { olo_kit::words::tr("Drive:").into() } else { olo_kit::tr!("Drive {}:", n + 1).into() }, fields);
+        }
         if !facts.gpus.is_empty() {
             let ready = plan.mode_gpu_ready(mode);
             let on = plan_change(ui, &plan, &kept, Box::new(move |p, _| p.set_mode(mode, "gpu-ready", (!ready != (mode == Mode::Performance)).then(|| if ready { "off" } else { "on" }.into()))));
@@ -604,56 +620,6 @@ fn mode_box(ui: &mut Ui, mode: Mode, on_battery: bool, facts: &Facts, st: &State
                 (true, true, true) => ui.problem_note(olo_kit::tr!("NVIDIA’s driver says it can’t on this computer ({}).", idle.said)),
             }
         }
-        // Cooling and storage, a little apart from the chips.
-        if facts.fans || !facts.drives.is_empty() {
-            ui.space(2.0);
-        }
-        if facts.fans {
-            let now = plan.mode_fans(mode);
-            let fields = vec![
-                field(
-                    ui,
-                    "power-mode-fans".into(),
-                    Profile::ALL.iter().map(|p| olo_kit::words::tr(p.label()).into()).collect(),
-                    Profile::ALL.iter().position(|p| *p == now).unwrap_or(0),
-                    preset_width,
-                    Box::new(move |p, i| p.set_mode(mode, "fans", (Profile::ALL[i] != gpu_tuning::fans_for_mode(mode)).then(|| Profile::ALL[i].word().into()))),
-                ),
-                beside(),
-            ];
-            row(ui, olo_kit::words::tr("Fans:").into(), fields);
-        }
-        for (n, (serial, _model)) in facts.drives.iter().enumerate() {
-            let now = plan.nvme(When::Mode(mode), serial).unwrap_or_default();
-            let key = serial.clone();
-            let fields = vec![
-                field(
-                    ui,
-                    format!("power-mode-drive-{serial}"),
-                    NvmePreset::ALL.iter().map(|p| olo_kit::words::tr(p.name()).into()).collect(),
-                    NvmePreset::ALL.iter().position(|p| *p == now).unwrap_or(0),
-                    preset_width,
-                    Box::new(move |p, i| p.set_nvme(When::Mode(mode), &key, Some(NvmePreset::ALL[i]))),
-                ),
-                beside(),
-            ];
-            // (Its model is long, and set the whole column's width: the
-            // drives by number where there is more than one.)
-            row(ui, if facts.drives.len() == 1 { olo_kit::words::tr("Drive:").into() } else { olo_kit::tr!("Drive {}:", n + 1).into() }, fields);
-        }
-        // What the session itself does in the mode: changed at once, so
-        // set apart from what Apply sets, and said to be.
-        ui.space(2.0);
-        let power = ui.s.power.clone();
-        let at_once = ui.collect(|ui| {
-            // (A label for live controls, in the labels' colour, and as
-            // close to them as they are to each other.)
-            ui.add(StringView::new("These take effect at once:").height(m::LABEL_ROW));
-            ui.check("Limit the built-in display to 60 Hz", power.limits_refresh(mode), move |s, v| s.power.choose(mode, |c| c.limit_refresh = Some(v)));
-            ui.check("Dim the built-in display when idle", power.dims_at_rest(mode), move |s, v| s.power.choose(mode, |c| c.dim_at_rest = Some(v)));
-            ui.check_wrapped("Favour the front app as you type and click", power.boosts_after_input(mode), move |s, v| s.power.choose(mode, |c| c.boost_after_input = Some(v)));
-        });
-        ui.add(div().flex().flex_col().gap(px(m::TIGHT)).children(at_once));
         ui.add(olo_kit::widgets::separator());
         // How it stands, and the way back.
         let customized = plan.customized(mode) || ui.s.power.modes.contains_key(mode.id());
@@ -665,7 +631,7 @@ fn mode_box(ui: &mut Ui, mode: Mode, on_battery: bool, facts: &Facts, st: &State
             _ if customized => olo_kit::words::tr("Customized.").into(),
             _ => olo_kit::words::tr("Defaults for this mode.").into(),
         };
-        let revert = {
+        let defaults = {
             let (shown, kept) = (plan.clone(), kept.clone());
             ui.on_view(move |v, _: &(), cx| {
                 if let crate::panel::State::Power(st) = &mut v.state {
@@ -700,41 +666,44 @@ fn mode_box(ui: &mut Ui, mode: Mode, on_battery: bool, facts: &Facts, st: &State
                 });
             }
         };
+        let discard = ui.on_click_view(|v, cx| {
+            if let crate::panel::State::Power(st) = &mut v.state {
+                st.edited = None;
+                *st.applying.lock().unwrap() = Applying::No;
+            }
+            cx.notify();
+        });
+        ui.add(StringView::new(says).dim(true).wrap(true));
         ui.add(
             div()
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(px(m::SPACING))
-                .child(div().flex_1().min_w_0().child(StringView::new(says).dim(true).wrap(true)))
-                .child(Button::new("Restore Defaults").enabled(enabled && (customized || waiting)).on_click(move |_, cx| revert(&(), cx)))
+                .child(Button::new("Restore Mode Defaults").enabled(enabled && (customized || waiting)).on_click(move |_, cx| defaults(&(), cx)))
+                .child(div().flex_1())
+                .child(Button::new("Revert").enabled(enabled && waiting).on_click(discard))
                 .child(Button::new("Apply…").enabled(enabled && waiting).on_click(apply)),
         );
     });
-    // (Named as the mode is, which is what ties it to the choice beside it.)
-    ui.add(BBox::new(olo_kit::words::of_text(mode.label())).children(items));
+    crate::windows::section(ui, mode.label(), items);
 }
 
 fn modes_ui(ui: &mut Ui, power: Option<&PowerStatus>, facts: Option<&Facts>, server: &Server, st: &State) {
     let example = Modes { active: Mode::Balanced, available: Mode::ALL.to_vec(), degraded: None, drivers: vec![] };
     let modes = power.and_then(|p| p.policy.modes.as_ref()).or_else(|| demo().then_some(&example));
-    // The modes on the left; on the right what the one in use does.
-    let on_battery = power.is_some_and(|p| p.policy.on_battery);
-    let right = match (modes, facts) {
-        (Some(modes), Some(facts)) => ui.collect(|ui| mode_box(ui, modes.active, on_battery, facts, st)),
-        _ => Vec::new(),
-    };
-    let left = ui.collect(|ui| modes_left(ui, power, facts, modes, server, st));
-    if right.is_empty() {
-        for item in left {
-            ui.add(item);
+    if st.tab == 2 {
+        match (modes, facts) {
+            (Some(modes), Some(facts)) => mode_box(ui, modes.active, power.is_some_and(|p| p.policy.on_battery), facts, st),
+            (None, _) if power.is_some() => ui.label("The system power profiles service is unavailable."),
+            _ => ui.label("Reading power modes…"),
         }
     } else {
-        ui.add_columns(left, right);
+        mode_choices(ui, power, facts, modes, server, st);
     }
 }
 
-fn modes_left(ui: &mut Ui, power: Option<&PowerStatus>, facts: Option<&Facts>, modes: Option<&Modes>, server: &Server, st: &State) {
+fn mode_choices(ui: &mut Ui, power: Option<&PowerStatus>, facts: Option<&Facts>, modes: Option<&Modes>, server: &Server, st: &State) {
     let choices = ui.collect(|ui| {
         for mode in Mode::ALL {
             let enabled = modes.is_some_and(|m| m.available.contains(&mode));
@@ -766,13 +735,13 @@ fn modes_left(ui: &mut Ui, power: Option<&PowerStatus>, facts: Option<&Facts>, m
             ui.add(StringView::new(error.to_owned()).wrap(true));
         }
     });
-    ui.add(div().flex().flex_col().gap(px(m::SPACING)).mb(px(m::TIGHT)).children(choices));
+    crate::windows::section(ui, "Power Mode", choices);
     if facts.is_some_and(|f| f.battery.is_some()) || power.is_some_and(|p| p.policy.percent.is_some()) {
         ui.choose(
             "automatic-saver",
             &[(0, "Off"), (10, "At 10%"), (15, "At 15%"), (20, "At 20%")],
             &ui.s.power.saver_percent,
-            |f| f.label("Switch to Battery Saver:").divider(divider_for(&["Switch to Battery Saver:"])),
+            |f| f.label("Switch to Battery Saver:").width(PAGE),
             |s, v| s.power.saver_percent = v,
         );
         if let Some(p) = power
@@ -788,6 +757,15 @@ fn modes_left(ui: &mut Ui, power: Option<&PowerStatus>, facts: Option<&Facts>, m
                 let _ = olo_xdg::open::spawn(&["olo-doctor".into()]);
             });
         });
+    }
+    if let Some(mode) = modes.map(|m| m.active) {
+        let power = ui.s.power.clone();
+        let at_once = ui.collect(|ui| {
+            ui.check("Limit the built-in display to 60 Hz", power.limits_refresh(mode), move |s, v| s.power.choose(mode, |c| c.limit_refresh = Some(v)));
+            ui.check("Dim the built-in display when idle", power.dims_at_rest(mode), move |s, v| s.power.choose(mode, |c| c.dim_at_rest = Some(v)));
+            ui.check_wrapped("Favour the front app as you type and click", power.boosts_after_input(mode), move |s, v| s.power.choose(mode, |c| c.boost_after_input = Some(v)));
+        });
+        crate::windows::section(ui, "Apply immediately", at_once);
     }
     let toggle = ui.on_view(|v, open: &bool, cx| {
         if let crate::panel::State::Power(st) = &mut v.state {
@@ -823,14 +801,14 @@ fn modes_left(ui: &mut Ui, power: Option<&PowerStatus>, facts: Option<&Facts>, m
 }
 
 fn idle_ui(ui: &mut Ui, facts: Option<&Facts>, st: &State) {
-    ui.bbox("Battery", |ui| match facts {
+    let battery_items = ui.collect(|ui| match facts {
         None => ui.label("Reading battery…"),
         Some(f) => {
             let failure = st.limit_failed.lock().unwrap().clone();
             let limit = f.limit.as_ref().filter(|_| f.battery.is_some());
             if let Some(b) = &f.battery {
                 if b.state == Charge::NotCharging && limit.is_some_and(|l| l.enabled && l.end.is_some_and(|end| b.percent + 2 >= end)) {
-                    ui.label(format!("{}% — {}", b.percent, olo_kit::words::tr("Plugged in")));
+                    ui.label(format!("{}% · {}", b.percent, olo_kit::words::tr("Plugged in")));
                 } else {
                     ui.label(summary(b));
                 }
@@ -928,10 +906,12 @@ fn idle_ui(ui: &mut Ui, facts: Option<&Facts>, st: &State) {
             }
         }
     });
+    crate::windows::section(ui, "Battery", battery_items);
     let battery = facts.is_some_and(|f| f.battery.is_some());
-    ui.bbox("When Idle", |ui| {
+    let idle = ui.collect(|ui| {
         let values = ui.s.power.clone();
         let label_w = divider_for(&["Turn off displays", "Sleep"]);
+        let timer_width = if battery { (PAGE - label_w - 2.0 * m::SPACING) / 2.0 } else { PAGE - label_w - m::SPACING };
         let mut head = div().flex().flex_row().gap(px(m::SPACING)).child(div().w(px(label_w)));
         for (dc, label) in [(true, "On battery"), (false, "Plugged in")] {
             if !dc || battery {
@@ -958,7 +938,7 @@ fn idle_ui(ui: &mut Ui, facts: Option<&Facts>, st: &State) {
                         &format!("idle-{sleep}-{dc}"),
                         choices.iter().map(|m| minutes_text(*m).into()).collect(),
                         index,
-                        |f| f.name(name),
+                        |f| f.name(name).width(timer_width),
                         move |s, i| {
                             if let Some(&m) = choices.get(i) {
                                 s.power.set_idle_minutes(dc, sleep, m);
@@ -971,8 +951,10 @@ fn idle_ui(ui: &mut Ui, facts: Option<&Facts>, st: &State) {
             rows = rows.child(row);
         }
         ui.add(div().flex().flex_col().child(head).child(rows));
+        let open = ui.collect(crate::security::open_lock_settings);
+        ui.add(div().flex().flex_row().items_center().gap(px(m::SPACING)).child(div().flex_1().child(StringView::new("Choose when to require a password.").dim(true).wrap(true))).children(open));
     });
-    crate::security::open_lock_settings(ui);
+    crate::windows::section(ui, "When Idle", idle);
     presence_box(ui, facts.and_then(|f| f.presence));
 }
 
@@ -1005,11 +987,12 @@ pub fn away_menu(ui: &mut Ui) {
 fn presence_box(ui: &mut Ui, sensor: Option<bool>) {
     let Some(readable) = sensor else { return };
     let p = ui.s.power.clone();
-    ui.bbox("Presence", |ui| {
+    let presence = ui.collect(|ui| {
         ui.check("Wake the display when you come back", p.wake_on_return, |s, v| s.power.wake_on_return = v);
         ui.check("Dim the display while you look away", p.dim_when_looking_away, |s, v| s.power.dim_when_looking_away = v);
         ui.note(if readable { "This computer's sensor sees when someone is in front of it." } else { "Olo can't read the sensor yet: Olo Doctor installs what it needs." });
     });
+    crate::windows::section(ui, "Presence", presence);
 }
 
 /// A failed reset may outlive the service and even the driver.
@@ -1039,6 +1022,29 @@ fn curve_fault(fault: &olo_system::fans::CurveFault) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "live: rendering, headless windows"]
+    fn ui_lint_power_restores_the_old_idle_tab_and_the_new_tuning_tab() {
+        let mut lint = olo_kit::lint::Lint::new();
+        let panel = crate::Panel::Power;
+        let (w, h) = panel.design();
+        let options = olo_kit::WindowOptions::new(panel.window_title(), w, h).fits_content();
+        for (tab, control) in [(1, "Screen Lock…"), (2, "Restore Mode Defaults")] {
+            crate::set_for_tests(crate::lint::fresh_prefs());
+            let nodes = lint.tree_after(
+                &options,
+                move |cx| PanelView::new(panel, Settings::default(), cx),
+                move |view, cx| {
+                    let crate::panel::State::Power(st) = &mut view.state else { unreachable!() };
+                    let saved = serde_json::json!({"tab":tab,"hardware":false,"idle_options":false});
+                    st.restore(serde_json::from_value(saved).unwrap());
+                    cx.notify();
+                },
+            );
+            assert!(nodes.iter().any(|n| n.name.as_deref() == Some(olo_kit::words::tr(control))), "saved Power tab {tab} lost {control}");
+        }
+    }
 
     /// On this computer: what a mode can be set to do is read without the
     /// hardware pane open (`cargo test -p olo-preferences

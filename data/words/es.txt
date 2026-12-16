@@ -31778,3 +31778,159 @@ Revise el terminal del agente.
 
 The terminal shows an active goal.
 El terminal muestra un objetivo activo.
+
+Add App…
+Añadir aplicación…
+
+After:
+Después de:
+
+Alerts
+Avisos
+
+Always float
+Siempre flotante
+
+Always float {}
+Mantener {} siempre flotante
+
+App Rules
+Reglas por aplicación
+
+Applies to standard and floating windows.
+Se aplica a las ventanas estándar y flotantes.
+
+Apply immediately
+Aplicar de inmediato
+
+At screen edges
+En los bordes de la pantalla
+
+Auto-tiling
+Mosaico automático
+
+Banners and Deskbar
+Avisos y Deskbar
+
+Bell count colour:
+Color del contador de la campana:
+
+Between windows
+Entre ventanas
+
+Choose Current workspace to remove only the workspace rule.
+Elige «Espacio de trabajo actual» para quitar solo la regla del espacio de trabajo.
+
+Current workspace
+Espacio de trabajo actual
+
+Drag inside windows:
+Arrastrar dentro de las ventanas:
+
+Dragging
+Arrastre
+
+Errors still appear unless you’re sharing or recording.
+Los errores se muestran salvo al compartir o grabar la pantalla.
+
+Errors still appear.
+Los errores se siguen mostrando.
+
+Fade over:
+Duración del fundido:
+
+Fade unread dots after viewing
+Atenuar los puntos de no leídos tras verlos
+
+Find an app…
+Buscar una aplicación…
+
+Keep only the latest matching notification
+Conservar solo el último aviso coincidente
+
+Layout
+Distribución
+
+Main windows:
+Ventanas principales:
+
+Move read notifications to Cleared
+Mover los avisos leídos a Borradas
+
+New windows
+Ventanas nuevas
+
+New windows:
+Ventanas nuevas:
+
+No app rules
+No hay reglas por aplicación
+
+No matching apps
+No hay aplicaciones coincidentes
+
+Olo keeps the last 200 until you clear them.
+Olo conserva las últimas 200 hasta que las borres.
+
+Olo matches the app, title and text.
+Olo compara la aplicación, el título y el texto.
+
+Only errors show. Other notifications go to History.
+Solo se muestran los errores. Las demás notificaciones van al Historial.
+
+Open on
+Abrir en
+
+Open {} on
+Abrir {} en
+
+Placement & Dragging
+Posición y arrastre
+
+Press a letter to place or swap. Escape puts the window back.
+Pulsa una letra para colocar o intercambiar. Esc devuelve la ventana a su sitio.
+
+Read notifications
+Notificaciones leídas
+
+Remove Rule
+Quitar regla
+
+Repeated notifications
+Notificaciones repetidas
+
+Reset Floating
+Restablecer flotantes
+
+Restore Mode Defaults
+Restaurar valores del modo
+
+Show the placement guide when dragging a tab
+Mostrar la guía de posición al arrastrar una pestaña
+
+Skip spacing for a single auto-tiled window
+Omitir el espacio si solo hay una ventana en mosaico automático
+
+Spacing
+Espaciado
+
+Unread notifications stay in the list.
+Las notificaciones sin leer siguen en la lista.
+
+While sharing or recording the screen
+Al compartir o grabar la pantalla
+
+With the key held, left drag moves and right drag resizes.
+Mantén la tecla pulsada y arrastra con el botón izquierdo para mover o con el derecho para cambiar el tamaño.
+
+Workspace {}
+Espacio de trabajo {}
+
+{} pt
+{} pt
+
+Silence banners and sounds
+Silenciar avisos y sonidos
+
+Choose when to require a password.
+Elige cuándo pedir la contraseña.

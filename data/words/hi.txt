@@ -31776,3 +31776,159 @@ Check the agent’s terminal.
 
 The terminal shows an active goal.
 टर्मिनल में एक सक्रिय लक्ष्य दिख रहा है।
+
+Add App…
+ऐप जोड़ें…
+
+After:
+इतने समय बाद:
+
+Alerts
+अलर्ट
+
+Always float
+हमेशा फ़्लोट करें
+
+Always float {}
+{} को हमेशा फ़्लोट करें
+
+App Rules
+ऐप के नियम
+
+Applies to standard and floating windows.
+मानक और फ़्लोटिंग विंडो पर लागू होता है।
+
+Apply immediately
+तुरंत लागू करें
+
+At screen edges
+स्क्रीन के किनारों पर
+
+Auto-tiling
+अपने आप टाइल करें
+
+Banners and Deskbar
+बैनर और Deskbar
+
+Bell count colour:
+घंटी पर संख्या का रंग:
+
+Between windows
+विंडो के बीच
+
+Choose Current workspace to remove only the workspace rule.
+सिर्फ़ कार्यक्षेत्र का नियम हटाने के लिए “मौजूदा कार्यक्षेत्र” चुनें।
+
+Current workspace
+मौजूदा कार्यक्षेत्र
+
+Drag inside windows:
+विंडो के अंदर खींचें:
+
+Dragging
+खींचना
+
+Errors still appear unless you’re sharing or recording.
+स्क्रीन साझा या रिकॉर्ड करते समय के अलावा त्रुटियाँ दिखती रहेंगी।
+
+Errors still appear.
+त्रुटियाँ दिखती रहेंगी।
+
+Fade over:
+फीका पड़ने का समय:
+
+Fade unread dots after viewing
+देखने के बाद अपठित के बिंदु फीके करें
+
+Find an app…
+ऐप खोजें…
+
+Keep only the latest matching notification
+सिर्फ़ सबसे नई मिलती-जुलती सूचना रखें
+
+Layout
+लेआउट
+
+Main windows:
+मुख्य विंडो:
+
+Move read notifications to Cleared
+पढ़ी गई सूचनाएँ “हटाई गईं” में भेजें
+
+New windows
+नई विंडो
+
+New windows:
+नई विंडो:
+
+No app rules
+ऐप का कोई नियम नहीं
+
+No matching apps
+कोई मेल खाता ऐप नहीं
+
+Olo keeps the last 200 until you clear them.
+Olo आखिरी 200 सूचनाएँ तब तक रखता है जब तक आप उन्हें हटा नहीं देते।
+
+Olo matches the app, title and text.
+Olo ऐप, शीर्षक और टेक्स्ट मिलाता है।
+
+Only errors show. Other notifications go to History.
+सिर्फ़ त्रुटियाँ दिखती हैं। बाकी सूचनाएँ इतिहास में जाती हैं।
+
+Open on
+यहाँ खोलें
+
+Open {} on
+{} को यहाँ खोलें
+
+Placement & Dragging
+स्थान और खींचना
+
+Press a letter to place or swap. Escape puts the window back.
+जगह तय करने या बदलने के लिए कोई अक्षर दबाएँ। Esc विंडो को वापस रखता है।
+
+Read notifications
+पढ़ी गई सूचनाएँ
+
+Remove Rule
+नियम हटाएँ
+
+Repeated notifications
+दोहराई गई सूचनाएँ
+
+Reset Floating
+फ़्लोटिंग रीसेट करें
+
+Restore Mode Defaults
+मोड के डिफ़ॉल्ट लौटाएँ
+
+Show the placement guide when dragging a tab
+टैब खींचते समय स्थान गाइड दिखाएँ
+
+Skip spacing for a single auto-tiled window
+अपने आप टाइल हुई एकमात्र विंडो के लिए जगह न छोड़ें
+
+Spacing
+खाली जगह
+
+Unread notifications stay in the list.
+अपठित सूचनाएँ सूची में रहती हैं।
+
+While sharing or recording the screen
+स्क्रीन साझा या रिकॉर्ड करते समय
+
+With the key held, left drag moves and right drag resizes.
+कुंजी दबाकर बाएँ बटन से खींचें तो विंडो खिसकती है, दाएँ से आकार बदलता है।
+
+Workspace {}
+कार्यक्षेत्र {}
+
+{} pt
+{} पॉइंट
+
+Silence banners and sounds
+बैनर और आवाज़ बंद करें
+
+Choose when to require a password.
+चुनें कि पासवर्ड कब माँगा जाए।

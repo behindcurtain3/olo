@@ -31485,3 +31485,159 @@ Check the agent’s terminal.
 
 The terminal shows an active goal.
 端末に進行中の目標が表示されています。
+
+Add App…
+アプリを追加…
+
+After:
+経過時間:
+
+Alerts
+通知
+
+Always float
+常にフロート
+
+Always float {}
+{} を常にフロート
+
+App Rules
+アプリ別のルール
+
+Applies to standard and floating windows.
+標準ウインドウとフローティングウインドウに適用します。
+
+Apply immediately
+すぐに適用
+
+At screen edges
+画面の端
+
+Auto-tiling
+自動タイル表示
+
+Banners and Deskbar
+バナーと Deskbar
+
+Bell count colour:
+ベルの件数の色:
+
+Between windows
+ウインドウの間
+
+Choose Current workspace to remove only the workspace rule.
+「現在のワークスペース」を選ぶとワークスペースのルールだけが削除されます。
+
+Current workspace
+現在のワークスペース
+
+Drag inside windows:
+ウインドウ内でドラッグ:
+
+Dragging
+ドラッグ
+
+Errors still appear unless you’re sharing or recording.
+画面の共有中と録画中を除き、エラーは表示されます。
+
+Errors still appear.
+エラーは引き続き表示されます。
+
+Fade over:
+フェード時間:
+
+Fade unread dots after viewing
+表示後に未読マークをフェードアウト
+
+Find an app…
+アプリを検索…
+
+Keep only the latest matching notification
+同じ通知は最新のものだけを残す
+
+Layout
+配置
+
+Main windows:
+メインウインドウ数:
+
+Move read notifications to Cleared
+既読の通知を「消去済み」に移動
+
+New windows
+新規ウインドウ
+
+New windows:
+新規ウインドウ:
+
+No app rules
+アプリ別のルールはありません
+
+No matching apps
+該当するアプリはありません
+
+Olo keeps the last 200 until you clear them.
+消去するまで最新の200件を保持します。
+
+Olo matches the app, title and text.
+アプリ、タイトル、本文が同じ通知をまとめます。
+
+Only errors show. Other notifications go to History.
+エラーだけを表示します。その他の通知は履歴に入ります。
+
+Open on
+開く場所
+
+Open {} on
+{} を開く場所
+
+Placement & Dragging
+位置とドラッグ
+
+Press a letter to place or swap. Escape puts the window back.
+英字キーで配置または入れ替え、Esc で元の位置に戻します。
+
+Read notifications
+既読の通知
+
+Remove Rule
+ルールを削除
+
+Repeated notifications
+繰り返しの通知
+
+Reset Floating
+フロートをリセット
+
+Restore Mode Defaults
+モードを初期値に戻す
+
+Show the placement guide when dragging a tab
+タブのドラッグ中に配置ガイドを表示
+
+Skip spacing for a single auto-tiled window
+自動タイル表示のウインドウが1つのときは余白をなくす
+
+Spacing
+間隔
+
+Unread notifications stay in the list.
+未読の通知はリストに残ります。
+
+While sharing or recording the screen
+画面の共有中または録画中
+
+With the key held, left drag moves and right drag resizes.
+キーを押しながら左ドラッグで移動、右ドラッグでサイズを変更します。
+
+Workspace {}
+ワークスペース{}
+
+{} pt
+{} pt
+
+Silence banners and sounds
+バナーとサウンドをオフにする
+
+Choose when to require a password.
+パスワードを求めるタイミングを選びます。

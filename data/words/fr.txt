@@ -31777,3 +31777,159 @@ Vérifiez le terminal de l’agent.
 
 The terminal shows an active goal.
 Le terminal affiche un objectif actif.
+
+Add App…
+Ajouter une application…
+
+After:
+Après :
+
+Alerts
+Alertes
+
+Always float
+Toujours flottante
+
+Always float {}
+Toujours faire flotter {}
+
+App Rules
+Règles par application
+
+Applies to standard and floating windows.
+S’applique aux fenêtres standard et flottantes.
+
+Apply immediately
+Appliquer immédiatement
+
+At screen edges
+Aux bords de l’écran
+
+Auto-tiling
+Mosaïque automatique
+
+Banners and Deskbar
+Bannières et Deskbar
+
+Bell count colour:
+Couleur du compteur de la cloche :
+
+Between windows
+Entre les fenêtres
+
+Choose Current workspace to remove only the workspace rule.
+Choisissez « Espace de travail actuel » pour supprimer uniquement la règle d’espace de travail.
+
+Current workspace
+Espace de travail actuel
+
+Drag inside windows:
+Glisser dans les fenêtres :
+
+Dragging
+Glissement
+
+Errors still appear unless you’re sharing or recording.
+Les erreurs s’affichent sauf pendant le partage ou l’enregistrement de l’écran.
+
+Errors still appear.
+Les erreurs s’affichent toujours.
+
+Fade over:
+Durée du fondu :
+
+Fade unread dots after viewing
+Estomper les points de non-lus après consultation
+
+Find an app…
+Rechercher une application…
+
+Keep only the latest matching notification
+Ne garder que la dernière notification identique
+
+Layout
+Disposition
+
+Main windows:
+Fenêtres principales :
+
+Move read notifications to Cleared
+Déplacer les notifications lues dans « Effacées »
+
+New windows
+Nouvelles fenêtres
+
+New windows:
+Nouvelles fenêtres :
+
+No app rules
+Aucune règle par application
+
+No matching apps
+Aucune application correspondante
+
+Olo keeps the last 200 until you clear them.
+Olo garde les 200 dernières jusqu’à ce que vous les effaciez.
+
+Olo matches the app, title and text.
+Olo compare l’application, le titre et le texte.
+
+Only errors show. Other notifications go to History.
+Seules les erreurs s’affichent. Les autres notifications vont dans l’historique.
+
+Open on
+Ouvrir sur
+
+Open {} on
+Ouvrir {} sur
+
+Placement & Dragging
+Placement et glissement
+
+Press a letter to place or swap. Escape puts the window back.
+Une lettre place ou échange la fenêtre. Échap la remet à sa place.
+
+Read notifications
+Notifications lues
+
+Remove Rule
+Supprimer la règle
+
+Repeated notifications
+Notifications répétées
+
+Reset Floating
+Réinitialiser le flottement
+
+Restore Mode Defaults
+Rétablir les valeurs du mode
+
+Show the placement guide when dragging a tab
+Afficher le guide de placement en glissant un onglet
+
+Skip spacing for a single auto-tiled window
+Ignorer l’espacement pour une seule fenêtre en mosaïque automatique
+
+Spacing
+Espacement
+
+Unread notifications stay in the list.
+Les notifications non lues restent dans la liste.
+
+While sharing or recording the screen
+Pendant le partage ou l’enregistrement de l’écran
+
+With the key held, left drag moves and right drag resizes.
+Maintenez la touche et glissez avec le bouton gauche pour déplacer, le droit pour redimensionner.
+
+Workspace {}
+Espace de travail {}
+
+{} pt
+{} pt
+
+Silence banners and sounds
+Couper les bannières et les sons
+
+Choose when to require a password.
+Choisissez quand demander le mot de passe.

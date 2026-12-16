@@ -10493,3 +10493,55 @@ Last request
 Replacement confirmed
 Check the agent’s terminal.
 The terminal shows an active goal.
+Add App…
+After:
+Alerts
+Always float
+Always float {}
+App Rules
+Applies to standard and floating windows.
+Apply immediately
+At screen edges
+Auto-tiling
+Banners and Deskbar
+Bell count colour:
+Between windows
+Choose Current workspace to remove only the workspace rule.
+Current workspace
+Drag inside windows:
+Dragging
+Errors still appear unless you’re sharing or recording.
+Errors still appear.
+Fade over:
+Fade unread dots after viewing
+Find an app…
+Keep only the latest matching notification
+Layout
+Main windows:
+Move read notifications to Cleared
+New windows
+New windows:
+No app rules
+No matching apps
+Olo keeps the last 200 until you clear them.
+Olo matches the app, title and text.
+Only errors show. Other notifications go to History.
+Open on
+Open {} on
+Placement & Dragging
+Press a letter to place or swap. Escape puts the window back.
+Read notifications
+Remove Rule
+Repeated notifications
+Reset Floating
+Restore Mode Defaults
+Show the placement guide when dragging a tab
+Skip spacing for a single auto-tiled window
+Spacing
+Unread notifications stay in the list.
+While sharing or recording the screen
+With the key held, left drag moves and right drag resizes.
+Workspace {}
+{} pt
+Silence banners and sounds
+Choose when to require a password.

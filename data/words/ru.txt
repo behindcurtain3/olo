@@ -32352,3 +32352,159 @@ Check the agent’s terminal.
 
 The terminal shows an active goal.
 В терминале показана активная цель.
+
+Add App…
+Добавить приложение…
+
+After:
+Через:
+
+Alerts
+Оповещения
+
+Always float
+Всегда поверх плиток
+
+Always float {}
+{} всегда поверх плиток
+
+App Rules
+Правила приложений
+
+Applies to standard and floating windows.
+Для обычных и плавающих окон.
+
+Apply immediately
+Применять сразу
+
+At screen edges
+По краям экрана
+
+Auto-tiling
+Автоматическая раскладка
+
+Banners and Deskbar
+Баннеры и Deskbar
+
+Bell count colour:
+Цвет счётчика на колокольчике:
+
+Between windows
+Между окнами
+
+Choose Current workspace to remove only the workspace rule.
+Выберите «Текущее рабочее пространство», чтобы убрать только правило рабочего пространства.
+
+Current workspace
+Текущее рабочее пространство
+
+Drag inside windows:
+Перетаскивание внутри окна:
+
+Dragging
+Перетаскивание
+
+Errors still appear unless you’re sharing or recording.
+Ошибки по-прежнему видны, кроме показа или записи экрана.
+
+Errors still appear.
+Ошибки по-прежнему видны.
+
+Fade over:
+Время затухания:
+
+Fade unread dots after viewing
+Плавно скрывать точки непрочитанных после просмотра
+
+Find an app…
+Найти приложение…
+
+Keep only the latest matching notification
+Оставлять только последнее из одинаковых уведомлений
+
+Layout
+Расположение
+
+Main windows:
+Главные окна:
+
+Move read notifications to Cleared
+Переносить прочитанные уведомления в «Сброшенные»
+
+New windows
+Новые окна
+
+New windows:
+Новые окна:
+
+No app rules
+Нет правил приложений
+
+No matching apps
+Нет подходящих приложений
+
+Olo keeps the last 200 until you clear them.
+Olo хранит последние 200, пока вы их не сбросите.
+
+Olo matches the app, title and text.
+Olo сравнивает приложение, заголовок и текст.
+
+Only errors show. Other notifications go to History.
+Видны только ошибки. Остальные уведомления попадают в историю.
+
+Open on
+Открывать на
+
+Open {} on
+Открывать {} на
+
+Placement & Dragging
+Положение и перетаскивание
+
+Press a letter to place or swap. Escape puts the window back.
+Буква размещает окно или меняет окна местами. Esc возвращает окно на место.
+
+Read notifications
+Прочитанные уведомления
+
+Remove Rule
+Убрать правило
+
+Repeated notifications
+Повторные уведомления
+
+Reset Floating
+Сбросить плавающие окна
+
+Restore Mode Defaults
+Сбросить настройки режима
+
+Show the placement guide when dragging a tab
+Показывать подсказки при перетаскивании вкладки
+
+Skip spacing for a single auto-tiled window
+Убирать отступы для единственного окна в автоматической раскладке
+
+Spacing
+Отступы
+
+Unread notifications stay in the list.
+Непрочитанные уведомления остаются в списке.
+
+While sharing or recording the screen
+Во время показа или записи экрана
+
+With the key held, left drag moves and right drag resizes.
+Удерживая клавишу, тяните левой кнопкой для перемещения, правой для изменения размера.
+
+Workspace {}
+Рабочее пространство {}
+
+{} pt
+{} пт
+
+Silence banners and sounds
+Отключить баннеры и звуки
+
+Choose when to require a password.
+Выберите, когда запрашивать пароль.

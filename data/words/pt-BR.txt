@@ -31778,3 +31778,159 @@ Verifique o terminal do agente.
 
 The terminal shows an active goal.
 O terminal mostra uma meta ativa.
+
+Add App…
+Adicionar aplicativo…
+
+After:
+Após:
+
+Alerts
+Alertas
+
+Always float
+Sempre flutuante
+
+Always float {}
+Manter {} sempre flutuante
+
+App Rules
+Regras por aplicativo
+
+Applies to standard and floating windows.
+Vale para janelas padrão e flutuantes.
+
+Apply immediately
+Aplicar agora
+
+At screen edges
+Nas bordas da tela
+
+Auto-tiling
+Mosaico automático
+
+Banners and Deskbar
+Banners e Deskbar
+
+Bell count colour:
+Cor da contagem no sino:
+
+Between windows
+Entre janelas
+
+Choose Current workspace to remove only the workspace rule.
+Escolha “Espaço de trabalho atual” para remover só a regra do espaço de trabalho.
+
+Current workspace
+Espaço de trabalho atual
+
+Drag inside windows:
+Arrastar dentro das janelas:
+
+Dragging
+Arrastar
+
+Errors still appear unless you’re sharing or recording.
+Os erros ainda aparecem, exceto ao compartilhar ou gravar a tela.
+
+Errors still appear.
+Os erros ainda aparecem.
+
+Fade over:
+Duração do esmaecimento:
+
+Fade unread dots after viewing
+Esmaecer os pontos de não lidas após a visualização
+
+Find an app…
+Buscar aplicativo…
+
+Keep only the latest matching notification
+Manter apenas a última notificação igual
+
+Layout
+Layout
+
+Main windows:
+Janelas principais:
+
+Move read notifications to Cleared
+Mover notificações lidas para “Limpo”
+
+New windows
+Novas janelas
+
+New windows:
+Novas janelas:
+
+No app rules
+Nenhuma regra por aplicativo
+
+No matching apps
+Nenhum aplicativo encontrado
+
+Olo keeps the last 200 until you clear them.
+O Olo guarda as últimas 200 até você limpá-las.
+
+Olo matches the app, title and text.
+O Olo compara o aplicativo, o título e o texto.
+
+Only errors show. Other notifications go to History.
+Só os erros aparecem. As outras notificações vão para o histórico.
+
+Open on
+Abrir em
+
+Open {} on
+Abrir {} em
+
+Placement & Dragging
+Posição e arraste
+
+Press a letter to place or swap. Escape puts the window back.
+Pressione uma letra para posicionar ou trocar. Esc devolve a janela ao lugar.
+
+Read notifications
+Notificações lidas
+
+Remove Rule
+Remover regra
+
+Repeated notifications
+Notificações repetidas
+
+Reset Floating
+Redefinir flutuação
+
+Restore Mode Defaults
+Restaurar padrões do modo
+
+Show the placement guide when dragging a tab
+Mostrar guia de posição ao arrastar uma aba
+
+Skip spacing for a single auto-tiled window
+Remover o espaço para uma só janela em mosaico automático
+
+Spacing
+Espaçamento
+
+Unread notifications stay in the list.
+As notificações não lidas ficam na lista.
+
+While sharing or recording the screen
+Ao compartilhar ou gravar a tela
+
+With the key held, left drag moves and right drag resizes.
+Segure a tecla e arraste com o botão esquerdo para mover ou o direito para redimensionar.
+
+Workspace {}
+Espaço de trabalho {}
+
+{} pt
+{} pt
+
+Silence banners and sounds
+Silenciar banners e sons
+
+Choose when to require a password.
+Escolha quando exigir uma senha.

@@ -31778,3 +31778,159 @@ Controlla il terminale dell’agente.
 
 The terminal shows an active goal.
 Il terminale mostra un obiettivo attivo.
+
+Add App…
+Aggiungi app…
+
+After:
+Dopo:
+
+Alerts
+Avvisi
+
+Always float
+Sempre mobile
+
+Always float {}
+Mantieni {} sempre mobile
+
+App Rules
+Regole per app
+
+Applies to standard and floating windows.
+Vale per le finestre standard e mobili.
+
+Apply immediately
+Applica subito
+
+At screen edges
+Ai bordi dello schermo
+
+Auto-tiling
+Affiancamento automatico
+
+Banners and Deskbar
+Banner e Deskbar
+
+Bell count colour:
+Colore del contatore sulla campana:
+
+Between windows
+Tra le finestre
+
+Choose Current workspace to remove only the workspace rule.
+Scegli “Spazio di lavoro attuale” per rimuovere solo la regola dello spazio di lavoro.
+
+Current workspace
+Spazio di lavoro attuale
+
+Drag inside windows:
+Trascina nelle finestre:
+
+Dragging
+Trascinamento
+
+Errors still appear unless you’re sharing or recording.
+Gli errori appaiono ancora, tranne quando condividi o registri lo schermo.
+
+Errors still appear.
+Gli errori appaiono comunque.
+
+Fade over:
+Durata dissolvenza:
+
+Fade unread dots after viewing
+Sfuma i punti dei non letti dopo la visualizzazione
+
+Find an app…
+Cerca un’app…
+
+Keep only the latest matching notification
+Conserva solo l’ultima notifica identica
+
+Layout
+Disposizione
+
+Main windows:
+Finestre principali:
+
+Move read notifications to Cleared
+Sposta le notifiche lette in Rimosse
+
+New windows
+Nuove finestre
+
+New windows:
+Nuove finestre:
+
+No app rules
+Nessuna regola per app
+
+No matching apps
+Nessuna app corrispondente
+
+Olo keeps the last 200 until you clear them.
+Olo conserva le ultime 200 finché non le cancelli.
+
+Olo matches the app, title and text.
+Olo confronta app, titolo e testo.
+
+Only errors show. Other notifications go to History.
+Appaiono solo gli errori. Le altre notifiche vanno nella cronologia.
+
+Open on
+Apri su
+
+Open {} on
+Apri {} su
+
+Placement & Dragging
+Posizione e trascinamento
+
+Press a letter to place or swap. Escape puts the window back.
+Premi una lettera per posizionare o scambiare. Esc riporta la finestra al suo posto.
+
+Read notifications
+Notifiche lette
+
+Remove Rule
+Rimuovi regola
+
+Repeated notifications
+Notifiche ripetute
+
+Reset Floating
+Azzera finestre mobili
+
+Restore Mode Defaults
+Ripristina predefiniti modalità
+
+Show the placement guide when dragging a tab
+Mostra la guida al posizionamento quando trascini una scheda
+
+Skip spacing for a single auto-tiled window
+Nessuno spazio per una sola finestra affiancata automaticamente
+
+Spacing
+Spaziatura
+
+Unread notifications stay in the list.
+Le notifiche non lette restano nell’elenco.
+
+While sharing or recording the screen
+Durante la condivisione o la registrazione dello schermo
+
+With the key held, left drag moves and right drag resizes.
+Tieni premuto il tasto e trascina con il pulsante sinistro per spostare, con il destro per ridimensionare.
+
+Workspace {}
+Spazio di lavoro {}
+
+{} pt
+{} pt
+
+Silence banners and sounds
+Disattiva banner e suoni
+
+Choose when to require a password.
+Scegli quando chiedere la password.

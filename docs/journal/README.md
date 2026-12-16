@@ -6,6 +6,24 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Notifications by app
+
+*21:49* — The Applications tab lets you find a sender and choose its banners, sounds and history. All Apps includes senders outside the search results.
+
+![Notifications by app](2026-12-16/214914-notifications-by-app.png)
+
+### Power tuning
+
+*21:49* — Tuning shows the processor, graphics, fan and drive settings for the active power mode. Apply saves pending changes across modes.
+
+![Power tuning](2026-12-16/214913-power-tuning.png)
+
+### Window rules by app
+
+*21:49* — App Rules shows which apps always float and where their windows open. Reset Floating leaves workspace assignments in place.
+
+![Window rules by app](2026-12-16/214913-window-rules-by-app.png)
+
 ### An agent’s goal in Armada
 
 *21:02* — Agent > Goal… lets you set a goal for the running agent. If Codex already has a goal, Set leaves the decision to you in the terminal. Replace lets Armada confirm a matching objective.

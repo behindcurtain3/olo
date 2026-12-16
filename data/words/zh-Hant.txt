@@ -31485,3 +31485,159 @@ Check the agent’s terminal.
 
 The terminal shows an active goal.
 終端機顯示有正在執行的目標。
+
+Add App…
+加入 App…
+
+After:
+經過時間：
+
+Alerts
+提示
+
+Always float
+永遠浮動
+
+Always float {}
+永遠浮動顯示 {}
+
+App Rules
+App 規則
+
+Applies to standard and floating windows.
+適用於標準和浮動視窗。
+
+Apply immediately
+立即套用
+
+At screen edges
+螢幕邊緣
+
+Auto-tiling
+自動並排
+
+Banners and Deskbar
+橫幅和 Deskbar
+
+Bell count colour:
+鈴鐺計數顏色：
+
+Between windows
+視窗之間
+
+Choose Current workspace to remove only the workspace rule.
+選取「目前的工作區」可只移除工作區規則。
+
+Current workspace
+目前的工作區
+
+Drag inside windows:
+視窗內拖移：
+
+Dragging
+拖移
+
+Errors still appear unless you’re sharing or recording.
+除了分享或錄製螢幕時，仍會顯示錯誤。
+
+Errors still appear.
+仍會顯示錯誤。
+
+Fade over:
+淡出時間：
+
+Fade unread dots after viewing
+檢視後淡出未讀圓點
+
+Find an app…
+尋找 App…
+
+Keep only the latest matching notification
+相同的通知只保留最新一則
+
+Layout
+佈局
+
+Main windows:
+主視窗數量：
+
+Move read notifications to Cleared
+將已讀通知移到「已清除」
+
+New windows
+新視窗
+
+New windows:
+新視窗：
+
+No app rules
+沒有 App 規則
+
+No matching apps
+沒有相符的 App
+
+Olo keeps the last 200 until you clear them.
+Olo 會保留最近的 200 則通知，直到你清除為止。
+
+Olo matches the app, title and text.
+Olo 會比對 App、標題和內文。
+
+Only errors show. Other notifications go to History.
+僅顯示錯誤。其他通知會移到歷史記錄。
+
+Open on
+開啟位置
+
+Open {} on
+{} 的開啟位置
+
+Placement & Dragging
+放置與拖移
+
+Press a letter to place or swap. Escape puts the window back.
+按字母鍵放置或交換視窗。按 Esc 將視窗放回原處。
+
+Read notifications
+已讀通知
+
+Remove Rule
+移除規則
+
+Repeated notifications
+重複通知
+
+Reset Floating
+重設浮動
+
+Restore Mode Defaults
+還原模式預設值
+
+Show the placement guide when dragging a tab
+拖移標籤頁時顯示放置指引
+
+Skip spacing for a single auto-tiled window
+自動並排時若只有一個視窗則不留間距
+
+Spacing
+間距
+
+Unread notifications stay in the list.
+未讀通知會保留在列表中。
+
+While sharing or recording the screen
+分享或錄製螢幕時
+
+With the key held, left drag moves and right drag resizes.
+按住此鍵，以左鍵拖移可移動視窗，右鍵拖移可調整大小。
+
+Workspace {}
+工作區 {}
+
+{} pt
+{} 點
+
+Silence banners and sounds
+關閉橫幅和聲音
+
+Choose when to require a password.
+選擇何時需要輸入密碼。

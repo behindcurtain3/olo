@@ -31773,3 +31773,159 @@ Controleer de terminal van de agent.
 
 The terminal shows an active goal.
 De terminal toont een actief doel.
+
+Add App…
+App toevoegen…
+
+After:
+Na:
+
+Alerts
+Meldingen
+
+Always float
+Altijd zwevend
+
+Always float {}
+{} altijd laten zweven
+
+App Rules
+Appregels
+
+Applies to standard and floating windows.
+Geldt voor standaardvensters en zwevende vensters.
+
+Apply immediately
+Direct toepassen
+
+At screen edges
+Aan de schermranden
+
+Auto-tiling
+Automatisch tegelen
+
+Banners and Deskbar
+Banners en Deskbar
+
+Bell count colour:
+Kleur van de teller bij de bel:
+
+Between windows
+Tussen vensters
+
+Choose Current workspace to remove only the workspace rule.
+Kies ‘Huidig werkblad’ om alleen de werkbladregel te verwijderen.
+
+Current workspace
+Huidig werkblad
+
+Drag inside windows:
+Slepen in vensters:
+
+Dragging
+Slepen
+
+Errors still appear unless you’re sharing or recording.
+Fouten blijven zichtbaar, behalve tijdens het delen of opnemen van het scherm.
+
+Errors still appear.
+Fouten blijven zichtbaar.
+
+Fade over:
+Vervaagduur:
+
+Fade unread dots after viewing
+Stippen voor ongelezen meldingen na het bekijken vervagen
+
+Find an app…
+App zoeken…
+
+Keep only the latest matching notification
+Alleen de nieuwste gelijke melding bewaren
+
+Layout
+Indeling
+
+Main windows:
+Hoofdvensters:
+
+Move read notifications to Cleared
+Gelezen meldingen naar Gewist verplaatsen
+
+New windows
+Nieuwe vensters
+
+New windows:
+Nieuwe vensters:
+
+No app rules
+Geen appregels
+
+No matching apps
+Geen overeenkomende apps
+
+Olo keeps the last 200 until you clear them.
+Olo bewaart de laatste 200 tot je ze wist.
+
+Olo matches the app, title and text.
+Olo vergelijkt de app, titel en tekst.
+
+Only errors show. Other notifications go to History.
+Alleen fouten verschijnen. Andere meldingen gaan naar Geschiedenis.
+
+Open on
+Openen op
+
+Open {} on
+{} openen op
+
+Placement & Dragging
+Plaatsen en slepen
+
+Press a letter to place or swap. Escape puts the window back.
+Druk op een letter om te plaatsen of te wisselen. Esc zet het venster terug.
+
+Read notifications
+Gelezen meldingen
+
+Remove Rule
+Regel verwijderen
+
+Repeated notifications
+Herhaalde meldingen
+
+Reset Floating
+Zweven herstellen
+
+Restore Mode Defaults
+Modus herstellen
+
+Show the placement guide when dragging a tab
+Plaatsingshulp tonen bij het slepen van een tabblad
+
+Skip spacing for a single auto-tiled window
+Geen tussenruimte bij één automatisch getegeld venster
+
+Spacing
+Tussenruimte
+
+Unread notifications stay in the list.
+Ongelezen meldingen blijven in de lijst.
+
+While sharing or recording the screen
+Tijdens het delen of opnemen van het scherm
+
+With the key held, left drag moves and right drag resizes.
+Houd de toets ingedrukt en sleep links om te verplaatsen of rechts om de grootte te wijzigen.
+
+Workspace {}
+Werkblad {}
+
+{} pt
+{} pt
+
+Silence banners and sounds
+Banners en geluiden uitschakelen
+
+Choose when to require a password.
+Kies wanneer een wachtwoord nodig is.

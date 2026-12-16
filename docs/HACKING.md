@@ -10168,11 +10168,12 @@ lint at a time).
   between windows), with a miniature of the main display tiled three
   ways that follows the sliders. app_server refits arranged windows as
   they change, so the sliders move them live. Deskbar's Window
-  Arrangement menu ends with Windows Preferences…. Its windowing mode's
-  menus begin on one edge (`divider_for` their labels) and its four text
-  menus are one width, as wide as their longest choice needs in the
-  language shown (`mode_menus`); the window is as wide as two columns of
-  that need, 820 at the least (`windows::window_width`).
+  Arrangement menu ends with Windows Preferences…. On Layout,
+  the four Auto-tiling menus share a label divider and enough room for
+  the longest translated choice (`mode_menus`). The preview sits beside
+  them. The window is at least 626 points wide (`windows::window_width`).
+  Placement & Dragging controls where new windows open, the placement
+  guide and the key for dragging inside a window.
 * Network (`network/`) reads NetworkManager through
   `olo_system::network` on a worker thread (devices, addresses,
   networks in range merged by SSID, saved connections; a scan every 30 s)
@@ -10327,25 +10328,16 @@ lint at a time).
   panel says so. `OLO_FAKE_FINGERS=right-index-finger,…` (debug builds)
   fakes a sensor so the whole panel can be exercised headless. **Never
   enrol or remove on the real sensor in tests.**
-* Notifications (`notifications.rs`) edits `NotificationSettings`, its
-  own file rather than app_server's `Settings` (so no Defaults/Revert): a
-  watcher thread reloads it, and the apps from the history, when either
-  changes; edits save on a thread (echoes of older files are ignored for
-  a moment after an edit). Times follow the clock's 12/24-hour choice.
-  In two columns: how notifications behave (Do Not Disturb, Banners,
-  History), and where they show (Deskbar, Unread Dots, each app's in a
-  list that takes what is spare to the left column's foot, and shrinks
-  and scrolls where the apps are many). In one column it was 802 points
-  tall, more than the smallest screen has.
-  Its History box: "Fade notifications away over" a `MenuField` of
-  durations (15 minutes to a week, and whatever the file says if it's
-  none of them), a strip painting the fade from Now to gone (dimmed,
-  not hidden, with fading off, so nothing moves) and a line saying what
-  happens to them; and "Only the latest of the same notification"
-  (`one_of_each`, on by default): olo-notifications, as one arrives (not
-  an app's own replacement), takes away any still active (a banner up,
-  or unread and not pinned in the history) from the same app with the
-  same title and text (`store::same_as`), telling the app it expired.
+* Notifications (`notifications.rs`) saves `NotificationSettings` on a
+  worker thread. A watcher reloads the settings and the list of senders
+  when the file or history changes. The two unread dot controls use
+  app_server's `Settings` and Preferences' Undo history. The panel has
+  no Defaults or Revert buttons. Times follow the clock's 12/24-hour
+  choice. History offers intervals from 15 minutes to a week and keeps
+  any other value found in the file. “Keep only the latest matching
+  notification” (`one_of_each`, on by default) expires active matches
+  from the same app with the same title and text (`store::same_as`).
+  An app can still replace its own notifications.
 * Backup (`backup.rs`) exports every Olo setting and piece of saved
   state (`config_dir()` and `state_dir()`, as `config/…` and `state/…`;
   not the automatic backups nor Agent Screens' own homes, `LEFT_OUT`;
@@ -11037,8 +11029,8 @@ things:
 * **The bell's count in a colour of one's own** (Ben, 2026-11-18: "in
   prefs -> notifications add the ability to customize the color of the
   notifications badge in the deskbar tray (the one with the bell)").
-  Preferences ▸ Notifications ▸ Deskbar ▸ "The bell's count in": the
-  look's own (its red) or one of the look's hues
+  Preferences ▸ Notifications ▸ Alerts lets you choose the bell count
+  colour. Choose the current look’s colour or one of its hues
   (`NotificationSettings::badge`, an `Option<Hue>`; the service passes
   it on in `NotificationState::badge`, which Deskbar already reads, so
   it changes as it's chosen). `status::badge` writes the number in
@@ -11112,8 +11104,8 @@ app_server keeps drawing only while one fades, `keeps_awake`), then the
 tab shrinks back. **The fade is theirs to set** (Ben, 2026-12-01: "a
 setting where we can customize whether we want the red dots for unread
 windows/tabs to fade out or no[t] and also let the fade out seconds be
-customized"): Preferences ▸ Notifications ▸ Unread Dots, "Fade out once
-looked at, over" and its seconds (`Settings::unread_dot_fades`,
+customized"): Preferences ▸ Notifications ▸ Alerts, "Fade unread dots after
+viewing" and "Fade over" (`Settings::unread_dot_fades`,
 `unread_dot_fade_seconds`, 1 to 120; `Settings::unread_dot_fade()` is
 the time, zero with fading off, when a dot goes the moment it is looked
 at). It comes as one second (Ben, 2026-12-02: "change the default fade
@@ -12405,7 +12397,12 @@ going there (`place_on_app_workspace`, as a new window first shows); a
 window coming back where it was, a dialog or an alert stays as it would.
 The window menu's Always Open App on Workspace N sets it to the window's
 workspace (checked there; chosen again, cleared), and Preferences ▸
-Windows ▸ Apps With Their Own Workspace lists them, unchecked to clear.
+Windows ▸ App Rules shows both rules for each app. Choose Current
+workspace to clear the assignment while keeping Always float. Remove Rule
+clears both for the selected app. Reset Floating clears only the floating
+list. Add App shows installed apps. Both lists match the name or app ID.
+The Layout tab shows the preview beside the tiling settings. Placement &
+Dragging controls where windows open and how to move them.
 
 Reshaping, as bspwm's rotate, flip and balance, i3's and Hyprland's
 toggled split and their gap keys (`shell/reshape.rs`, functions of the
@@ -12698,7 +12695,7 @@ programs portal dialogs (`floating_kind`) and picture in picture; and
 every window of an app chosen to float always
 (`TilingSettings::floating_apps`, by app id: the window menu's Float
 Window ▸ Always, `{"type":"set_app_floating","app_id":"…","floating":true}`,
-Preferences ▸ Windows' Apps That Always Float to tile them again). An
+clear Always float in Preferences ▸ Windows ▸ App Rules to tile them again). An
 xdg-dialog alone doesn't make a window float (nor keep it out of its
 app's tab group, `groups::is_dialog`): GTK 4 gives every toplevel one,
 its main windows too, which then floated over the tiles and never
@@ -16246,7 +16243,10 @@ check: NVIDIA's `power/runtime_status` stays `suspended` and its
 
 Power uses the shared kit's `RadioButton::description` and `CheckBox::description` for wrapped notes aligned with their mark labels. (`RadioButton::note` is the same in a note's small dim words, `style::SMALL_SIZE`, for a window whose other notes are so: Rex's Host window, under each choice of where an agent's screen opens.) A menu can use `Menu::note` for a readable, non-interactive status line, as in Viewer's Decode With menu.
 
-Power has two tabs. **Power Mode** offers Battery Saver, Adaptive Performance
+Power has three tabs. Doctor opens the same panel. Saved windows use 0
+for Power Mode, 1 for Battery & Idle and 2 for Tuning, so an upgrade
+keeps Battery & Idle selected even though Tuning comes before it.
+**Power Mode** offers Battery Saver, Adaptive Performance
 and Low Latency. Choosing one in Preferences or Deskbar applies it immediately.
 The same stable IDs work with PPD, the ThinkPad's firmware shortcuts and
 app_server's agent API. `{"type":"set_power_mode","mode":"balanced"}` selects
@@ -16264,9 +16264,9 @@ mode and selection errors. Modes unavailable on the machine are disabled.
 column has the customization options specific for each mode … if i change
 the options for one of the modes then it persists for that mode but says
 customized or something with a revert button … let me customize all the
-things that the mode does"). Beside the modes is a box named for the one
-in use (`power.rs`, `mode_box`), with everything it sets as a control,
-and what is chosen there is that mode's alone:
+things that the mode does"). **Tuning** shows the active mode by name
+(`power.rs`, `mode_box`). Each mode has its own limits. The NVIDIA idle
+switch applies to every mode after a restart.
 - What root's follower does for a mode is the plan's "MODE/…" entries
   (`gpu_tuning::Plan`, in `/etc/olo/gpus.json`): the processors' preset
   and each GPU's (`mode_cpu`, `mode_gpu`), each one's top speed in
@@ -16276,18 +16276,17 @@ and what is chosen there is that mode's alone:
   ready between tasks (`mode_gpu_ready`), the fans' profile
   (`mode_fans`) and each NVMe drive's power. A choice equal to what the
   mode does anyway isn't kept, so a mode never touched follows Olo's own
-  as that changes. Changed in the box, they wait ("Not applied yet.")
+  as that changes. Edits on Tuning wait ("Not applied yet.")
   until Apply… hands the whole plan to `olo-gpu-tune set` through polkit,
   once, off the window's thread; the follower then follows it.
 - What the session does for a mode is `PowerSettings::modes`
   (`ModeChoices`): the built-in display limited to 60 Hz, dimmed when
   idle, the front app favoured after input. These take effect at once
-  (app_server's `apply_mode_choices`, also when the mode changes), and
-  say so in the box.
-- The box's last line says how the mode stands (defaults, customized,
-  not applied yet) and Restore Defaults clears both kinds for that mode;
-  a customized mode says so beside its name in the list, whichever is in
-  use.
+  (app_server's `apply_mode_choices`, also when the mode changes). Power Mode
+  groups them under Apply immediately.
+- Restore Mode Defaults resets the session choices for this mode and
+  stages its hardware defaults. Revert discards pending hardware edits
+  across modes. Apply… saves the entire plan.
 
 Battery Saver temporarily selects the nearest offered refresh at or below
 60 Hz at the current resolution. A lower refresh already in use takes
@@ -16346,8 +16345,9 @@ applied (follower version 8).
 independent display-off and suspend times for battery and AC. Never
 disables that timer. Earlier shared timers and battery-only sleep retain
 their effective values on each supply. The first edit materializes the
-two columns. Lock and presence are under the disclosure and temporary
-Caffeinated mode is available in Deskbar. Screen Saver's display timer
+two columns. Screen Lock opens the password settings. On computers with
+a presence sensor, the controls for walking away appear below When Idle.
+Deskbar offers temporary Caffeinated mode. Screen Saver's display timer
 edits the current supply. The location `olo-preferences gpus` still
 opens Power with the hardware disclosure expanded. Under the charge status, Power
 shows how much the battery holds when full compared with when it was new
@@ -26331,6 +26331,13 @@ while it was away. `OLO_SECRETS_SERVE=1`, `OLO_SECRETS_KEYFILE` and
 `OLO_SECRETS_STORE` are for tests.
 
 ## Notifications (apps/notifications)
+
+Preferences ▸ Notifications groups Do Not Disturb, banners and the
+Deskbar bell under Alerts. History controls when read notifications
+move to Cleared and whether to keep repeats. Applications lists each
+sender’s banners, sounds and history settings. Find filters the list.
+All Apps still changes every known sender, including those outside the
+search results.
 
 **The model, in one place** (2026-11-18, after a study of every state
 and surface: Ben, "the red vs blue types and what fades out vs goes to

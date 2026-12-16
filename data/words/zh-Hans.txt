@@ -31485,3 +31485,159 @@ Check the agent’s terminal.
 
 The terminal shows an active goal.
 终端显示有正在执行的目标。
+
+Add App…
+添加应用…
+
+After:
+等待时间：
+
+Alerts
+提醒
+
+Always float
+始终浮动
+
+Always float {}
+始终浮动显示 {}
+
+App Rules
+应用规则
+
+Applies to standard and floating windows.
+适用于标准窗口和浮动窗口。
+
+Apply immediately
+立即应用
+
+At screen edges
+屏幕边缘
+
+Auto-tiling
+自动平铺
+
+Banners and Deskbar
+横幅和 Deskbar
+
+Bell count colour:
+铃铛计数颜色：
+
+Between windows
+窗口之间
+
+Choose Current workspace to remove only the workspace rule.
+选择“当前工作区”可仅移除工作区规则。
+
+Current workspace
+当前工作区
+
+Drag inside windows:
+窗口内拖动：
+
+Dragging
+拖动
+
+Errors still appear unless you’re sharing or recording.
+除共享或录制屏幕时外，仍会显示错误。
+
+Errors still appear.
+仍会显示错误。
+
+Fade over:
+淡出时长：
+
+Fade unread dots after viewing
+查看后淡出未读圆点
+
+Find an app…
+查找应用…
+
+Keep only the latest matching notification
+相同通知仅保留最新一条
+
+Layout
+布局
+
+Main windows:
+主窗口数量：
+
+Move read notifications to Cleared
+将已读通知移到“已清除”
+
+New windows
+新窗口
+
+New windows:
+新窗口：
+
+No app rules
+没有应用规则
+
+No matching apps
+没有匹配的应用
+
+Olo keeps the last 200 until you clear them.
+Olo 会保留最近的 200 条通知，直到你清除它们。
+
+Olo matches the app, title and text.
+Olo 会比对应用、标题和正文。
+
+Only errors show. Other notifications go to History.
+仅显示错误。其他通知会移到历史记录。
+
+Open on
+打开位置
+
+Open {} on
+{} 的打开位置
+
+Placement & Dragging
+放置和拖动
+
+Press a letter to place or swap. Escape puts the window back.
+按字母键放置或交换窗口。按 Esc 将窗口放回原处。
+
+Read notifications
+已读通知
+
+Remove Rule
+移除规则
+
+Repeated notifications
+重复通知
+
+Reset Floating
+重置浮动
+
+Restore Mode Defaults
+恢复模式默认值
+
+Show the placement guide when dragging a tab
+拖动标签页时显示放置指南
+
+Skip spacing for a single auto-tiled window
+自动平铺时仅有一个窗口则不留间距
+
+Spacing
+间距
+
+Unread notifications stay in the list.
+未读通知会保留在列表中。
+
+While sharing or recording the screen
+共享或录制屏幕时
+
+With the key held, left drag moves and right drag resizes.
+按住此键，左键拖动可移动窗口，右键拖动可调整大小。
+
+Workspace {}
+工作区 {}
+
+{} pt
+{} 点
+
+Silence banners and sounds
+关闭横幅和声音
+
+Choose when to require a password.
+选择何时要求输入密码。

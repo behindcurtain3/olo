@@ -1,11 +1,10 @@
 //! Notifications: Do Not Disturb (now, and every day at set times), how
 //! long banners stay, how the history fades away, and what each app's
-//! notifications may do. The
-//! settings live in their own file (`notifications.json`), which
-//! olo-notifications and Deskbar's bell follow; a watcher thread keeps
-//! the panel current when they change it.
+//! notifications may do. A watcher reads changes to `notifications.json`
+//! from Deskbar and the notifications service.
 
 use std::{
+    rc::Rc,
     sync::{
         Arc,
         mpsc::{Receiver, channel},
@@ -14,14 +13,20 @@ use std::{
 };
 
 use olo_kit::{
-    Bounds, Cx, FontWeight, Painter, ParentElement as _, ScrollHandle, SharedString, Styled as _, WindowCx, canvas, div, metrics as m, point, px, size,
-    style::{self, c},
-    theme,
-    widgets::{CheckBox, MenuField, ScrollView, StringView},
+    Cx, FontWeight, ParentElement as _, SharedString, Styled as _, WindowCx, div, metrics as m, px, style,
+    widgets::{CheckBox, Column, ColumnListView, MenuField, TabView},
 };
 use olo_protocol::{AppNotifications, ClockSettings, NotificationSettings};
 
-use crate::{Msg, PanelView, form::Ui, panel};
+use crate::{
+    Msg, PanelView,
+    form::Ui,
+    panel,
+    windows::{AppList, section, tabbed},
+};
+
+const WIDTH: f32 = 550.0;
+const PAGE: f32 = crate::windows::page_width(WIDTH);
 
 /// What the watcher hands over: the settings and the apps known to have
 /// sent notifications.
@@ -37,7 +42,7 @@ pub struct State {
     /// The settings and the history, followed as they change while the
     /// panel is open (`olo_kit::watch`).
     _watch: Option<olo_kit::watch::Watch>,
-    scroll: ScrollHandle,
+    tab: usize,
     /// A frame is due as Do Not Disturb's minutes count down.
     ticking: bool,
 }
@@ -50,7 +55,7 @@ impl State {
         if cfg!(test) {
             drop(tx);
             let apps = ["Telegram", "Google Chrome", "Olo Passwords", "Microsoft Teams (work or school)", "Visual Studio Code - Insiders"].map(str::to_owned).to_vec();
-            return State { settings: Some(NotificationSettings::default()), apps, rx, edited: None, _watch: None, scroll: ScrollHandle::new(), ticking: false };
+            return State { settings: Some(NotificationSettings::default()), apps, rx, edited: None, _watch: None, tab: 0, ticking: false };
         }
         let proxy = olo_kit::proxy();
         let read = Arc::new(move || {
@@ -62,7 +67,7 @@ impl State {
         std::thread::Builder::new().name("notifications-read".into()).spawn(move || now()).expect("thread");
         let history = olo_kit::state_dir().join("notifications").join("history.json");
         let watch = olo_kit::watch::watch([NotificationSettings::path(), history], move |_| read());
-        State { settings: None, apps: Vec::new(), rx, edited: None, _watch: watch, scroll: ScrollHandle::new(), ticking: false }
+        State { settings: None, apps: Vec::new(), rx, edited: None, _watch: watch, tab: 0, ticking: false }
     }
 }
 
@@ -100,7 +105,7 @@ fn set<T: Clone + 'static>(ui: &Ui, f: impl Fn(&mut NotificationSettings, T) + '
 }
 
 fn check(ui: &mut Ui, label: impl Into<SharedString>, on: bool, f: impl Fn(&mut NotificationSettings, bool) + 'static) {
-    let c = CheckBox::new(label, on).enabled(ui.enabled()).on_toggle(set(ui, f));
+    let c = CheckBox::new(label, on).height(m::CONTROL_HEIGHT).enabled(ui.enabled()).on_toggle(set(ui, f));
     ui.add(c);
 }
 
@@ -142,144 +147,137 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         ui.note("Reading…");
         return;
     };
-    let clock = ui.s.clock.clone();
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    // Two columns: how notifications behave (when they're quiet, how long
-    // a banner stays, what the history keeps), and where they show (the
-    // bell, the dots, each app's). In one column the panel was 802 points
-    // tall with five apps, taller than the smallest screen has room for,
-    // from the day Unread Dots came (2026-12-01; the lint that would have
-    // said so wasn't running Preferences' panels: tools/hooks/ui-lint).
-    let left = ui.collect(|ui| {
-        ui.bbox("Do Not Disturb", |ui| {
-            ui.note("No banners and no sounds (errors still show).");
-            let on = s.dnd && s.dnd_until.is_none_or(|t| now < t);
-            let label = match s.dnd_until {
-                Some(t) if on => {
-                    // Counting down: shown again as the next minute goes.
-                    if !st.ticking {
-                        st.ticking = true;
-                        let wait = Duration::from_secs(t.saturating_sub(now) % 60 + 1);
-                        ui.cx.after_do(wait, |v, cx| {
-                            if let Some(st) = state_of(v) {
-                                st.ticking = false;
-                            }
-                            cx.notify();
-                        });
-                    }
-                    olo_kit::words::count(t.saturating_sub(now).div_ceil(60), "Do Not Disturb (for 1 more minute)", "Do Not Disturb (for {n} more minutes)")
-                }
-                _ => olo_kit::words::tr("Do Not Disturb").to_owned(),
-            };
-            check(ui, label, on, |s, on| {
-                s.dnd = on;
-                s.dnd_until = None;
-            });
-            check(ui, "Every day at set times", s.schedule.is_some(), |s, daily| s.schedule = daily.then_some((22 * 60, 7 * 60)));
-            if let Some((from, to)) = s.schedule {
-                let from = time_menu(ui, "dnd-from", olo_kit::words::tr("From:"), &clock, from, |s, v| s.0 = v);
-                let to = time_menu(ui, "dnd-to", olo_kit::words::tr_keyed("Until:", "to:"), &clock, to, |s, v| s.1 = v);
-                // (Under the check box's words, not two points past them.)
-                ui.add(div().flex().flex_row().gap(px(m::SPACING)).pl(px(m::MARK_SIZE + m::MARK_GAP)).child(from).child(to));
-            }
-            check(ui, "While sharing or recording the screen (errors wait too)", s.while_sharing, |s, v| s.while_sharing = v);
-        });
-        ui.bbox("Banners", |ui| {
-            // 0: never (errors still show).
-            const CHOICES: [u32; 6] = [3, 6, 10, 20, 30, 0];
-            let mut names: Vec<SharedString> = CHOICES.iter().map(|&s| if s == 0 { "Never".into() } else { seconds_text(s).into() }).collect();
-            let i = match CHOICES.iter().position(|&c| c == s.seconds) {
-                Some(i) => i,
-                None => {
-                    names.push(seconds_text(s.seconds).into());
-                    names.len() - 1
-                }
-            };
-            let on = set(ui, |s, i: usize| {
-                if let Some(&c) = CHOICES.get(i) {
-                    s.seconds = c;
-                }
-            });
-            ui.add(MenuField::new("banner-seconds", names, i).label("Show banners for:").divider(170.0).on_change(on));
-            ui.note(if s.seconds == 0 { "Only errors show; the rest go to the history." } else { "Unless the app says; kept while the pointer is over it." });
-        });
-        ui.bbox("History", |ui| {
-            const CHOICES: [u32; 8] = [15, 30, 60, 120, 240, 480, 1440, 10080];
-            let mut names: Vec<SharedString> = CHOICES.iter().map(|&m| duration_text(m).into()).collect();
-            let i = match CHOICES.iter().position(|&c| c == s.fade_minutes) {
-                Some(i) => i,
-                None => {
-                    names.push(duration_text(s.fade_minutes).into());
-                    names.len() - 1
-                }
-            };
-            let on = set(ui, |s, i: usize| {
-                if let Some(&c) = CHOICES.get(i) {
-                    s.fade_minutes = c;
-                }
-            });
-            // (As tall as the menu beside it: their labels level at 1.25×.)
-            let fade = CheckBox::new("Tidy away read notifications after", s.fade).height(m::CONTROL_HEIGHT).on_toggle(set(ui, |s, v| s.fade = v));
-            ui.add(div().flex().flex_row().items_center().gap(px(m::SPACING)).child(fade).child(MenuField::new("fade-minutes", names, i).width(110.0).enabled(s.fade).on_change(on)));
-            let strip = s.clone();
-            ui.add(canvas(move |g, b| fade_strip(g, b, &strip)).w_full().h(px(10.0 + style::SMALL_SIZE + 4.0)));
-            ui.note(if s.fade { "Read ones fade, then move to Cleared; unread ones stay." } else { "Kept until you clear them (the last 200)." });
-            check(ui, "Only the latest of the same notification", s.one_of_each, |s, v| s.one_of_each = v);
-            ui.note("One like it again from the same app (its title and text) takes the earlier one's place while that's still showing or unread.");
-        });
+    let items = ui.collect(|ui| match st.tab {
+        1 => history(ui, &s),
+        2 => apps_ui(ui, st, &s),
+        _ => alerts(ui, st, &s),
     });
-    let right = ui.collect(|ui| {
-        ui.bbox("Deskbar", |ui| {
-            ui.note("Unread notifications put a blue dot beside their app.");
-            // The count on the tray's bell: the look's own blue (the colour
-            // of unread, as the dots are), or a hue.
-            let hues = olo_theme::Hue::ALL;
-            let names: Vec<SharedString> = std::iter::once("The look's own").chain(hues.iter().map(|h| h.name())).map(SharedString::from).collect();
-            let at = s.badge.and_then(|b| hues.iter().position(|h| *h == b)).map_or(0, |i| i + 1);
-            let on = set(ui, move |s, i: usize| s.badge = i.checked_sub(1).and_then(|i| hues.get(i).copied()));
-            ui.add(MenuField::new("bell-badge", names, at).label("The bell's count in:").divider(170.0).on_change(on));
-        });
-        // A window's or a tab's red dot: whether it fades once read, and over
-        // how long (Ben, 2026-12-01). The desktop's own setting, not the
-        // notifications service's: app_server draws a window's and each app
-        // its tabs' (`Settings::unread_dot_fade`).
-        ui.bbox("Unread Dots", |ui| {
-            const CHOICES: [u32; 7] = [1, 2, 3, 5, 10, 20, 30];
-            let (fades, seconds) = (ui.s.unread_dot_fades, ui.s.unread_dot_fade_seconds);
-            let mut names: Vec<SharedString> = CHOICES.iter().map(|&s| seconds_text(s).into()).collect();
-            let i = match CHOICES.iter().position(|&c| c == seconds) {
-                Some(i) => i,
-                None => {
-                    names.push(seconds_text(seconds).into());
-                    names.len() - 1
-                }
-            };
-            let on = ui.edit(|s, i: usize| {
-                if let Some(&c) = CHOICES.get(i) {
-                    s.unread_dot_fade_seconds = c;
-                }
-            });
-            // (As tall as the menu beside it, as History's.)
-            let fade = CheckBox::new("Fade out once looked at, over", fades).id("dot-fades").height(m::CONTROL_HEIGHT).on_toggle(ui.edit(|s, v: bool| s.unread_dot_fades = v));
-            ui.add(div().flex().flex_row().items_center().gap(px(m::SPACING)).child(fade).child(MenuField::new("dot-fade-seconds", names, i).width(110.0).enabled(fades).on_change(on)));
-            ui.note(if fades {
-                "A red dot beside a window’s or a tab’s name says something there is unread."
-            } else {
-                "A red dot beside a window’s or a tab’s name says something there is unread. It goes the moment you look."
-            });
-        });
-        apps_ui(ui, st, &s);
-    });
-    // (The apps' list takes what is spare under the right column's boxes,
-    // to the left column's foot, and shrinks and scrolls where the apps
-    // are more than the screen has room for: the row and its columns give
-    // way, the boxes don't.)
-    let column = |items: Vec<olo_kit::Element>| div().flex_1().min_w_0().min_h_0().flex().flex_col().gap(px(m::SPACING)).children(items);
-    ui.add(div().flex_1().min_h_0().flex().flex_row().gap(px(crate::form::COLUMN_GAP)).child(column(left)).child(column(right)));
+    let names = ["Alerts", "History", "Applications"].map(SharedString::from);
+    let tabs = TabView::new("notification-tabs", names.to_vec(), st.tab).on_select(ui.on_view(|v, i: &usize, cx| {
+        if let Some(st) = state_of(v) {
+            st.tab = *i;
+            cx.notify();
+        }
+    }));
+    tabbed(ui, tabs, items, WIDTH);
 }
 
-/// "15 minutes", "1 hour", "8 hours", "1 day", "1 week", in the
-/// person's language (each counted as it says it).
+fn alerts(ui: &mut Ui, st: &mut State, s: &NotificationSettings) {
+    let clock = ui.s.clock.clone();
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let quiet = ui.collect(|ui| {
+        let on = s.dnd && s.dnd_until.is_none_or(|t| now < t);
+        let label = match s.dnd_until {
+            Some(t) if on => {
+                // Counting down: shown again as the next minute goes.
+                if !st.ticking {
+                    st.ticking = true;
+                    let wait = Duration::from_secs(t.saturating_sub(now) % 60 + 1);
+                    ui.cx.after_do(wait, |v, cx| {
+                        if let Some(st) = state_of(v) {
+                            st.ticking = false;
+                        }
+                        cx.notify();
+                    });
+                }
+                olo_kit::words::count(t.saturating_sub(now).div_ceil(60), "Do Not Disturb (for 1 more minute)", "Do Not Disturb (for {n} more minutes)")
+            }
+            _ => olo_kit::words::tr("Silence banners and sounds").to_owned(),
+        };
+        check(ui, label, on, |s, on| {
+            s.dnd = on;
+            s.dnd_until = None;
+        });
+        check(ui, "Every day at set times", s.schedule.is_some(), |s, daily| s.schedule = daily.then_some((22 * 60, 7 * 60)));
+        if let Some((from, to)) = s.schedule {
+            let from = time_menu(ui, "dnd-from", olo_kit::words::tr("From:"), &clock, from, |s, v| s.0 = v);
+            let to = time_menu(ui, "dnd-to", olo_kit::words::tr_keyed("Until:", "to:"), &clock, to, |s, v| s.1 = v);
+            // (Under the check box's words, not two points past them.)
+            ui.add(div().flex().flex_row().gap(px(m::SPACING)).pl(px(m::MARK_SIZE + m::MARK_GAP)).child(from).child(to));
+        }
+        check(ui, "While sharing or recording the screen", s.while_sharing, |s, v| s.while_sharing = v);
+        ui.note(if s.while_sharing { "Errors still appear unless you’re sharing or recording." } else { "Errors still appear." });
+    });
+    section(ui, "Do Not Disturb", quiet);
+    let divider = crate::form::divider_for(&["Show banners for:", "Bell count colour:", "Fade over:"]);
+    let banners = ui.collect(|ui| {
+        // 0: never (errors still show).
+        const BANNER_SECONDS: [u32; 6] = [3, 6, 10, 20, 30, 0];
+        let mut names: Vec<SharedString> = BANNER_SECONDS.iter().map(|&s| if s == 0 { "Never".into() } else { seconds_text(s).into() }).collect();
+        let i = match BANNER_SECONDS.iter().position(|&c| c == s.seconds) {
+            Some(i) => i,
+            None => {
+                names.push(seconds_text(s.seconds).into());
+                names.len() - 1
+            }
+        };
+        let on = set(ui, |s, i: usize| {
+            if let Some(&c) = BANNER_SECONDS.get(i) {
+                s.seconds = c;
+            }
+        });
+        ui.add(MenuField::new("banner-seconds", names, i).label("Show banners for:").divider(divider).width(PAGE).on_change(on));
+        if s.seconds == 0 {
+            ui.note("Only errors show. Other notifications go to History.");
+        }
+        // The count on the tray's bell: the look's own blue (the colour
+        // of unread, as the dots are), or a hue.
+        let hues = olo_theme::Hue::ALL;
+        let names: Vec<SharedString> = std::iter::once("The look's own").chain(hues.iter().map(|h| h.name())).map(SharedString::from).collect();
+        let at = s.badge.and_then(|b| hues.iter().position(|h| *h == b)).map_or(0, |i| i + 1);
+        let on = set(ui, move |s, i: usize| s.badge = i.checked_sub(1).and_then(|i| hues.get(i).copied()));
+        ui.add(MenuField::new("bell-badge", names, at).label("Bell count colour:").divider(divider).width(PAGE).on_change(on));
+        // Unread dots belong to the desktop. Keep these two changes on
+        // its undo stack. The other controls write notifications.json.
+        const DOT_SECONDS: [u32; 7] = [1, 2, 3, 5, 10, 20, 30];
+        let (fades, seconds) = (ui.s.unread_dot_fades, ui.s.unread_dot_fade_seconds);
+        let mut names: Vec<SharedString> = DOT_SECONDS.iter().map(|&s| seconds_text(s).into()).collect();
+        let i = match DOT_SECONDS.iter().position(|&c| c == seconds) {
+            Some(i) => i,
+            None => {
+                names.push(seconds_text(seconds).into());
+                names.len() - 1
+            }
+        };
+        let on = ui.edit(|s, i: usize| {
+            if let Some(&c) = DOT_SECONDS.get(i) {
+                s.unread_dot_fade_seconds = c;
+            }
+        });
+        ui.add(CheckBox::new("Fade unread dots after viewing", fades).id("dot-fades").height(m::CONTROL_HEIGHT).on_toggle(ui.edit(|s, v: bool| s.unread_dot_fades = v)));
+        ui.add(MenuField::new("dot-fade-seconds", names, i).label("Fade over:").divider(divider).width(PAGE).enabled(fades).on_change(on));
+    });
+    section(ui, "Banners and Deskbar", banners);
+}
+
+fn history(ui: &mut Ui, s: &NotificationSettings) {
+    let read = ui.collect(|ui| {
+        check(ui, "Move read notifications to Cleared", s.fade, |s, v| s.fade = v);
+        const CHOICES: [u32; 8] = [15, 30, 60, 120, 240, 480, 1440, 10080];
+        let mut names: Vec<SharedString> = CHOICES.iter().map(|&m| duration_text(m).into()).collect();
+        let i = match CHOICES.iter().position(|&c| c == s.fade_minutes) {
+            Some(i) => i,
+            None => {
+                names.push(duration_text(s.fade_minutes).into());
+                names.len() - 1
+            }
+        };
+        let on = set(ui, |s, i: usize| {
+            if let Some(&c) = CHOICES.get(i) {
+                s.fade_minutes = c;
+            }
+        });
+        ui.add(MenuField::new("fade-minutes", names, i).label("After:").width(PAGE).enabled(s.fade).on_change(on));
+        ui.note(if s.fade { "Unread notifications stay in the list." } else { "Olo keeps the last 200 until you clear them." });
+    });
+    section(ui, "Read notifications", read);
+    let repeated = ui.collect(|ui| {
+        check(ui, "Keep only the latest matching notification", s.one_of_each, |s, v| s.one_of_each = v);
+        ui.note("Olo matches the app, title and text.");
+    });
+    section(ui, "Repeated notifications", repeated);
+}
+
 fn duration_text(minutes: u32) -> String {
     use olo_kit::words::count;
     match minutes {
@@ -294,37 +292,6 @@ fn duration_text(minutes: u32) -> String {
 fn seconds_text(s: u32) -> String {
     olo_kit::words::count(u64::from(s), "1 second", "{n} seconds")
 }
-
-/// How the history fades: a sunken strip lit in the yellow of a tab in
-/// front (as unread notifications are marked) where a notification is
-/// new, fading as it ages, with now at its left and the end at its right
-/// (with fading off, lit evenly and dimmed, as a disabled control is).
-fn fade_strip(g: &mut Painter, r: Bounds<Pixels>, s: &NotificationSettings) {
-    let p = theme::palette();
-    let bar = style::snap(g, Bounds { origin: r.origin, size: size(r.size.width, px(10.0)) });
-    g.with_element_opacity((!s.fade).then_some(0.4), |g| {
-        style::fill_rect(g, bar, c(p.document_background));
-        let span = s.fade_minutes.max(1) as u64 * 60;
-        let steps = (f32::from(bar.size.width) / 2.0).ceil() as usize;
-        for k in 0..steps {
-            let x0 = bar.left() + px(k as f32 * 2.0);
-            let strength = s.strength(span * k as u64 / steps as u64);
-            let color = olo_kit::palette::mix(p.document_background, p.tab_focused, strength);
-            style::fill_rect(g, Bounds::from_corners(point(x0, bar.top()), point((x0 + px(2.0)).min(bar.right()), bar.bottom())), c(color));
-        }
-        style::sunken(g, bar, &p, false);
-    });
-    let dim = style::disabled_text(&p);
-    let y = bar.bottom() + px(3.0 + style::SMALL_SIZE / 2.0);
-    // (Painted here, so asked for here: the kit doesn't translate a
-    // painter's words.)
-    let end = if s.fade { olo_kit::tr!("{} later: gone", duration_text(s.fade_minutes)) } else { olo_kit::words::tr("Never fade").to_owned() };
-    let font = style::ui_font(FontWeight::NORMAL);
-    style::label(g, bar.left(), y, style::Align::Left, olo_kit::words::tr("Now"), style::SMALL_SIZE, font.clone(), dim);
-    style::label(g, bar.right(), y, style::Align::Right, end, style::SMALL_SIZE, font, dim);
-}
-
-use olo_kit::Pixels;
 
 /// Each app's column of choices, as it is now.
 fn columns(a: &AppNotifications) -> [bool; 3] {
@@ -343,76 +310,60 @@ fn set_column(s: &mut NotificationSettings, app: &str, k: usize, v: bool) {
     }
 }
 
-/// The apps, each with what its notifications may do.
-fn apps_ui(ui: &mut Ui, st: &mut State, s: &NotificationSettings) {
-    let p = theme::palette();
+/// All Apps stays in the same columns as the rows it controls, including
+/// when the user drags a column. Filtering only narrows the individual rows.
+fn apps_ui(ui: &mut Ui, st: &State, s: &NotificationSettings) {
+    let table = AppList::get(ui);
+    let query = table.query(ui);
     let mut apps: Vec<String> = st.apps.iter().chain(s.apps.keys()).cloned().collect();
-    apps.sort_by_key(|a| a.to_lowercase());
+    apps.sort_by_cached_key(|a| (a.to_lowercase(), a.clone()));
     apps.dedup();
-    const NAMES: [&str; 3] = ["Banners", "Sounds", "History"];
-    const COLUMN: f32 = 62.0;
-    let dim = style::disabled_text(&p);
-    // The heading, the columns' names smaller on its line.
-    let mut head = div().flex().flex_row().items_end().h(px(m::LIST_ROW)).child(div().flex_1().child(StringView::new("Applications").bold(true)));
-    for name in NAMES {
-        head = head.child(div().w(px(COLUMN)).flex().justify_center().child(StringView::new(name).color(dim).small(true).beside(style::PLAIN_SIZE)));
+    let visible: Vec<_> = apps.iter().filter(|app| app.to_lowercase().contains(&query)).cloned().collect();
+    let labels = ["Banners", "Sounds", "History"];
+    let switches = labels.map(|s| Column::new(s, 88.0).center().no_sort().fits_title());
+    let available = PAGE - olo_kit::widgets::SCROLL_BAR - m::STACK;
+    let app_width = (available - switches.iter().map(|c| c.width).sum::<f32>()).max(130.0);
+    let mut headings = vec![Column::new("Application", app_width)];
+    headings.extend(switches);
+    let mut rows = visible.clone();
+    if !visible.is_empty() {
+        rows.insert(0, olo_kit::words::tr("All Apps").to_owned());
     }
-    ui.add(head.pr(px(2.0 + 14.0 - COLUMN / 2.0 + COLUMN / 2.0)));
-    if apps.is_empty() {
-        ui.add(
-            div().flex_1().min_h(px(60.0)).child(
-                canvas(move |g, b| {
-                    let p = theme::palette();
-                    style::fill_rect(g, b, c(p.document_background));
-                    style::sunken(g, b, &p, false);
-                    style::label(
-                        g,
-                        b.center().x,
-                        b.center().y,
-                        style::Align::Center,
-                        olo_kit::words::tr("Apps appear here once they have sent a notification."),
-                        style::SMALL_SIZE,
-                        style::ui_font(FontWeight::NORMAL),
-                        style::disabled_text(&p),
-                    );
-                })
-                .size_full(),
-            ),
-        );
-        return;
+    let empty = if apps.is_empty() { "Apps appear here once they have sent a notification." } else { "No matching apps" };
+    let mut list = ColumnListView::new(ui.cx, "notification-apps", &table.model, headings, rows.len(), move |_: &PanelView, cell, g| {
+        if cell.column == 0 {
+            cell.text(g, rows[cell.row].clone());
+        }
+    })
+    .empty_text(empty);
+    let mut ids = Vec::new();
+    if !visible.is_empty() {
+        ids.push(String::new());
+        let apps = Rc::new(apps);
+        for (k, label) in labels.iter().enumerate() {
+            let on = apps.iter().filter(|app| columns(&s.app(app))[k]).count();
+            let names = apps.clone();
+            let toggle = set(ui, move |s, v: bool| {
+                for app in names.iter() {
+                    set_column(s, app, k, v);
+                }
+            });
+            let name = format!("{} · {}", olo_kit::words::tr("All Apps"), olo_kit::words::tr(label));
+            let mark = CheckBox::new(name, on == apps.len()).mark_only().id(format!("all-apps-{k}")).mixed(on > 0 && on < apps.len()).on_toggle(toggle);
+            list = list.over_cell(0, k + 1, div().size_full().flex().items_center().justify_center().child(mark));
+        }
     }
-    // All of them at once: each column checked if every app's is, mixed
-    // if some are; a click sets the column for every app.
-    let all: Vec<[bool; 3]> = apps.iter().map(|a| columns(&s.app(a))).collect();
-    // (In by the view's frame too, as its marks are at the right: its name
-    // over the apps' names. It was two points left of them.)
-    let mut row = div().flex().flex_row().items_center().h(px(m::LIST_ROW)).pl(px(2.0 + 6.0)).child(div().flex_1().child(StringView::new("All Apps").bold(true)));
-    for k in 0..NAMES.len() {
-        let on = all.iter().filter(|a| a[k]).count();
-        let names = apps.clone();
-        let toggle = set(ui, move |s, v: bool| {
-            for app in &names {
-                set_column(s, app, k, v);
-            }
-        });
-        row = row.child(div().w(px(COLUMN)).flex().justify_center().child(CheckBox::new("", on == all.len()).id(format!("all-apps-{k}")).mixed(on > 0 && on < all.len()).on_toggle(toggle)));
-    }
-    // (Its marks over the apps' in the scroll view below: the view's
-    // frame and its bar, as the heading.)
-    ui.add(row.pr(px(2.0 + olo_kit::widgets::SCROLL_BAR)));
-    let mut rows = Vec::new();
-    for app in &apps {
-        let a = s.app(app);
-        let color = if a.blocked() { dim } else { c(p.document_text) };
-        let mut r = div().flex().flex_row().items_center().h(px(m::LIST_ROW)).pl(px(6.0)).child(div().flex_1().overflow_hidden().child(StringView::new(app.clone()).color(color)));
-        for (k, v) in columns(&a).into_iter().enumerate() {
+    for (i, app) in visible.into_iter().enumerate() {
+        for (k, v) in columns(&s.app(&app)).into_iter().enumerate() {
             let name = app.clone();
             let toggle = set(ui, move |s, v: bool| set_column(s, &name, k, v));
-            r = r.child(div().w(px(COLUMN)).flex().justify_center().child(CheckBox::new("", v).id(format!("app-{app}-{k}")).on_toggle(toggle)));
+            let label = format!("{app} · {}", olo_kit::words::tr(labels[k]));
+            let mark = CheckBox::new(label, v).mark_only().id(format!("app-{app}-{k}")).on_toggle(toggle);
+            list = list.over_cell(i + 1, k + 1, div().size_full().flex().items_center().justify_center().child(mark));
         }
-        rows.push(r);
+        ids.push(app);
     }
-    ui.add(div().flex_1().min_h_0().child(ScrollView::new(&st.scroll).background(p.document_background).child(div().flex().flex_col().children(rows))));
+    table.show(ui, ids, list);
 }
 
 #[cfg(test)]
