@@ -2765,7 +2765,7 @@ impl<B: Backend + 'static> AnvilState<B> {
     // ---- outputs -------------------------------------------------------
 
     pub fn output_infos(&self) -> Vec<OutputInfo> {
-        let main = self.main_output();
+        let main = self.told_main_output();
         let sensors_panel = self.sensor_panel();
         let mut infos: Vec<OutputInfo> = self
             .space
@@ -2850,11 +2850,6 @@ impl<B: Backend + 'static> AnvilState<B> {
                 // (Unset: the one in use, a panel's from its brightness.)
                 if let Some(n) = c.sdr_nits {
                     info.sdr_nits = n;
-                }
-            }
-            if d.main.is_some() {
-                for info in &mut infos {
-                    info.main = d.is_main(&info.key, &info.name);
                 }
             }
         }
@@ -2966,6 +2961,18 @@ impl<B: Backend + 'static> AnvilState<B> {
     pub fn main_output(&self) -> Option<Output> {
         let display = &self.settings.display;
         self.space.outputs().find(|o| display.is_main(&display_key(o), &o.name())).or_else(|| self.space.outputs().next()).cloned()
+    }
+
+    /// The display clients are told is the main one (`OutputInfo::main`):
+    /// `main_output`, but in Rescue the person's own choice where they
+    /// made one (Rescue's safe settings make the built-in display main on
+    /// screen). The lock screen puts its password box by this, and
+    /// `lock_target` gives the keyboard by it too.
+    pub fn told_main_output(&self) -> Option<Output> {
+        match self.rescue.as_ref().map(|r| &r.real.display).filter(|d| d.main.is_some()) {
+            Some(d) => self.space.outputs().chain(self.mirrors.iter()).find(|o| d.is_main(&display_key(o), &o.name())).cloned(),
+            None => self.main_output(),
+        }
     }
 
     /// Take screens set to mirror another out of the desktop (they draw

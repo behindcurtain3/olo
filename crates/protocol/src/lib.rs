@@ -2059,7 +2059,8 @@ pub struct OutputInfo {
     pub off: bool,
     /// Dark whatever it's set to: the built-in panel turned down to the
     /// bottom of its brightness. In the desktop still, but nothing on it
-    /// can be seen (the lock screen's password box goes elsewhere).
+    /// can be seen (the lock screen's password box goes elsewhere:
+    /// [`password_displays`]).
     #[serde(default)]
     pub dark: bool,
     /// Its brightness, 0–1, when it can be set from here.
@@ -2128,6 +2129,19 @@ pub fn display_number(outputs: &[OutputInfo], output: &str) -> Option<i32> {
     let this = shown.iter().position(|o| o.name == output)?;
     let main = shown.iter().position(|o| o.main).unwrap_or(0);
     Some(this as i32 - main as i32)
+}
+
+/// The displays a lock or login screen asks for the password on, best
+/// first: the main display, then the rest in `outputs`' order, every
+/// display that can be seen before any that is `dark`. Displays out of
+/// the desktop (switched off or mirroring another) aren't listed. The
+/// screen puts its password box on the first of these it has a window
+/// on. For the lock screen, app_server gives that window the keyboard
+/// by the same order.
+pub fn password_displays(outputs: &[OutputInfo]) -> Vec<String> {
+    let mut shown: Vec<&OutputInfo> = outputs.iter().filter(|o| o.in_desktop()).collect();
+    shown.sort_by_key(|o| (o.dark, !o.main));
+    shown.into_iter().map(|o| o.name.clone()).collect()
 }
 
 /// A display's number as shown, "0", "−1" (a minus sign, not a hyphen).

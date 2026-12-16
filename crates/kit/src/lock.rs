@@ -1,6 +1,8 @@
 //! Locking the session (the lock screen, apps/lock): a window the app
 //! makes on every output, and on any output added while locked, until
-//! [`unlock_session`]. Over app_server's ext-session-lock.
+//! [`unlock_session`]. Over app_server's ext-session-lock. The displays a
+//! lock or login screen puts its password box on are followed by
+//! [`watch_password_displays`].
 
 use std::sync::Arc;
 
@@ -65,4 +67,50 @@ pub fn lock_session<V: View>(
 /// the time this returns.
 pub fn unlock_session() {
     olo_interface::unlock_session();
+}
+
+/// Follows the displays a lock or login screen may put its password box
+/// on: `told` hears them in `olo_protocol::password_displays`' order (the
+/// main display first, dark ones last) now, and again each time app_server
+/// says the displays changed (one plugged in, switched off, made the main
+/// one). It runs on a thread of its own so typing never waits for it. It
+/// subscribes before it reads the list, so no change comes between the
+/// two unheard, and does both again each time it connects (after
+/// app_server's reload), for as long as the program runs.
+pub fn watch_password_displays(told: impl Fn(Vec<String>) + Send + 'static) {
+    use olo_protocol::{Client, Event, EventKind, Reply, Request};
+    use std::time::Duration;
+    let spawned = std::thread::Builder::new().name("displays".into()).spawn(move || {
+        let mut wait = Duration::from_millis(250);
+        loop {
+            if let Ok(events) = Client::connect().and_then(|c| c.into_events_of(&[EventKind::Outputs])) {
+                // Subscribed, then the list as it is now. Without the list
+                // the screens don't know which of them is lit, and only a
+                // change would tell them: so it's tried again, subscribing
+                // afresh, as if app_server were away (a review of #69).
+                let Ok(Reply::Outputs { outputs }) = Client::connect().and_then(|mut c| c.request(&Request::Outputs)) else {
+                    drop(events);
+                    std::thread::sleep(wait);
+                    wait = (wait * 2).min(Duration::from_secs(2));
+                    continue;
+                };
+                wait = Duration::from_millis(250);
+                told(olo_protocol::password_displays(&outputs));
+                for event in events {
+                    match event {
+                        Ok(Event::OutputsChanged { outputs }) => told(olo_protocol::password_displays(&outputs)),
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                }
+            }
+            // app_server is away (reloading): it comes back within
+            // seconds, so the wait grows to two at most.
+            std::thread::sleep(wait);
+            wait = (wait * 2).min(Duration::from_secs(2));
+        }
+    });
+    if let Err(e) = spawned {
+        tracing::warn!("no watch of the displays for the password box: {e}");
+    }
 }
