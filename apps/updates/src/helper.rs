@@ -288,7 +288,20 @@ fn carry_out_pacman(root: &Path, what: Pacman, hear: &mut dyn FnMut(Said) -> i32
     let config = olo_pacman::Config::read(root).map_err(|e| format!("pacman.conf: {e}"))?;
     if let Pacman::Clean { files } = &what {
         let mut freed = 0;
+        // (What a download left goes only while no transaction runs, which
+        // could be writing to it.)
+        let running = config.db_path.join("db.lck").symlink_metadata().is_ok();
         for f in files {
+            if let Some(leftover) = leftover(&config, f)? {
+                if running {
+                    continue;
+                }
+                let size = if leftover.is_dir() { dir_size(&leftover) } else { leftover.symlink_metadata().map_or(0, |m| m.len()) };
+                let removed = if leftover.is_dir() { std::fs::remove_dir_all(&leftover) } else { std::fs::remove_file(&leftover) };
+                removed.map_err(|e| format!("{f}: {e}"))?;
+                freed += size;
+                continue;
+            }
             if !in_cache(&config.cache_dirs, f)? {
                 continue;
             }
@@ -342,6 +355,36 @@ fn carry_out_pacman(root: &Path, what: Pacman, hear: &mut dyn FnMut(Said) -> i32
     drop(t);
     let services = if here { olo_pacman::care::stale_since(&before, proc) } else { Vec::new() };
     serde_json::to_string(&Ended { services, freed: 0 }).map_err(|e| e.to_string())
+}
+
+/// `f` as what an interrupted download left (`olo_pacman::care::
+/// leftover_name`), directly in one of pacman.conf's cache folders (a part
+/// file or a download folder) or in its lists' folder (a download
+/// folder), never a link: None where it isn't named as one, or is gone.
+/// A name like one somewhere else is refused.
+fn leftover(config: &olo_pacman::Config, f: &str) -> Result<Option<PathBuf>, String> {
+    let p = Path::new(f);
+    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let (as_dir, as_file) = (olo_pacman::care::leftover_name(name, true), olo_pacman::care::leftover_name(name, false));
+    if !as_dir && !as_file {
+        return Ok(None);
+    }
+    let parent = p.parent().map(Path::to_path_buf).unwrap_or_default();
+    let in_cache = config.cache_dirs.contains(&parent);
+    if !in_cache && !(as_dir && parent == config.db_path.join("sync")) {
+        return Err(format!("{f} isn’t in pacman’s cache."));
+    }
+    let Ok(meta) = p.symlink_metadata() else { return Ok(None) };
+    if (as_dir && !meta.is_dir()) || (as_file && !meta.is_file()) {
+        return Err(format!("{f} isn’t what a download left."));
+    }
+    Ok(Some(p.to_path_buf()))
+}
+
+/// The bytes of the files directly in `dir` (a download folder holds no
+/// folders).
+fn dir_size(dir: &Path) -> u64 {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.path().symlink_metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum()
 }
 
 /// Whether `f` is a package's file (or its signature) directly in one of
@@ -599,5 +642,30 @@ mod tests {
         let r = run(Pacman::Clean { files: vec![path("bash-5.2-1-x86_64.pkg.tar.zst")] });
         assert_eq!(serde_json::from_str::<Ended>(&r.unwrap()).unwrap().freed, 5);
         assert!(!cache.join("bash-5.2-1-x86_64.pkg.tar.zst").exists() && cache.join("notes.txt").exists());
+        // What interrupted downloads left goes too, but only while no
+        // transaction holds pacman's lock; never a link to a folder
+        // elsewhere, nor a name like one outside the cache.
+        std::fs::write(root.join("etc/pacman.conf"), "[options]\nDBPath = /var/lib/pacman\n").unwrap();
+        let lock = root.join("var/lib/pacman/db.lck");
+        std::fs::create_dir_all(root.join("var/lib/pacman/sync")).unwrap();
+        let download = cache.join("download-Xa2Akl");
+        std::fs::create_dir_all(&download).unwrap();
+        std::fs::write(download.join("firefox-162.0.1-1-x86_64.pkg.tar.zst.part"), "123").unwrap();
+        std::fs::write(cache.join("cursor-bin-3.33.23-1-x86_64.pkg.tar.zst.part"), "1234").unwrap();
+        let kept = root.join("etc/kept");
+        std::fs::create_dir_all(&kept).unwrap();
+        std::os::unix::fs::symlink(&kept, cache.join("download-lnk123")).unwrap();
+        std::fs::write(root.join("etc/x-1-1-any.pkg.tar.zst.part"), "1").unwrap();
+        let left = vec![download.display().to_string(), path("cursor-bin-3.33.23-1-x86_64.pkg.tar.zst.part")];
+        assert!(run(Pacman::Clean { files: vec![path("download-lnk123")] }).is_err(), "a link");
+        assert!(run(Pacman::Clean { files: vec![root.join("etc/x-1-1-any.pkg.tar.zst.part").display().to_string()] }).is_err());
+        std::fs::write(&lock, "").unwrap();
+        let r = run(Pacman::Clean { files: left.clone() });
+        assert_eq!(serde_json::from_str::<Ended>(&r.unwrap()).unwrap().freed, 0);
+        assert!(download.exists(), "a transaction may be writing to it");
+        std::fs::remove_file(&lock).unwrap();
+        let r = run(Pacman::Clean { files: left });
+        assert_eq!(serde_json::from_str::<Ended>(&r.unwrap()).unwrap().freed, 7);
+        assert!(!download.exists() && !cache.join("cursor-bin-3.33.23-1-x86_64.pkg.tar.zst.part").exists() && kept.exists());
     }
 }

@@ -114,6 +114,9 @@ pub struct Care {
     pub orphans: Vec<pac::Package>,
     /// What can go from the cache.
     pub cache: Vec<care::Cached>,
+    /// What interrupted downloads left there, with the bytes this user
+    /// can count of each.
+    pub leftovers: Vec<(PathBuf, u64)>,
     pub kernel_replaced: bool,
     /// Whether CachyOS's updater still checks on its own (its timer).
     pub cachy_timer: bool,
@@ -153,6 +156,7 @@ pub fn load(fresh: bool, progress: &mut dyn FnMut(String, Option<f32>)) -> Resul
         pacnew: care::pacnew(&root, &config.db_path),
         orphans: care::orphans(&installed),
         cache: care::cache_to_clean(&config.cache_dirs, &installed, CACHE_KEEPS),
+        leftovers: care::leftovers(&config.cache_dirs, &config.db_path, std::time::SystemTime::now()),
         kernel_replaced: kernel_replaced(),
         cachy_timer: real() && olo_system::systemd::user_unit_enabled(CACHY_TIMER).unwrap_or(false),
     };
@@ -288,7 +292,9 @@ pub fn waiting() -> Result<dnf::Updates, String> {
 
 /// Whether a command pacman logged updated the whole system.
 fn is_full_update(command: &str) -> bool {
-    command.split_whitespace().any(|w| w.starts_with("-S") && w.contains('u') && !w.starts_with("--")) || command.contains("--sysupgrade")
+    // (OS Updates' own whole update says "olo-updates: update"; one that
+    // holds packages back names them after it, and isn't whole.)
+    command == "olo-updates: update" || command.split_whitespace().any(|w| w.starts_with("-S") && w.contains('u') && !w.starts_with("--")) || command.contains("--sysupgrade")
 }
 
 /// Arch's news: the copy's, unless it's an hour old or `fresh`; Err (why)

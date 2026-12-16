@@ -6011,6 +6011,31 @@ their host's"):
   with no driver, and `pipewire` without its ALSA plugin
   (`pipewire-audio`).
 
+- **CachyOS rebuilds outgrow Arch's replacements (2026-12-16).** The
+  first whole update through OS Updates on CachyOS downloaded 850
+  packages (11 GB) and then stopped on 29 conflicting files. CachyOS
+  rebuilds Arch's `3.26.4-5` as `3.26.4-5.1`, `5.2`, `5.3`; the new
+  `geocode-glib` (pulled in by `gnome-calendar 51.0-2.1`) replaces and
+  conflicts with `geocode-glib-2<=3.26.4-5.1`, which the installed
+  `3.26.4-5.3` doesn't match, so libalpm kept both. Plain `pacman -Syu`
+  fails the same way. OS Updates now asks to replace such a package
+  while the plan is worked out ("OS Updates on Arch", HACKING). By hand:
+  `pacman -Rdd geocode-glib-2 geocode-glib-common`, then update.
+- **A first run of a big update can stop on one download.** The same
+  morning, `firefox 162.0.1` reached the first mirror at 04:18 and two
+  of the first five mirrors still answered 404 half an hour later; the
+  run at 04:27 kept the 846 packages it had (libalpm moves them into the
+  cache together when its downloads end) and stopped on that one. Trying
+  again later fetches only what's missing.
+- **What a failed update left, and where to look.** The helper's own
+  output goes nowhere, so before 2026-12-16 a failed commit left no
+  trace: nothing in the journal, nothing in pacman's log (libalpm logs
+  nothing until `transaction started`). Since then each commit writes
+  `[OLO]` lines to pacman's log and OS Updates puts the failure in the
+  journal. Without those, the cache tells the story: `stat -c %z` (not
+  `%y`, which is the mirror's time) gives when each package landed, and
+  `/var/lib/pacman/db.lck` shows a review still holding the lock.
+
 ## Rex over a slow link, tried here (2026-11-22)
 
 - **The rig** is `tools/dev/rex-slow`: `rig.py` starts a scratch Rex

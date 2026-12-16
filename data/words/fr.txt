@@ -31588,3 +31588,17 @@ Ouvrez Gérer les hôtes… pour vous connecter.
 
 Terminal locked
 Terminal verrouillé
+
+What {n} interrupted downloads left is removed.
+one: Ce qu’a laissé {n} téléchargement interrompu est supprimé.
+other: Ce qu’ont laissé {n} téléchargements interrompus est supprimé.
+
+Leftovers
+Restes
+
+{n} interrupted downloads
+one: {n} téléchargement interrompu
+other: {n} téléchargements interrompus
+
+Clean pacman’s package cache?
+Vider le cache des paquets de pacman ?

@@ -31589,3 +31589,17 @@ Abra Gerenciar hosts… para se conectar.
 
 Terminal locked
 Terminal bloqueado
+
+What {n} interrupted downloads left is removed.
+one: O que {n} download interrompido deixou é removido.
+other: O que {n} downloads interrompidos deixaram é removido.
+
+Leftovers
+Restos
+
+{n} interrupted downloads
+one: {n} download interrompido
+other: {n} downloads interrompidos
+
+Clean pacman’s package cache?
+Limpar o cache de pacotes do pacman?

@@ -31587,3 +31587,17 @@ Open Manage Hosts… to connect.
 
 Terminal locked
 टर्मिनल लॉक है
+
+What {n} interrupted downloads left is removed.
+one: {n} रुकी हुई डाउनलोड ने जो छोड़ा, वह हटा दिया जाता है।
+other: {n} रुकी हुई डाउनलोड ने जो छोड़ा, वह हटा दिया जाता है।
+
+Leftovers
+बचा हुआ
+
+{n} interrupted downloads
+one: {n} रुकी हुई डाउनलोड
+other: {n} रुकी हुई डाउनलोड
+
+Clean pacman’s package cache?
+pacman का पैकेज कैश साफ़ करें?

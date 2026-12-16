@@ -31584,3 +31584,17 @@ Open Manage Hosts… to connect.
 
 Terminal locked
 Terminal gesperrt
+
+What {n} interrupted downloads left is removed.
+one: Was {n} abgebrochener Download hinterlassen hat, wird entfernt.
+other: Was {n} abgebrochene Downloads hinterlassen haben, wird entfernt.
+
+Leftovers
+Überreste
+
+{n} interrupted downloads
+one: {n} abgebrochener Download
+other: {n} abgebrochene Downloads
+
+Clean pacman’s package cache?
+Paket-Cache von pacman leeren?

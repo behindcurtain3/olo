@@ -31299,3 +31299,15 @@ Open Manage Hosts… to connect.
 
 Terminal locked
 终端已锁定
+
+What {n} interrupted downloads left is removed.
+other: {n} 个中断的下载留下的文件会被删除。
+
+Leftovers
+残留文件
+
+{n} interrupted downloads
+other: {n} 个中断的下载
+
+Clean pacman’s package cache?
+清理 pacman 的软件包缓存？

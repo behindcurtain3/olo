@@ -31584,3 +31584,17 @@ Open Hosts beheren… om verbinding te maken.
 
 Terminal locked
 Terminal vergrendeld
+
+What {n} interrupted downloads left is removed.
+one: Wat {n} onderbroken download achterliet, wordt verwijderd.
+other: Wat {n} onderbroken downloads achterlieten, wordt verwijderd.
+
+Leftovers
+Restanten
+
+{n} interrupted downloads
+one: {n} onderbroken download
+other: {n} onderbroken downloads
+
+Clean pacman’s package cache?
+Pakketcache van pacman opschonen?

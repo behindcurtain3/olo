@@ -2541,6 +2541,7 @@ ID
 IMAP
 IMAP over TLS is on port 993.
 INI
+Leftovers
 IP Address: {}
 IP address:
 Ice pellets
@@ -2854,6 +2855,8 @@ There isn’t enough USB bandwidth for {}.
 Timer
 Timer:
 Video
+What {n} interrupted downloads left is removed.
+Clean pacman’s package cache?
 Your account can’t read {}.
 can't reach the sound server
 can't record
@@ -2874,6 +2877,7 @@ the sound server didn't say which microphone it opened for “{}”
 the sound server stopped
 there was no microphone
 Update the Service
+{n} interrupted downloads
 {} from {} replaces {}, which is removed.
 Don’t Replace
 Remove {}?

@@ -31299,3 +31299,15 @@ Open Manage Hosts… to connect.
 
 Terminal locked
 터미널 잠김
+
+What {n} interrupted downloads left is removed.
+other: 중단된 다운로드 {n}개가 남긴 파일을 삭제합니다.
+
+Leftovers
+남은 파일
+
+{n} interrupted downloads
+other: 중단된 다운로드 {n}개
+
+Clean pacman’s package cache?
+pacman의 패키지 캐시를 정리할까요?

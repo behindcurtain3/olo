@@ -32157,3 +32157,21 @@ Open Manage Hosts… to connect.
 
 Terminal locked
 Терминал заблокирован
+
+What {n} interrupted downloads left is removed.
+one: Удаляется то, что оставила {n} прерванная загрузка.
+few: Удаляется то, что оставили {n} прерванные загрузки.
+many: Удаляется то, что оставили {n} прерванных загрузок.
+other: Удаляется то, что оставили прерванные загрузки: {n}.
+
+Leftovers
+Остатки
+
+{n} interrupted downloads
+one: {n} прерванная загрузка
+few: {n} прерванные загрузки
+many: {n} прерванных загрузок
+other: Прерванных загрузок: {n}
+
+Clean pacman’s package cache?
+Очистить кэш пакетов pacman?

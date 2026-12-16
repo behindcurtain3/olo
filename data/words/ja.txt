@@ -31299,3 +31299,15 @@ Open Manage Hosts… to connect.
 
 Terminal locked
 ターミナルはロック中
+
+What {n} interrupted downloads left is removed.
+other: 中断された{n}件のダウンロードが残したものを削除します。
+
+Leftovers
+残りファイル
+
+{n} interrupted downloads
+other: 中断されたダウンロード{n}件
+
+Clean pacman’s package cache?
+pacmanのパッケージキャッシュを消去しますか？

@@ -6,6 +6,24 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### OS Updates: Maintenance counts interrupted downloads
+
+*19:58* — The package cache row counts what interrupted downloads left (part files and download folders), and Clean removes them while pacman's lock is free.
+
+![OS Updates: Maintenance counts interrupted downloads](2026-12-16/195822-os-updates-maintenance-counts-interrupted-downlo.png)
+
+### OS Updates: CachyOS rebuilds replaced up front
+
+*19:58* — A package that replaces an installed one by a version it outgrew only as a CachyOS rebuild (geocode-glib-2 3.26.4-5.3 past <=3.26.4-5.1) is asked about while the plan is worked out, and removed in the same transaction.
+
+![OS Updates: CachyOS rebuilds replaced up front](2026-12-16/195822-os-updates-cachyos-rebuilds-replaced-up-front.png)
+
+### OS Updates: a file conflict said in three lines
+
+*19:58* — A commit stopped by files already on the disk says whose files each package would write over, with how many, in place of one line per file. pacman's log lists each file under [OLO].
+
+![OS Updates: a file conflict said in three lines](2026-12-16/195822-os-updates-a-file-conflict-said-in-three-lines.png)
+
 ### Helm across two hosts
 
 *19:25* — All Hosts lists four projects on Studio and three on Workshop. Each Atlas row names its host. Active projects only hides stopped projects while their open requests remain in Needs You.

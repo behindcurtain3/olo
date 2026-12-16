@@ -513,7 +513,7 @@ pub fn vercmp(a: &str, b: &str) -> Ordering {
 }
 
 /// "1:2.3-4" → ("1", "2.3", Some("4")); no epoch is "0".
-fn evr(s: &str) -> (&str, &str, Option<&str>) {
+pub(crate) fn evr(s: &str) -> (&str, &str, Option<&str>) {
     let digits = s.bytes().take_while(u8::is_ascii_digit).count();
     let (epoch, rest) = if s.as_bytes().get(digits) == Some(&b':') { (if digits == 0 { "0" } else { &s[..digits] }, &s[digits + 1..]) } else { ("0", s) };
     match rest.rfind('-') {

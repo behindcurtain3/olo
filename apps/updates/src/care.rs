@@ -102,8 +102,8 @@ fn row_words(app: &OsUpdates, row: Row) -> (String, String, bool) {
             (olo_kit::words::tr("Packages nothing needs").into(), said, n > 0)
         }
         Row::Cache => {
-            let size: u64 = c.cache.iter().map(|f| f.size).sum();
-            let said = if c.cache.is_empty() { olo_kit::words::tr("Nothing to clean").to_owned() } else { olo_kit::tr!("{} can go", dnf::size_words(size)) };
+            let size: u64 = c.cache.iter().map(|f| f.size).sum::<u64>() + c.leftovers.iter().map(|(_, n)| n).sum::<u64>();
+            let said = if c.cache.is_empty() && c.leftovers.is_empty() { olo_kit::words::tr("Nothing to clean").to_owned() } else { olo_kit::tr!("{} can go", dnf::size_words(size)) };
             (olo_kit::words::tr("Package cache").into(), said, size >= 1 << 30)
         }
         Row::Services => {
@@ -219,17 +219,28 @@ fn remove_orphans(app: &mut OsUpdates, cx: &mut Cx<OsUpdates>) {
 /// Ask, then take what can go out of pacman's cache.
 fn clean_cache(app: &mut OsUpdates, cx: &mut Cx<OsUpdates>) {
     let Some(a) = &app.arch else { return };
-    if a.care.cache.is_empty() || app.care.busy.is_some() {
+    if (a.care.cache.is_empty() && a.care.leftovers.is_empty()) || app.care.busy.is_some() {
         return;
     }
-    let files: Vec<String> =
+    let mut files: Vec<String> =
         a.care.cache.iter().flat_map(|c| [c.path.display().to_string(), format!("{}.sig", c.path.display())]).filter(|p| std::path::Path::new(p).symlink_metadata().is_ok()).collect();
+    files.extend(a.care.leftovers.iter().map(|(p, _)| p.display().to_string()));
     let size: u64 = a.care.cache.iter().map(|c| c.size).sum();
-    let message = olo_kit::tr!(
-        "Clean pacman’s package cache?\n\n{} of old packages are removed: every version of each installed package but its newest {}, and every version of a package no longer installed. A package removed can’t be put back from the cache without downloading it again.",
-        dnf::size_words(size),
-        arch::CACHE_KEEPS
-    );
+    // (Old packages said only where there are some: what interrupted
+    // downloads left can be all there is.)
+    let mut message = if a.care.cache.is_empty() {
+        format!("{}\n\n", olo_kit::words::tr("Clean pacman’s package cache?"))
+    } else {
+        olo_kit::tr!(
+            "Clean pacman’s package cache?\n\n{} of old packages are removed: every version of each installed package but its newest {}, and every version of a package no longer installed. A package removed can’t be put back from the cache without downloading it again.",
+            dnf::size_words(size),
+            arch::CACHE_KEEPS
+        ) + " "
+    };
+    if !a.care.leftovers.is_empty() {
+        message.push_str(&olo_kit::words::count(a.care.leftovers.len() as u64, "What 1 interrupted download left is removed.", "What {n} interrupted downloads left is removed."));
+    }
+    let message = message.trim_end().to_owned();
     let to = cx.messenger();
     open_alert(cx, "Clean Package Cache", "warning", &message, &["Cancel", "Clean"], move |choice, _| {
         if *choice == Some(1) {
@@ -414,10 +425,17 @@ fn details(app: &mut OsUpdates, cx: &mut Cx<OsUpdates>) -> Element {
                         "pacman keeps every package it downloads, to go back to an older version without downloading it. Cleaning keeps the newest {} versions of each installed package.",
                         arch::CACHE_KEEPS
                     )));
-                    col = col.child(field("Can go", text(olo_kit::tr!("{} in {}", dnf::size_words(size), words::count(c.cache.len(), "package", "packages")))));
+                    if !c.cache.is_empty() || c.leftovers.is_empty() {
+                        col = col.child(field("Can go", text(olo_kit::tr!("{} in {}", dnf::size_words(size), words::count(c.cache.len(), "package", "packages")))));
+                    }
+                    if !c.leftovers.is_empty() {
+                        let left: u64 = c.leftovers.iter().map(|(_, n)| n).sum();
+                        let what = olo_kit::words::count(c.leftovers.len() as u64, "1 interrupted download", "{n} interrupted downloads");
+                        col = col.child(field("Leftovers", text(format!("{what}, {}", dnf::size_words(left)))));
+                    }
                     let folders: Vec<String> = a.config.cache_dirs.iter().map(|d| d.display().to_string()).collect();
                     col = col.child(field("Folder", text(folders.join("\n"))));
-                    col = col.child(action("Clean Package Cache…", "clean-cache", !c.cache.is_empty() && !busy, "clean-cache", cx));
+                    col = col.child(action("Clean Package Cache…", "clean-cache", (!c.cache.is_empty() || !c.leftovers.is_empty()) && !busy, "clean-cache", cx));
                 }
                 Row::Services => {
                     col = col.child(text("After an update, a service that was running still uses the libraries it started with until it restarts. OS Updates finds them as each update ends."));
