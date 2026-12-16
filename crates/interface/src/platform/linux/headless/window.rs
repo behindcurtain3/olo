@@ -39,6 +39,9 @@ struct State {
     title: String,
     suspended: bool,
     callbacks: Callbacks,
+    /// Where its external pictures show, as it was last told
+    /// (`place_externals`).
+    externals: Vec<(u64, Bounds<Pixels>)>,
 }
 
 pub(crate) struct HeadlessWindow {
@@ -80,7 +83,7 @@ impl HeadlessWindow {
             _ => (false, 1.0),
         };
         HeadlessWindow {
-            state: Rc::new(RefCell::new(State { size: params.bounds.size, scale, title: String::new(), suspended: false, callbacks: Callbacks::default() })),
+            state: Rc::new(RefCell::new(State { size: params.bounds.size, scale, title: String::new(), suspended: false, callbacks: Callbacks::default(), externals: Vec::new() })),
             atlas: Arc::new(HeadlessAtlas::default()),
             offscreen,
             renderer: None,
@@ -150,6 +153,14 @@ impl PlatformWindow for HeadlessWindow {
     }
 
     fn activate(&self) {}
+
+    fn place_externals(&self, places: &[(u64, Bounds<Pixels>)]) {
+        self.state.borrow_mut().externals = places.to_vec();
+    }
+
+    fn placed_externals(&self) -> Vec<(u64, Bounds<Pixels>)> {
+        self.state.borrow().externals.clone()
+    }
 
     fn set_title(&mut self, title: &str) {
         self.state.borrow_mut().title = title.to_owned();

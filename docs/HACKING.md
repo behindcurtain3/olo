@@ -5498,8 +5498,9 @@ it.
     kept) and shows at once, with no frame drawn.
   - `Painter::place_external(key, bounds)` is called as its drawing
     paints, and kept with it, so a drawing that isn't made again still
-    places it. A key not placed is hidden, and None lets it go
-    with its buffers.
+    places it. A key not placed is hidden, as is one placed by a view
+    the window doesn't show now (another tab chosen), and None lets it
+    go with its buffers.
   - `Painter::external_bounds(bounds)` is where it shows, to the device
     pixel: corners at whole points, then the device pixels the compositor
     rounds them to. Draw round that.

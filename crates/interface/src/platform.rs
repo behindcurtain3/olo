@@ -353,6 +353,11 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// ([`crate::Window::place_external`]), in the frame about to be
     /// presented: those not listed are hidden. Called right before `draw`.
     fn place_externals(&self, _places: &[(u64, Bounds<Pixels>)]) {}
+    /// Where it was last told its external pictures show
+    /// (`place_externals`): the headless window's, for tests.
+    fn placed_externals(&self) -> Vec<(u64, Bounds<Pixels>)> {
+        Vec::new()
+    }
     /// Olo: the picture `key` shows from now on
     /// ([`crate::Window::set_external_buffer`]); the one it replaces is
     /// released once the compositor is done with it. None: `key` is let
