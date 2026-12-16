@@ -14,16 +14,17 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-15
 
-### Deskbar returns to its display
-
-*23:21* — Each row shows the top right corners of D−1 on the left and D0 on the right. At the top, both bars opened on D0 when D−1 reconnected. At the bottom, each display has its own bar after reconnecting. StyledEdit stays on D0.
-
-![Deskbar returns to its display](2026-12-15/232114-deskbar-returns-to-its-display.png)
 ### When Deskbar keeps stopping
 
 *23:38* — Olo restarts Deskbar up to five times in a minute. If Deskbar still fails, Olo Doctor offers to open Services, where you can read the log or start Deskbar again.
 
 ![When Deskbar keeps stopping](2026-12-15/233855-when-deskbar-keeps-stopping.png)
+
+### Deskbar returns to its display
+
+*23:21* — Each row shows the top right corners of D−1 on the left and D0 on the right. At the top, both bars opened on D0 when D−1 reconnected. At the bottom, each display has its own bar after reconnecting. StyledEdit stays on D0.
+
+![Deskbar returns to its display](2026-12-15/232114-deskbar-returns-to-its-display.png)
 
 ### Account Pool in Olo Agent Armada
 
