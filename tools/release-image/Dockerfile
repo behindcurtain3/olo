@@ -11,7 +11,8 @@ RUN dnf -y install gcc gcc-c++ clang clang-libs clang-devel llvm-devel mold nasm
 ARG UID=1000
 ARG GID=1000
 RUN groupadd -g $GID builder && useradd -m -u $UID -g $GID builder
-COPY pinned-download.sh /usr/local/bin/olo-release-download
+# A private checkout can leave this root-owned script readable only by root.
+COPY --chmod=0644 pinned-download.sh /usr/local/bin/olo-release-download
 USER builder
 ENV PATH=/home/builder/.cargo/bin:$PATH
 RUN scratch=$(mktemp -d /var/tmp/olo-rustup.XXXXXX) \
