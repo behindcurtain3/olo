@@ -16048,9 +16048,13 @@ time (no timer runs while nothing has happened):
   and those start over if a look finds another gone: a dock's displays
   don't all leave in the one event, and the last look is after the
   kernel has given up on a link.
-- **When a frame can't be put on a display** (`frame_finish`'s
-  error), its card is looked at 0.3 s later, once in ten seconds for
-  that display however many frames fail.
+- **When the driver refuses a queued frame**, `frame_finish` schedules
+  a connector probe 0.3 s later, at most once every ten seconds per
+  display. A temporary refusal can leave no pending flip to trigger a
+  repaint. Without waiting for the probe, app_server resets the output
+  buffers and schedules a draw for the next vblank. It uses the usual
+  pacing delay or starts immediately if the frame needs a copy. An
+  inactive device waits for the session to resume.
 
 A look is a probe of every connector of the card on app_server's own
 thread (some milliseconds each; a hitch after an unplugging, not in a

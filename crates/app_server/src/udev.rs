@@ -2004,32 +2004,17 @@ struct SurfaceData {
     hdr_blob: u64,
 }
 
-/// What a display does when the frame queued for its vblank couldn't be
-/// put on it (`frame_finish`: `frame_submitted` failed).
-#[derive(Debug, PartialEq, Eq)]
-enum AtVblank {
-    /// Draws its next frame as it would have.
-    DrawNext,
-    /// Nothing is on its way to the display now, so no vblank will come
-    /// to draw the next frame: its buffers start over and it draws again a
-    /// frame later, as `render_surface` does when a flip is refused. A
-    /// flip refused with EBUSY (a modeset on the same card still in
-    /// flight) would otherwise leave the display on its last frame, the
-    /// start-up screen at login, until it is unplugged.
-    StartOver,
-    /// The session is paused: its resume draws again.
-    WaitForResume,
-    /// Its renderer is gone.
-    Lost,
-}
-
-fn refused_at_vblank(err: &SwapBuffersError) -> AtVblank {
-    match err {
-        SwapBuffersError::AlreadySwapped => AtVblank::DrawNext,
-        SwapBuffersError::TemporaryFailure(e) if matches!(e.downcast_ref::<DrmError>(), Some(DrmError::DeviceInactive)) => AtVblank::WaitForResume,
-        SwapBuffersError::TemporaryFailure(_) => AtVblank::StartOver,
-        SwapBuffersError::ContextLost(_) => AtVblank::Lost,
+/// If the driver refuses the queued frame, no flip may be left to wake us.
+/// Reset that output's buffers and target the next vblank with the usual
+/// pacing delay (immediately for a copy). An inactive device waits for resume.
+fn finish_vblank(error: Option<SwapBuffersError>, reset_buffers: impl FnOnce(), schedule_render: impl FnOnce()) {
+    match error {
+        None | Some(SwapBuffersError::AlreadySwapped) => {}
+        Some(SwapBuffersError::TemporaryFailure(e)) if matches!(e.downcast_ref::<DrmError>(), Some(DrmError::DeviceInactive)) => return,
+        Some(SwapBuffersError::TemporaryFailure(_)) => reset_buffers(),
+        Some(err @ SwapBuffersError::ContextLost(_)) => panic!("Rendering loop lost: {err}"),
     }
+    schedule_render();
 }
 
 /// Look at `crtc`'s display when `timer` fires, for `target` (now, if
@@ -2999,14 +2984,13 @@ impl AnvilState<UdevData> {
         // What the frame showed of watched windows, told once the rest is
         // done with this display.
         let mut sight = None;
-        let schedule_render = match submit_result {
+        let error = match submit_result {
             Ok(user_data) => {
                 if let Some((mut feedback, drawn)) = user_data.flatten() {
                     feedback.presented(clock, Refresh::fixed(frame_duration), seq as u64, flags);
                     sight = Some(drawn);
                 }
-
-                true
+                None
             }
             Err(err) => {
                 warn!(output = output.name(), crtc = ?crtc, "Error during rendering: {:?}", err);
@@ -3021,19 +3005,11 @@ impl AnvilState<UdevData> {
                         TimeoutAction::Drop
                     });
                 }
-                match refused_at_vblank(&err) {
-                    AtVblank::DrawNext => true,
-                    AtVblank::StartOver => {
-                        surface.drm_output.reset_buffers();
-                        true
-                    }
-                    AtVblank::WaitForResume => false,
-                    AtVblank::Lost => panic!("Rendering loop lost: {err}"),
-                }
+                Some(err)
             }
         };
 
-        if schedule_render {
+        let schedule_render = || {
             let next_frame_target = clock + frame_duration;
 
             // What are we trying to solve by introducing a delay here:
@@ -3093,7 +3069,8 @@ impl AnvilState<UdevData> {
                     TimeoutAction::Drop
                 })
                 .expect("failed to schedule frame timer");
-        }
+        };
+        finish_vblank(error, || surface.drm_output.reset_buffers(), schedule_render);
         if let Some(drawn) = sight {
             self.sight_presented(drawn, clock.into());
         }
@@ -4042,18 +4019,24 @@ mod tests {
         assert!(!drm_called, "DRM devices must not open after seat activation times out");
     }
 
-    /// A frame refused at its display's vblank leaves nothing on its way
-    /// to the display, so no vblank comes to draw the next one: the
-    /// display starts over and draws again. A paused session's display
-    /// waits for the resume.
     #[test]
     fn a_frame_refused_at_vblank_is_drawn_again() {
-        use super::{AtVblank, DrmError, SwapBuffersError, refused_at_vblank};
-        // Smithay's DRM access error can't be made outside Smithay: this
-        // is the EBUSY a refused flip's error carries.
+        use super::{DrmError, SwapBuffersError, finish_vblank};
+
+        let effects = |error| {
+            let calls = std::cell::RefCell::new(Vec::new());
+            finish_vblank(error, || calls.borrow_mut().push("reset"), || calls.borrow_mut().push("schedule"));
+            calls.into_inner()
+        };
+
+        // Smithay keeps two fields of its DRM access error private. Supply
+        // EBUSY directly and exercise the DRM conversion with the other errors.
         let busy = SwapBuffersError::TemporaryFailure(Box::new(std::io::Error::from_raw_os_error(libc::EBUSY)));
-        assert_eq!(refused_at_vblank(&busy), AtVblank::StartOver);
-        assert_eq!(refused_at_vblank(&DrmError::DeviceInactive.into()), AtVblank::WaitForResume);
+        assert_eq!(effects(Some(busy)), ["reset", "schedule"]);
+        assert_eq!(effects(Some(DrmError::DrmMasterFailed.into())), ["reset", "schedule"]);
+        assert!(effects(Some(DrmError::DeviceInactive.into())).is_empty());
+        assert_eq!(effects(Some(SwapBuffersError::AlreadySwapped)), ["schedule"]);
+        assert_eq!(effects(None), ["schedule"]);
     }
 
     /// This computer's GPUs: which app_server leaves asleep
