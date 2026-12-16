@@ -9,6 +9,10 @@ pub const BLACKNESS: Info = Info { name: "Blackness", about: "Basic blackness", 
 struct Blackness;
 
 impl Module for Blackness {
+    fn animates(&self) -> bool {
+        false
+    }
+
     fn draw(&mut self, f: &Frame) {
         f.canvas.rect_filled(f.rect, 0.0, Color32::BLACK);
     }
@@ -33,6 +37,10 @@ struct BuyNow {
 pub const BUY_NOW_BLUE: Color32 = Color32::from_rgb(0, 0, 100);
 
 impl Module for BuyNow {
+    fn animates(&self) -> bool {
+        self.flash
+    }
+
     fn draw(&mut self, f: &Frame) {
         self.t += f.dt;
         f.canvas.rect_filled(f.rect, 0.0, BUY_NOW_BLUE);

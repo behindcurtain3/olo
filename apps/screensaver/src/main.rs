@@ -111,10 +111,10 @@ impl View for Screen {
     fn body(&mut self, _: &mut Cx<Self>) -> Element {
         view_canvas(|screen: &Screen, g, b| {
             g.set_cursor_style(CursorStyle::None, b);
-            // A frame each time the display can show one, for as long
-            // as the saver runs (only this drawing: nothing else is
-            // worked out between frames).
-            g.paint_again_within(0.0);
+            let mut module = screen.module.borrow_mut();
+            if module.animates() {
+                g.paint_again_within(0.0);
+            }
             let rect = olo_screensavers::Rect::from_min_max(pos2(f32::from(b.left()), f32::from(b.top())), pos2(f32::from(b.right()), f32::from(b.bottom())));
             let desktop = match &screen.desktop {
                 Desktop::Waiting(since) if since.elapsed() < DESKTOP_WAIT => {
@@ -128,7 +128,7 @@ impl View for Screen {
             let dt = screen.last.get().map_or(0.0, |t| (now - t).as_secs_f32());
             screen.last.set(Some(now));
             let canvas = KitCanvas::new(g, rect, desktop);
-            screen.module.borrow_mut().draw(&Frame { canvas: &canvas, rect, dt });
+            module.draw(&Frame { canvas: &canvas, rect, dt });
             canvas.finish();
         })
         .size_full()
@@ -189,6 +189,33 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    /// Check the full-screen view's request for its next frame. The
+    /// clock must keep moving even on a completely black background.
+    #[test]
+    fn a_still_screen_sleeps_until_something_moves() {
+        use super::*;
+        let _lint = olo_kit::lint::Lint::new();
+        for (name, clock, flash, moving) in [
+            ("Blackness", false, false, false),
+            ("Blackness", true, false, true),
+            ("BuyNow", false, false, false),
+            ("BuyNow", false, true, true),
+            ("BuyNow", true, false, true),
+            ("Night Shift", false, false, true),
+            ("Orrery", false, false, true),
+            ("Slipstream", false, false, true),
+        ] {
+            let options = [("clock".into(), clock.to_string()), ("flash".into(), flash.to_string())].into();
+            let show = olo_screensavers::find(name).unwrap().make(&options, 7);
+            let window = olo_kit::open_window(WindowOptions::new("Screen Saver", 320.0, 200.0), move |_| Screen { desktop: Desktop::None, module: RefCell::new(show), last: Cell::new(None) });
+            let (tx, rx) = std::sync::mpsc::channel();
+            window.with(move |cx| cx.flush_then(move |cx| tx.send(cx.headless_paint_asked()).unwrap()));
+            let next = rx.recv_timeout(Duration::from_secs(75)).unwrap();
+            window.close();
+            assert_eq!(next.is_some(), moving, "{name}, clock {clock}, flash {flash}, next frame {next:?}");
+        }
+    }
+
     #[test]
     fn halving_averages() {
         let rgba = [0, 0, 0, 255, 100, 100, 100, 255, 200, 200, 200, 255, 100, 100, 100, 255];

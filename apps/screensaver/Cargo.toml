@@ -15,3 +15,6 @@ olo-screensavers = { workspace = true, features = ["kit"] }
 olo-xdg.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+olo-kit = { workspace = true, features = ["lint"] }

@@ -14,6 +14,10 @@ struct Show {
 }
 
 impl Module for Show {
+    fn animates(&self) -> bool {
+        self.clock.is_some() || self.module.animates()
+    }
+
     fn draw(&mut self, f: &Frame) {
         self.module.draw(f);
         let opacity = self.module.opacity();

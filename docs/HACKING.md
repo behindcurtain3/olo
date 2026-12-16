@@ -14203,8 +14203,9 @@ program. `clock_face.rs` draws the time and date in the person's format.
 They move slowly and have a dark backing where the picture can turn
 bright. The little monitor has room for just the time. The clock and
 the picture fade together. The preview reveals the selected row on
-opening, then leaves scrolling to the person. Blackness and a steady
-BuyNow with the clock off can rest between changes.
+opening, then leaves scrolling to the person. Both the preview and the
+full-screen saver use `Module::animates`. Blackness and a steady
+BuyNow rest between changes unless the moving clock is on.
 
 Each `olo_screensavers::Module` draws into a `Frame` on a `Canvas`.
 Preferences and `olo-screensaver` share `kit_canvas`, which collects

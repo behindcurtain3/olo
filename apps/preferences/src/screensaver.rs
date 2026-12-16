@@ -235,13 +235,6 @@ fn modules(ui: &mut Ui, server: &Server, st: &mut State) {
     let ss = ui.s.screen_saver.clone();
     let info = olo_screensavers::find(&ss.module).unwrap_or(&MODULES[0]);
     let options = ss.module_options();
-    let moving = ss.show_time
-        || match info.name {
-            "Blackness" => false,
-            "BuyNow" => olo_screensavers::get_bool(&options, "flash", false),
-            _ => true,
-        };
-
     // The preview monitor: its screen draws the module, a frame each time
     // the display shows one, while the tab is open.
     let stale = st.preview.borrow().as_ref().is_none_or(|(n, o, _, _)| n != info.name || *o != options);
@@ -275,7 +268,7 @@ fn modules(ui: &mut Ui, server: &Server, st: &mut State) {
             let canvas = KitCanvas::new(g, rect, None);
             module.draw(&Frame { canvas: &canvas, rect, dt });
             canvas.finish();
-            if moving {
+            if module.animates() {
                 g.paint_again_within(1.0 / 120.0);
             }
         }

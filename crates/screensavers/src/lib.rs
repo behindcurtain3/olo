@@ -182,6 +182,11 @@ impl Frame<'_> {
 
 pub trait Module: Send {
     fn draw(&mut self, f: &Frame);
+    /// Whether the picture needs another frame without a resize or
+    /// settings change. Also true while waiting for an image to load.
+    fn animates(&self) -> bool {
+        true
+    }
     /// Fade the picture and the time in together.
     fn opacity(&self) -> f32 {
         1.0
