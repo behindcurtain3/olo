@@ -17,7 +17,7 @@ Shared rules that also govern pull requests live in `../external-pr/` rather tha
 
 - Public-comment privacy rules and the agent disclosure line (`_Posted for Ben by an AI agent working on Olo._`): `../external-pr/comments.md`.
 - Escape-sequence and hidden-character scanner for untrusted metadata: `../external-pr/checklist.md`.
-- When an issue has a linked pull request, never ask the contributor to bring it up to date with `main`. We handle the merge and conflicts ourselves under Step 3 of `../external-pr/SKILL.md`.
+- For a linked pull request, never ask the contributor to update their branch or split the work. We handle the merge, conflicts and any selection ourselves under Step 3 of `../external-pr/SKILL.md`. Close an issue only if the changes we took resolve it.
 
 ## Never
 

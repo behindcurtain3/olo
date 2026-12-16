@@ -78,6 +78,8 @@ _Posted for Ben by an AI agent working on Olo._
 
 Never ask a contributor to rebase or merge `main` into their branch. If the only issue is that `main` moved, keep the current review status and handle the merge ourselves.
 
+Never ask for separate pull requests just to organize the work. Take all the changes we want and handle any split or straightforward fixes ourselves. Ask one concise question only if the contributor has information we need to proceed.
+
 Label: `--remove-label "olo: reviewing" --add-label "olo: changes asked"`.
 
 ```markdown
@@ -115,6 +117,8 @@ _Posted for Ben by an AI agent working on Olo._
 
 ### 6. Being integrated (with any changes we made on top)
 
+For a partial integration, name what we are taking and what we are leaving out. Skip the full-merge wording below.
+
 Label: `--remove-label "olo: reviewing" --add-label "olo: integrating"`.
 
 ```markdown
@@ -132,6 +136,8 @@ _Posted for Ben by an AI agent working on Olo._
 (If no follow-up edits were needed, replace the middle paragraph with: "No follow-up code changes were needed on top of your commits; we are running the test and UI checks now.")
 
 ### 7. On `main`, in the next release (lead step)
+
+If we took only part, link the commits on `main`, thank the contributor and briefly explain what we left out. Close the pull request once the selected work lands. Do not say the whole pull request merged.
 
 After `tools/dev/push` lands the merge commit on `main`, GitHub automatically marks the pull request merged and closes any linked issue (`Fixes #M`).
 Label: `--remove-label "olo: integrating" --add-label "olo: on main"`.

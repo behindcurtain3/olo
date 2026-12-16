@@ -203,11 +203,12 @@ PASS -> proceed to Step 3 (or BLOCKED -> escalated privately to olo-lead, nothin
 
 Run only after Step 2 passes:
 
-1. **Verify pinned head SHA, branch, and merge commit:**
+1. **Verify the pinned head, integration branch and scope:**
    - Check `test "$(gh pr view N --json headRefOid --jq .headRefOid)" = "$REVIEWED_SHA"`. If it moved, stop before building or running anything, re-fetch `refs/review/pr-N`, and run Step 2 on the new commits (or the entire range if `! git merge-base --is-ancestor "$REVIEWED_SHA" refs/review/pr-N`).
    - `git fetch --no-tags origin main && git checkout -b pr-N-SHORTNAME origin/main`
-   - `git merge --no-ff "$REVIEWED_SHA"`
-   - Merge commit message follows `git log --merges --grep "Merge pull request"` (PRs #2 and #4): `Merge pull request #N (<branch>): <summary>`, body naming what changed and what was checked, `Fixes #ISSUE` if applicable, author Ben Myles, agent trailer, no contributor name or handle.
+   - Resolve conflicts ourselves. Never ask the contributor to update or split the branch.
+   - For a full integration, run `git merge --no-ff "$REVIEWED_SHA"` even when the accepted changes are unrelated. Use `Merge pull request #N (<branch>): <summary>`, a body naming what changed and what was checked, `Fixes #ISSUE` if applicable, author Ben Myles, agent trailer, no contributor name or handle.
+   - For a partial integration, cherry-pick the accepted commits or select hunks. Check authorship, dependencies and the complete diff. Keep only issue closures the selected changes warrant.
    - Our fixes, tests, catalogs, journal, and docs committed on top (never rewriting the contributor's commits).
 2. **Isolated first build and test:**
    - If the PR touches compositor/DRM/input/kernel/installer/setup/`build.rs`/new deps or needs virtual hardware: boot a guest with `tools/dev/armada-vm up pr-N ...`, copy or `--share PATH:ro`, build and test inside the guest, then `tools/dev/armada-vm down pr-N`.
@@ -255,7 +256,7 @@ READY pr-N <head-commit> (branch pr-N-SHORTNAME on origin/main <base-sha>; revie
 
 ## Commits
 - Reviewed PR head SHA: `<REVIEWED_SHA>` (lead verifies `gh pr view N --json headRefOid` still matches before landing)
-- `<merge-sha>` Merge pull request #N (<branch>): <summary> (keeps contributor's <k> commits: `<sha>...`)
+- Full merge or selected changes, with source and landing SHAs. For a partial integration, list what we left out and why.
 - `<fix-sha>` <our follow-up commit summary> (if any)
 
 ## Step 1 (product review)

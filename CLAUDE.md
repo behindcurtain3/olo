@@ -494,6 +494,12 @@ are universal and non-negotiable:
   `main`.** We merge the reviewed head into our own branch from
   `origin/main`, resolve conflicts and run the checks ourselves. If
   `main` moves again, we do that work again on our side.
+  **Never ask the contributor to split a pull request for us.** Take
+  the whole change if we want all of it, even when the parts are
+  unrelated. If we want only some, cherry-pick the relevant commits
+  or select the hunks ourselves. Preserve authorship and say what
+  landed. Do straightforward follow-up work ourselves. Ask only when
+  the contributor has information we need and cannot get ourselves.
 - **GitHub issues: the `github-issues` skill
   (`.claude/skills/github-issues/`).** Every GitHub issue is handled by
   the `github-issues` skill: product-fit triage, priority proposal by
