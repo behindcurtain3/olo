@@ -67,6 +67,9 @@ impl Face {
         let right = f.rect.right() - 54.0 * k - width / 2.0;
         let centre = f.rect.center().x;
         let position = match self.name {
+            // BuyNow already has a dark background. Leave the space
+            // below the time free for the first word, even as it flashes.
+            "BuyNow" => pos2(centre, f.rect.top() + 0.145 * h),
             "Night Shift" => pos2(if w > h { right } else { centre }, f.rect.top() + 143.0 * k),
             "Slipstream" => pos2(f.rect.left() + 54.0 * k + width / 2.0, f.rect.bottom() - 104.0 * k),
             _ => pos2(centre, f.rect.top() + 0.2 * h),
@@ -74,7 +77,7 @@ impl Face {
         let drift = vec2(6.0 * wave(613.0, self.phase[0]), 4.0 * wave(457.0, self.phase[1])) * k;
         let at = position + drift;
         let date_y = at.y - big * 0.66;
-        if !plain {
+        if !plain && self.name != "BuyNow" {
             let y = if show_date { date_y - small * 0.8 } else { at.y - 0.55 * big } - 14.0 * k;
             let r = Rect::from_min_size(pos2(at.x - width / 2.0, y), vec2(width, at.y + 0.55 * big - y + 14.0 * k));
             let shade = if self.name == "Slipstream" { 100 } else { 172 };
