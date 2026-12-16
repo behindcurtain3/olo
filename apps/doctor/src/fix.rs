@@ -2132,8 +2132,8 @@ mod tests {
         assert_eq!(Step::RemakeZramSwap { device: "zram0".into() }.describe(), "Making the swap on /dev/zram0 again at its new size");
     }
 
-    /// The account's processes are found by who owns them; and letting
-    /// them lock memory is root's to do (this test isn't: refused, said).
+    /// Doctor lists the account’s processes and reports a refusal when
+    /// the kernel won’t raise the memory limit.
     #[test]
     fn an_accounts_processes_let_lock_memory() {
         use std::os::unix::fs::MetadataExt as _;
@@ -2141,16 +2141,19 @@ mod tests {
         let mine = processes_of(Path::new("/proc"), me);
         assert!(mine.contains(&(std::process::id() as i32)));
         assert!(mine.windows(2).all(|w| w[0] < w[1]));
-        // (pid 1 is root's.)
-        assert_eq!(mine.contains(&1), me == 0);
+        // In a private PID namespace the test account may own process 1.
+        let owns_init = std::fs::metadata("/proc/1").is_ok_and(|m| m.uid() == me);
+        assert_eq!(mine.contains(&1), owns_init);
         if me != 0 {
             let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
             // SAFETY: getrlimit writes `limit`.
-            unsafe { libc::getrlimit(libc::RLIMIT_MEMLOCK, &mut limit) };
-            // (Already without limit, as in a session it was given to:
-            // nothing to refuse.)
+            assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_MEMLOCK, &mut limit) }, 0);
             if limit.rlim_max != libc::RLIM_INFINITY {
-                assert_eq!(let_lock_memory(Path::new("/proc"), me), Err("Operation not permitted (os error 1)".into()));
+                // Only ask about this process. Other programs on the same
+                // account can have different limits.
+                let scratch = crate::test_dir::new("doctor-lock-");
+                std::fs::create_dir(scratch.path().join(std::process::id().to_string())).unwrap();
+                assert_eq!(let_lock_memory(scratch.path(), me), Err(std::io::Error::from_raw_os_error(libc::EPERM).to_string()));
             }
         }
         assert_eq!(Step::LetSessionLockMemory { uid: 1000 }.describe(), "Letting the programs running now keep their memory in RAM");

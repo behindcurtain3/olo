@@ -19912,11 +19912,6 @@ spaces when another filter changes. Four tests, each failing on main
   name at 928), and the titles are English literals (`panel.rs:514`),
   though the catalogs have them ("Backgrounds" is "Hintergründe"); the
   window title goes through the catalog.
-- **A Doctor test assumes root owns process 1 (DOCTOR-PID1-TEST, P3)**:
-  `an_accounts_processes_let_lock_memory` in `apps/doctor/src/fix.rs`
-  asserts that process 1 is root's, which fails in a private process
-  namespace where the test account owns it (the populated-home pass).
-  Check process 1's real owner.
 - **Armada builds need glibc 2.44 on a 2.44 host (GLIBC-244, P3)**: glibc
   2.44 gives `cosh` and `sinh` new versions, and
   `apps/armada/src/glibc_compat.rs` binds only six f32 functions to their
@@ -36148,6 +36143,10 @@ people.
 
 ## Done (most recently finished first)
 
+- ~~**Doctor’s check for process 1 (DOCTOR-PID1-TEST).**~~ In a
+  private process namespace the test account can own process 1.
+  The test now checks who owns it and tries to raise the memory
+  limit only for its own process. Doctor itself is unchanged.
 - ~~**Kit visual fixes (266).**~~ Open and grouped tabs keep the parts
   of similar filenames that distinguish them (`58f749b98`). Tests use
   two garden beds and two seasons for each. Open menus keep their labels
