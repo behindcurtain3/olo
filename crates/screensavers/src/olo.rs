@@ -28,14 +28,14 @@ use std::{
     sync::{Arc, Mutex, Weak, mpsc},
 };
 
-use crate::{Anchor, Color32, Frame, Info, Module, Opt, Picture, Pos2, Rect, Shaded, Vec2, get_bool, pos2, vec2};
+use crate::{Color32, Frame, Info, Module, Picture, Pos2, Rect, Shaded, Vec2, get_bool, pos2, vec2};
 
 pub const OLO: Info = Info {
     name: "Olo",
     about: "Olo",
-    options: &[Opt::Check { key: "clock", label: "Show the time", default: true }],
+    options: &[],
     uses_desktop: false,
-    make: |o, seed| Box::new(Olo::new(get_bool(o, "clock", true), seed)),
+    make: |o, seed| Box::new(Olo::new(get_bool(o, "clock", false), seed)),
 };
 
 // ---- The shape ------------------------------------------------------------
@@ -750,22 +750,6 @@ impl Olo {
             self.paint.sorted(&mut self.sorted);
         }
         canvas.mesh(&made.material, &self.sorted);
-        if self.clock
-            && let Some((time, date)) = canvas.clock()
-        {
-            let (h, w) = (rect.height(), rect.width());
-            let k = h.min(w * 0.75) / 900.0;
-            // (It drifts a little, as the donut does, so nothing stays
-            // lit on one spot of a screen for hours.)
-            let wave = |period: f64, phase: f32| (std::f64::consts::TAU * self.t / period + phase as f64).sin() as f32;
-            let drift = vec2(6.0 * wave(613.0, self.phase[0]), 4.0 * wave(457.0, self.phase[1])) * k;
-            let x = rect.center().x;
-            let time_y = rect.top() + h * 0.2;
-            let time_size = (112.0 * k).round().max(2.0);
-            let date_size = (22.0 * k).round().max(1.0);
-            canvas.line(&date, date_size, 500.0, pos2(x, time_y - time_size * 0.66) + drift, Anchor::Center, Color32([236, 241, 255, 205]));
-            canvas.line(&time, time_size, 300.0, pos2(x, time_y) + drift, Anchor::Center, Color32([246, 248, 255, 240]));
-        }
     }
 }
 
@@ -792,9 +776,9 @@ impl Module for Olo {
         self.scene(f, &made);
         self.made = Some(made);
         self.shown += f.dt.clamp(0.0, 0.25);
-        let dark = 1.0 - smoothstep(0.0, FADE, self.shown);
-        if dark > 0.0 {
-            f.canvas.rect_filled(f.rect, 0.0, Color32::from_black_alpha((dark * 255.0).round() as u8));
-        }
+    }
+
+    fn opacity(&self) -> f32 {
+        smoothstep(0.0, FADE, self.shown)
     }
 }

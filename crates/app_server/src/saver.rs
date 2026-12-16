@@ -102,7 +102,7 @@ impl<B: Backend + 'static> AnvilState<B> {
             return;
         }
         let ss = self.settings.screen_saver.clone();
-        let options = ss.options.get(&ss.module).cloned().unwrap_or_default();
+        let options = ss.module_options();
         let mut args = vec!["--module".to_owned(), ss.module.clone(), "--options".to_owned(), serde_json::to_string(&options).unwrap()];
         // (A saver that went away by itself may not be noticed yet: its
         // picture goes first.)

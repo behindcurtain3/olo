@@ -233,7 +233,7 @@ fn modules(ui: &mut Ui, server: &Server, st: &mut State) {
     let ss = ui.s.screen_saver.clone();
     let current = MODULES.iter().position(|m| m.name == ss.module).unwrap_or(0);
     let info = &MODULES[current];
-    let options = ss.options.get(info.name).cloned().unwrap_or_default();
+    let options = ss.module_options();
 
     // The preview monitor: its screen draws the module, a frame each time
     // the display shows one, while the tab is open.
@@ -318,6 +318,7 @@ fn modules(ui: &mut Ui, server: &Server, st: &mut State) {
     // Its settings.
     let settings = ui.collect(|ui| {
         ui.label(info.about);
+        ui.check("Show the time", ss.show_time, |s, v| s.screen_saver.show_time = v);
         for opt in info.options {
             option_ui(ui, info.name, opt, &options);
         }

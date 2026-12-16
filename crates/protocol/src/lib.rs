@@ -3509,13 +3509,25 @@ pub struct ScreenSaverSettings {
     pub fade_now: Option<Corner>,
     /// Pointer in this corner: never start.
     pub never_fade: Option<Corner>,
+    /// Show the date and time on top, whichever module is selected.
+    pub show_time: bool,
     /// Each module's own settings.
     pub options: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
 }
 
+impl ScreenSaverSettings {
+    /// Preferences and the full-screen program start with the same
+    /// options. The clock follows the person from one module to the next.
+    pub fn module_options(&self) -> std::collections::BTreeMap<String, String> {
+        let mut options = self.options.get(&self.module).cloned().unwrap_or_default();
+        options.insert("clock".into(), self.show_time.to_string());
+        options
+    }
+}
+
 impl Default for ScreenSaverSettings {
     fn default() -> Self {
-        ScreenSaverSettings { enabled: true, module: "SuperString".into(), run_minutes: 5, lock: false, lock_minutes: 5, fade_now: None, never_fade: None, options: Default::default() }
+        ScreenSaverSettings { enabled: true, module: "SuperString".into(), run_minutes: 5, lock: false, lock_minutes: 5, fade_now: None, never_fade: None, show_time: false, options: Default::default() }
     }
 }
 
@@ -5176,6 +5188,22 @@ mod tests {
         assert_eq!(s.workspace_count, 8);
         assert!(s.touchpad.tap_to_click);
         assert_eq!(s.display.scale_for("eDP-1", "eDP-1"), 2.0);
+    }
+
+    #[test]
+    fn the_clock_follows_the_saver_and_its_own_settings_stay_put() {
+        let old = r#"{"module":"SuperString","options":{"SuperString":{"fade":"true"}}}"#;
+        let mut saver: ScreenSaverSettings = serde_json::from_str(old).unwrap();
+        assert_eq!(saver.module, "SuperString");
+        assert_eq!(saver.module_options()["clock"], "false");
+        saver.show_time = true;
+        saver.module = "Blackness".into();
+        let mut back: ScreenSaverSettings = serde_json::from_str(&serde_json::to_string(&saver).unwrap()).unwrap();
+        assert_eq!(back.module_options(), [("clock".into(), "true".into())].into());
+        back.module = "SuperString".into();
+        assert_eq!(back.module_options()["fade"], "true");
+        assert_eq!(back.module_options()["clock"], "true");
+        assert_eq!(back.options["SuperString"].len(), 1);
     }
 
     #[test]

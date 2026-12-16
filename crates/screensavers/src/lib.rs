@@ -16,6 +16,7 @@ use std::{
 };
 
 mod basic;
+mod clock_face;
 mod desktop;
 pub mod geom;
 #[cfg(feature = "kit")]
@@ -100,6 +101,10 @@ pub trait Canvas {
     /// A line of text in the UI face at `weight` (100 thin to 900 black),
     /// `size` points high, placed by `anchor` at `at`.
     fn line(&self, text: &str, size: f32, weight: f32, at: Pos2, anchor: Anchor, color: Color32);
+    /// Measure a line drawn in that same face.
+    fn line_width(&self, text: &str, size: f32, _weight: f32) -> f32 {
+        self.measure(text, size, f32::MAX).x
+    }
     /// The time (hours and minutes, without a period) and the date, as
     /// the person's settings and language write them, or None where
     /// there's no clock to read.
@@ -175,6 +180,10 @@ impl Frame<'_> {
 
 pub trait Module: Send {
     fn draw(&mut self, f: &Frame);
+    /// Fade the picture and the time in together.
+    fn opacity(&self) -> f32 {
+        1.0
+    }
 }
 
 /// A setting a module offers in Preferences.
@@ -217,7 +226,7 @@ pub struct Info {
 
 impl Info {
     pub fn make(&self, options: &Options, seed: u64) -> Box<dyn Module> {
-        (self.make)(options, seed)
+        clock_face::show(self.name, (self.make)(options, seed), get_bool(options, "clock", false), seed)
     }
 }
 
@@ -404,6 +413,27 @@ mod tests {
                 module.draw(&Frame { canvas: &canvas, rect: Rect::from_min_size(Pos2::default(), vec2(640.0, 400.0)), dt: 0.5 });
             }
             assert!(canvas.0.get() > 0, "{} drew nothing", m.name);
+        }
+    }
+
+    /// Even the plain black screen can show the time. A module without
+    /// its desktop picture, or a canvas without a clock, still draws.
+    #[test]
+    fn show_the_time_is_shared() {
+        let options = [("clock".to_owned(), "true".to_owned())].into();
+        let rect = Rect::from_min_size(pos2(12.0, 30.0), vec2(130.0, 80.0));
+        for info in MODULES {
+            // The ring scene waits for its worker. See the turning test below.
+            if info.name == "Olo" {
+                continue;
+            }
+            for (with_time, has_clock) in [(false, true), (true, true), (true, false)] {
+                let canvas = Count(Default::default(), Default::default(), Default::default(), has_clock, 1.0);
+                let plain = Options::new();
+                info.make(if with_time { &options } else { &plain }, 7).draw(&Frame { canvas: &canvas, rect, dt: STEP });
+                let shown = if with_time && has_clock { vec!["Tuesday, December 15", "4:05"] } else { vec![] };
+                assert_eq!(*canvas.2.borrow(), shown, "{}", info.name);
+            }
         }
     }
 

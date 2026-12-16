@@ -290,6 +290,10 @@ impl Canvas for KitCanvas<'_, '_> {
         self.push(Cmd::Line(SharedString::from(text.to_owned()), font_size, weight, at, anchor, c(color)));
     }
 
+    fn line_width(&self, text: &str, size: f32, weight: f32) -> f32 {
+        style::text_width(text.to_owned(), size, style::ui_font(FontWeight(weight))).into()
+    }
+
     fn clock(&self) -> Option<(String, String)> {
         let now = kit::clock::now();
         // (A big clock without its period, as a phone's lock screen
