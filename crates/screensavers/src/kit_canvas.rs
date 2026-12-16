@@ -1,13 +1,15 @@
 //! The canvas on Olo's own kit (olo-screensaver): everything on the GPU,
 //! lines and circles as the Interface Kit's antialiased segments and
 //! sectors, the desktop picture and its bent triangles as textured
-//! triangles (`Painter::paint_image_triangles`).
+//! triangles (`Painter::paint_image_triangles`), a module's own pictures
+//! as images made once (`Picture::made`) and its meshes as textured
+//! triangles tinted one by one (`Painter::paint_tinted_image_triangles`).
 
 use std::{cell::RefCell, sync::Arc};
 
 use olo_kit::{self as kit, Bounds, ContentMask, FontWeight, Hsla, Painter, PathBuilder, Pixels, RenderImage, SharedString, TextRun, icons, point, px, style};
 
-use crate::{Anchor, Canvas, Color32, Pos2, Rect, Vec2, vec2};
+use crate::{Anchor, Canvas, Color32, Picture, Pos2, Rect, Shaded, Vec2, vec2};
 
 fn c(color: Color32) -> Hsla {
     let [r, g, b, a] = color.to_f32();
@@ -30,11 +32,19 @@ enum Cmd {
     Sector(kit::Point<Pixels>, Pixels, Pixels, Hsla),
     Triangles(Vec<[kit::Point<Pixels>; 3]>, Hsla),
     Word(SharedString, f32, Pos2, Anchor, Hsla),
+    Line(SharedString, f32, f32, Pos2, Anchor, Hsla),
     Text(kit::Point<Pixels>, Vec<kit::WrappedLine>, Pixels),
     Icon(Bounds<Pixels>, String, f32),
     Desktop(Bounds<Pixels>),
     DesktopTriangles(Vec<[(kit::Point<Pixels>, kit::Point<f32>); 3]>, Hsla),
+    Picture(Bounds<Pixels>, Arc<RenderImage>),
+    Mesh(Arc<RenderImage>, Vec<Tinted>),
+    Shade(Bounds<Pixels>, Arc<kit::ShadePicture>),
 }
+
+/// A triangle of a picture (each corner where it goes and where in the
+/// picture it shows) and its tint.
+type Tinted = ([(kit::Point<Pixels>, kit::Point<f32>); 3], Hsla);
 
 impl Cmd {
     /// What it's drawn as: a run of the same is painted in one layer.
@@ -44,9 +54,10 @@ impl Cmd {
             Cmd::Segment(..) | Cmd::Polyline(..) => 1,
             Cmd::Sector(..) => 2,
             Cmd::Triangles(..) => 3,
-            Cmd::Word(..) | Cmd::Text(..) => 4,
-            Cmd::Icon(..) | Cmd::Desktop(..) => 5,
-            Cmd::DesktopTriangles(..) => 6,
+            Cmd::Word(..) | Cmd::Line(..) | Cmd::Text(..) => 4,
+            Cmd::Icon(..) | Cmd::Desktop(..) | Cmd::Picture(..) => 5,
+            Cmd::DesktopTriangles(..) | Cmd::Mesh(..) => 6,
+            Cmd::Shade(..) => 7,
         }
     }
 }
@@ -104,6 +115,7 @@ impl<'a, 'p> KitCanvas<'a, 'p> {
 
 fn paint(cmd: &Cmd, g: &mut Painter, desktop: Option<&Arc<RenderImage>>) {
     match cmd {
+        Cmd::Shade(bounds, picture) => g.paint_shaded(*bounds, picture.clone()),
         Cmd::Quad(r, radius, color) => g.paint_quad(kit::fill(*r, *color).corner_radii(*radius)),
         Cmd::Segment(a, b, width, round, color) => g.paint_segment(*a, *b, *width, *round, *color),
         Cmd::Polyline(pieces, width, color) => g.paint_segments(pieces, *width, true, *color),
@@ -127,6 +139,13 @@ fn paint(cmd: &Cmd, g: &mut Painter, desktop: Option<&Arc<RenderImage>>) {
             };
             style::label(g, px(at.x), px(at.y), align, word.clone(), *font_size, style::ui_font(FontWeight::BOLD), *color);
         }
+        Cmd::Line(text, font_size, weight, at, anchor, color) => {
+            let align = match anchor {
+                Anchor::Center => style::Align::Center,
+                Anchor::LeftCenter => style::Align::Left,
+            };
+            style::label(g, px(at.x), px(at.y), align, text.clone(), *font_size, style::ui_font(FontWeight(*weight)), *color);
+        }
         Cmd::Text(at, lines, lh) => {
             let mut y = at.y;
             for line in lines {
@@ -146,6 +165,12 @@ fn paint(cmd: &Cmd, g: &mut Painter, desktop: Option<&Arc<RenderImage>>) {
             if let Some(image) = desktop {
                 let _ = g.paint_image_triangles(image.clone(), triangles, *tint);
             }
+        }
+        Cmd::Picture(r, image) => {
+            let _ = g.paint_image(*r, Default::default(), image.clone(), 0, false);
+        }
+        Cmd::Mesh(image, triangles) => {
+            let _ = g.paint_tinted_image_triangles(image.clone(), triangles.iter().copied());
         }
     }
 }
@@ -225,9 +250,62 @@ impl Canvas for KitCanvas<'_, '_> {
         self.push(Cmd::DesktopTriangles(triangles, kit::Rgba { r: light, g: light, b: light, a: 1.0 }.into()));
     }
 
+    fn shade(&self, rect: Rect, shader: &'static str, data: &[[f32; 4]], draws: &[crate::ShadeDraw]) -> bool {
+        let draws = draws
+            .iter()
+            .map(|d| kit::ShadeDraw {
+                vertex: d.vertex,
+                fragment: d.fragment,
+                count: d.count,
+                blend: match d.blend {
+                    crate::ShadeBlend::Opaque => kit::ShadeBlend::Opaque,
+                    crate::ShadeBlend::Alpha => kit::ShadeBlend::Alpha,
+                    crate::ShadeBlend::Additive => kit::ShadeBlend::Additive,
+                },
+            })
+            .collect();
+        self.push(Cmd::Shade(b(rect), Arc::new(kit::ShadePicture { shader, data: data.into(), draws })));
+        true
+    }
+
     fn pixel(&self) -> f32 {
         1.0 / self.painter.borrow().scale_factor()
     }
+
+    fn picture(&self, rect: Rect, picture: &Picture) {
+        if let Some(Some(image)) = picture.made(image_of) {
+            self.push(Cmd::Picture(b(rect), image));
+        }
+    }
+
+    fn mesh(&self, picture: &Picture, triangles: &[Shaded]) {
+        let Some(Some(image)) = picture.made(image_of) else { return };
+        if !triangles.is_empty() {
+            let triangles = triangles.iter().map(|t| (t.corners.map(|(at, uv)| (p(at), point(uv.x, uv.y))), c(t.tint))).collect();
+            self.push(Cmd::Mesh(image, triangles));
+        }
+    }
+
+    fn line(&self, text: &str, font_size: f32, weight: f32, at: Pos2, anchor: Anchor, color: Color32) {
+        self.push(Cmd::Line(SharedString::from(text.to_owned()), font_size, weight, at, anchor, c(color)));
+    }
+
+    fn line_width(&self, text: &str, size: f32, weight: f32) -> f32 {
+        style::text_width(text.to_owned(), size, style::ui_font(FontWeight(weight))).into()
+    }
+
+    fn clock(&self) -> Option<(String, String)> {
+        let now = kit::clock::now();
+        // (A big clock without its period, as a phone's lock screen
+        // has it: 1:42, not 1:42 PM.)
+        let time = if kit::clock::twenty_four_hour() { now.clock() } else { now.time() };
+        Some((time, now.date()))
+    }
+}
+
+/// A module's picture as the Interface Kit draws pictures.
+fn image_of(rgba: Vec<u8>, width: u32, height: u32) -> Option<Arc<RenderImage>> {
+    desktop_image(rgba, width, height)
 }
 
 /// The desktop picture (straight RGBA, `width` × `height`) as the

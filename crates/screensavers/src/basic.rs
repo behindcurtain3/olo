@@ -40,7 +40,7 @@ impl Module for BuyNow {
             return;
         }
         // Whole points; hundreds of pixels high.
-        let size = (f.rect.height() * 0.27).round().max(4.0);
+        let size = (f.rect.height() * 0.27).min(f.rect.width() * 0.36).round().max(4.0);
         let c = f.rect.center();
         let gap = size * 0.55;
         for (word, y) in [("BUY", c.y - gap), ("NOW", c.y + gap)] {

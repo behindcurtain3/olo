@@ -4076,7 +4076,10 @@ it.
   magnified is `g.paint_image_triangles(image, triangles, tint)`:
   triangles of the picture, each corner with where it is on screen and
   where it is in the picture (0–1), on the GPU from the sprite atlas
-  (the screen saver's Flip and Lens). Many lines or slices go in
+  (the screen saver's Flip and Lens). With a tint for each triangle,
+  painted in the order given, it is
+  `g.paint_tinted_image_triangles(image, triangles)` (the Olo screen
+  saver's donuts, sorted back to front). Many lines or slices go in
   a `g.paint_layer(bounds, ..)`: one place in the scene's order for
   them all rather than a bounds-tree insert each (a layer draws its
   kinds in a fixed order, fills before lines before sprites, so a mask
@@ -14187,23 +14190,58 @@ USB brightness control on every display (all starting full) and only log
 
 ## The screen saver (crates/screensavers, apps/screensaver, app_server saver.rs)
 
-The modules are R5's own list, in its order (Blackness, BuyNow, Flip,
-Icons, Lens, Lissart, Message, Spiral, Spots, StringTheme, SuperString;
-from period screenshots of R5's ScreenSaver preferences). Each is a
-`olo_screensavers::Module` that draws a whole frame into a rect on a
-`Canvas` (rectangles, lines, polylines, discs, rings, triangles, text,
-icons and the desktop picture, whole or as textured triangles; points
-and colours are the crate's own `geom` types), so the same code runs
-full screen and in the preview monitor of Preferences ▸ Screen Saver.
-Both draw on the kit (`kit_canvas`, feature `kit`): it keeps
-what a module draws and paints it at the end of the frame, a run of the
-same kind of thing to a `paint_layer`, since hundreds of crossing lines
-each inserted in the scene's bounds tree made Lissart and SuperString
-two to three times egui's CPU. Size things with `Frame::k()`, step motion
-with the fixed 60 Hz `Clock`, and add settings as `Opt`s (stored as strings
-in `settings.screen_saver.options[module]`; Preferences builds their
-controls). Modules with `uses_desktop` (Flip, Lens) get a picture of the
-desktop that app_server takes as the saver starts.
+Preferences ▸ Screen Saver ▸ Modules lists fourteen choices. A new
+desktop starts with **Night Shift**. An upgrade keeps the saved choice,
+including SuperString, and the original name Olo selects Orrery.
+Blackness, BuyNow, Flip, Icons, Lens, Lissart, Message, Spiral, Spots,
+StringTheme and SuperString come from the R5 list.
+
+**Show the time** follows the person across all fourteen modules.
+`ScreenSaverSettings::module_options` passes `show_time` alongside
+the selected module's options to both the preview and the full-screen
+program. `clock_face.rs` draws the time and date in the person's format.
+They move slowly and have a dark backing where the picture can turn
+bright. The little monitor has room for just the time. The clock and
+the picture fade together. The preview reveals the selected row on
+opening, then leaves scrolling to the person. Blackness and a steady
+BuyNow with the clock off can rest between changes.
+
+Each `olo_screensavers::Module` draws into a `Frame` on a `Canvas`.
+Preferences and `olo-screensaver` share `kit_canvas`, which collects
+the drawing commands and paints runs in layers. Step motion with the
+60 Hz `Clock` and scale with `Frame::k()`. Add module controls as
+`Opt`s. Preferences stores their values as strings in
+`settings.screen_saver.options[module]`. Modules with `uses_desktop`
+(Flip and Lens) get a picture taken by app_server at the start.
+
+**Night Shift** sends three winged windows through the Olo ring.
+Their wings fold at the rim and each window trails six lines of
+light. The flight turns upright on tall screens while the tabs stay
+level. **Slipstream** draws six ridges, a changing sky and three gusts
+that briefly curl into rings. The sand lifts from the same curves
+that draw the crests. Both scenes repeat after 36 seconds. They
+generate each frame for the display, including the sky and grain.
+
+`Canvas::shade` takes the module's WGSL program, a buffer of four-float
+rows and a list of draws. Blade keeps the picture's depth buffer
+separate from the window. The picture goes through the usual clip and
+opacity when composited. The renderer reuses the pipelines and targets.
+A canvas without shaders draws the same motion using simpler shapes.
+
+**Orrery**, contributed in pull request #100, lights
+three blue and gold rings over a dark ground. Turn on the clock and
+the nearest ring moves down to give it room. A worker draws the
+dithered pool of light at device resolution. One request can be in
+flight. Resizing keeps the previous picture at native size until a
+stable size wins. The opening fade lasts 1.6 seconds.
+
+The rings have a rounded square cross section. Each frame culls
+back faces and sorts the remaining triangles into 4,096 depth buckets.
+The surface samples a shared map of lit colours by normal. Narrow
+strips follow the silhouettes, including the inner edges. Each strip
+splits where the paint changes, so the highlight on the blue face
+meets the gold without bleeding across it. The animation keeps time
+in `f64` for smooth motion even after several days.
 
 app_server starts `olo-screensaver` after `screen_saver.run_minutes`
 idle, from `Request::StartScreenSaver` (Test) or when the pointer enters
@@ -14279,7 +14317,10 @@ that never asks for it back gets it back; a box with `cursor: none`
 keeps it hidden.
 
 Test headless: `tsession ipc NAME '{"type":"start_screen_saver"}'`, or set
-`screen_saver.module` with get/set_settings first.
+`screen_saver.module` with get/set_settings first (a module's options are
+strings: `{"clock": "false"}`). A saver already running is left as it
+is, so after a rebuild end it with a pointer move (`tsession move NAME X
+Y`) before starting the new one.
 
 ## A new size is committed with its frame (olo_interface, the Wayland window)
 

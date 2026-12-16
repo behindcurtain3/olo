@@ -11011,6 +11011,9 @@ Nice
 Night Mode
 Modo noturno
 
+Night Shift
+Night Shift
+
 Nix
 Nix
 
@@ -12942,6 +12945,9 @@ Ordem:
 
 Original
 Original
+
+Orrery
+Orrery
 
 Other
 Outro
@@ -16279,6 +16285,9 @@ Mostrar as outras notificações do celular
 Show the places a window can go
 Mostrar os lugares que uma janela pode ocupar
 
+Show the time
+Mostrar a hora
+
 Show typing immediately
 Mostrar digitação imediatamente
 
@@ -16518,6 +16527,9 @@ Dormindo
 
 Sleet
 Chuva com neve
+
+Slipstream
+Slipstream
 
 Slot {}
 Vaga {}

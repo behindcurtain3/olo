@@ -12,3 +12,8 @@ kit = ["dep:olo-kit", "dep:image"]
 [dependencies]
 olo-kit = { workspace = true, optional = true }
 image = { version = "0.25", default-features = false, optional = true }
+
+[dev-dependencies]
+naga = { version = "25.0", features = ["wgsl-in"] }
+# (The settings' default module, to check it is one of these.)
+olo-protocol.workspace = true

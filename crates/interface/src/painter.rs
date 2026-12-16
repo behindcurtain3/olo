@@ -1029,6 +1029,14 @@ impl<'a> Painter<'a> {
     /// (the Flip screen saver), a lens's magnified disc. On the GPU, one
     /// instance a triangle, sampled from the image's atlas tile.
     pub fn paint_image_triangles(&mut self, data: Arc<RenderImage>, triangles: &[[(Point<Pixels>, Point<f32>); 3]], tint: Hsla) -> Result<()> {
+        self.paint_tinted_image_triangles(data, triangles.iter().map(|t| (*t, tint)))
+    }
+
+    /// [`Self::paint_image_triangles`], each triangle with a tint of its
+    /// own, painted in the order given (a later triangle over an earlier
+    /// one): a lit model sorted back to front, its edges smoothed by thin
+    /// strips of one colour (the Olo screen saver's donut).
+    pub fn paint_tinted_image_triangles(&mut self, data: Arc<RenderImage>, triangles: impl IntoIterator<Item = ([(Point<Pixels>, Point<f32>); 3], Hsla)>) -> Result<()> {
         let scale_factor = self.scale_factor();
         let params = RenderImageParams { image_id: data.id, frame_index: 0, deep: data.is_deep() };
         let tile = self
@@ -1039,7 +1047,7 @@ impl<'a> Painter<'a> {
         let content_mask = self.content_mask().scale(scale_factor);
         let opacity = self.element_opacity();
         self.scene.images.push(data.clone());
-        for t in triangles {
+        for (t, tint) in triangles {
             let corners = [t[0].0.scale(scale_factor), t[1].0.scale(scale_factor), t[2].0.scale(scale_factor)];
             let min = point(corners[0].x.min(corners[1].x).min(corners[2].x), corners[0].y.min(corners[1].y).min(corners[2].y));
             let max = point(corners[0].x.max(corners[1].x).max(corners[2].x), corners[0].y.max(corners[1].y).max(corners[2].y));
@@ -1092,6 +1100,22 @@ impl<'a> Painter<'a> {
         Ok(())
     }
 
+    /// Draw a picture at device resolution. Its WGSL entry points use
+    /// vertex_index and one read-only storage array of vec4f named b_scene.
+    /// The top left of the picture is fragment position (0, 0). Depth
+    /// runs from 0 (near) to 1. The opaque result uses sRGB colours.
+    pub fn paint_shaded(&mut self, bounds: Bounds<Pixels>, picture: std::sync::Arc<crate::ShadePicture>) {
+        let scale = self.scale_factor();
+        let mut bounds = bounds.scale(scale);
+        bounds.origin = bounds.origin.map(|v| v.round());
+        bounds.size = crate::size(bounds.size.width.round(), bounds.size.height.round());
+        if bounds.is_empty() || !bounds.size.width.0.is_finite() || !bounds.size.height.0.is_finite() || picture.data.is_empty() || picture.draws.is_empty() {
+            return;
+        }
+        let content_mask = self.content_mask().scale(scale);
+        self.scene.insert_primitive(crate::PaintSurface { order: 0, bounds, content_mask, frame: crate::SurfaceFrame::Paint(picture, self.element_opacity()) });
+    }
+
     /// paint a video's picture as decoded (Y'CbCr planes: `frame`)
     /// into `bounds`, turned into RGB by the GPU. A stream's frames keep
     /// its textures (`YuvFrame::stream`), filled again for each new one.
@@ -1101,7 +1125,7 @@ impl<'a> Painter<'a> {
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
         let content_mask = self.content_mask().scale(scale_factor);
-        self.scene.insert_primitive(PaintSurface { order: 0, bounds, content_mask, frame });
+        self.scene.insert_primitive(PaintSurface { order: 0, bounds, content_mask, frame: crate::SurfaceFrame::Video(frame) });
     }
 }
 

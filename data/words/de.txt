@@ -11011,6 +11011,9 @@ Nice
 Night Mode
 Nachtmodus
 
+Night Shift
+Night Shift
+
 Nix
 Nix
 
@@ -12942,6 +12945,9 @@ Reihenfolge:
 
 Original
 Original
+
+Orrery
+Orrery
 
 Other
 Andere
@@ -16279,6 +16285,9 @@ Die anderen Mitteilungen des Telefons zeigen
 Show the places a window can go
 Plätze zeigen, die ein Fenster einnehmen kann
 
+Show the time
+Uhrzeit zeigen
+
 Show typing immediately
 Eingaben sofort anzeigen
 
@@ -16518,6 +16527,9 @@ Schläft
 
 Sleet
 Schneeregen
+
+Slipstream
+Slipstream
 
 Slot {}
 Slot {}

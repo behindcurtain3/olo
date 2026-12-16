@@ -3648,6 +3648,7 @@ Next workspace
 Next {}.
 Nice
 Night Mode
+Night Shift
 Nix
 No
 No Accounts in the Pool
@@ -4292,6 +4293,7 @@ Orange
 Orange, then red, as it runs low
 Order:
 Original
+Orrery
 Other
 Other Applications
 Other Mice
@@ -5401,6 +5403,7 @@ Show seconds
 Show the desktop
 Show the phone’s other notifications
 Show the places a window can go
+Show the time
 Show typing immediately
 Show what a message says
 Show what's used, not what's left
@@ -5481,6 +5484,7 @@ Skipped
 Sleep
 Sleeping
 Sleet
+Slipstream
 Slot {}
 Slots
 Slots & Locks

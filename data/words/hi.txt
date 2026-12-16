@@ -11011,6 +11011,9 @@ Nice
 Night Mode
 रात का मोड
 
+Night Shift
+Night Shift
+
 Nix
 Nix
 
@@ -12942,6 +12945,9 @@ Order:
 
 Original
 मूल
+
+Orrery
+Orrery
 
 Other
 अन्य
@@ -16279,6 +16285,9 @@ Show the phone’s other notifications
 Show the places a window can go
 वे जगहें दिखाएँ जहाँ विंडो जा सकती है
 
+Show the time
+समय दिखाएँ
+
 Show typing immediately
 टाइपिंग तुरंत दिखाएँ
 
@@ -16518,6 +16527,9 @@ Sleeping
 
 Sleet
 बर्फ़-मिश्रित बारिश
+
+Slipstream
+Slipstream
 
 Slot {}
 स्लॉट {}

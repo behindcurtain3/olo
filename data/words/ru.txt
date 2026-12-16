@@ -11107,6 +11107,9 @@ Nice
 Night Mode
 Ночной режим
 
+Night Shift
+Night Shift
+
 Nix
 Nix
 
@@ -13038,6 +13041,9 @@ Order:
 
 Original
 Исходное
+
+Orrery
+Orrery
 
 Other
 Другое
@@ -16393,6 +16399,9 @@ Show the phone’s other notifications
 Show the places a window can go
 Показывать места, куда можно поставить окно
 
+Show the time
+Показывать время
+
 Show typing immediately
 Показывать ввод сразу
 
@@ -16632,6 +16641,9 @@ Sleeping
 
 Sleet
 Мокрый снег
+
+Slipstream
+Slipstream
 
 Slot {}
 Слот {}

@@ -11011,6 +11011,9 @@ Nice
 Night Mode
 Nachtmodus
 
+Night Shift
+Night Shift
+
 Nix
 Nix
 
@@ -12942,6 +12945,9 @@ Volgorde:
 
 Original
 Original
+
+Orrery
+Orrery
 
 Other
 Overig
@@ -16279,6 +16285,9 @@ Andere meldingen van de telefoon tonen
 Show the places a window can go
 Plekken tonen waar een venster heen kan
 
+Show the time
+Tijd tonen
+
 Show typing immediately
 Typen direct tonen
 
@@ -16518,6 +16527,9 @@ Slapend
 
 Sleet
 Natte sneeuw
+
+Slipstream
+Slipstream
 
 Slot {}
 Plaats {}

@@ -6,6 +6,36 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### A clock for every screen saver
+
+*04:03* — Turn on Show the time in Screen Saver preferences. Try another module and the clock stays on. Test shows the same picture full screen.
+
+![A clock for every screen saver](2026-12-16/040341-a-clock-for-every-screen-saver.png)
+
+### Night Shift takes flight
+
+*04:03* — Three winged windows weave through Olo’s ring. Night Shift is the default on a new desktop. An upgrade keeps your choice.
+
+![Night Shift takes flight](2026-12-16/040330-night-shift-takes-flight.png)
+
+### Wind over the dunes in Slipstream
+
+*04:03* — A gust lifts a broken O of sand above the ridges. The screen saver draws the dunes and grains at the size of your display.
+
+![Wind over the dunes in Slipstream](2026-12-16/040319-wind-over-the-dunes-in-slipstream.png)
+
+### Show the time on Orrery
+
+*04:03* — The main ring floats lower to make room for the date and time. The clock follows your choice of screen saver.
+
+![Show the time on Orrery](2026-12-16/040304-show-the-time-on-orrery.png)
+
+### Orrery in the studio light
+
+*04:02* — Three blue and gold rings turn at different depths. The design and animation came from pull request #100.
+
+![Orrery in the studio light](2026-12-16/040249-orrery-in-the-studio-light.png)
+
 ### Live terminal previews in Armada’s Helm
 
 *00:07* — Choose Tiles to see each project’s lead terminal. Open a tile to work with the lead, then use Back to return to the same tile.
@@ -31,6 +61,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 *21:36* — In Providers, choose Account Pool for Codex, Claude Code or Antigravity. At 5% quota remaining, Armada asks each agent using that program to write a handoff and pause. After two minutes, you can choose “Stop Now…” or keep waiting. At 1%, Armada stops the remaining runs.
 
 ![Account Pool in Olo Agent Armada](2026-12-15/213624-account-pool-in-olo-agent-armada.png)
+
+### Olo, a screen saver of Olo's own
+
+*16:14* — Preferences ▸ Screen Saver has a new module, Olo. The brand's donut, its face blue and its side yellow, turns slowly in a studio's light over a deep blue ground, two small donuts drift far behind it, and the date and the time stand above it. Its one setting, Show the time, takes the clock away and moves the donut to the middle. Like the other modules, it draws over the lock screen until the first key press or pointer move.
+
+![Olo, a screen saver of Olo's own](2026-12-15/161415-olo-a-screen-saver-of-olo-s-own.png)
 
 ### SSH approval after an in-place update
 

@@ -365,6 +365,31 @@ fn click_reset(window: &olo_kit::WindowHandle<PanelView>) {
     let _ = olo_kit::lint::nodes(window);
 }
 
+/// Opening Modules must show the selection, even for a saved module
+/// near the end of the list. The clock belongs to all modules.
+#[test]
+fn the_screen_saver_opens_with_its_selected_row_and_clock_in_view() {
+    let mut lint = Lint::new();
+    let panel = Panel::ScreenSaver;
+    let (w, h) = panel.design();
+    let options = WindowOptions::new(panel.window_title(), w, h).fits_content();
+    for (saved, selected, time) in [(None, "Night Shift", false), (Some("SuperString"), "SuperString", true), (Some("Olo"), "Orrery", false)] {
+        let mut settings = Settings::default();
+        if let Some(name) = saved {
+            settings.screen_saver.module = name.into();
+            settings.screen_saver.show_time = time;
+        }
+        crate::set_for_tests(Prefs { settings: Some(settings.clone()), ..fresh_prefs() });
+        let tabs = lint.trees(&options, move |cx| PanelView::new(panel, settings.clone(), cx));
+        let (_, nodes) = tabs.iter().find(|(tab, _)| tab.as_deref() == Some(olo_kit::words::tr("Modules"))).unwrap();
+        let row = nodes.iter().find(|n| n.role == "ListItem" && n.selected == Some(true)).unwrap();
+        assert_eq!(row.name.as_deref(), Some(olo_kit::words::tr(selected)));
+        assert!(!row.offscreen && row.height >= olo_kit::metrics::LIST_ROW, "{row:?}");
+        let clock = nodes.iter().find(|n| n.role == "CheckBox" && n.name.as_deref() == Some(olo_kit::words::tr("Show the time"))).unwrap();
+        assert!(!clock.offscreen && clock.checked == Some(time), "{clock:?}");
+    }
+}
+
 /// The Screen Saver box's Reset follows the lock time saved, not the
 /// start of the saver the "Lock after" slider shows in its place.
 #[ignore = "live: rendering, headless windows"]

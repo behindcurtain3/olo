@@ -10963,6 +10963,9 @@ Nice
 Night Mode
 야간 모드
 
+Night Shift
+Night Shift
+
 Nix
 Nix
 
@@ -12894,6 +12897,9 @@ Order:
 
 Original
 원본
+
+Orrery
+Orrery
 
 Other
 기타
@@ -16222,6 +16228,9 @@ Show the phone’s other notifications
 Show the places a window can go
 창을 놓을 수 있는 자리 보이기
 
+Show the time
+시간 표시
+
 Show typing immediately
 입력 즉시 표시
 
@@ -16461,6 +16470,9 @@ Sleeping
 
 Sleet
 진눈깨비
+
+Slipstream
+Slipstream
 
 Slot {}
 슬롯 {}
