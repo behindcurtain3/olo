@@ -30891,6 +30891,28 @@ button looked at in light and dark at 1×, 1.5× and 2×.
 
 ### Live widgets (widgets.rs, Preferences ▸ Deskbar)
 
+**Workspace Pager** is added in Preferences ▸ Deskbar. Each display's
+pager shows that display's workspaces; click a workspace to switch, or
+drag a window outline to move it. Minimized windows and tabs behind
+another tab are omitted. Windows on every workspace appear on each one
+and cannot be moved with the pager. In a corner Deskbar the pager takes a
+row under the tray or at the foot; along an edge it sits beside the
+application buttons.
+
+Agents can add it with `GetSettings` and `SetSettings`, using a widget
+whose `measure` is `{"kind":"workspace_pager"}` and whose `place` is
+`"top"` or `"foot"` (`"tray"` is normalized to `"top"`).
+`SubscribeTo` with `workspace_map` sends
+`workspace_map_changed` snapshots of window IDs, display, workspace,
+global logical frame and visibility. The compositor computes these only
+while a pager is configured and a client subscribes. It uses saved
+locations for parked windows, and sends another snapshot only when one
+changes. `switch_workspace` and `move_to_workspace` perform the same
+actions as the pager.
+`tools/dev/test-workspace-pager` exercises dragging and switching through
+two pagers on an isolated desktop; build app_server, olo-deskbar and
+olo-preferences in the dev profile first.
+
 Ben, 2026-11-07: "add a preferences app for the deskbar and in it
 support configuring/adding live performance widgets into it e.g. cpu,
 gpu, disk, network monitors etc. -- it should all be very customizable

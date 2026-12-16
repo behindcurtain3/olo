@@ -3697,11 +3697,17 @@ Click Back Up Now to make the first.
 Click a graph to see what was busy then
 Нажмите на график, чтобы увидеть, что создавало нагрузку в тот момент
 
+Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
+Нажмите на индикатор или виджет приложения, чтобы открыть его приложение: Activity Monitor, Token Pool или исходное приложение.
+
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Кольцо открывает папку, центр возвращает на уровень выше. Перетащите ненужное в подборку.
 
 Click a shortcut to give it other keys.
 Нажмите на сочетание клавиш, чтобы назначить другое.
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+Нажмите на рабочее пространство, чтобы перейти к нему. Перетащите окно в другое рабочее пространство, чтобы переместить его.
 
 Click an event to see it here; double-click it to change it.
 Нажмите на событие, чтобы просмотреть его здесь. Двойной щелчок откроет его для редактирования.
@@ -21481,6 +21487,12 @@ Workspace 8
 Workspace 9
 Рабочее пространство 9
 
+Workspace Pager
+Обзор рабочих пространств
+
+Workspace {}
+Рабочее пространство {}
+
 Workspace:
 Рабочее пространство:
 
@@ -21966,6 +21978,9 @@ at most {}
 
 at once
 сразу
+
+at the bottom
+внизу
 
 at {}
 в {}
@@ -23349,6 +23364,9 @@ under a minute
 
 under a second
 меньше секунды
+
+under the tray
+под треем
 
 unknown
 неизвестно

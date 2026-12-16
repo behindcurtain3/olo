@@ -471,7 +471,8 @@ impl Live {
     fn tell(&mut self, proxy: &olo_kit::Proxy) {
         // (An app's widgets aren't read: what the app gives is drawn,
         // `crate::glances`.)
-        let wanted: Vec<Widget> = if self.paused { Vec::new() } else { self.widgets.iter().filter(|w| !matches!(w.measure, Measure::App { .. } | Measure::Divider { .. })).cloned().collect() };
+        let wanted: Vec<Widget> =
+            if self.paused { Vec::new() } else { self.widgets.iter().filter(|w| !matches!(w.measure, Measure::App { .. } | Measure::Divider { .. } | Measure::WorkspacePager)).cloned().collect() };
         if !wanted.iter().any(|w| matches!(w.measure, Measure::Pool { .. })) {
             self.pool_watch = None;
         }
@@ -746,7 +747,14 @@ pub fn rows(widgets: &[Widget]) -> Vec<Vec<Widget>> {
     for w in widgets {
         match rows.last_mut() {
             // (A divider is a row of its own, and nothing is beside one.)
-            Some(row) if w.beside && !w.measure.is_divider() && !row.last().is_some_and(|l| l.measure.is_divider()) => row.push(w.clone()),
+            Some(row)
+                if w.beside
+                    && !w.measure.is_divider()
+                    && !matches!(w.measure, Measure::WorkspacePager)
+                    && !row.last().is_some_and(|l| l.measure.is_divider() || matches!(l.measure, Measure::WorkspacePager)) =>
+            {
+                row.push(w.clone())
+            }
             _ => rows.push(vec![w.clone()]),
         }
     }
@@ -758,6 +766,9 @@ pub fn rows(widgets: &[Widget]) -> Vec<Vec<Widget>> {
 /// the tallest's (each its label over its drawing).
 pub fn row_height(row: &[Widget], app: &dyn Fn(&Widget) -> f32) -> f32 {
     if let [w] = row {
+        if matches!(w.measure, Measure::WorkspacePager) {
+            return 86.0;
+        }
         if matches!(w.measure, Measure::App { .. }) {
             return app(w);
         }

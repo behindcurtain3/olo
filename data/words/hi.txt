@@ -3655,11 +3655,17 @@ Click Back Up Now to make the first.
 Click a graph to see what was busy then
 उस समय क्या व्यस्त था, यह देखने के लिए ग्राफ़ पर क्लिक करें
 
+Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
+उसका ऐप खोलने के लिए मीटर या ऐप विजेट पर क्लिक करें: Activity Monitor, Token Pool या वह ऐप जिससे विजेट आया है।
+
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 फ़ोल्डर में जाने के लिए छल्ले पर और वापस जाने के लिए बीच में क्लिक करें। गैरज़रूरी आइटम संग्रह-पटल पर खींचें।
 
 Click a shortcut to give it other keys.
 नई कुंजियाँ देने के लिए शॉर्टकट पर क्लिक करें।
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+किसी कार्यस्थान पर जाने के लिए उस पर क्लिक करें। विंडो को दूसरे कार्यस्थान में ले जाने के लिए उसे वहाँ खींचें।
 
 Click an event to see it here; double-click it to change it.
 कार्यक्रम देखने के लिए क्लिक करें, बदलने के लिए डबल-क्लिक करें।
@@ -21323,6 +21329,12 @@ Workspace 8
 Workspace 9
 कार्यक्षेत्र 9
 
+Workspace Pager
+कार्यस्थान अवलोकन
+
+Workspace {}
+कार्यस्थान {}
+
 Workspace:
 कार्यक्षेत्र:
 
@@ -21798,6 +21810,9 @@ at most {}
 
 at once
 तुरंत
+
+at the bottom
+सबसे नीचे
 
 at {}
 {} पर
@@ -23149,6 +23164,9 @@ under a minute
 
 under a second
 एक सेकंड से कम
+
+under the tray
+ट्रे के नीचे
 
 unknown
 अज्ञात

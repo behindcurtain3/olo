@@ -3634,11 +3634,17 @@ Click Back Up Now to make the first.
 Click a graph to see what was busy then
 그래프를 클릭해 그때 무엇이 바빴는지 확인하세요
 
+Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
+계기 또는 앱 위젯을 클릭하면 해당 앱인 Activity Monitor, Token Pool 또는 위젯의 원래 앱이 열립니다.
+
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 고리를 클릭하면 폴더가 열리고 가운데를 누르면 위로 갑니다. 필요 없는 항목은 수집기에 끌어다 놓으세요.
 
 Click a shortcut to give it other keys.
 단축키를 클릭해 다른 키를 지정하세요.
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+작업 공간을 클릭하여 전환합니다. 창을 다른 작업 공간으로 끌어 이동합니다.
 
 Click an event to see it here; double-click it to change it.
 일정을 클릭하면 여기에 표시되고, 두 번 클릭하면 수정할 수 있습니다.
@@ -21244,6 +21250,12 @@ Workspace 8
 Workspace 9
 작업 공간 9
 
+Workspace Pager
+작업 공간 목록
+
+Workspace {}
+작업 공간 {}
+
 Workspace:
 작업 공간:
 
@@ -21714,6 +21726,9 @@ at most {}
 
 at once
 즉시
+
+at the bottom
+맨 아래
 
 at {}
 {}에
@@ -23049,6 +23064,9 @@ under a minute
 
 under a second
 1초 미만
+
+under the tray
+트레이 아래
 
 unknown
 알 수 없음

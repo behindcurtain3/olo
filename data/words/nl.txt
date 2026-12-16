@@ -3655,11 +3655,17 @@ Klik op Nu back-up maken voor de eerste back-up.
 Click a graph to see what was busy then
 Klik op een grafiek om te zien wat er toen druk was
 
+Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
+Klik op een meter of appwidget om de bijbehorende app te openen: Activity Monitor, Token Pool of de app waaruit de widget komt.
+
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Klik op een ring om een map te openen, of in het midden om terug te gaan. Sleep wat weg mag naar het verzamelvak.
 
 Click a shortcut to give it other keys.
 Klik op een sneltoets om andere toetsen toe te wijzen.
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+Klik op een werkblad om ernaartoe te gaan. Sleep een venster naar een ander werkblad om het te verplaatsen.
 
 Click an event to see it here; double-click it to change it.
 Klik op een afspraak om die hier te bekijken. Dubbelklik om die te wijzigen.
@@ -21323,6 +21329,12 @@ Werkblad 8
 Workspace 9
 Werkblad 9
 
+Workspace Pager
+Werkbladoverzicht
+
+Workspace {}
+Werkblad {}
+
 Workspace:
 Werkblad:
 
@@ -21798,6 +21810,9 @@ hoogstens {}
 
 at once
 meteen
+
+at the bottom
+onderaan
 
 at {}
 om {}
@@ -23149,6 +23164,9 @@ minder dan een minuut
 
 under a second
 minder dan een seconde
+
+under the tray
+onder het systeemvak
 
 unknown
 onbekend

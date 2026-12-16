@@ -13,6 +13,10 @@ Each note: what to do, then why (what happened), then how to apply it.
 
 ## Running and testing
 
+- **On NixOS, run `ui-lint` with Python that has Pillow.**
+  `/usr/bin/python3` may not exist. Invoke `python3 tools/dev/ui-lint`;
+  the lint starts `tsession` with that same interpreter.
+
 - **Use `Sidebar::sections()` for a list of pages.** In Olo Doctor
   Preferences the tree gave the whole Russian name for Performance even
   when the row ended in an ellipsis. The kit allows that for a list of

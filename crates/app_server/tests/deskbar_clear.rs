@@ -71,7 +71,7 @@ struct TestServer {
 }
 
 fn mesa_egl_vendor_manifest() -> Option<PathBuf> {
-    for p in ["/usr/share/glvnd/egl_vendor.d/50_mesa.json", "/etc/glvnd/egl_vendor.d/50_mesa.json"] {
+    for p in ["/usr/share/glvnd/egl_vendor.d/50_mesa.json", "/etc/glvnd/egl_vendor.d/50_mesa.json", "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json"] {
         let pb = PathBuf::from(p);
         if pb.is_file() {
             return Some(pb);
@@ -120,10 +120,16 @@ impl TestServer {
         if let Some(manifest) = mesa_egl_vendor_manifest() {
             cmd.env("__EGL_VENDOR_LIBRARY_FILENAMES", manifest);
         }
+        if let Some(path) = std::env::var_os("LD_LIBRARY_PATH") {
+            cmd.env("LD_LIBRARY_PATH", path);
+        }
         let child = cmd.spawn().expect("spawn olo-app-server");
         let guard = ServerGuard { child: Mutex::new(child), dir: dir.clone() };
         let deadline = Instant::now() + HANG_GUARD;
         let (wayland_socket, ipc_socket) = loop {
+            if let Some(status) = guard.child.lock().unwrap().try_wait().unwrap() {
+                panic!("app_server exited ({status}); stderr:\n{}", std::fs::read_to_string(&stderr_path).unwrap_or_default());
+            }
             if let Ok(entries) = std::fs::read_dir(&runtime) {
                 let mut wl = None;
                 let mut ipc = None;
@@ -485,6 +491,60 @@ fn wait_until<T>(server: &TestServer, wins: &mut [&mut FloatWindow], desc: &str,
         assert!(Instant::now() < deadline, "timed out waiting for: {desc}");
         std::thread::sleep(Duration::from_millis(12));
     }
+}
+
+#[test]
+#[ignore = "live: workspace map tracks real Wayland windows"]
+fn workspace_map_tracks_moved_and_parked_windows() {
+    use olo_protocol::{
+        Event, EventKind,
+        deskbar::{Measure, Place, Widget},
+    };
+    let server = TestServer::start("1280x800");
+    let mut window = FloatWindow::open(&server, "Pager test", "pager-test", 300, 200);
+    let id = wait_until(&server, &mut [&mut window], "window mapped", |server| server.list_windows().into_iter().find(|w| w.title == "Pager test").map(|w| w.id));
+    let Reply::Settings { mut settings } = server.request(&Request::GetSettings) else { panic!("no settings") };
+    settings.workspace_count = 2;
+    let mut pager = Widget::new(1, Measure::WorkspacePager);
+    pager.place = Place::Tray;
+    settings.deskbar.widgets.push(pager);
+    assert!(matches!(server.request(&Request::SetSettings { settings }), Reply::Ok));
+    let Reply::Settings { settings } = server.request(&Request::GetSettings) else { panic!("no settings") };
+    assert_eq!(settings.deskbar.widgets.iter().find(|w| w.id == 1).unwrap().place, Place::Top);
+    let mut socket = UnixStream::connect(&server.ipc_socket).unwrap();
+    socket.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+    writeln!(socket, "{}", serde_json::to_string(&Request::SubscribeTo { events: vec![EventKind::WorkspaceMap] }).unwrap()).unwrap();
+    let mut reader = BufReader::new(socket);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    assert!(matches!(serde_json::from_str::<Reply>(&line).unwrap(), Reply::Ok), "subscription must answer before its first event");
+    let mut map_until = |predicate: &dyn Fn(&olo_protocol::WorkspaceMapWindow) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            assert!(Instant::now() < deadline, "timed out waiting for workspace map");
+            line.clear();
+            assert!(reader.read_line(&mut line).unwrap() > 0, "workspace map connection closed");
+            if let Reply::Event { event: Event::WorkspaceMapChanged { windows } } = serde_json::from_str::<Reply>(&line).unwrap()
+                && let Some(window) = windows.into_iter().find(|w| w.id == id && predicate(w))
+            {
+                break window;
+            }
+        }
+    };
+    let initial = map_until(&|w| w.workspace == 0 && w.frame.width > 0);
+    server.place(id, Frame { x: 100, y: 120, width: initial.frame.width, height: initial.frame.height });
+    let moved = map_until(&|w| w.frame.x == 100 && w.frame.y == 120);
+    assert!(matches!(server.request(&Request::MoveToWorkspace { id, index: 1, output: moved.output.clone() }), Reply::Ok));
+    let parked = map_until(&|w| w.workspace == 1 && w.frame == moved.frame);
+    assert!(matches!(server.request(&Request::SwitchWorkspace { index: 1, output: parked.output.clone() }), Reply::Ok));
+    assert!(matches!(server.request(&Request::MoveToWorkspace { id, index: 0, output: parked.output.clone() }), Reply::Ok));
+    map_until(&|w| w.workspace == 0 && w.frame.width > 0);
+    assert!(matches!(server.request(&Request::SwitchWorkspace { index: 0, output: parked.output }), Reply::Ok));
+    window._toplevel.set_fullscreen(None);
+    window.surface.commit();
+    window.conn.flush().unwrap();
+    let fullscreen = wait_until(&server, &mut [&mut window], "fullscreen window", |server| server.list_windows().into_iter().find(|w| w.id == id && w.fullscreen).and_then(|w| w.frame));
+    map_until(&|w| w.frame == fullscreen);
 }
 
 #[test]

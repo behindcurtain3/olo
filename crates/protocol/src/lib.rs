@@ -1478,6 +1478,8 @@ pub enum EventKind {
     /// [`Event::WindowsChanged`]: every window, whenever anything about
     /// any of them changes (a title too).
     Windows,
+    /// Window positions on all workspaces, including parked windows.
+    WorkspaceMap,
     /// [`Event::WindowsChanged`] with only the connection's own process's
     /// windows, and only when where they are changes (workspace, display,
     /// hidden, behind another in its group): not their titles or sizes.
@@ -1521,6 +1523,9 @@ pub enum EventKind {
 pub enum Event {
     WindowsChanged {
         windows: Vec<WindowInfo>,
+    },
+    WorkspaceMapChanged {
+        windows: Vec<WorkspaceMapWindow>,
     },
     /// A display switched workspace, another display became the active
     /// one, or the count changed: as [`Reply::Workspaces`].
@@ -1629,6 +1634,7 @@ impl Event {
     pub fn kind(&self) -> Option<EventKind> {
         Some(match self {
             Event::WindowsChanged { .. } => EventKind::Windows,
+            Event::WorkspaceMapChanged { .. } => EventKind::WorkspaceMap,
             Event::WorkspaceChanged { .. } => EventKind::Workspace,
             Event::SettingsChanged { .. } => EventKind::Settings,
             Event::OutputsChanged { .. } => EventKind::Outputs,
@@ -1883,6 +1889,18 @@ pub struct Frame {
     pub y: i32,
     pub width: i32,
     pub height: i32,
+}
+
+/// A window's place for a workspace map, in global logical pixels.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WorkspaceMapWindow {
+    pub id: WindowId,
+    pub output: Option<String>,
+    pub workspace: u32,
+    pub frame: Frame,
+    pub minimized: bool,
+    pub behind: bool,
+    pub all_workspaces: bool,
 }
 
 /// What hides a window from a person: the `hidden` enum of Olo's

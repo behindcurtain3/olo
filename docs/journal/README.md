@@ -860,6 +860,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ![Check a range of tabs in a bundle](2026-12-12/173639-check-a-range-of-tabs-in-a-bundle.png)
 
+### Workspace Pager
+
+*16:42* — The Deskbar pager shows windows on each workspace; click a workspace to switch or drag a window to move it.
+
+![Workspace Pager](2026-12-12/164219-workspace-pager.png)
+
 ### Six Terminal windows in one tab bundle
 
 *16:27* — Right-click a window tab and choose Bundle 6 Tabs. The shells keep running while you filter the list. Click a row to bring that window back.

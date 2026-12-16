@@ -1,0 +1,122 @@
+#!/usr/bin/python3
+"""Exercise the Deskbar workspace pager on an isolated headless desktop.
+
+Build app_server, olo-deskbar and olo-preferences in the dev profile first.
+"""
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+TIMEOUT = 45
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="olo-pager-test-", dir="/var/tmp") as directory:
+        scratch = Path(directory)
+        home = scratch / "home"
+        home.mkdir()
+        settings = scratch / "settings.json"
+        settings.write_text(json.dumps({
+            "workspace_count": 4,
+            "deskbar": {"widgets": [
+                {"id": 1, "measure": {"kind": "workspace_pager"}, "place": "top"},
+                {"id": 2, "measure": {"kind": "workspace_pager"}, "place": "top"},
+            ]},
+        }))
+        env = os.environ.copy()
+        env.update({
+            "HOME": str(home),
+            "TMPDIR": str(scratch),
+            "TSESSION_DIR": str(scratch / "session"),
+            "TSESSION_SETTINGS": str(settings),
+            "TSESSION_TREE_ONLY": "1",
+            "OLO_POOL_PORT": "0",
+            "OLO_POOL_PROXY_PORT": "0",
+        })
+
+        def ts(action, *args, environment=env):
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "tools/dev/tsession"), action, "pager-test", *map(str, args)],
+                env=environment, text=True, capture_output=True, timeout=TIMEOUT,
+            )
+            if result.returncode:
+                raise RuntimeError(f"tsession {action}: {result.stdout}{result.stderr}")
+            return result.stdout
+
+        def wait_for(description, check):
+            deadline = time.monotonic() + TIMEOUT
+            while time.monotonic() < deadline:
+                result = check()
+                if result:
+                    return result
+                time.sleep(0.05)
+            raise TimeoutError(f"waiting for {description}")
+
+        started = False
+        peer_started = False
+        peer_env = {**env, "TSESSION_DIR": str(scratch / "peer")}
+        try:
+            ts("start", "1280x800", "--light", "--scale", "1", "--home", home, "--owner", os.getpid())
+            started = True
+            pocket = json.loads((scratch / "session/desks/pager-test/env.json").read_text())
+            if Path(pocket["XDG_RUNTIME_DIR"]) != scratch / "session/run":
+                raise RuntimeError("test desktop is not using its private runtime directory")
+
+            def request(kind):
+                with socket.socket(socket.AF_UNIX) as connection:
+                    connection.settimeout(5)
+                    connection.connect(pocket["OLO_SOCKET"])
+                    connection.sendall((json.dumps({"type": kind}) + "\n").encode())
+                    with connection.makefile() as lines:
+                        return json.loads(lines.readline())
+
+            def window():
+                return next((w for w in request("list_windows")["windows"] if w["app_id"] == "olo.preferences"), None)
+
+            ts("run", "olo-deskbar")
+            ts("run", "olo-preferences", "deskbar")
+            original = wait_for("the Preferences window", lambda: (w if (w := window()) and w.get("frame") else None))
+            shot = scratch / "ready.png"
+
+            def pager_ready():
+                ts("shot", shot)
+                with Image.open(shot) as image:
+                    window_color = image.getpixel((1123, 110))
+                    selected_color = image.getpixel((1155, 110))
+                    return (
+                        window_color == image.getpixel((1123, 115))
+                        and selected_color == image.getpixel((1155, 115))
+                        and window_color != selected_color
+                    )
+
+            wait_for("the first pager to draw the window", pager_ready)
+            ts("drag", 1123, 110, 1192, 110)
+            wait_for("the window to move to workspace 2", lambda: (w if (w := window()) and w["id"] == original["id"] and w["workspace"] == 1 else None))
+            ts("click", 1192, 200)
+            wait_for("workspace 2 to show the window", lambda: (w if (w := window()) and w["workspace"] == 1 and w.get("frame") else None))
+            peer_home = scratch / "peer-home"
+            peer_home.mkdir()
+            ts("start", "1280x800", "--light", "--scale", "1", "--home", peer_home, "--owner", os.getpid(), environment=peer_env)
+            peer_started = True
+            peer_pid = int(ts("run", "olo-deskbar", environment=peer_env).strip().rsplit(" ", 1)[1])
+            ts("stop")
+            started = False
+            os.kill(peer_pid, 0)
+            print("Workspace pager: dragging and switching through two widgets passed")
+        finally:
+            if started:
+                ts("stop")
+            if peer_started:
+                ts("stop", environment=peer_env)
+
+
+if __name__ == "__main__":
+    main()
