@@ -285,7 +285,9 @@ fn a_retained_passwords_can_check_again_after_upgrade() {
         let home = dir.path().join(case);
         fs::create_dir(&home).unwrap();
         fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
-        let status = Command::new(&installed)
+        // Another test may have forked while the copy was open for writing.
+        let mut command = Command::new(&installed);
+        command
             .current_dir(&home)
             .env_clear()
             .env("HOME", &home)
@@ -296,9 +298,8 @@ fn a_retained_passwords_can_check_again_after_upgrade() {
             .env("OLO_REALTIME", "0")
             .env("OLO_NO_WAYLAND_PROXY", "1")
             .env(CASE, case)
-            .args(["--exact", TEST, "--nocapture"])
-            .status()
-            .unwrap();
+            .args(["--exact", TEST, "--nocapture"]);
+        let status = crate::spawn_just_copied(&mut command).wait().unwrap();
         assert!(status.success(), "{case}");
     }
 }

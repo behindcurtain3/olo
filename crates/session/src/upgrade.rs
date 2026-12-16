@@ -1410,9 +1410,31 @@ mod tests {
         let dir = scratch.path();
         let session = dir.join("olo-session");
         std::fs::copy("/usr/bin/bash", &session).unwrap();
-        // Bash's own read keeps the process alive until we close its pipe.
-        // A separate sleep would outlive the test with its output open.
-        let run = |backend: &str| spawn_just_copied(std::process::Command::new(&session).args(["-c", "read -r", backend]).stdin(std::process::Stdio::piped()));
+        // The executable can already be visible in /proc while its command
+        // line is still empty. Both sessions must have started before the
+        // upgrade. Let each one say so, then block in Bash until we close
+        // its input. A separate sleep would outlive the test.
+        let run = |backend: &str| {
+            use std::io::Read as _;
+            use std::os::{fd::OwnedFd, unix::net::UnixStream};
+            use std::process::{Command, Stdio};
+            let (mut ready, signal) = UnixStream::pair().unwrap();
+            ready.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut child = {
+                let mut command = Command::new(&session);
+                command.env_clear().args(["--norc", "-c", "printf R; read -r || :", backend]);
+                command.stdin(Stdio::piped()).stdout(OwnedFd::from(signal));
+                spawn_just_copied(&mut command)
+            };
+            let mut byte = [0];
+            if let Err(error) = ready.read_exact(&mut byte) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("waiting for the {backend} session to start: {error}");
+            }
+            assert_eq!(byte, *b"R");
+            child
+        };
         let (mut screen, mut real) = (run("--headless"), run("--tty-udev"));
         let w = Watcher {
             from: Some(dir.join("build")),
@@ -1433,7 +1455,7 @@ mod tests {
         let old = w.old_screens();
         for c in [&mut screen, &mut real] {
             // wait closes the pipe and reaps this stand-in.
-            c.wait().unwrap();
+            assert!(c.wait().unwrap().success());
         }
         assert!(old.contains(&(screen.id() as i32)), "{old:?}");
         assert!(!old.contains(&(real.id() as i32)), "{old:?}");
