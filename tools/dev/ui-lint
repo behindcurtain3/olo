@@ -305,7 +305,7 @@ def sh(*args, check=False):
     env["TSESSION_PROFILE"] = PROFILE
     # (The tree's own builds alone: never a program from the PATH.)
     env["TSESSION_TREE_ONLY"] = "1"
-    r = subprocess.run(["/usr/bin/python3", TSESSION, *args], capture_output=True, text=True, env=env)
+    r = subprocess.run([sys.executable, TSESSION, *args], capture_output=True, text=True, env=env)
     if check and r.returncode:
         raise RuntimeError(f"tsession {' '.join(args)}: {r.stderr or r.stdout}")
     return r.stdout
@@ -3885,8 +3885,8 @@ def main():
     # (Stopped, it ends what it started before it goes: end_started.)
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, end_started)
-    env = dict(os.environ, PATH="/usr/bin:" + os.environ.get("PATH", ""))
-    made = subprocess.run([os.path.join(ROOT, "tools/dev/fixture-home"), master], capture_output=True, text=True, env=env)
+    env = dict(os.environ, PATH="/usr/bin:" + os.environ.get("PATH", ""), OLO_TEST_PYTHON=sys.executable)
+    made = subprocess.run(["bash", os.path.join(ROOT, "tools/dev/fixture-home"), master], capture_output=True, text=True, env=env)
     if made.returncode:
         subprocess.run(["rm", "-rf", work])
         sys.exit(f"tools/dev/fixture-home failed: {made.stderr}")
