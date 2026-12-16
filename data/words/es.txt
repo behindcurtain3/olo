@@ -31589,3 +31589,36 @@ Abre Gestionar hosts… para conectarte.
 
 Terminal locked
 Terminal bloqueado
+
+Hot Corners
+Esquinas activas
+
+Top left corner
+Esquina superior izquierda
+
+Top right corner
+Esquina superior derecha
+
+Bottom left corner
+Esquina inferior izquierda
+
+Bottom right corner
+Esquina inferior derecha
+
+App Overview
+Vista general de la aplicación
+
+Show Desktop
+Mostrar el escritorio
+
+Start Screen Saver
+Iniciar el salvapantallas
+
+Don’t Start Screen Saver
+No iniciar el salvapantallas
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+Mantén pulsada Mayús mientras llevas el puntero a una esquina. Las esquinas del salvapantallas funcionan sin Mayús, y una esquina donde se juntan dos pantallas no hace nada.
+
+The screen saver is turned off, so its corners do nothing.
+El salvapantallas está desactivado, así que sus esquinas no hacen nada.

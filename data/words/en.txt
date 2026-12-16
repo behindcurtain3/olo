@@ -10431,3 +10431,14 @@ Auto Approve off
 Auto Approve on
 Open Manage Hosts… to connect.
 Terminal locked
+Hot Corners
+Top left corner
+Top right corner
+Bottom left corner
+Bottom right corner
+App Overview
+Show Desktop
+Start Screen Saver
+Don’t Start Screen Saver
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+The screen saver is turned off, so its corners do nothing.

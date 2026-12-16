@@ -31587,3 +31587,36 @@ Open Manage Hosts… to connect.
 
 Terminal locked
 टर्मिनल लॉक है
+
+Hot Corners
+हॉट कॉर्नर
+
+Top left corner
+ऊपर बायाँ कोना
+
+Top right corner
+ऊपर दायाँ कोना
+
+Bottom left corner
+नीचे बायाँ कोना
+
+Bottom right corner
+नीचे दायाँ कोना
+
+App Overview
+ऐप्लिकेशन अवलोकन
+
+Show Desktop
+डेस्कटॉप दिखाएँ
+
+Start Screen Saver
+स्क्रीनसेवर शुरू करें
+
+Don’t Start Screen Saver
+स्क्रीनसेवर शुरू न करें
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+पॉइंटर को किसी कोने में ले जाते समय शिफ़्ट दबाए रखें। स्क्रीनसेवर के कोने शिफ़्ट के बिना काम करते हैं, और जिस कोने पर दो डिस्प्ले मिलते हैं वह कुछ नहीं करता।
+
+The screen saver is turned off, so its corners do nothing.
+स्क्रीनसेवर बंद है, इसलिए उसके कोने कुछ नहीं करते।

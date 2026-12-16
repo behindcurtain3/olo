@@ -32157,3 +32157,36 @@ Open Manage Hosts… to connect.
 
 Terminal locked
 Терминал заблокирован
+
+Hot Corners
+Активные углы
+
+Top left corner
+Левый верхний угол
+
+Top right corner
+Правый верхний угол
+
+Bottom left corner
+Левый нижний угол
+
+Bottom right corner
+Правый нижний угол
+
+App Overview
+Обзор приложения
+
+Show Desktop
+Показать рабочий стол
+
+Start Screen Saver
+Запустить заставку
+
+Don’t Start Screen Saver
+Не запускать заставку
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+Удерживайте Shift, перемещая указатель в угол. Углы заставки работают без Shift, а угол, где сходятся два дисплея, ничего не делает.
+
+The screen saver is turned off, so its corners do nothing.
+Заставка выключена, поэтому её углы ничего не делают.

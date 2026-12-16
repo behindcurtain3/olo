@@ -56,6 +56,11 @@ impl std::fmt::Debug for Bundles {
 }
 
 impl Bundles {
+    /// Whether a tab is pressed or dragged (a hot corner waits).
+    pub(crate) fn tab_held(&self) -> bool {
+        self.bundle_drag.is_some()
+    }
+
     fn record(&self, window: u64) -> Option<&Record> {
         self.records.iter().find(|r| r.bundle.places.contains_key(&window))
     }

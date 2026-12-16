@@ -115,6 +115,7 @@ pub const PREFERENCE_PANELS: &[(&str, &str, &str)] = &[
     ("default-apps", "Default Apps", "default-apps"),
     ("deskbar", "Deskbar", "deskbar"),
     ("display", "Display", "display"),
+    ("hot-corners", "Hot Corners", "hot-corners"),
     ("integrations", "Integrations", "integrations"),
     ("keyboard", "Keyboard", "keyboard"),
     ("language", "Language & Region", "language"),

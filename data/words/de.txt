@@ -31584,3 +31584,36 @@ Open Manage Hosts… to connect.
 
 Terminal locked
 Terminal gesperrt
+
+Hot Corners
+Aktive Ecken
+
+Top left corner
+Ecke oben links
+
+Top right corner
+Ecke oben rechts
+
+Bottom left corner
+Ecke unten links
+
+Bottom right corner
+Ecke unten rechts
+
+App Overview
+Programmübersicht
+
+Show Desktop
+Schreibtisch zeigen
+
+Start Screen Saver
+Bildschirmschoner starten
+
+Don’t Start Screen Saver
+Bildschirmschoner nicht starten
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+Halten Sie die Umschalttaste gedrückt, während Sie den Zeiger in eine Ecke bewegen. Die Ecken des Bildschirmschoners wirken ohne Umschalttaste, und eine Ecke, an der zwei Bildschirme aneinanderstoßen, bewirkt nichts.
+
+The screen saver is turned off, so its corners do nothing.
+Der Bildschirmschoner ist ausgeschaltet, daher bewirken seine Ecken nichts.

@@ -31299,3 +31299,36 @@ Open Manage Hosts… to connect.
 
 Terminal locked
 终端已锁定
+
+Hot Corners
+触发角
+
+Top left corner
+左上角
+
+Top right corner
+右上角
+
+Bottom left corner
+左下角
+
+Bottom right corner
+右下角
+
+App Overview
+应用程序概览
+
+Show Desktop
+显示桌面
+
+Start Screen Saver
+启动屏幕保护程序
+
+Don’t Start Screen Saver
+不启动屏幕保护程序
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+按住 Shift 将指针移入屏幕角落。屏幕保护程序的角落无需按 Shift，两台显示器相接处的角落不起作用。
+
+The screen saver is turned off, so its corners do nothing.
+屏幕保护程序已关闭，因此它的角落不起作用。

@@ -31584,3 +31584,36 @@ Open Hosts beheren… om verbinding te maken.
 
 Terminal locked
 Terminal vergrendeld
+
+Hot Corners
+Actieve hoeken
+
+Top left corner
+Hoek linksboven
+
+Top right corner
+Hoek rechtsboven
+
+Bottom left corner
+Hoek linksonder
+
+Bottom right corner
+Hoek rechtsonder
+
+App Overview
+Programma-overzicht
+
+Show Desktop
+Bureaublad tonen
+
+Start Screen Saver
+Schermbeveiliging starten
+
+Don’t Start Screen Saver
+Schermbeveiliging niet starten
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+Houd Shift ingedrukt terwijl u de aanwijzer naar een hoek beweegt. De hoeken van de schermbeveiliging werken zonder Shift, en een hoek waar twee schermen elkaar raken doet niets.
+
+The screen saver is turned off, so its corners do nothing.
+De schermbeveiliging staat uit, dus de hoeken ervan doen niets.

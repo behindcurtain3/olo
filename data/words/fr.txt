@@ -31588,3 +31588,36 @@ Ouvrez Gérer les hôtes… pour vous connecter.
 
 Terminal locked
 Terminal verrouillé
+
+Hot Corners
+Coins actifs
+
+Top left corner
+Coin supérieur gauche
+
+Top right corner
+Coin supérieur droit
+
+Bottom left corner
+Coin inférieur gauche
+
+Bottom right corner
+Coin inférieur droit
+
+App Overview
+Vue d’ensemble de l’application
+
+Show Desktop
+Afficher le bureau
+
+Start Screen Saver
+Lancer l’économiseur d’écran
+
+Don’t Start Screen Saver
+Ne pas lancer l’économiseur d’écran
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+Maintenez Maj enfoncée en amenant le pointeur dans un coin. Les coins de l’économiseur d’écran fonctionnent sans Maj, et un coin où deux écrans se touchent ne fait rien.
+
+The screen saver is turned off, so its corners do nothing.
+L’économiseur d’écran est désactivé, ses coins ne font donc rien.

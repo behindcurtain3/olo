@@ -31299,3 +31299,36 @@ Open Manage Hosts… to connect.
 
 Terminal locked
 ターミナルはロック中
+
+Hot Corners
+ホットコーナー
+
+Top left corner
+左上のコーナー
+
+Top right corner
+右上のコーナー
+
+Bottom left corner
+左下のコーナー
+
+Bottom right corner
+右下のコーナー
+
+App Overview
+アプリケーションの概要
+
+Show Desktop
+デスクトップを表示
+
+Start Screen Saver
+スクリーンセーバーを開始
+
+Don’t Start Screen Saver
+スクリーンセーバーを開始しない
+
+Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
+Shiftキーを押したままポインターをコーナーに移動します。スクリーンセーバーのコーナーはShiftなしで動作し、2台のディスプレイが接するコーナーでは何も起こりません。
+
+The screen saver is turned off, so its corners do nothing.
+スクリーンセーバーがオフのため、そのコーナーでは何も起こりません。
