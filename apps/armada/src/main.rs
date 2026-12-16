@@ -781,8 +781,6 @@ struct ArmadaApp {
     resizing: Option<u64>,
     resize_asks: u64,
     resize_wanted: Option<(u16, u16)>,
-    /// How many lines the message bar under the agent's terminal took when last drawn.
-    pub(crate) message_lines: usize,
     /// Actions asked of the host and not yet answered; whether one has waited long enough
     /// ([`WAIT_SAID_AFTER`]) for the status line to say so, and the timer that says it.
     /// (A press the host didn't answer showed nothing for the thirty seconds its call
@@ -1187,7 +1185,6 @@ impl ArmadaApp {
             resizing: None,
             resize_asks: 0,
             resize_wanted: None,
-            message_lines: 1,
             actions_out: 0,
             waiting_said: false,
             waiting_timer: None,
@@ -4217,18 +4214,17 @@ impl ArmadaApp {
         // just always show the send message bar"); a shell is a person's terminal, and
         // takes no messages.
         if is_shell {
-            self.terminal.update(cx, |t, _| t.set_lent(has_alert));
+            self.terminal.update(cx, |t, _| t.set_lent(has_alert, 0.0));
             return col.into_element();
         }
         // (Two-fifths of the tab at most, so the terminal stays the larger: five lines in a
         // horizontal third ran Send past the tab's foot. Short, as the cards fold to a line,
         // it says nothing over itself: what auto mode refused is said on the card's line.)
-        let bar = self.build_message_row(cx, message_row::MessageFrom::Agent, avail_w - self.page_insets(), avail_h * 0.4, avail_h < 280.0).0;
-        // (What stands over or under the terminal for a while, an alert or a message of
-        // more than a line being written, takes rows of its pane and none of the host's
-        // terminal: `TerminalView::set_lent`.)
-        let lent = has_alert || self.message_lines > 1;
-        self.terminal.update(cx, |t, _| t.set_lent(lent));
+        let (bar, height) = self.build_message_row(cx, message_row::MessageFrom::Agent, avail_w - self.page_insets(), avail_h * 0.4, avail_h < 280.0);
+        // A draft borrows the space above the first line from this pane.
+        // Resizing the PTY for it would redraw every window watching it.
+        let extra = (height - m::CONTROL_HEIGHT).max(0.0);
+        self.terminal.update(cx, |t, _| t.set_lent(has_alert, extra));
         col.child(bar).into_element()
     }
 

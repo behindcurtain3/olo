@@ -801,9 +801,6 @@ impl ArmadaApp {
             .children(history_buttons)
             .child(div().flex_1().min_w_0().h(px(field_h)).child(well))
             .child(send);
-        if matches!(from, MessageFrom::Agent) {
-            self.message_lines = lines;
-        }
         // (Files dropped anywhere on it are attached: on its field, on Attach… or Send, on what
         // is attached, in the gaps between. While what it takes is dragged over it, it outlines
         // itself, as the kit's drop targets do, a little outside its controls; what it won't

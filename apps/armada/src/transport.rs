@@ -527,7 +527,7 @@ impl ArmadaConn {
     /// (snapshots, host checks). Keeps one persistent stream over both SSH and QUIC and
     /// enforces `wait` on all three transports.
     pub fn ordered(self: &Arc<Self>) -> OrderedLink {
-        OrderedLink { conn: self.clone(), channel: None, quic: None, pending: String::new() }
+        OrderedLink { conn: self.clone(), channel: None, quic: None, pending: ReplyLines::default() }
     }
 
     /// Opens one full-duplex, ordered JSON-lines RPC pipe for pipelined terminal input
@@ -624,7 +624,7 @@ impl ArmadaConn {
                             return;
                         }
                     };
-                    let mut pending = String::new();
+                    let mut pending = ReplyLines::default();
                     let mut buf = [0u8; 8192];
                     let mut broken: Option<String> = None;
                     loop {
@@ -641,14 +641,13 @@ impl ArmadaConn {
                             },
                             read = recv.read(&mut buf) => match read {
                                 Ok(Some(n)) => {
-                                    pending.push_str(&String::from_utf8_lossy(&buf[..n]));
-                                    while let Some(end) = pending.find('\n') {
-                                        let line: String = pending.drain(..=end).collect();
-                                        let trimmed = line.trim();
+                                    pending.receive(&buf[..n]);
+                                    while let Some(line) = pending.next_line() {
+                                        let trimmed = line.trim_ascii();
                                         if trimmed.is_empty() {
                                             continue;
                                         }
-                                        match serde_json::from_str::<RpcReply>(trimmed) {
+                                        match serde_json::from_slice::<RpcReply>(trimmed) {
                                             Ok(reply) => on_event(PipeEvent::Reply(Box::new(reply))),
                                             Err(e) => {
                                                 broken = Some(format!("decode reply: {e}"));
@@ -713,7 +712,7 @@ impl ArmadaConn {
                             return;
                         }
                     };
-                    let mut pending = String::new();
+                    let mut pending = ReplyLines::default();
                     let mut broken: Option<String> = None;
                     loop {
                         tokio::select! {
@@ -729,14 +728,13 @@ impl ArmadaConn {
                             },
                             said = channel.wait() => match said {
                                 Some(russh::ChannelMsg::Data { data }) => {
-                                    pending.push_str(&String::from_utf8_lossy(&data));
-                                    while let Some(end) = pending.find('\n') {
-                                        let line: String = pending.drain(..=end).collect();
-                                        let trimmed = line.trim();
+                                    pending.receive(&data);
+                                    while let Some(line) = pending.next_line() {
+                                        let trimmed = line.trim_ascii();
                                         if trimmed.is_empty() {
                                             continue;
                                         }
-                                        match serde_json::from_str::<RpcReply>(trimmed) {
+                                        match serde_json::from_slice::<RpcReply>(trimmed) {
                                             Ok(reply) => on_event(PipeEvent::Reply(Box::new(reply))),
                                             Err(e) => {
                                                 broken = Some(format!("decode reply: {e}"));
@@ -1470,6 +1468,55 @@ impl Drop for RpcPipe {
     }
 }
 
+/// A snapshot can span thousands of packets. Search each byte once and
+/// keep a split UTF-8 character intact until the line is complete.
+#[derive(Default)]
+struct ReplyLines {
+    bytes: Vec<u8>,
+    start: usize,
+    scanned: usize,
+}
+
+impl ReplyLines {
+    // A persistent pipe forgets earlier replies. A one-shot SSH command
+    // returns its entire output, so it appends directly to the same buffer.
+    fn receive(&mut self, data: &[u8]) {
+        self.bytes.drain(..self.start);
+        self.scanned -= self.start;
+        self.start = 0;
+        self.bytes.extend_from_slice(data);
+    }
+
+    fn next_line(&mut self) -> Option<&[u8]> {
+        let Some(at) = self.bytes[self.scanned..].iter().position(|b| *b == b'\n') else {
+            self.scanned = self.bytes.len();
+            return None;
+        };
+        self.scanned += at + 1;
+        let start = self.start;
+        self.start = self.scanned;
+        Some(&self.bytes[start..self.start - 1])
+    }
+
+    fn report(&mut self, data: &[u8], on_line: &mut impl FnMut(&str)) {
+        self.bytes.extend_from_slice(data);
+        while let Some(bytes) = self.next_line() {
+            let line = String::from_utf8_lossy(bytes);
+            if !line.trim().is_empty() {
+                on_line(line.trim());
+            }
+        }
+    }
+
+    fn finish(self, on_line: &mut impl FnMut(&str)) -> String {
+        let last = String::from_utf8_lossy(&self.bytes[self.start..]);
+        if !last.trim().is_empty() {
+            on_line(last.trim());
+        }
+        String::from_utf8(self.bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+    }
+}
+
 /// [`ArmadaConn::ordered`].
 pub struct OrderedLink {
     conn: Arc<ArmadaConn>,
@@ -1478,7 +1525,7 @@ pub struct OrderedLink {
     /// Persistent bidirectional QUIC RPC stream, once there is one.
     quic: Option<(quinn::SendStream, tokio::io::BufReader<quinn::RecvStream>)>,
     /// What the bridge has said that isn't a whole line yet.
-    pending: String,
+    pending: ReplyLines,
 }
 
 impl OrderedLink {
@@ -1565,21 +1612,20 @@ impl OrderedLink {
                             if !hello.is_empty() {
                                 opened.data(&hello[..]).await.map_err(|e| format!("SSH write: {e}"))?;
                             }
-                            pending.clear();
+                            *pending = ReplyLines::default();
                             *channel = Some(opened);
                         }
                         let Some(open) = channel.as_mut() else { return Err("no channel".to_owned()) };
                         open.data(format!("{body}\n").as_bytes()).await.map_err(|e| format!("SSH write: {e}"))?;
                         loop {
-                            if let Some(end) = pending.find('\n') {
-                                let line: String = pending.drain(..=end).collect();
-                                if line.trim().is_empty() {
+                            if let Some(line) = pending.next_line() {
+                                if line.trim_ascii().is_empty() {
                                     continue;
                                 }
-                                return serde_json::from_str::<RpcReply>(line.trim()).map_err(|e| format!("decode reply: {e}"));
+                                return serde_json::from_slice::<RpcReply>(line).map_err(|e| format!("decode reply: {e}"));
                             }
                             match open.wait().await {
-                                Some(russh::ChannelMsg::Data { data }) => pending.push_str(&String::from_utf8_lossy(&data)),
+                                Some(russh::ChannelMsg::Data { data }) => pending.receive(&data),
                                 Some(russh::ChannelMsg::Eof | russh::ChannelMsg::Close | russh::ChannelMsg::ExitStatus { .. }) | None => {
                                     return Err(olo_kit::en!("the bridge on the host ended").to_owned());
                                 }
@@ -1613,7 +1659,7 @@ impl OrderedLink {
                 let _ = recv.into_inner().stop(0u32.into());
             });
         }
-        self.pending.clear();
+        self.pending = ReplyLines::default();
     }
 }
 
@@ -2178,9 +2224,8 @@ pub async fn ssh_exec(handle: &russh::client::Handle<SshClientHandler>, what: &s
         channel.eof().await.map_err(|e| format!("SSH stdin eof: {e}"))?;
     }
 
-    let mut stdout = String::new();
-    let mut stderr = String::new();
-    let mut pending_line = String::new();
+    let mut stdout = ReplyLines::default();
+    let mut stderr = ReplyLines::default();
     let mut exit_code: Option<u32> = None;
 
     let deadline = tokio::time::Instant::now() + timeout;
@@ -2191,28 +2236,8 @@ pub async fn ssh_exec(handle: &russh::client::Handle<SshClientHandler>, what: &s
             return Err(olo_kit::en!("remote command timed out after {}s", timeout.as_secs()));
         }
         match tokio::time::timeout(deadline - now, channel.wait()).await {
-            Ok(Some(russh::ChannelMsg::Data { data })) => {
-                let s = String::from_utf8_lossy(&data);
-                stdout.push_str(&s);
-                pending_line.push_str(&s);
-                while let Some(nl) = pending_line.find('\n') {
-                    let line = pending_line[..nl].trim();
-                    if !line.is_empty() {
-                        on_line(line);
-                    }
-                    pending_line.drain(..=nl);
-                }
-            }
-            Ok(Some(russh::ChannelMsg::ExtendedData { data, .. })) => {
-                let s = String::from_utf8_lossy(&data);
-                stderr.push_str(&s);
-                for line in s.lines() {
-                    let t = line.trim();
-                    if !t.is_empty() {
-                        on_line(t);
-                    }
-                }
-            }
+            Ok(Some(russh::ChannelMsg::Data { data })) => stdout.report(&data, &mut on_line),
+            Ok(Some(russh::ChannelMsg::ExtendedData { data, .. })) => stderr.report(&data, &mut on_line),
             Ok(Some(russh::ChannelMsg::ExitStatus { exit_status })) => {
                 exit_code = Some(exit_status);
             }
@@ -2224,10 +2249,8 @@ pub async fn ssh_exec(handle: &russh::client::Handle<SshClientHandler>, what: &s
             }
         }
     }
-    if !pending_line.trim().is_empty() {
-        on_line(pending_line.trim());
-    }
-
+    let stdout = stdout.finish(&mut on_line);
+    let stderr = stderr.finish(&mut on_line);
     Ok(ExecOutput { exit_code: exit_code.unwrap_or(0), stdout, stderr })
 }
 
@@ -3184,6 +3207,7 @@ pub(crate) mod test_rpc {
     #[derive(Default)]
     pub(crate) struct MockRpcController {
         pub(crate) streams_opened: AtomicUsize,
+        stdout: std::sync::Mutex<Option<Vec<Vec<u8>>>>,
         pub(crate) requests: std::sync::Mutex<Vec<ReceivedReq>>,
         pub(crate) pty_written: std::sync::Mutex<Vec<u8>>,
         seen_seqs: std::sync::Mutex<HashSet<(String, u64)>>,
@@ -3337,6 +3361,20 @@ pub(crate) mod test_rpc {
         Arc::new(ArmadaConn::LocalUnix { sock_path: sock, user: dana_user(), next_id: Arc::new(AtomicU64::new(1)), wait: ANSWER_WAIT })
     }
 
+    #[test]
+    fn ssh_keeps_a_split_character_and_the_last_unterminated_line() {
+        let ctrl = MockRpcController::new();
+        let out = "  {\"name\":\"René\"}\r\n\nnext\nlast";
+        let split = out.find('é').unwrap() + 1;
+        *ctrl.stdout.lock().unwrap() = Some(vec![out.as_bytes()[..split].to_vec(), out.as_bytes()[split..].to_vec()]);
+        let conn = ssh_conn(ctrl);
+        let ArmadaConn::RemoteSshStdio { rt, ssh, .. } = &*conn else { unreachable!() };
+        let mut lines = Vec::new();
+        let got = rt.block_on(ssh_exec(ssh, "Reading the reply", "demo", LinePath::Account, None, SSH_ANSWER_WAIT, |line| lines.push(line.to_owned()))).unwrap();
+        assert_eq!(got.stdout, out);
+        assert_eq!(lines, ["{\"name\":\"René\"}", "next", "last"]);
+    }
+
     /// Starts an in-process `russh::server` SSH mock bridge driven by `ctrl` and returns an
     /// authenticated `ArmadaConn::RemoteSshStdio`. Uses ephemeral in-memory keys (no `/usr/bin/sshd`, no `~/.ssh`).
     pub(crate) fn ssh_conn(ctrl: Arc<MockRpcController>) -> Arc<ArmadaConn> {
@@ -3388,6 +3426,15 @@ pub(crate) mod test_rpc {
                 let handle = session.handle();
                 let ctrl = self.ctrl.clone();
                 tokio::spawn(async move {
+                    let stdout = ctrl.stdout.lock().unwrap().take();
+                    if let Some(chunks) = stdout {
+                        for piece in chunks {
+                            handle.data(channel, piece).await.unwrap();
+                        }
+                        let _ = handle.eof(channel).await;
+                        let _ = handle.close(channel).await;
+                        return;
+                    }
                     let mut sent = 0usize;
                     while let Some(reply) = rep_rx.recv().await {
                         ctrl.wait_released_async().await;

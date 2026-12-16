@@ -289,12 +289,12 @@ pub struct TerminalView {
     /// host's was, and what was written between went into one and not the other; and a
     /// size another window set was never the copy's.)
     follows_host: bool,
-    /// Rows of its pane lent to what stands over it for a while (an alert, a message of
-    /// more than a line being written): the host's terminal is never made shorter for
-    /// them, and the copy is drawn from its foot meanwhile. (Each box raised resized it
-    /// twice, two repaints of its program, a box drawn whole cut, and every other window
-    /// showing it given another size.)
+    /// An alert can cover part of the pane until the person answers it.
     lent: bool,
+    /// Extra height of the message bar, in points. The terminal draws
+    /// in the remaining space but asks for the grid of a one-line draft.
+    draft_height: f32,
+    wanted_grid: Option<(u16, u16)>,
     /// The size last asked of the host, and whether its answer is still awaited.
     told: Option<(u16, u16)>,
     awaiting: bool,
@@ -354,6 +354,8 @@ impl TerminalView {
             paths: links::Paths::default(),
             follows_host: false,
             lent: false,
+            draft_height: 0.0,
+            wanted_grid: None,
             told: None,
             awaiting: false,
             foot_left_out: Cell::new(0),
@@ -630,10 +632,9 @@ impl TerminalView {
         }
     }
 
-    /// Rows of the pane lent to what stands over it ([`Self::lent`]); given back, the pane's
-    /// next layout says its size again.
-    pub fn set_lent(&mut self, lent: bool) {
-        self.lent = lent;
+    pub fn set_lent(&mut self, alert: bool, draft_height: f32) {
+        self.lent = alert;
+        self.draft_height = draft_height;
     }
 
     /// Words over the screen while it is not shown yet, quietly (its program in the middle
@@ -648,7 +649,7 @@ impl TerminalView {
     /// The size this view wants of the host: its grid, and where rows are lent, no fewer
     /// rows than the host has.
     fn want(&self) -> Option<(u16, u16)> {
-        let (cols, rows) = self.view_grid?;
+        let (cols, rows) = self.wanted_grid?;
         // (No smaller than the host makes a terminal, 20 × 5: a pane narrower asked for
         // what it would never be told it had, and waited for it for good.)
         let (cols, rows) = (cols.max(20), rows.max(5));
@@ -658,7 +659,7 @@ impl TerminalView {
     /// The size to attach at ([`olo_armada_proto::Request::PtyAttach`]): its grid, or none
     /// (`0 × 0`, the host's left as it is) where rows are lent or before its first layout.
     pub fn attach_grid(&self) -> (u16, u16) {
-        match self.view_grid {
+        match self.wanted_grid {
             Some(grid) if !self.lent => grid,
             _ => (0, 0),
         }
@@ -1366,6 +1367,9 @@ impl TerminalView {
         }
         let (cols, rows) = metrics.grid_size(w, h, PADDING);
         self.view_grid = Some((cols, rows));
+        // Measure before rounding to whole rows. Using the current PTY
+        // height would mistake a taller window's grid for our own.
+        self.wanted_grid = if self.draft_height > 0.0 { Some(metrics.grid_size(w, h + self.draft_height, PADDING)) } else { self.view_grid };
         // (Following the host, its size is asked, and the copy made it as the host is.)
         if self.follows_host {
             self.tell_size(cx);

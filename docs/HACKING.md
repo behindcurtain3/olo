@@ -49981,11 +49981,10 @@ in it is a fixture, a demo or a painted stand-in):
   whole rows (`row_grid`, `RowsChanged`); a refused key's notice, there
   for a moment, is a tip over the screen. One resize waits at a time, the window's latest size asked when
   it is answered (a drag doesn't flood the host), and a blank pane
-  awaiting its copy tells no size: the copy asks what it needs. What stands over or
-  under the terminal for a while (an alert, a message of more than one
-  line being written) takes rows of the pane, none of the host's
-  terminal (`TerminalView::set_lent`): each was a repaint of the
-  program, for every window showing it. An update in place
+  awaiting its copy tells no size: the copy asks what it needs. An alert,
+  a multiline draft or an attachment borrows rows from the local pane
+  (`TerminalView::set_lent`). Resizing the host terminal for each change
+  would make the program repaint in every window watching it. An update in place
   (`prepare_handoffs`) holds every terminal at once, reads on those in
   the middle of a sequence to its end, cuts what still is at one bound
   for the whole fleet (0.5 s after what was typed is written), and
@@ -50039,11 +50038,18 @@ in it is a fixture, a demo or a painted stand-in):
     (`ServerPush::to_json_line(true)`, about 4/3 the byte count plus
     fixed JSON framing). Older apps and raw `SUBSCRIBE_PUSH` still get
     every agent's PTY pushes as JSON integer arrays.
-  - `PUSH_QUEUE_CAP` is 512. When a presence channel's push queue fills,
+  - Each presence channel has a 4 MiB queue budget. Scoped terminal
+    output costs its byte count with a 1 KiB minimum, so a redraw can
+    arrive in up to 4,096 short writes. Other pushes cost 8 KiB each,
+    keeping their previous limit of 512 (`PUSH_QUEUE_CAP`). The writer
+    returns the credit as it takes each push. When the budget runs out,
     the sender collects the full channel under the push lock and evicts
     it after releasing every lock, shutting down its socket so
     `serve_presence` exits cleanly. The client sees EOF, reconnects,
     re-attaches, and redraws from a fresh terminal snapshot.
+    On SSH, a snapshot can occupy thousands of packets on one JSON
+    line. The client looks for a newline only in the new bytes and
+    decodes text once the line is complete.
   - Live personal terminals (`role == TERMINAL_ROLE`) show a green dot
     (`StatusMark::Healthy`) in the sidebar, agent header, and Fleet
     while the daemon keeps its `AgentState` unchanged. Their sub-line

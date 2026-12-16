@@ -124,7 +124,7 @@ use crate::vault_store::{FieldUse, VaultAccess};
 pub(crate) const PUSH_QUEUE_CAP: usize = 512;
 
 pub(crate) enum PushSink {
-    Stream(mpsc::SyncSender<ServerPush>),
+    Stream(presence::Sender),
     Helm(helm::Watch),
     Preview(crate::helm_preview::PreviewWake),
 }
@@ -1953,7 +1953,7 @@ impl ArmadaEngine {
     fn push_stream(&self) -> (u64, mpsc::Receiver<ServerPush>) {
         let (tx, rx) = mpsc::sync_channel(PUSH_QUEUE_CAP);
         let id = push_sub_id();
-        self.push_subs.lock().unwrap_or_else(|e| e.into_inner()).push(PushSub { id, tx: PushSink::Stream(tx), present: None, scoped_pty: false, on_full: None });
+        self.push_subs.lock().unwrap_or_else(|e| e.into_inner()).push(PushSub { id, tx: PushSink::Stream(tx.into()), present: None, scoped_pty: false, on_full: None });
         (id, rx)
     }
 
@@ -11087,11 +11087,15 @@ for i in range(0, len(args), 2):
         }
 
         fn open_version(eng: &Arc<ArmadaEngine>, user: &UserIdentity, via: Option<olo_armada_proto::presence::PresenceVia>, replaces: Option<u64>, draws: Vec<String>, scoped_pty: bool, quick: u8) -> Present {
+            let header = olo_armada_proto::presence::Presenting { quick, ports: Default::default(), wire: 0, user: Some(user.clone()), via, replaces, draws, scoped_pty };
+            let (stream, served) = std::os::unix::net::UnixStream::pair().unwrap();
+            Self::over(eng, header, stream, served)
+        }
+
+        fn over(eng: &Arc<ArmadaEngine>, header: olo_armada_proto::presence::Presenting, mut stream: std::os::unix::net::UnixStream, served: std::os::unix::net::UnixStream) -> Present {
             use std::io::Write as _;
-            let (mut stream, served) = std::os::unix::net::UnixStream::pair().unwrap();
             stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let served = Serving::start(eng, served, olo_armada_proto::Principal::Operator, true);
-            let header = olo_armada_proto::presence::Presenting { quick, ports: Default::default(), wire: 0, user: Some(user.clone()), via, replaces, draws, scoped_pty };
             stream.write_all(format!("PRESENT {}\n", serde_json::to_string(&header).unwrap()).as_bytes()).unwrap();
             let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
             let conn = match next_push(&mut reader) {
@@ -26949,6 +26953,37 @@ while True:
         scoped.close();
         drop(eng);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_redraw_in_small_writes_keeps_the_viewer_connected() {
+        let (eng, _dir) = test_engine();
+        let (stream, served) = std::os::unix::net::UnixStream::pair().unwrap();
+        socket2::SockRef::from(&served).set_send_buffer_size(8192).unwrap();
+        let header = olo_armada_proto::presence::Presenting { user: person("dana").user, scoped_pty: true, ..Default::default() };
+        let mut app = Present::over(&eng, header, stream, served);
+        eng.agent_viewers.lock().unwrap().attach(app.conn, ("t".into(), "panel".into()), Some(1), None);
+        let row = |seq| format!("Row {seq:06}\r\n").into_bytes();
+        // Let the host finish each redraw before the viewer reads anything.
+        // Each one has far more writes than the socket can accept.
+        for first in [1, 1602, 3203] {
+            eng.to_agent_viewers(ServerPush::PtyResized { tree_id: "t".into(), handle: "panel".into(), pty_id: "p".into(), seq: first, cols: 120, rows: 40 });
+            for seq in first + 1..=first + 1600 {
+                eng.to_agent_viewers(ServerPush::PtyOutput { tree_id: "t".into(), handle: "panel".into(), pty_id: Some("p".into()), seq: Some(seq), bytes: row(seq) });
+            }
+            assert_eq!(eng.agent_viewers_of("t", "panel"), vec![app.conn], "a short redraw closed the channel");
+            for expected in first..=first + 1600 {
+                loop {
+                    match next_push(&mut app.reader).expect("the same channel still carries the terminal") {
+                        ServerPush::PtyResized { seq, .. } => assert_eq!((seq, expected), (first, first)),
+                        ServerPush::PtyOutput { seq, bytes, .. } => assert_eq!((seq, bytes), (Some(expected), row(expected))),
+                        _ => continue,
+                    }
+                    break;
+                }
+            }
+        }
+        app.close();
     }
 
     /// When a viewed agent floods past `PUSH_QUEUE_CAP` and a slow presence channel stops

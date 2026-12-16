@@ -420,6 +420,92 @@ fn one_attach_waits_at_a_time_whatever_is_pushed_meanwhile() {
     window.close();
 }
 
+#[test]
+fn attaching_a_picture_to_a_draft_leaves_the_hosts_terminal_alone() {
+    use crate::attachments::{AttachFor, AttachMsg};
+    use crate::message_row::{MessageFrom::Agent, MessageMsg};
+    use crate::transfers::Clipboard;
+
+    let _lint = olo_kit::lint::Lint::new();
+    let (window, mut host, _dir) = window("term-sync-chip", &["a"]);
+    show(&window, "a");
+    host.attaches(1);
+    host.snapshot(0, "p1", "ready", 1);
+    copy_comes_to(&window, "ready");
+    let ours = host.resizes(1, WAIT);
+    assert_eq!(ours.len(), 1);
+    host.answer(false, 0, Ok(ResponseData::Ok));
+    let (cols, rows) = ours[0];
+    push(&window, ServerPush::PtyResized { tree_id: "t".into(), handle: "a".into(), pty_id: "p1".into(), seq: 2, cols, rows });
+    let acknowledged = || {
+        let until = Instant::now() + WAIT;
+        while ask(&window, |app, _| app.resizing.is_some()) {
+            assert!(Instant::now() < until, "the resize was never acknowledged");
+        }
+    };
+    acknowledged();
+    let before = ask(&window, |app, cx| {
+        app.agent_message.field.update(cx, |f, cx| f.set_text("Check the picture", cx));
+        app.message(Msg::Message(MessageMsg::Typed(Agent)), cx);
+        let (key, _) = app.draft_owner_of(Agent).unwrap();
+        let picture = Clipboard::Picture { mime: "image/png".into(), bytes: vec![0; 170_000] };
+        app.message(Msg::Attach(AttachMsg::Pasted(AttachFor::Bar(Agent), key, picture)), cx);
+        (app.resize_asks, app.term_sync.attachment())
+    });
+    let pane = ask(&window, |app, cx| app.terminal.read(cx).grid().unwrap());
+    assert_eq!(pane.0, cols);
+    assert!(pane.1 < rows, "the picture took no space in the pane");
+    let requests = || ask(&window, |app, _| (app.resize_asks, app.term_sync.attachment()));
+    assert_eq!(requests(), before, "adding the picture resized or reattached the terminal");
+    push(&window, output("a", "p1", 3, b" now"));
+    assert_eq!(copy_comes_to(&window, "ready now"), "ready now");
+    ask(&window, |app, cx| {
+        assert_eq!(app.agent_message.field.read(cx).text(), "Check the picture");
+        assert_eq!(app.message_attached(Agent).files().len(), 1);
+        assert!(app.terminal.read(cx).is_locked());
+        assert!(!app.terminal.read(cx).at_other_size());
+    });
+    ask(&window, |app, cx| {
+        app.agent_message.field.update(cx, |f, cx| f.set_text("Check the picture\nand the text", cx));
+        app.message(Msg::Message(MessageMsg::Typed(Agent)), cx);
+    });
+    assert_eq!(ask(&window, |app, cx| app.terminal.read(cx).attach_grid()), (cols, rows));
+    assert_eq!(requests(), before, "typing a second line changed the host's terminal");
+    // A taller window at the same width must still be recognised.
+    push(&window, ServerPush::PtyResized { tree_id: "t".into(), handle: "a".into(), pty_id: "p1".into(), seq: 4, cols, rows: rows + 10 });
+    assert!(ask(&window, |app, cx| app.terminal.read(cx).at_other_size()), "the picture hid another viewer's size");
+    let term = olo_kit::lint::nodes(&window).into_iter().find(|n| n.role == "Terminal").unwrap();
+    let at = point(px(term.x + term.width / 2.0), px(term.y + term.height / 2.0));
+    for down in [true, false] {
+        ask(&window, move |_, cx| cx.headless_button(at, MouseButton::Left, down)).recv_timeout(WAIT).unwrap();
+    }
+    assert_eq!(host.resizes(2, WAIT), [(cols, rows), (cols, rows)]);
+    host.answer(false, 1, Ok(ResponseData::Ok));
+    push(&window, ServerPush::PtyResized { tree_id: "t".into(), handle: "a".into(), pty_id: "p1".into(), seq: 5, cols, rows });
+    acknowledged();
+
+    // The window shrinks while the picture is attached. Remove the
+    // picture and the second line before the host answers the resize.
+    ask(&window, |_, cx| cx.resize_window(olo_kit::size(px(1060.0), px(620.0))));
+    let asked = host.resizes(3, WAIT);
+    assert_eq!(asked.len(), 3);
+    let (width, height) = asked[2];
+    assert_eq!(width, cols);
+    assert!(height < rows);
+    let before = requests();
+    ask(&window, |app, cx| {
+        app.message(Msg::Attach(AttachMsg::Remove(AttachFor::Bar(Agent), 0)), cx);
+        app.agent_message.field.update(cx, |f, cx| f.set_text("Check the picture", cx));
+        app.message(Msg::Message(MessageMsg::Typed(Agent)), cx);
+    });
+    assert_eq!(ask(&window, |app, cx| app.terminal.read(cx).grid()), Some((width, height)));
+    push(&window, ServerPush::PtyResized { tree_id: "t".into(), handle: "a".into(), pty_id: "p1".into(), seq: 6, cols: width, rows: height });
+    host.answer(false, 2, Ok(ResponseData::Ok));
+    acknowledged();
+    assert_eq!(requests(), before, "removing the picture changed the host's terminal");
+    window.close();
+}
+
 /// A box raised over the terminal takes rows of its pane, none of the host's terminal: no
 /// resize as it comes or goes (each was a repaint of its program, a box drawn whole cut,
 /// and another size for every other window showing it); and one resize of the window's at

@@ -9,7 +9,11 @@ use std::{
     collections::BTreeMap,
     io::{BufReader, Write as _},
     os::unix::net::UnixStream,
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
@@ -23,6 +27,47 @@ use super::{ArmadaEngine, PUSH_QUEUE_CAP, quick_channel::Channel};
 use olo_armada_proto::quick::{self, Notice};
 
 type Subs = crate::engine::PushSubs;
+
+// A terminal can repaint one short row at a time. Counting each as a full
+// push disconnected viewers after only a few kilobytes. Charge at least
+// 1 KiB per write and keep the old limit for all other pushes.
+const SLOT: usize = 8 << 10;
+const BUDGET: usize = PUSH_QUEUE_CAP * SLOT;
+const SMALLEST: usize = 1 << 10;
+
+fn charge(push: &ServerPush, scoped: bool) -> usize {
+    match push {
+        ServerPush::PtyOutput { bytes, .. } if scoped => bytes.len().max(SMALLEST),
+        _ => SLOT,
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum Sender {
+    Plain(mpsc::SyncSender<ServerPush>),
+    Presence { tx: mpsc::SyncSender<Box<ServerPush>>, left: Arc<AtomicUsize>, scoped: bool },
+}
+
+impl From<mpsc::SyncSender<ServerPush>> for Sender {
+    fn from(tx: mpsc::SyncSender<ServerPush>) -> Self {
+        Self::Plain(tx)
+    }
+}
+
+impl Sender {
+    pub(super) fn try_send(&self, push: ServerPush) -> Result<(), ()> {
+        match self {
+            Self::Plain(tx) => tx.try_send(push).map_err(|_| ()),
+            Self::Presence { tx, left, scoped } => {
+                let cost = charge(&push, *scoped);
+                left.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(cost)).map_err(|_| ())?;
+                tx.try_send(Box::new(push)).map_err(|_| {
+                    left.fetch_add(cost, Ordering::Relaxed);
+                })
+            }
+        }
+    }
+}
 
 /// The people connected now, by their apps' channels.
 pub(crate) struct People {
@@ -54,7 +99,7 @@ struct Conn {
     place: Place,
     typing_since_ms: Option<i64>,
     changed_ms: i64,
-    tx: mpsc::SyncSender<ServerPush>,
+    tx: Sender,
     /// This channel's entry id in `push_subs`, so eviction and leave drop both together.
     sub_id: u64,
     /// Cloned presence socket shut down outside locks on eviction so both `serve_presence`
@@ -159,7 +204,7 @@ impl People {
         self.shared.reg.lock().unwrap().conns.get(&conn)?.quick.clone()
     }
 
-    pub(super) fn quick_sender(&self, conn: u64) -> Option<mpsc::SyncSender<ServerPush>> {
+    pub(super) fn quick_sender(&self, conn: u64) -> Option<Sender> {
         self.shared.reg.lock().unwrap().conns.get(&conn).map(|c| c.tx.clone())
     }
 
@@ -289,9 +334,10 @@ impl People {
         replaces: Option<u64>,
         draws_pins: bool,
         scoped_pty: bool,
-        tx: mpsc::SyncSender<ServerPush>,
+        tx: impl Into<Sender>,
         socket: Option<Arc<UnixStream>>,
     ) -> u64 {
+        let tx = tx.into();
         let (conn, evicted, extra_sockets) = {
             let mut reg = self.shared.reg.lock().unwrap_or_else(|e| e.into_inner());
             reg.last += 1;
@@ -521,7 +567,11 @@ impl ArmadaEngine {
         };
         let Ok(writer) = out.try_clone() else { return };
         let shutdown_sock = out.try_clone().ok().map(Arc::new);
-        let (tx, rx) = mpsc::sync_channel(PUSH_QUEUE_CAP);
+        // Reserve pointers only. Even a quiet viewer used to reserve room for
+        // 512 copies of the largest ServerPush variant.
+        let (tx, rx) = mpsc::sync_channel(BUDGET / SMALLEST);
+        let left = Arc::new(AtomicUsize::new(BUDGET));
+        let tx = Sender::Presence { tx, left: left.clone(), scoped: presenting.scoped_pty };
         let draws_pins = presenting.draws.iter().any(|d| d == olo_armada_proto::presence::DRAWS_PIN);
         let scoped_pty = presenting.scoped_pty;
         let handle = user.handle.clone();
@@ -534,6 +584,7 @@ impl ArmadaEngine {
         let wrote = std::thread::Builder::new().name("armada-present".into()).spawn(move || {
             let mut writer = writer;
             while let Ok(push) = rx.recv() {
+                left.fetch_add(charge(&push, scoped_pty), Ordering::Relaxed);
                 let Ok(json) = push.for_wire(presenting.wire).to_json_line(scoped_pty) else { continue };
                 if writer.write_all(format!("{json}\n").as_bytes()).is_err() {
                     break;
