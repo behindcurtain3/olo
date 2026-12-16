@@ -333,6 +333,25 @@ fn number(bytes: &[u8]) -> u64 {
 mod tests {
     use super::*;
 
+    fn packet_or_eof(link: &Link) -> bool {
+        use std::time::{Duration, Instant};
+
+        const HANG_GUARD: Duration = Duration::from_secs(75);
+        let deadline = Instant::now() + HANG_GUARD;
+        let mut fd = libc::pollfd { fd: link.fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            // SAFETY: the link keeps this descriptor open for the entire wait.
+            let count = unsafe { libc::poll(&mut fd, 1, left.as_millis() as i32) };
+            if count >= 0 {
+                return count == 1 && fd.revents & (libc::POLLIN | libc::POLLHUP) != 0;
+            }
+            if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                break;
+            }
+        }
+        false
+    }
+
     #[test]
     fn the_session_replaces_only_the_direct_connection() {
         let (session, server) = Link::local_pair().unwrap();
@@ -347,6 +366,9 @@ mod tests {
             peer.send(Message::Approval(4, Zeroizing::new([1; 49]))).unwrap();
             assert!(matches!(link.receive(), Ok(Message::Approval(4, k)) if *k == [1; 49]));
             drop(link);
+            // A concurrent fork can keep a copy of the socket open until exec.
+            // Wait for the last copy to close before reading the nonblocking peer.
+            assert!(packet_or_eof(&peer), "hang guard waiting for the direct connection to close");
             assert!(matches!(peer.receive(), Err(e) if e.kind() == io::ErrorKind::UnexpectedEof));
         }
     }
@@ -374,10 +396,7 @@ mod tests {
             .env("DBUS_SYSTEM_BUS_ADDRESS", format!("unix:path={}/none", dir.path().display()))
             .args(["--exact", std::thread::current().name().unwrap()]);
         let (mut child, mut link) = Link::spawn(cmd).unwrap();
-        const HANG_GUARD_MS: i32 = 75000;
-        let mut fd = libc::pollfd { fd: link.fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        // SAFETY: one initialized pollfd for our live child socket.
-        if unsafe { libc::poll(&mut fd, 1, HANG_GUARD_MS) } != 1 {
+        if !packet_or_eof(&link) {
             let _ = child.kill();
             let _ = child.wait();
             panic!("hang guard waiting for sender");
