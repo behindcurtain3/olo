@@ -325,7 +325,7 @@ fn material(owner: &Weak<()>) -> Option<Arc<Material>> {
             rgba[i..i + 4].copy_from_slice(&[255, 255, 255, (alpha * 255.0).round() as u8]);
         }
     }
-    let colours = rgba.chunks_exact(w as usize * 4).step_by(2).flat_map(|row| row.chunks_exact(4).step_by(2).map(|p| [p[0], p[1], p[2]])).collect();
+    let colours = rgba.chunks_exact(w as usize * 4).step_by(2).flat_map(|row| row.as_chunks::<4>().0.iter().step_by(2).map(|&[r, g, b, _]| [r, g, b])).collect();
     let m = Arc::new(Material { picture: Picture::new(rgba, w, h), colours });
     *made = Arc::downgrade(&m);
     Some(m)

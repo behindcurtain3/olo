@@ -4078,8 +4078,8 @@ it.
   where it is in the picture (0–1), on the GPU from the sprite atlas
   (the screen saver's Flip and Lens). With a tint for each triangle,
   painted in the order given, it is
-  `g.paint_tinted_image_triangles(image, triangles)` (the Olo screen
-  saver's donuts, sorted back to front). Many lines or slices go in
+  `g.paint_tinted_image_triangles(image, triangles)` (Orrery’s rings,
+  sorted back to front). Many lines or slices go in
   a `g.paint_layer(bounds, ..)`: one place in the scene's order for
   them all rather than a bounds-tree insert each (a layer draws its
   kinds in a fixed order, fills before lines before sprites, so a mask

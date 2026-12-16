@@ -633,9 +633,9 @@ fn fallback(f: &Frame, data: &[[f32; 4]]) {
                 let centre = xyz(data[1]) + xyz(data[4]) * z;
                 let pair = |i| [inner, outer].map(|r| screen((centre + radius(i) * r).project()));
                 let [mut a, mut b] = pair(0);
-                for (i, quad) in band.chunks_exact_mut(2).enumerate() {
+                for (i, quad) in band.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                     let [c, d] = pair(i + 1);
-                    quad.copy_from_slice(&[[a, b, c], [b, d, c]]);
+                    *quad = [[a, b, c], [b, d, c]];
                     [a, b] = [c, d];
                 }
                 canvas.triangles(&band, rgb(colour, 255));
@@ -660,7 +660,7 @@ fn fallback(f: &Frame, data: &[[f32; 4]]) {
             if (data[start][2] >= 0.0) != near {
                 continue;
             }
-            for panel in data[start..start + per_window].chunks_exact(5) {
+            for panel in data[start..start + per_window].as_chunks::<5>().0 {
                 let p = xyz(panel[0]);
                 let x = xyz(panel[1]) * (panel[0][3] * 0.5);
                 let y = xyz(panel[2]) * (panel[1][3] * 0.5);
@@ -696,11 +696,12 @@ fn the_flock_fits_and_returns_to_its_opening_pose() {
                 let q = p.project() * data[0][2];
                 (w * 0.5 + q.x, h * 0.5 - q.y)
             };
-            let panels = data[start..end].chunks_exact(5);
+            let (panels, extra) = data[start..end].as_chunks::<5>();
+            assert!(extra.is_empty(), "incomplete panel at tick {tick}");
             if tick == pose_tick {
                 for (x, y) in hinges {
                     assert!(
-                        panels.clone().any(|m| {
+                        panels.iter().any(|m| {
                             let (u, v) = screen(xyz(m[0]));
                             m[0][3] == 20.0 && (u - x).abs() < 4.0 && (v - y).abs() < 4.0
                         }),
