@@ -1,4 +1,4 @@
-//! Project and host entries stay separate even when their display names match.
+//! Each project sees its selected entries and every global entry.
 //! Only the client starting a server needs a binding's value.
 use super::{ArmadaEngine, StoredAgent};
 use crate::db::DbError;
@@ -92,16 +92,43 @@ fn validate(t: &Transport) -> Result<()> {
 type Secrets = BTreeMap<String, Zeroizing<String>>;
 
 impl ArmadaEngine {
+    fn placement(&self, owner: &str, selection: Option<Selection>) -> Result<(Scope, Vec<String>)> {
+        let mut ids = match selection {
+            Some(Selection::Global) => return Ok((Scope::Host, vec![])),
+            Some(Selection::Projects(ids)) => ids,
+            None if owner.is_empty() => return Ok((Scope::Host, vec![])),
+            None => vec![owner.into()],
+        };
+        ids.sort();
+        ids.dedup();
+        if ids.is_empty() || ids.iter().any(|id| id.trim().is_empty()) {
+            return Err(error("Choose at least one project."));
+        }
+        for id in &ids {
+            self.db.get_tree(id).map_err(db)?;
+        }
+        Ok((Scope::Project, ids))
+    }
+
     fn bindings(&self, tree: &str, row: &Server, actor: &str) -> Result<Secrets> {
         let mut values = BTreeMap::new();
         let mut read = |key: &str, b: &Binding| -> Result<()> {
             let unavailable = || error("This server needs a shared field in this project’s Vault.");
-            if row.scope != Scope::Project || b.field.trim().is_empty() || b.item_id.trim().is_empty() {
+            let (item, field) = if b.by_project.is_empty() && row.projects.len() == 1 {
+                (&b.item_id, &b.field)
+            } else {
+                if b.by_project.keys().ne(row.projects.iter()) {
+                    return Err(unavailable());
+                }
+                let (item, field) = b.by_project.get(tree).ok_or_else(unavailable)?;
+                (item, field)
+            };
+            if row.scope != Scope::Project || !row.projects.iter().any(|p| p == tree) || field.trim().is_empty() || item.trim().is_empty() {
                 return Err(unavailable());
             }
             let access = VaultAccess { agent: true, reported_actor: actor.into() };
-            let mut detail = self.read_vault(tree, &b.item_id, Some(&b.field), &access, FieldUse::Read).map_err(|_| unavailable())?;
-            let field = detail.fields.iter_mut().find(|f| f.key == b.field).ok_or_else(unavailable)?;
+            let mut detail = self.read_vault(tree, item, Some(field), &access, FieldUse::Read).map_err(|_| unavailable())?;
+            let field = detail.fields.iter_mut().find(|f| f.key == *field).ok_or_else(unavailable)?;
             let value = Zeroizing::new(std::mem::take(&mut field.value));
             if detail.item.tree_id != tree
                 || !detail.item.share.allows(now_ms())
@@ -134,7 +161,7 @@ impl ArmadaEngine {
         if scope == Scope::Host { Ok(self.db.list_trees().map_err(db)?.into_iter().map(|t| t.tree_id).collect()) } else { Ok(vec![tree.to_owned()]) }
     }
 
-    pub(super) fn mcp(&self, caller: &CallerContext, tree: &str, scope: Scope, change: Mcp) -> Reply {
+    pub(super) fn mcp(&self, caller: &CallerContext, tree: &str, scope: Scope, change: Mcp, selection: Option<Selection>) -> Reply {
         if scope == Scope::Project && tree.trim().is_empty() {
             return Err(error("Give the project name."));
         }
@@ -143,7 +170,18 @@ impl ArmadaEngine {
             Scope::Host => self.home_dir.clone(),
         };
         let owner = project(tree, scope);
-        let list = |managed| {
+        let agent = self.resolve_caller_agent(caller)?;
+        let list = |mut managed: Vec<Server>| {
+            if agent.is_some() {
+                managed.retain(|m| m.projects.len() == 1);
+            }
+            for server in &mut managed {
+                if server.tested_project.as_ref().is_some_and(|id| id != tree) {
+                    server.status = Status::Untested;
+                    server.tested_at = None;
+                    server.tested_project = None;
+                }
+            }
             Ok(ResponseData::McpServers(Servers {
                 managed,
                 support: BTreeMap::from([
@@ -174,15 +212,34 @@ impl ArmadaEngine {
         }
         let get = || -> Result<Option<Server>> { Ok(self.servers(owner)?.into_iter().find(|s| s.name == name)) };
         let prior: Option<Server> = get()?;
+        if prior.as_ref().is_some_and(|s| s.projects.len() > 1) && (agent.is_some() || (selection.is_none() && !matches!(change, Mcp::Show { .. } | Mcp::Test { .. }))) {
+            return Err(error("Select the projects for this shared entry."));
+        }
         let mut row = match &change {
             Mcp::Add { transport, harnesses, .. } if prior.is_none() => {
                 validate(transport)?;
-                Server { id: new_id(), name: name.clone(), scope, revision: new_id(), transport: transport.clone(), harnesses: harnesses.clone(), status: Status::Untested, tested_at: None }
+                Server {
+                    id: new_id(),
+                    name: name.clone(),
+                    scope,
+                    projects: vec![],
+                    revision: new_id(),
+                    transport: transport.clone(),
+                    harnesses: harnesses.clone(),
+                    status: Status::Untested,
+                    tested_at: None,
+                    tested_project: None,
+                }
             }
             Mcp::Add { .. } => return Err(error("That name is already in use in this scope.")),
             _ => prior.clone().ok_or_else(|| error("There is no managed server with that name in this scope."))?,
         };
-        let actor = self.resolve_caller_agent(caller)?.map(|a| a.manifest.handle).unwrap_or_else(|| "a person".into());
+        if matches!(change, Mcp::Add { .. } | Mcp::Edit { .. }) {
+            (row.scope, row.projects) = self.placement(owner, selection)?;
+        } else if selection.is_some() && self.placement(owner, selection)? != (row.scope, row.projects.clone()) {
+            return Err(error("The server changed. Read it again."));
+        }
+        let actor = agent.as_ref().map(|a| a.manifest.handle.clone()).unwrap_or_else(|| "a person".into());
         let mut remove = false;
         match change {
             Mcp::List => unreachable!(),
@@ -195,6 +252,7 @@ impl ArmadaEngine {
                 let secrets = self.bindings(tree, &row, &actor)?;
                 row.status = transport::test(&row, &secrets, &cwd);
                 row.tested_at = Some(now_ms());
+                row.tested_project = (row.projects.len() > 1).then(|| tree.to_owned());
             }
             Mcp::SignIn { harness, .. } => {
                 if !oauth(&row.transport) || harness != CliKind::Codex || !row.harnesses.contains(&harness) {
@@ -238,10 +296,13 @@ impl ArmadaEngine {
                     return Err(error("Choose Claude Code, Codex or both."));
                 }
                 if !disable {
-                    self.bindings(tree, &row, &actor)?;
+                    for id in row.projects.iter().map(String::as_str).chain(row.projects.is_empty().then_some("")) {
+                        self.bindings(id, &row, &actor)?;
+                    }
                 }
                 row.revision = new_id();
                 row.tested_at = None;
+                row.tested_project = None;
                 row.status = if oauth(&row.transport) { Status::NeedsSignIn } else { Status::Untested };
             }
         }
@@ -250,7 +311,7 @@ impl ArmadaEngine {
         if get()?.as_ref().map(|s| &s.revision) != prior.as_ref().map(|s| &s.revision) {
             return Err(error("The server changed. Read it again."));
         }
-        self.db.save_integration(owner, "mcp", &name, (!remove).then_some(&row)).map_err(db)?;
+        self.db.save_integration(&row.id, &row.projects, "mcp", &name, (!remove).then_some(&row)).map_err(db)?;
         if let Some(old) = prior
             && (remove || old.revision != row.revision)
         {

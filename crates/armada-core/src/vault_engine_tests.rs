@@ -27,7 +27,7 @@ mod vault_service_tests {
         let bind = |field: &str| call(Mcp::Add {
             name:"local".into(), harnesses:vec![CliKind::Codex],
             transport: Transport::Http { url:"http://127.0.0.1:1/demo".into(),
-                auth:Auth::VaultHeader {header:"X-Demo".into(),binding:Binding {item_id:item.item_id.clone(),field:field.into()}} },
+                auth:Auth::VaultHeader {header:"X-Demo".into(),binding:Binding {item_id:item.item_id.clone(),field:field.into(),by_project:Default::default()}} },
         });
         let share = |share| assert!(ask(&eng,&person,Request::VaultShare {tree_id:"website".into(),item_ids:vec![item.item_id.clone()],share}).ok);
         assert!(!bind("password").ok);

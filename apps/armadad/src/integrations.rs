@@ -2,17 +2,61 @@ use olo_armada_proto::{CliKind, Request, integrations::*};
 use std::collections::BTreeMap;
 
 fn binding(s: &str) -> Result<Binding, String> {
+    if s.contains('=') {
+        let mut by_project = BTreeMap::new();
+        for pair in s.split(',') {
+            let (tree, field) = pair.split_once('=').ok_or("Use PROJECT=ITEM_ID:FIELD.")?;
+            let (id, key) = field.split_once(':').ok_or("Use ITEM_ID:FIELD.")?;
+            if tree.is_empty() || id.is_empty() || key.is_empty() || by_project.insert(tree.into(), (id.into(), key.into())).is_some() {
+                return Err("Choose one field per project.".into());
+            }
+        }
+        return Ok(Binding { item_id: String::new(), field: String::new(), by_project });
+    }
     let (item, field) = s.split_once(':').filter(|(i, f)| !i.is_empty() && !f.is_empty()).ok_or("Use ITEM_ID:FIELD.")?;
-    Ok(Binding { item_id: item.into(), field: field.into() })
+    Ok(Binding { item_id: item.into(), field: field.into(), by_project: Default::default() })
 }
 
 pub(super) fn parse(args: &[String]) -> Result<Request, String> {
     let [kind, verb, rest @ ..] = args else { return Err("Give a command and a project or --host.".into()) };
-    let (words, args) = super::before_flags(rest);
+    let (words_before, args) = super::before_flags(rest);
     // Stop at the separator. A stdio server can have its own --host.
-    let mut words = words.to_vec();
+    let mut projects = vec![];
+    let mut global = false;
+    let mut words = vec![];
+    let mut args_before = words_before.iter();
+    while let Some(word) = args_before.next() {
+        match word.as_str() {
+            "--global" if global => return Err("Give --global only once.".into()),
+            "--global" => global = true,
+            "--project" => projects.push(args_before.next().filter(|p| !p.starts_with('-')).ok_or("Give a project.")?.clone()),
+            other => {
+                words.push(word.clone());
+                if matches!(other, "--command" | "--env" | "--header" | "--url" | "--auth" | "--from" | "--harnesses" | "--harness") {
+                    words.push(args_before.next().ok_or("Missing option value.")?.clone());
+                }
+            }
+        }
+    }
+    if global && !projects.is_empty() {
+        return Err("Choose Global or select projects.".into());
+    }
+    let selection = if global {
+        Some(Selection::Global)
+    } else if projects.is_empty() {
+        None
+    } else {
+        Some(Selection::Projects(projects.clone()))
+    };
+    let wrap = |r| match selection {
+        Some(target) => target.request(r),
+        None => r,
+    };
+
     let scope = if let Some(at) = words.iter().position(|w| w == "--host") {
         words.remove(at);
+        Scope::Host
+    } else if global && !(matches!(verb.as_str(), "edit" | "assign") && words.iter().take_while(|w| !w.starts_with('-')).count() == 2) {
         Scope::Host
     } else {
         Scope::Project
@@ -20,9 +64,11 @@ pub(super) fn parse(args: &[String]) -> Result<Request, String> {
     let n = words.iter().take_while(|w| !w.starts_with('-')).count();
     let (tree_id, name) = match (verb.as_str(), &words[..n]) {
         ("list", []) if scope == Scope::Host => (String::new(), String::new()),
+        ("list", []) if projects.len() == 1 => (projects[0].clone(), String::new()),
         ("list", [tree]) => (tree.clone(), String::new()),
         ("list", _) => return Err("Give a project or --host.".into()),
         (_, [name]) if scope == Scope::Host => (String::new(), name.clone()),
+        (_, [name]) if !projects.is_empty() => (projects[0].clone(), name.clone()),
         (_, [tree, name]) => (tree.clone(), name.clone()),
         _ => return Err("Give a project or --host and a name.".into()),
     };
@@ -32,6 +78,7 @@ pub(super) fn parse(args: &[String]) -> Result<Request, String> {
         ("mcp", "enable" | "disable") => (&["--harnesses"], &[], &[]),
         ("mcp", "sign-in") => (&["--harness"], &[], &[]),
         ("skill", "import") => (&["--from", "--harnesses"], &[], &["--preview"]),
+        ("skill", "assign") => (&["--harnesses"], &[], &[]),
         ("skill", "update") => (&[], &[], &["--preview"]),
         _ => (&[], &[], &[]),
     };
@@ -65,12 +112,13 @@ pub(super) fn parse(args: &[String]) -> Result<Request, String> {
             "list" => Skill::List,
             "show" => Skill::Show { name },
             "import" => Skill::Import { name, source: flags.remove("--from").ok_or("Give --from FOLDER.")?.into(), harnesses, preview },
+            "assign" => Skill::Assign { name, harnesses },
             "update" => Skill::Update { name, preview },
             "remove" => Skill::Remove { name },
             "reload" => Skill::Reload { name },
-            _ => return Err("Use oa skill list, show, import, update, remove or reload.".into()),
+            _ => return Err("Use oa skill list, show, import, assign, update, remove or reload.".into()),
         };
-        return Ok(Request::Skill { tree_id, scope, change });
+        return Ok(wrap(Request::Skill { tree_id, scope, change }));
     }
     let change = match verb.as_str() {
         "list" => Mcp::List,
@@ -115,7 +163,7 @@ pub(super) fn parse(args: &[String]) -> Result<Request, String> {
         }
         _ => return Err("Unknown MCP command. See oa --help.".into()),
     };
-    Ok(Request::Mcp { tree_id, scope, change })
+    Ok(wrap(Request::Mcp { tree_id, scope, change }))
 }
 
 pub(super) fn pipe(socket: &str, revision: &str) -> std::io::Result<()> {

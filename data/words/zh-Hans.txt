@@ -32313,3 +32313,30 @@ This briefly restarts kache.
 
 Saved settings take effect when kache restarts.
 保存的设置将在 kache 重启后生效。
+
+Global
+全局
+
+Edit Skill
+编辑技能
+
+Remove this skill from Armada and keep its source folder?
+从 Armada 中移除此技能并保留源文件夹吗？
+
+Choose at least one project.
+请至少选择一个项目。
+
+Select the projects for this shared entry.
+请选择要共享此条目的项目。
+
+The saved skill has changed. Import it again.
+保存的技能已更改。请重新导入。
+
+Choose programs that read skills.
+请选择可读取技能的程序。
+
+Only imported skills can be changed here.
+此处只能更改已导入的技能。
+
+Only a person can manage shared entries or sign in.
+只有用户本人可以管理共享条目或登录。

@@ -57,6 +57,15 @@ mod managed_integration_tests {
             let req = Request::Mcp { tree_id: "site".into(), scope: Scope::Project, change: add(name, server()) };
             assert!(ask(&eng, &cli, req).ok);
         }
+        let source = dir.join("sample");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("SKILL.md"), "Read the draft").unwrap();
+        let notes = Request::Skill {
+            tree_id: String::new(),
+            scope: Scope::Host,
+            change: Skill::Import { name: "notes".into(), source: source.display().to_string(), harnesses: vec![CliKind::Claude, CliKind::Codex], preview: false },
+        };
+        assert!(ask(&eng, &cli, notes).ok);
         let argv = started_argv(&eng, "cc", CliKind::Claude, &work, |_| {});
         let flags = started_argv(&eng, "cx", CliKind::Codex, &work, |m| {
             m.env.insert("CODEX_HOME".into(), account.display().to_string());
@@ -65,6 +74,10 @@ mod managed_integration_tests {
             assert!(ask(&eng, &cli, Request::AgentStop { tree_id: "site".into(), handle: handle.into(), tree_subtree: false }).ok);
         }
         assert_eq!(fs::read_to_string(account.join("config.toml")).unwrap(), previous);
+        let plugin = argv.windows(2).find(|a| a[0] == "--plugin-dir").unwrap();
+        assert!(PathBuf::from(&plugin[1]).join("skills/notes/SKILL.md").exists());
+        let links = fs::read_dir(account.join("skills/olo-armada-managed")).unwrap();
+        assert!(links.into_iter().any(|e| e.unwrap().path().join("SKILL.md").is_file()));
         assert!(argv.iter().any(|a| a == "--strict-mcp-config"));
         let cfg = argv.iter().find_map(|s| s.strip_prefix("--mcp-config=")).unwrap();
         let table: serde_json::Value = serde_json::from_str(cfg).unwrap();
@@ -155,96 +168,186 @@ test "$reply" = 'http://127.0.0.1:1/callback?state=sample&code=demo'
     }
 
     #[test]
-    fn a_shared_parent_and_absent_worktree_leave_only_the_private_checkout() {
-        let (eng, dir) = engine_without_projects();
-        let src = dir.join("src");
-        let work = src.join("checkout");
-        let sibling = src.join("sibling");
-        let rules = dir.join("state/agents/lead/rules");
-        let gone = src.join("removed");
-        let temporary = src.join("temporary");
-        fs::create_dir_all(&temporary).unwrap();
-        for path in [&rules, &sibling, &work] {
-            fs::create_dir_all(path.join("source")).unwrap();
-            fs::write(path.join("source/SKILL.md"), "one").unwrap();
+    fn shared_skills_follow_project_membership_without_writing_the_checkout() {
+        let (eng, dir) = two_projects();
+        let who = CallerContext::operator();
+        let root = dir.join("work");
+        let source = root.join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("SKILL.md"), "original").unwrap();
+        let personal = eng.home_dir.join(".agents/skills/private");
+        fs::create_dir_all(&personal).unwrap();
+        fs::write(personal.join("SKILL.md"), "personal").unwrap();
+        let repo = root.join(".agents/skills/local");
+        fs::create_dir_all(&repo).unwrap();
+        fs::write(repo.join("SKILL.md"), "from repo").unwrap();
+        for id in ["website", "shop"] {
+            eng.db.update_tree(id, |t| t.root_cwd = root.display().to_string()).unwrap();
         }
-        let person = CallerContext::operator();
-        let mut other = TreeManifest { tree_id: "other".into(), name: "other".into(), root_cwd: sibling.display().to_string(), ..Default::default() };
-        other.agents.push(AgentManifest::minimal("other", "editor", CliKind::Claude, sibling.to_str().unwrap()));
-        assert!(ask(&eng, &person, Request::TreeCreate { manifest: other }).ok);
-        let mut m = TreeManifest { tree_id: "web".into(), name: "web".into(), owner_role_handle: Some("lead".into()), root_cwd: src.display().to_string(), ..Default::default() };
-        for (handle, path) in [("lead", &rules), ("writer", &work), ("old", &gone), ("temp", &temporary)] {
-            let mut agent = AgentManifest::minimal("web", handle, CliKind::Codex, path.to_str().unwrap());
-            if handle != "lead" {
-                agent.parent_handle = Some("lead".into());
+        let group = Selection::Projects(vec!["website".into(), "shop".into(), "shop".into()]);
+        let skill = |tree: &str, change| Request::Skill { tree_id: tree.into(), scope: Scope::Project, change };
+        let programs = vec![CliKind::Codex, CliKind::Claude, CliKind::Pi, CliKind::Antigravity];
+        let import = |preview| group.clone().request(skill("website", Skill::Import { name: "notes".into(), source: "source".into(), harnesses: programs.clone(), preview }));
+        assert!(ask(&eng, &who, import(true)).ok);
+        assert!(!eng.state_dir.join("skills/objects").exists());
+        eng.db.update_tree("website", |t| t.owner_role_handle = Some("lead".into())).unwrap();
+        let lead = agent_caller(&eng, "website", "lead");
+        assert!(!ask(&eng, &lead, import(false)).ok);
+        let response = ask(&eng, &who, import(false));
+        assert!(response.ok, "{:?}", response.error);
+        let list = |id| {
+            let Some(ResponseData::ManagedSkills(list)) = ask(&eng, &who, skill(id, Skill::List)).data else { panic!() };
+            list.skills
+        };
+        let row = list("website").pop().unwrap();
+        assert_eq!(row.projects, ["shop", "website"]);
+        assert_eq!(list("shop")[0].id, row.id);
+        assert_eq!(list("website").len(), 1);
+        assert_eq!(row.copies.len(), 1);
+        let object = PathBuf::from(&row.copies[0].folder).join("notes");
+        assert!(object.starts_with(&eng.state_dir));
+        assert!(!root.join(".agents/skills/notes").exists() && !root.join(".claude").exists());
+        fs::write(source.join("SKILL.md"), "new").unwrap();
+        assert_eq!(fs::read_to_string(object.join("SKILL.md")).unwrap(), "original");
+        let remove = || skill("website", Skill::Remove { name: "notes".into() });
+        assert!(!ask(&eng, &who, remove()).ok);
+        assert!(!ask(&eng, &lead, remove()).ok);
+        let retry = skill("website", Skill::Import { name: "notes".into(), source: "source".into(), harnesses: programs.clone(), preview: false });
+        assert!(!ask(&eng, &lead, retry).ok);
+        assert_eq!(fs::read_dir(eng.state_dir.join("skills/objects")).unwrap().count(), 1);
+        let pool = dir.join("pool");
+        let rules = dir.join("rules");
+        fs::create_dir_all(&pool).unwrap();
+        fs::create_dir_all(&rules).unwrap();
+        fs::write(
+            pool.join("config.toml"),
+            r#"
+            [[skills.config]]
+            path = "/old/SKILL.md"
+            enabled = false
+            [[skills.config]]
+            name = "retired"
+            enabled = false
+            [[skills.config]]
+            name = "checked"
+            enabled = true
+        "#,
+        )
+        .unwrap();
+        let launch = |tree: &str, cli| {
+            let mut a = eng.db.get_agent("website", "qa").unwrap();
+            a.manifest.cli = cli;
+            a.manifest.tree_id = tree.into();
+            a.manifest.cwd = root.display().to_string();
+            let mut args = vec!["program".into(), "--".into(), "input".into()];
+            if tree == "t" {
+                args.splice(1..1, ["-c".into(), "skills.config=[{name='from-flag',enabled=true}]".into(), "skills=not-TOML!".into()]);
             }
-            m.agents.push(agent);
+            eng.managed_skills(&a, &pool, Some(&rules), &mut args).unwrap();
+            assert_eq!(args.last().unwrap(), "input");
+            args
+        };
+        assert_eq!(launch("website", CliKind::Codex).len(), 3);
+        let hidden = launch("t", CliKind::Codex);
+        let merged = hidden.iter().rev().find(|s| s.starts_with("skills.config=")).unwrap().parse::<toml::Table>().unwrap();
+        let config_rules = merged["skills"]["config"].as_array().unwrap();
+        assert_eq!(config_rules.len(), 5);
+        assert_eq!(config_rules[0]["path"].as_str(), Some("/old/SKILL.md"));
+        for (rule, (name, enabled)) in config_rules[1..4].iter().zip([("retired", false), ("checked", true), ("from-flag", true)]) {
+            assert_eq!((rule["name"].as_str(), rule["enabled"].as_bool()), (Some(name), Some(enabled)));
         }
-        assert!(ask(&eng, &person, Request::TreeCreate { manifest: m }).ok);
-        let lead = agent_caller(&eng, "web", "lead");
-        let run = |change| ask(&eng, &lead, Request::Skill { tree_id: "web".into(), scope: Scope::Project, change });
-        let install = |path: &std::path::Path| run(Skill::Import { name: "demo".into(), source: path.join("source").display().to_string(), harnesses: vec![CliKind::Codex], preview: false });
-        assert!(!install(&sibling).ok);
-        let result = install(std::path::Path::new("checkout"));
-        assert!(result.ok, "{:?}", result.error);
-        assert!(temporary.join(".agents/skills/demo/SKILL.md").is_file());
-        fs::rename(&temporary, dir.join("retired")).unwrap();
-        eng.db.update_tree("other", |t| t.root_cwd = src.display().to_string()).unwrap();
-        let Some(ResponseData::ManagedSkills(list)) = run(Skill::List).data else { panic!() };
-        assert_eq!(list.skills[0].copies.len(), 1);
-        assert!(run(Skill::Show { name: "demo".into() }).ok);
-        fs::write(work.join("source/SKILL.md"), "two").unwrap();
-        assert!(run(Skill::Update { name: "demo".into(), preview: false }).ok);
-        let dest = work.join(".agents/skills/demo");
-        assert_eq!(fs::read_to_string(dest.join("SKILL.md")).unwrap(), "two");
-        let Some(ResponseData::ManagedSkills(report)) = run(Skill::Reload { name: "demo".into() }).data else { panic!() };
-        assert_eq!(report.agents.iter().filter(|a| matches!(a.applies, Reload::NextStart)).count(), 1);
-        assert!([&src, &rules, &sibling].iter().all(|p| !p.join(".agents").exists()));
-        assert!(!gone.exists() && !temporary.exists());
-        assert!(run(Skill::Remove { name: "demo".into() }).ok);
-        assert!(!dest.exists());
+        assert!(config_rules[4]["path"].as_str().unwrap().contains("olo-armada-managed"));
+        assert_eq!(config_rules[4]["enabled"].as_bool(), Some(false));
+        assert_eq!(launch("shop", CliKind::Pi)[2], object.to_str().unwrap());
+        let args = launch("website", CliKind::Claude);
+        assert_eq!(args[1], "--plugin-dir");
+        let config = fs::read(PathBuf::from(&args[2]).join(".claude-plugin/plugin.json")).unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&config).unwrap()["name"], "olo-armada-project");
+        assert!(std::path::Path::new(&args[2]).join("skills/notes/SKILL.md").exists());
+        launch("shop", CliKind::Antigravity);
+        assert!(rules.join(".agents/skills/notes/SKILL.md").is_file());
+        assert!(ask(&eng, &who, Selection::Projects(vec!["website".into()]).request(skill("shop", Skill::Assign { name: "notes".into(), harnesses: programs }))).ok);
+        assert!(list("shop").is_empty());
+        launch("shop", CliKind::Antigravity);
+        assert!(!rules.join(".agents/skills/notes").exists());
+        assert!(ask(&eng, &who, remove()).ok);
+        assert_eq!(launch("website", CliKind::Codex).len(), 3);
+        assert_eq!(fs::read_to_string(repo.join("SKILL.md")).unwrap(), "from repo");
+        assert_eq!(fs::read_to_string(personal.join("SKILL.md")).unwrap(), "personal");
     }
 
     #[test]
-    fn a_skill_keeps_local_edits_in_every_checkout_and_never_types_reload() {
-        let (eng, dir) = engine_without_projects();
+    fn migration_only_retires_unchanged_untracked_copies() {
+        let (eng, dir) = two_projects();
+        let who = CallerContext::operator();
         let root = dir.join("repo");
-        let work = dir.join("checkout");
-        let src = root.join("source");
-        fs::create_dir_all(&src).unwrap();
-        fs::create_dir(&work).unwrap();
-        fs::write(src.join("SKILL.md"), "---\nname: notes\ndescription: Example\n---\nRead notes.").unwrap();
-        fs::write(src.join("notes.txt"), "one").unwrap();
-        let tree = "website";
-        let mut m = TreeManifest { tree_id: tree.into(), name: tree.into(), owner_role_handle: Some("lead".into()), root_cwd: root.display().to_string(), ..Default::default() };
-        m.agents.push(AgentManifest::minimal(tree, "lead", CliKind::Codex, work.to_str().unwrap()));
-        assert!(ask(&eng, &CallerContext::operator(), Request::TreeCreate { manifest: m }).ok);
-        let lead = agent_caller(&eng, tree, "lead");
-        let run = |change| ask(&eng, &lead, Request::Skill { tree_id: tree.into(), scope: Scope::Project, change });
-        let import = |preview| Skill::Import { name: "notes".into(), source: "source".into(), harnesses: vec![CliKind::Codex, CliKind::Claude], preview };
-        let out = work.join(".agents/skills/notes/notes.txt");
-        let result = run(import(true));
-        assert!(result.ok, "{:?}", result.error);
-        assert!(!out.exists());
-        let reply = run(import(false));
-        assert!(reply.ok, "{:?}", reply.error);
-        let copy = root.join(".claude/skills/notes/notes.txt");
-        fs::write(src.join("notes.txt"), "two").unwrap();
-        fs::write(&out, "local").unwrap();
-        let update = || Skill::Update { name: "notes".into(), preview: false };
-        assert!(!run(update()).ok);
-        assert!(!run(Skill::Remove { name: "notes".into() }).ok);
-        assert_eq!(fs::read_to_string(&copy).unwrap(), "one");
-        assert_eq!(fs::read_to_string(&out).unwrap(), "local");
-        fs::write(&out, "one").unwrap();
-        assert!(run(update()).ok);
-        assert_eq!(fs::read_to_string(&copy).unwrap(), "two");
-        let Some(ResponseData::ManagedSkills(report)) = run(Skill::Reload { name: "notes".into() }).data else { panic!() };
-        assert!(matches!(report.agents[0].applies, Reload::NextStart));
-        assert_eq!(report.agents[0].revision, report.skills[0].revision);
-        assert!(run(Skill::Remove { name: "notes".into() }).ok);
-        assert!(!out.exists() && !copy.exists());
-        assert!(src.exists());
+        let repo = git2::Repository::init(&root).unwrap();
+        let source = root.join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("SKILL.md"), "original").unwrap();
+        eng.db.update_tree("website", |t| t.root_cwd = root.display().to_string()).unwrap();
+        let legacy = rusqlite::Connection::open(dir.join("state/armada.db")).unwrap();
+        for name in ["plain", "tracked", "modified"] {
+            let import = Skill::Import { name: name.into(), source: "source".into(), harnesses: vec![CliKind::Claude], preview: true };
+            let req = Request::Skill { scope: Scope::Project, tree_id: "website".into(), change: import };
+            let Some(ResponseData::ManagedSkills(mut reply)) = ask(&eng, &who, req).data else { panic!() };
+            let mut row = reply.skills.pop().unwrap();
+            let old = root.join(".claude/skills");
+            row.copies[0].folder = old.display().to_string();
+            fs::create_dir_all(old.join(name)).unwrap();
+            let file = old.join(name).join("SKILL.md");
+            fs::write(&file, if name == "modified" { "local" } else { "original" }).unwrap();
+            if name == "tracked" {
+                let mut index = repo.index().unwrap();
+                index.add_path(file.strip_prefix(&root).unwrap()).unwrap();
+                index.write().unwrap();
+            }
+            let mut original = serde_json::to_value(row).unwrap();
+            original.as_object_mut().unwrap().remove("projects");
+            legacy.execute("INSERT INTO integrations VALUES ('website','skill',?1,?2)", rusqlite::params![name, original.to_string()]).unwrap();
+        }
+        drop(legacy);
+        drop(eng);
+        let eng = ArmadaEngine::open_in(dir.join("state"), dir.join("armadad.sock"), dir.join("home"), "olo-agent-armada".into(), dir.join("run")).unwrap();
+        eng.migrate_skills().unwrap();
+        assert!(!root.join(".claude/skills/plain").exists());
+        assert_eq!(fs::read_to_string(root.join(".claude/skills/modified/SKILL.md")).unwrap(), "local");
+        assert!(root.join(".claude/skills/tracked/SKILL.md").exists());
+        let req = Request::Skill { scope: Scope::Project, tree_id: "website".into(), change: Skill::Show { name: "plain".into() } };
+        let Some(ResponseData::ManagedSkills(reply)) = ask(&eng, &who, req).data else { panic!() };
+        assert_eq!(reply.skills[0].projects, ["website"]);
+        assert_eq!(reply.preview.as_deref(), Some("original"));
+    }
+
+    #[test]
+    fn a_shared_server_checks_every_vault_before_saving() {
+        let (eng, _dir) = two_projects();
+        let who = CallerContext::operator();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let new = |tree| {
+            let value = if tree == "website" { "fictional-secret-value" } else { "shop-example" };
+            vault_add(&eng, &who, tree, "demo", vec![vault_field("password", value)]).unwrap()
+        };
+        let website = new("website");
+        let shop = new("shop");
+        let apply = |item: String| {
+            let binding =
+                Binding { item_id: String::new(), field: String::new(), by_project: [("website".into(), (website.clone(), "password".into())), ("shop".into(), (item, "password".into()))].into() };
+            let auth = Auth::VaultHeader { header: "X-Demo".into(), binding };
+            let req = request(add("demo", Transport::Http { url: url.clone(), auth }));
+            ask(&eng, &who, Selection::Projects(vec!["website".into(), "shop".into()]).request(req))
+        };
+        assert!(!apply(website.clone()).ok);
+        assert!(apply(shop).ok);
+        let server = http_fixture(listener, 3);
+        let Some(ResponseData::McpServers(report)) = ask(&eng, &who, request(Mcp::Test { name: "demo".into() })).data else { panic!() };
+        assert!(matches!(report.managed[0].status, Status::Ready { tools: 1 }));
+        server.join().unwrap();
+        let Some(ResponseData::McpServers(list)) = ask(&eng, &who, Request::Mcp { tree_id: "shop".into(), scope: Scope::Project, change: Mcp::List }).data else { panic!() };
+        assert_eq!(list.managed[0].projects, ["shop", "website"]);
+        assert!(matches!(list.managed[0].status, Status::Untested));
+        assert!(!ask(&eng, &who, request(Mcp::Remove { name: "demo".into() })).ok);
     }
 
     fn http_fixture(listener: TcpListener, requests: usize) -> std::thread::JoinHandle<()> {
@@ -284,7 +387,7 @@ test "$reply" = 'http://127.0.0.1:1/callback?state=sample&code=demo'
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/demo", listener.local_addr().unwrap());
         for name in ["disable", "edit", "remove", "revoke"] {
-            let binding = Binding { item_id: item.clone(), field: "password".into() };
+            let binding = Binding { item_id: item.clone(), field: "password".into(), by_project: Default::default() };
             let transport = Transport::Http { url: url.clone(), auth: Auth::VaultHeader { header: "X-Demo".into(), binding } };
             let Some(ResponseData::McpServers(rows)) = ask(&eng, &who, request(add(name, transport.clone()))).data else { panic!() };
             let (mut client, daemon) = UnixStream::pair().unwrap();
@@ -323,7 +426,7 @@ test "$reply" = 'http://127.0.0.1:1/callback?state=sample&code=demo'
         let who = CallerContext::operator();
         const SECRET: &str = "fictional-secret-value";
         let item = vault_add(&eng, &who, "website", "Demo", vec![vault_field("password", SECRET)]).unwrap();
-        let binding = Binding { item_id: item.clone(), field: "password".into() };
+        let binding = Binding { item_id: item.clone(), field: "password".into(), by_project: Default::default() };
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/mcp", listener.local_addr().unwrap());
         let http = Transport::Http { url, auth: Auth::VaultHeader { header: "X-Demo".into(), binding: binding.clone() } };

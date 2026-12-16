@@ -1066,8 +1066,9 @@ oa skill install [CLI...]                                  # none named: each ha
 oa skill show [olo-agent-armada|olo-screens]
 
 # At the user's request, the project's named lead can manage its servers
-# and skills. Other agents and forks cannot. Only people can use --host
-# in place of TREE, even before creating a project.
+# and skills confined to that project. Other agents and forks cannot.
+# Only people can select --global or repeat --project TREE to share an
+# entry. Each selected project supplies its own Vault fields.
 # Keep the account's connectors off. Give the server its own settings.
 oa mcp list TREE
 oa mcp add TREE linear --url https://issues.example/mcp --auth oauth --harnesses claude,codex
@@ -1084,18 +1085,20 @@ oa mcp test TREE notes
 oa mcp enable TREE notes --harnesses claude
 oa mcp disable TREE notes --harnesses codex
 oa mcp remove TREE notes
-# Check a local source in this project and every destination before writing.
+# Preview the local source. Armada stores imports outside the checkout.
 oa skill import TREE notes --from skills/notes --harnesses claude,codex --preview
 oa skill import TREE notes --from skills/notes --harnesses claude,codex
 oa skill list TREE
 oa skill show TREE notes
+oa skill assign TREE notes --harnesses claude,codex,pi
 oa skill update TREE notes --preview
 oa skill update TREE notes
 oa skill reload TREE notes
 oa skill remove TREE notes
 # Reload reports the installed revision and when each agent can use it.
-# It never restarts an agent. Allow for the next start. If a file differs,
-# show the user which copy changed and leave it alone.
+# It never restarts an agent. Repository and personal skills load through
+# the program itself and stay off this list. Manual Codex runs sharing
+# the account home can see the managed links without project filters.
 
 # Remote Host Token Pool Accounts (Claude / Codex / Pi)
 oa pool status --json

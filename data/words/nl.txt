@@ -32602,3 +32602,30 @@ Hierdoor start kache kort opnieuw.
 
 Saved settings take effect when kache restarts.
 Opgeslagen instellingen gelden zodra kache opnieuw start.
+
+Global
+Globaal
+
+Edit Skill
+Skill bewerken
+
+Remove this skill from Armada and keep its source folder?
+Deze Skill uit Armada verwijderen en de bronmap behouden?
+
+Choose at least one project.
+Kies minstens één project.
+
+Select the projects for this shared entry.
+Selecteer de projecten voor dit gedeelde item.
+
+The saved skill has changed. Import it again.
+De opgeslagen Skill is gewijzigd. Importeer deze opnieuw.
+
+Choose programs that read skills.
+Kies programma’s die Skills lezen.
+
+Only imported skills can be changed here.
+Hier kun je alleen geïmporteerde Skills wijzigen.
+
+Only a person can manage shared entries or sign in.
+Alleen een persoon kan gedeelde items beheren of inloggen.

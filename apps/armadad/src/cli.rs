@@ -460,8 +460,10 @@ PROVIDERS, SKILLS, TOKEN POOL & DIRECT ACCOUNT SIGN-IN:
   oa provider login <claude|codex|agy>           Interactive direct sign-in / switch account (auto-restarts & resumes)
   oa provider skills <claude|codex|agy|pi>       Install Olo's skills where it reads them, as the Providers tab does
                                                  (a person's; the account's own daemon puts them at each agent's start)
-  oa mcp list TREE [--host]                      List managed servers. Only people manage host entries or sign in.
-                                                 For mcp and skill, --host can replace TREE.
+  oa mcp list TREE [--host]                      List managed servers. Only people manage shared entries or sign in.
+                                                 For mcp and skill use --global (also --host) or repeat --project TREE.
+                                                 On edit or assign, TREE selects the current entry.
+                                                 For shared fields use PROJECT=ITEM_ID:FIELD,PROJECT=ITEM_ID:FIELD.
   oa mcp show|remove|test TREE NAME [--host]     Test reads the tool list without calling a tool.
   oa mcp add|edit TREE NAME --harnesses claude,codex [--host]
                                                  Give --url URL [--auth none|oauth | --header NAME=ITEM_ID:FIELD]
@@ -470,10 +472,11 @@ PROVIDERS, SKILLS, TOKEN POOL & DIRECT ACCOUNT SIGN-IN:
   oa mcp enable|disable TREE NAME --harnesses LIST [--host]
   oa mcp sign-in TREE NAME --harness codex [--host]
   oa mcp finish|cancel TREE NAME [--host]        Finish reads the callback URL from standard input.
-  oa skill list TREE [--host]                    List managed skills for the project or host.
+  oa skill list TREE [--host]                    List imported skills for the project or globally.
   oa skill show|remove|reload TREE NAME [--host] Reload reports when agents can use the installed files.
   oa skill import TREE NAME --from FOLDER --harnesses LIST [--preview] [--host]
-  oa skill update TREE NAME [--preview] [--host] Check local copies before updating from the same source.
+  oa skill update TREE NAME [--preview] [--host] Read the original folder again.
+  oa skill assign TREE NAME --harnesses LIST     Change programs and scope with --global or repeated --project TREE.
   oa skill list [--json]                         Olo's skills for each harness here: where it reads them, how they stand
   oa skill install [CLI...]                      Put them there now, as whoever runs this, no daemon (none named: each
                                                  harness on the host); an agent's own CLAUDE_CONFIG_DIR/CODEX_HOME too
@@ -3848,6 +3851,24 @@ mod tests {
         assert_eq!(request["params"]["scope"], "project");
         assert_eq!(request["params"]["tree_id"], "website");
         assert!(parse(&[&add[..], &["--token", "made-up"]].concat()).is_err());
+    }
+
+    #[test]
+    fn managed_integration_scope_survives_the_wire_and_server_arguments() {
+        use olo_armada_proto::integrations::{Change, Mcp, Scope, Selection, Skill, Transport};
+        let args = ["mcp", "add", "notes", "--project", "website", "--project", "shop", "--command", "notes",
+            "--env", "KEY=website=a:token,shop=b:secret", "--harnesses", "codex", "--", "--project", "other"];
+        let wire = serde_json::to_vec(&parse(&args).unwrap()).unwrap();
+        let Request::Manage { tree_id, selection: Selection::Projects(ids), change: Change::Server(Mcp::Add {
+            transport: Transport::Stdio { args, env_bindings, .. }, .. }), .. } = serde_json::from_slice(&wire).unwrap() else { panic!() };
+        assert_eq!(tree_id, "website");
+        assert_eq!(ids, ["website", "shop"]);
+        assert_eq!(env_bindings["KEY"].by_project["shop"].0, "b");
+        assert_eq!(args, ["--project", "other"]);
+        assert!(matches!(parse(&["skill", "assign", "shop", "notes", "--global", "--harnesses", "pi"]),
+            Ok(Request::Manage { scope: Scope::Project, selection: Selection::Global, change: Change::Skill(Skill::Assign { .. }), .. })));
+        assert!(parse(&["skill", "remove", "notes", "--global", "--project", "shop"]).is_err());
+        assert!(parse(&["mcp", "list", "--global", "--global"]).is_err());
     }
 
     #[test]

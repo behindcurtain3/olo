@@ -32606,3 +32606,30 @@ kache redémarre brièvement.
 
 Saved settings take effect when kache restarts.
 Les réglages enregistrés s’appliquent au redémarrage de kache.
+
+Global
+Global
+
+Edit Skill
+Modifier la compétence
+
+Remove this skill from Armada and keep its source folder?
+Retirer cette compétence d’Armada et garder le dossier source ?
+
+Choose at least one project.
+Choisissez au moins un projet.
+
+Select the projects for this shared entry.
+Sélectionnez les projets pour cette entrée partagée.
+
+The saved skill has changed. Import it again.
+La compétence enregistrée a changé. Importez-la à nouveau.
+
+Choose programs that read skills.
+Choisissez des programmes qui lisent les compétences.
+
+Only imported skills can be changed here.
+Vous pouvez uniquement modifier les compétences importées ici.
+
+Only a person can manage shared entries or sign in.
+Seule une personne peut gérer les entrées partagées ou se connecter.

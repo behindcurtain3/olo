@@ -30,6 +30,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ![Find settings in Preferences](2026-12-16/230811-find-settings-in-preferences.png)
 
+### Choose which projects use a skill
+
+*23:03* — In Armada’s MCPs & Skills tab, check the projects that need a skill or MCP server. Choose Global to use it in every project. Armada keeps imported skills in its own folder and leaves your checkouts alone.
+
+![Choose which projects use a skill](2026-12-16/230316-choose-which-projects-use-a-skill.png)
+
 ### Updates on Agent Pins
 
 *22:58* — The list above the board shows who is updating each pin. You can keep typing while that pin’s buttons are disabled and answer the other pins.

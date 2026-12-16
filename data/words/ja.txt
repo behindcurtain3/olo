@@ -32313,3 +32313,30 @@ kache を一時的に再起動します。
 
 Saved settings take effect when kache restarts.
 保存した設定は kache の再起動後に有効になります。
+
+Global
+グローバル
+
+Edit Skill
+スキルを編集
+
+Remove this skill from Armada and keep its source folder?
+元のフォルダーを残して、このスキルを Armada から削除しますか？
+
+Choose at least one project.
+プロジェクトを少なくとも1つ選択してください。
+
+Select the projects for this shared entry.
+この項目を共有するプロジェクトを選択してください。
+
+The saved skill has changed. Import it again.
+保存したスキルが変更されました。もう一度読み込んでください。
+
+Choose programs that read skills.
+スキルを読み込めるプログラムを選択してください。
+
+Only imported skills can be changed here.
+ここで変更できるのは読み込んだスキルだけです。
+
+Only a person can manage shared entries or sign in.
+共有項目の管理とサインインは人のみが行えます。

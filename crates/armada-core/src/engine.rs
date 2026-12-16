@@ -1478,6 +1478,9 @@ impl ArmadaEngine {
             engine.jobs.terminal_events(engine.forwarder("jobs", Arc::downgrade(&engine), true));
         }
         engine.agy_auth.engine.set(Arc::downgrade(&engine)).unwrap();
+        if let Err((_, why)) = engine.migrate_skills() {
+            tracing::warn!(%why, "could not migrate all imported skills");
+        }
         engine.account_holds();
         engine.vault_became_shared_once();
         engine.settle_old_terminals(true);
@@ -5666,8 +5669,12 @@ impl ArmadaEngine {
                 }))
             }
 
-            Request::Mcp { tree_id, scope, change } => self.mcp(caller, &tree_id, scope, change),
-            Request::Skill { tree_id, scope, change } => self.skill(caller, &tree_id, scope, change),
+            Request::Manage { tree_id, scope, selection, change } => match change {
+                olo_armada_proto::integrations::Change::Server(change) => self.mcp(caller, &tree_id, scope, change, Some(selection)),
+                olo_armada_proto::integrations::Change::Skill(change) => self.skill(caller, &tree_id, scope, change, Some(selection)),
+            },
+            Request::Mcp { tree_id, scope, change } => self.mcp(caller, &tree_id, scope, change, None),
+            Request::Skill { tree_id, scope, change } => self.skill(caller, &tree_id, scope, change, None),
             Request::Port { tree_id, change } => self.port_command(caller, tree_id, change),
             Request::AnswerCurrent(answer) => self.answer_current(caller, answer),
             Request::AppPort { ticket, change } => self.app_port(caller, ticket, change),
@@ -8107,7 +8114,7 @@ impl ArmadaEngine {
             return Err(("start_failed".into(), why));
         }
 
-        if let Err(reason) = self.managed_servers(&stored, &ep.daemon_socket(), &mut argv) {
+        if let Err(reason) = self.managed_servers(&stored, &ep.daemon_socket(), &mut argv).and_then(|_| self.managed_skills(&stored, &store.codex, rules_folder.as_deref(), &mut argv)) {
             self.endpoints.retire_run(tree_id, handle, ep.spawn);
             return Err(reason);
         }

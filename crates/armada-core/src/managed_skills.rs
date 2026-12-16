@@ -1,12 +1,18 @@
-//! Imported folders belong to this registry only while their contents
-//! still match the last install. The built-in installer keeps its own rules.
+//! The registry owns one immutable directory per imported revision.
+//! Only migration reads paths written by the old checkout installer.
 use super::{ArmadaEngine, CallerContext, CliKind, Path, Reply, ResponseData, Result, db, error, new_id, project, valid_name};
-use olo_armada_proto::integrations::{AgentSkill, CopyAt, Installed, Origin, Reload, Scope, Skill, Skills};
+use olo_armada_proto::integrations::{AgentSkill, CopyAt, Installed, Origin, Reload, Scope, Selection, Skill, Skills};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fs, io, os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs, io,
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    path::PathBuf,
+};
 
-const BOTH: [CliKind; 2] = [CliKind::Claude, CliKind::Codex];
-const SHARED: [CliKind; 3] = [CliKind::Codex, CliKind::Antigravity, CliKind::Pi];
+#[path = "skill_launch.rs"]
+mod launch;
+
 const LIMIT: usize = 4 * 1024 * 1024;
 type Files = BTreeMap<String, (Vec<u8>, bool)>;
 
@@ -14,7 +20,7 @@ fn unreadable() -> super::Error {
     error("Choose a readable skill folder with SKILL.md and ordinary files, without links.")
 }
 fn conflict() -> super::Error {
-    error("A local copy differs. Review it before changing this skill.")
+    error("The saved skill has changed. Import it again.")
 }
 
 fn read(root: &Path) -> Result<Files> {
@@ -66,322 +72,275 @@ fn digest(files: &Files) -> String {
         h.update((bytes.len() as u64).to_be_bytes());
         h.update(bytes);
     }
+    hex(h.finalize())
+}
+
+fn hex(bytes: impl IntoIterator<Item = u8>) -> String {
     use std::fmt::Write;
     let mut hex = String::with_capacity(64);
-    for byte in h.finalize() {
+    for byte in bytes {
         write!(hex, "{byte:02x}").unwrap();
     }
     hex
 }
 
-fn folder(root: &Path, cli: CliKind) -> PathBuf {
-    crate::skills::folder(cli, root, None).expect("a skill reader")
+fn object(state: &Path, row: &Installed) -> PathBuf {
+    state.join("skills/objects").join(&row.revision).join(&row.name)
 }
 
-fn destinations(roots: &[PathBuf], harnesses: &[CliKind]) -> Result<Vec<CopyAt>> {
-    if harnesses.is_empty() || harnesses.contains(&CliKind::Command) {
-        return Err(error("Choose programs that read skills."));
+fn check(row: &Installed, path: &Path) -> Result<Files> {
+    let files = read(path)?;
+    if digest(&files) != row.revision {
+        return Err(conflict());
     }
-    let mut copies = Vec::new();
-    for root in roots {
-        for cli in BOTH {
-            let readers = if cli == CliKind::Claude { vec![cli] } else { SHARED.to_vec() };
-            if readers.iter().any(|c| harnesses.contains(c)) {
-                let path = folder(root, cli);
-                copies.push(CopyAt { folder: path.to_str().ok_or_else(unreadable)?.into(), harnesses: readers, conflict: false });
+    Ok(files)
+}
+
+fn publish(dest: &Path, make: impl FnOnce(&Path) -> io::Result<()>) -> Result<()> {
+    let parent = dest.parent().ok_or_else(unreadable)?;
+    let stage = parent.join(format!(".import-{}", new_id()));
+    fs::create_dir_all(parent).and_then(|_| fs::create_dir(&stage)).map_err(|_| unreadable())?;
+    let result = make(&stage).and_then(|_| fs::rename(&stage, dest));
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&stage);
+    }
+    result.map_err(|_| unreadable())
+}
+
+fn save(state: &Path, row: &Installed, files: &Files) -> Result<()> {
+    let dest = object(state, row);
+    if !dest.exists() {
+        publish(&dest, |stage| {
+            for (name, (bytes, exec)) in files {
+                let path = stage.join(name);
+                fs::create_dir_all(path.parent().unwrap())?;
+                fs::write(&path, bytes)?;
+                fs::set_permissions(path, fs::Permissions::from_mode(if *exec { 0o500 } else { 0o400 }))?;
             }
+            Ok(())
+        })?;
+    }
+    check(row, &dest).map(|_| ())
+}
+
+fn readers(row: &Installed) -> Vec<CliKind> {
+    let mut result = vec![];
+    for cli in row.copies.iter().flat_map(|c| &c.harnesses) {
+        if !result.contains(cli) {
+            result.push(*cli);
         }
     }
-    Ok(copies)
+    result
 }
 
-fn check_folder(path: &Path) -> Result<()> {
-    for parent in path.ancestors().take(2) {
-        match fs::symlink_metadata(parent) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Ok(m) if m.is_dir() => {}
-            _ => return Err(conflict()),
-        }
+fn location(state: &Path, row: &Installed, harnesses: Vec<CliKind>) -> CopyAt {
+    CopyAt { folder: object(state, row).parent().unwrap().to_string_lossy().into_owned(), harnesses, conflict: false }
+}
+
+// Check both the index and HEAD. A user may have staged a formerly
+// untracked file, or staged its removal and kept a working copy.
+fn untracked(dir: &Path) -> bool {
+    let repo = match git2::Repository::discover(dir) {
+        Ok(repo) => repo,
+        Err(e) => return e.code() == git2::ErrorCode::NotFound && !dir.ancestors().any(|a| a.join(".git").exists()),
+    };
+    let Some(relative) = repo.workdir().and_then(|p| p.canonicalize().ok()).and_then(|p| dir.strip_prefix(p).ok()) else { return false };
+    let Ok(index) = repo.index() else { return false };
+    if index.iter().any(|e| Path::new(std::ffi::OsStr::from_bytes(&e.path)).starts_with(relative)) {
+        return false;
     }
-    Ok(())
-}
-
-fn check_copy(copy: &CopyAt, name: &str, expected: Option<&str>) -> Result<()> {
-    let folder = Path::new(&copy.folder);
-    check_folder(folder)?;
-    let dest = folder.join(name);
-    match fs::symlink_metadata(&dest) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound && expected.is_none() => Ok(()),
-        Ok(m) if m.is_dir() && expected.is_some_and(|rev| read(&dest).is_ok_and(|files| digest(&files) == rev)) => Ok(()),
-        _ => Err(conflict()),
+    match repo.head().and_then(|h| h.peel_to_tree()) {
+        Ok(tree) => tree.get_path(relative).is_err_and(|e| e.code() == git2::ErrorCode::NotFound),
+        Err(e) => e.code() == git2::ErrorCode::UnbornBranch,
     }
-}
-
-// The checkout can disappear between import and update. A missing
-// skill inside an existing checkout still counts as a local edit.
-fn checkout_remains(copy: &CopyAt) -> bool {
-    let checkout = Path::new(&copy.folder).ancestors().nth(2);
-    !checkout.is_some_and(|p| fs::symlink_metadata(p).is_err_and(|e| e.kind() == io::ErrorKind::NotFound))
-}
-
-// Stage every file first. Keep the old directories until the database
-// succeeds, so a full disk on a second checkout leaves the first intact.
-struct Swap {
-    dest: PathBuf,
-    scratch: PathBuf,
-    old: bool,
-    placed: bool,
-    saved: bool,
-}
-
-impl Drop for Swap {
-    fn drop(&mut self) {
-        if !self.saved {
-            if self.placed && fs::rename(&self.dest, self.scratch.join("new")).is_err() {
-                return;
-            }
-            if self.old && fs::rename(self.scratch.join("old"), &self.dest).is_err() {
-                return;
-            }
-        }
-        let _ = fs::remove_dir_all(&self.scratch);
-    }
-}
-
-fn stage(dest: PathBuf, files: Option<&Files>) -> io::Result<Swap> {
-    let parent = dest.parent().unwrap();
-    fs::create_dir_all(parent)?;
-    let scratch = parent.join(format!(".armada-{}", new_id()));
-    fs::create_dir(&scratch)?;
-    let swap = Swap { dest, scratch, old: false, placed: false, saved: false };
-    if let Some(files) = files {
-        for (name, (bytes, exec)) in files {
-            let path = swap.scratch.join("new").join(name);
-            fs::create_dir_all(path.parent().unwrap())?;
-            fs::write(&path, bytes)?;
-            if *exec {
-                fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-            }
-        }
-    }
-    Ok(swap)
 }
 
 impl ArmadaEngine {
-    fn skill_roots(&self, tree: &str, scope: Scope) -> Result<Vec<PathBuf>> {
-        if scope == Scope::Host {
-            return Ok(vec![self.home_dir.clone()]);
-        }
-        let t = self.db.get_tree(tree).map_err(db)?;
-        let mut roots = Vec::new();
-        let declared = fs::canonicalize(&t.root_cwd).ok();
-        let mut others = self.db.list_trees().map_err(db)?.into_iter().filter(|t| t.tree_id != tree).filter_map(|t| fs::canonicalize(t.root_cwd).ok()).collect::<Vec<_>>();
-        // Two projects can declare the very same parent. Exclude that
-        // folder itself and still compare the agents' actual checkouts.
-        let shared = declared.filter(|root| others.contains(root));
-        others.retain(|p| Some(p) != shared.as_ref());
-        for a in self.db.list_stored_agents(None).map_err(db)? {
-            if a.manifest.tree_id != tree
-                && let Ok(dir) = fs::canonicalize(a.manifest.cwd)
-            {
-                others.push(dir);
-            }
-        }
-        // A project can name a parent of several checkouts. Stopped agents
-        // can still name worktrees that no longer exist.
-        for path in std::iter::once(t.root_cwd).chain(t.agents.into_iter().filter(|a| a.cli != CliKind::Command).map(|a| a.cwd)) {
-            let root = match fs::canonicalize(path) {
-                Ok(root) => root,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                Err(_) => return Err(unreadable()),
-            };
-            if !root.is_dir()
-                || root.parent().is_none()
-                || root == self.home_dir
-                || root.starts_with(&self.state_dir)
-                || shared.as_ref().is_some_and(|p| p.starts_with(&root))
-                || others.iter().any(|o| root.starts_with(o) || o.starts_with(&root))
-            {
-                continue;
-            }
-            if !roots.contains(&root) {
-                roots.push(root)
-            }
-        }
-        if roots.is_empty() {
-            return Err(error("Choose a checkout used only by this project."));
-        }
-        Ok(roots)
+    fn project_folders(&self, tree: &str) -> Result<Vec<PathBuf>> {
+        let manifest = self.db.get_tree(tree).map_err(db)?;
+        Ok(std::iter::once(manifest.root_cwd)
+            .chain(manifest.agents.into_iter().map(|a| a.cwd))
+            .filter_map(|p| fs::canonicalize(p).ok())
+            .filter(|p| p.parent().is_some() && p != &self.home_dir && !p.starts_with(&self.state_dir))
+            .collect())
     }
 
-    fn installed(&self, tree: &str, scope: Scope, roots: &[PathBuf]) -> Result<Vec<Installed>> {
-        let mut rows: Vec<Installed> = self.db.integrations(project(tree, scope), "skill").map_err(db)?;
-        for row in &mut rows {
-            row.copies.retain(checkout_remains);
-            for c in &mut row.copies {
-                c.conflict = !roots.iter().any(|r| BOTH.iter().any(|&cli| folder(r, cli) == Path::new(&c.folder))) || check_copy(c, &row.name, Some(&row.revision)).is_err();
+    pub(in crate::engine) fn migrate_skills(&self) -> Result<()> {
+        for row in self.db.all_skills().map_err(db)? {
+            if let Err((_, reason)) = self.migrate_skill(&row) {
+                tracing::warn!(id = %row.id, %reason, "could not migrate an imported skill");
             }
         }
-        for copy in destinations(roots, &BOTH)? {
-            let base = Path::new(&copy.folder);
-            if check_folder(base).is_err() {
-                continue;
-            }
-            let Ok(items) = fs::read_dir(base) else { continue };
-            for item in items.flatten() {
-                let Some(name) = item.file_name().to_str().map(str::to_owned) else { continue };
-                if !valid_name(&name) || rows.iter().any(|r| r.name == name && r.copies.iter().any(|c| c.folder == copy.folder)) {
-                    continue;
-                }
-                let Ok(files) = read(&item.path()) else { continue };
-                let revision = digest(&files);
-                if let Some(row) = rows.iter_mut().find(|r| r.name == name && r.revision == revision && !matches!(r.origin, Origin::Imported { .. })) {
-                    row.copies.push(copy.clone());
-                    continue;
-                }
-                let builtin = crate::skills::carried(true).iter().any(|s| s.name == name && contents(&files).ok() == Some(s.text));
-                rows.push(Installed {
-                    id: format!("local-{name}-{revision}"),
-                    name,
-                    scope,
-                    revision,
-                    origin: if builtin { Origin::BuiltIn } else { Origin::Local },
-                    files: files.into_keys().collect(),
-                    copies: vec![copy.clone()],
-                });
-            }
-        }
-        Ok(rows)
+        Ok(())
     }
 
-    pub(in crate::engine) fn skill(&self, caller: &CallerContext, tree: &str, scope: Scope, change: Skill) -> Reply {
+    fn migrate_skill(&self, old: &Installed) -> Result<()> {
+        let mut row = old.clone();
+        let Origin::Imported { source } = &row.origin else { return Ok(()) };
+        if !valid_name(&row.name) || row.revision.len() != 64 || !row.revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(());
+        }
+        let tree = row.projects.first().map_or("", String::as_str);
+        let location = location(&self.state_dir, &row, readers(&row));
+        if !row.copies.is_empty() && row.copies.iter().all(|c| c.folder == location.folder) {
+            return Ok(());
+        }
+        let roots = if tree.is_empty() { vec![self.home_dir.clone()] } else { self.project_folders(tree)? };
+        let paths: Vec<_> = row
+            .copies
+            .iter()
+            .filter_map(|c| {
+                let path = Path::new(&c.folder).join(&row.name);
+                (roots.iter().any(|r| [".agents/skills", ".claude/skills"].iter().any(|d| r.join(d) == Path::new(&c.folder))) && fs::canonicalize(&path).as_ref().ok() == Some(&path)).then_some(path)
+            })
+            .collect();
+        // If every copy was edited, recover the original revision from
+        // its source only when its digest still matches.
+        let source = Path::new(source);
+        let original = || {
+            if source.canonicalize().as_deref().ok() != Some(source) {
+                return None;
+            }
+            check(&row, source).ok()
+        };
+        let Some(files) = paths.iter().find_map(|p| check(&row, p).ok()).or_else(original) else { return Ok(()) };
+        save(&self.state_dir, &row, &files)?;
+        row.copies = vec![location];
+        self.db.save_integration(&row.id, &row.projects, "skill", &row.name, Some(&row)).map_err(db)?;
+        // Host entries live in personal folders. Only retire checkout copies.
+        if tree.is_empty() {
+            return Ok(());
+        }
+        for path in paths {
+            if !untracked(&path) || check(&row, &path).is_err() {
+                continue;
+            }
+            let retired = path.with_file_name(format!(".retired-{}", new_id()));
+            if fs::rename(&path, &retired).is_ok() {
+                if check(&row, &retired).is_ok() {
+                    let _ = fs::remove_dir_all(&retired);
+                } else if !path.exists() {
+                    let _ = fs::rename(&retired, &path);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::engine) fn skill(&self, caller: &CallerContext, tree: &str, scope: Scope, change: Skill, selection: Option<Selection>) -> Reply {
         if scope == Scope::Project && tree.trim().is_empty() {
             return Err(error("Give the project name."));
         }
         let _guard = self.integrations.files.lock().unwrap();
-        let roots = self.skill_roots(tree, scope)?;
         let owner = project(tree, scope);
+        let agent = self.resolve_caller_agent(caller)?.is_some();
+        let mut rows = self.db.integrations::<Installed>(owner, "skill").map_err(db)?;
+        if agent && matches!(change, Skill::List) {
+            rows.retain(|r| r.projects.len() == 1);
+        }
+        for row in &mut rows {
+            let mut loc = location(&self.state_dir, row, readers(row));
+            loc.conflict = check(row, &object(&self.state_dir, row)).is_err();
+            row.copies = vec![loc];
+        }
         let view = |skills, agents, preview| Ok(ResponseData::ManagedSkills(Skills { skills, agents, preview }));
         let name = match &change {
-            Skill::List => return view(self.installed(tree, scope, &roots)?, vec![], None),
-            Skill::Show { name } | Skill::Reload { name } | Skill::Update { name, .. } | Skill::Import { name, .. } | Skill::Remove { name } => name.clone(),
+            Skill::List => return view(rows, vec![], None),
+            Skill::Import { name, .. } | Skill::Update { name, .. } | Skill::Remove { name } | Skill::Show { name } | Skill::Assign { name, .. } | Skill::Reload { name } => name.clone(),
         };
-        if !valid_name(&name) {
+        if !valid_name(&name) || crate::skills::carried(true).iter().any(|s| s.name == name) {
             return Err(error("Choose a short skill name without path separators."));
         }
-        if matches!(change, Skill::Show { .. } | Skill::Reload { .. }) {
-            let rows: Vec<_> = self.installed(tree, scope, &roots)?.into_iter().filter(|s| s.name == name).collect();
-            let row = rows.first().ok_or_else(unreadable)?;
-            let preview = if matches!(change, Skill::Show { .. }) {
-                row.copies
-                    .iter()
-                    .find(|c| !c.conflict)
-                    .map(|c| {
-                        let files = read(&Path::new(&c.folder).join(&name))?;
-                        contents(&files).map(str::to_owned)
-                    })
-                    .transpose()?
-            } else {
-                None
-            };
-            let mut agents = Vec::new();
-            for a in self.db.list_stored_agents((scope == Scope::Project).then_some(tree)).map_err(db)? {
-                let m = a.manifest;
-                if m.cli == CliKind::Command {
-                    continue;
-                }
-                let base = if scope == Scope::Project { Path::new(&m.cwd) } else { &self.home_dir };
-                let found = rows.iter().find_map(|r| r.copies.iter().find(|c| crate::same_place(Path::new(&c.folder), &folder(base, m.cli))).map(|c| (r, c)));
-                let (revision, applies) = match found {
-                    Some((r, c)) => (r.revision.clone(), if c.conflict { Reload::Conflict } else { Reload::NextStart }),
-                    None => (String::new(), Reload::Missing),
-                };
-                agents.push(AgentSkill { tree_id: m.tree_id, handle: m.handle, harness: m.cli, revision, applies });
-            }
-            return view(rows, agents, preview);
+        let previous = rows.into_iter().find(|r| r.name == name);
+        if previous.as_ref().is_some_and(|r| r.projects.len() > 1) && (agent || (selection.is_none() && !matches!(change, Skill::Show { .. } | Skill::Reload { .. }))) {
+            return Err(error("Select the projects for this shared entry."));
         }
-        let previous = self.db.integrations::<Installed>(owner, "skill").map_err(db)?.into_iter().find(|s| s.name == name);
-        let (mut row, preview, remove) = match change {
-            Skill::Import { source, harnesses, preview, .. } if previous.is_none() => {
-                if crate::skills::carried(true).iter().any(|s| s.name == name) {
-                    return Err(conflict());
+        let mut row = match (&change, previous) {
+            (Skill::Import { source, .. }, None) => {
+                let base = if owner.is_empty() { self.home_dir.clone() } else { self.db.get_tree(owner).map_err(db)?.root_cwd.into() };
+                let path = fs::canonicalize(base.join(source)).map_err(|_| unreadable())?;
+                Installed {
+                    id: new_id(),
+                    name: name.clone(),
+                    scope,
+                    projects: vec![],
+                    origin: Origin::Imported { source: path.to_str().ok_or_else(unreadable)?.into() },
+                    revision: String::new(),
+                    files: vec![],
+                    copies: vec![],
                 }
-                let base = if scope == Scope::Project { PathBuf::from(self.db.get_tree(tree).map_err(db)?.root_cwd) } else { self.home_dir.clone() };
-                let source = base.join(source).canonicalize().map_err(|_| unreadable())?;
-                if self.resolve_caller_agent(caller)?.is_some() && !roots.iter().any(|r| source.starts_with(r)) {
-                    return Err(error("Choose a source inside this project."));
-                }
-                let copies = destinations(&roots, &harnesses)?;
-                (
-                    Installed {
-                        id: new_id(),
-                        name: name.clone(),
-                        scope,
-                        origin: Origin::Imported { source: source.to_str().ok_or_else(unreadable)?.into() },
-                        revision: String::new(),
-                        copies,
-                        files: vec![],
-                    },
-                    preview,
-                    false,
-                )
             }
-            Skill::Import { .. } => return Err(conflict()),
-            Skill::Remove { .. } | Skill::Update { .. } => {
-                let old = previous.clone().ok_or_else(|| error("Only imported skills can be changed here."))?;
-                (old, matches!(change, Skill::Update { preview: true, .. }), matches!(change, Skill::Remove { .. }))
-            }
-            _ => unreachable!(),
+            (Skill::Import { .. }, _) => return Err(error("That name is already in use in this scope.")),
+            (_, Some(row)) => row,
+            _ => return Err(error("Only imported skills can be changed here.")),
         };
-        let Origin::Imported { source } = &row.origin else { return Err(conflict()) };
-        let files = if remove {
-            None
-        } else {
-            let from = Path::new(source);
-            if from.canonicalize().as_deref().ok() != Some(from) || (self.resolve_caller_agent(caller)?.is_some() && !roots.iter().any(|r| from.starts_with(r))) {
-                return Err(unreadable());
-            }
-            let files = read(from)?;
-            row.revision = digest(&files);
-            row.files = files.keys().cloned().collect();
-            Some(files)
-        };
-        let expected = previous.as_ref().map(|r| r.revision.as_str());
-        if previous.is_some() {
-            row.copies.retain(checkout_remains);
-            if row.copies.is_empty() {
-                return Err(conflict());
-            }
-        }
-        for c in &mut row.copies {
-            c.conflict = !roots.iter().any(|r| BOTH.iter().any(|&cli| folder(r, cli) == Path::new(&c.folder))) || check_copy(c, &name, expected).is_err();
-        }
-        if preview {
-            return view(vec![row], vec![], files.as_ref().map(contents).transpose()?.map(str::to_owned));
-        }
-        if row.copies.iter().any(|c| c.conflict) {
+        let remove = matches!(change, Skill::Remove { .. });
+        let mut preview = false;
+        let mut text = None;
+        if matches!(change, Skill::Import { .. } | Skill::Assign { .. }) {
+            (row.scope, row.projects) = self.placement(owner, selection)?;
+        } else if selection.is_some() && self.placement(owner, selection)? != (row.scope, row.projects.clone()) {
             return Err(conflict());
         }
-        let mut swaps = row.copies.iter().map(|c| stage(Path::new(&c.folder).join(&name), files.as_ref())).collect::<io::Result<Vec<_>>>().map_err(|_| conflict())?;
-        for swap in &mut swaps {
-            if let Some(rev) = expected {
-                let old = swap.scratch.join("old");
-                fs::rename(&swap.dest, &old).map_err(|_| conflict())?;
-                swap.old = true;
-                if digest(&read(&old)?) != rev {
-                    return Err(conflict());
+        let mut programs = readers(&row);
+        if let Skill::Import { harnesses, .. } | Skill::Assign { harnesses, .. } = &change {
+            if harnesses.is_empty() || harnesses.contains(&CliKind::Command) {
+                return Err(error("Choose programs that read skills."));
+            }
+            programs.clone_from(harnesses);
+        }
+        match change {
+            Skill::Show { .. } => {
+                if !row.copies[0].conflict {
+                    text = Some(contents(&check(&row, &object(&self.state_dir, &row))?)?.to_owned());
+                }
+                return view(vec![row], vec![], text);
+            }
+            Skill::Reload { .. } => {
+                let mut agents = vec![];
+                for a in self.db.list_stored_agents(None).map_err(db)? {
+                    let m = a.manifest;
+                    if m.cli == CliKind::Command || row.scope == Scope::Project && !row.projects.contains(&m.tree_id) {
+                        continue;
+                    }
+                    let applies = if !programs.contains(&m.cli) || a.lineage.is_fork || a.lineage.read_only_fork {
+                        Reload::Missing
+                    } else if row.copies[0].conflict {
+                        Reload::Conflict
+                    } else {
+                        Reload::NextStart
+                    };
+                    agents.push(AgentSkill { tree_id: m.tree_id, handle: m.handle, harness: m.cli, revision: row.revision.clone(), applies });
+                }
+                return view(vec![row], agents, None);
+            }
+            Skill::Remove { .. } => {}
+            Skill::Update { preview: p, .. } | Skill::Import { preview: p, .. } => {
+                let Origin::Imported { source } = &row.origin else { return Err(conflict()) };
+                let from = Path::new(source);
+                if from.canonicalize().as_deref().ok() != Some(from) || agent && !self.project_folders(tree)?.iter().any(|r| from.starts_with(r)) {
+                    return Err(unreadable());
+                }
+                let files = read(from)?;
+                row.revision = digest(&files);
+                row.files = files.keys().cloned().collect();
+                preview = p;
+                if preview {
+                    text = Some(contents(&files)?.to_owned());
+                } else {
+                    save(&self.state_dir, &row, &files)?;
                 }
             }
-            if !remove {
-                fs::rename(swap.scratch.join("new"), &swap.dest).map_err(|_| conflict())?;
-                swap.placed = true;
+            Skill::Assign { .. } => {
+                check(&row, &object(&self.state_dir, &row))?;
             }
+            Skill::List => unreachable!(),
         }
-        self.db.save_integration(owner, "skill", &name, (!remove).then_some(&row)).map_err(db)?;
-        for swap in &mut swaps {
-            swap.saved = true;
+        row.copies = vec![location(&self.state_dir, &row, programs)];
+        if !preview {
+            self.db.save_integration(&row.id, &row.projects, "skill", &name, (!remove).then_some(&row)).map_err(db)?;
+            let _ = self.db.record_audit(caller.user.as_ref(), "skill", &row.id, serde_json::json!({"tree":tree,"removed":remove}));
         }
-        let _ = self.db.record_audit(caller.user.as_ref(), "skill", &row.id, serde_json::json!({"tree":tree,"removed":remove}));
-        if remove { Ok(ResponseData::Ok) } else { view(vec![row], vec![], None) }
+        if remove { Ok(ResponseData::Ok) } else { view(vec![row], vec![], text) }
     }
 }

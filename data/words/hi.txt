@@ -32605,3 +32605,30 @@ This briefly restarts kache.
 
 Saved settings take effect when kache restarts.
 सहेजी गई सेटिंग kache के फिर शुरू होने पर लागू होती हैं।
+
+Global
+वैश्विक
+
+Edit Skill
+कौशल संपादित करें
+
+Remove this skill from Armada and keep its source folder?
+इस कौशल को Armada से हटाएँ और स्रोत फ़ोल्डर को रखें?
+
+Choose at least one project.
+कम से कम एक प्रोजेक्ट चुनें।
+
+Select the projects for this shared entry.
+इस साझा प्रविष्टि के लिए प्रोजेक्ट चुनें।
+
+The saved skill has changed. Import it again.
+सहेजा गया कौशल बदल गया है। इसे फिर से आयात करें।
+
+Choose programs that read skills.
+कौशल पढ़ने वाले प्रोग्राम चुनें।
+
+Only imported skills can be changed here.
+यहाँ केवल आयात किए गए कौशल बदले जा सकते हैं।
+
+Only a person can manage shared entries or sign in.
+केवल कोई व्यक्ति ही साझा प्रविष्टियाँ प्रबंधित कर सकता है या साइन इन कर सकता है।

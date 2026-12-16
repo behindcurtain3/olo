@@ -244,10 +244,12 @@ fn managed_integration_expired_connection_test_never_starts_the_program() {
         name: "demo".into(),
         revision: "first".into(),
         scope: olo_armada_proto::integrations::Scope::Project,
+        projects: vec!["demo".into()],
         transport: Transport::Stdio { command: "/bin/sh".into(), args: vec!["-c".into(), "echo ran > marker".into()], env_bindings: Default::default() },
         harnesses: vec![olo_armada_proto::CliKind::Codex],
         status: Status::Untested,
         tested_at: None,
+        tested_project: None,
     };
     assert!(matches!(test_until(&row, &Secrets::new(), &dir, Instant::now()), Status::TimedOut));
     assert!(!dir.join("marker").exists());

@@ -1,7 +1,7 @@
 //! Child windows keep the host, project and entry they opened on. Edits never use the
 //! list's current position. The daemon checks each Vault field again when saving.
 use super::*;
-use olo_armada_proto::integrations::{Callback, SignIn};
+use olo_armada_proto::integrations::{Callback, Change, Selection, SignIn};
 use olo_kit::widgets::{TextView, text_view};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -10,7 +10,7 @@ struct Target {
     host: HostName,
     tree: String,
     project: String,
-    projects: Vec<String>,
+    projects: Vec<(String, String)>,
     scope: Scope,
     skills: bool,
     entry: Option<Entry>,
@@ -50,11 +50,7 @@ impl ArmadaApp {
             conn,
             host: self.connection_name(),
             project: self.shown_project().map(|p| p.name.clone()).unwrap_or_else(|| tree.clone()),
-            projects: if pane.skills() {
-                self.shown_projects().map(|t| t.name.clone()).collect()
-            } else {
-                pane.catalog.projects.iter().map(|id| self.shown_projects().find(|t| &t.tree_id == id).map_or(id, |t| &t.name).clone()).collect()
-            },
+            projects: self.shown_projects().map(|t| (t.tree_id.clone(), t.name.clone())).collect(),
             scope,
             entry,
             skills: pane.skills(),
@@ -74,6 +70,7 @@ fn title(task: Task, skills: bool) -> &'static str {
     match task {
         Task::Add if skills => "Import Skill",
         Task::Add => "Add MCP Server",
+        Task::Edit if skills => "Edit Skill",
         Task::Edit => "Edit MCP Server",
         Task::Login => "Sign In",
         Task::Test => "Test Connection",
@@ -103,7 +100,7 @@ impl Drop for Login {
         let (conn, tree, s) = (self.conn.clone(), self.tree.clone(), self.server.clone());
         olo_kit::app_kit::pool::run(move || {
             if current(&conn, &tree, &s).is_ok() {
-                let _ = conn.call(request(&tree, s.scope, Mcp::Cancel { name: s.name }));
+                let _ = conn.call(scoped(&s, request(&tree, s.scope, Mcp::Cancel { name: s.name.clone() })));
             }
         })
         .detach();
@@ -120,6 +117,8 @@ fn current(conn: &ArmadaConn, tree: &str, s: &Server) -> Result<(), String> {
 #[derive(Clone)]
 pub(super) enum Event {
     Scope(usize),
+    SelectProject(String, bool),
+    VaultProject(usize),
     Transport(usize),
     Auth(usize),
     Client(usize, bool),
@@ -154,7 +153,10 @@ pub(super) struct Editor {
     callback: Child<TextField>,
     http: bool,
     auth: usize,
-    clients: [bool; 2],
+    clients: [bool; 4],
+    selected: Vec<String>,
+    vault_tree: String,
+    project_scroll: olo_kit::ScrollHandle,
     variables: Vec<(Child<TextField>, Binding)>,
     variable: usize,
     binding: Binding,
@@ -167,31 +169,32 @@ pub(super) struct Editor {
 }
 
 fn no_field() -> Binding {
-    Binding { item_id: String::new(), field: String::new() }
+    Binding { item_id: String::new(), field: String::new(), by_project: Default::default() }
 }
 
 fn edit(cx: &mut Cx<Editor>, label: &'static str, text: &str) -> Child<TextField> {
     cx.new_view(|_| TextField::new().name(label).with_text(text.to_owned()))
 }
 
-fn programs(clients: [bool; 2], skills: bool) -> Vec<CliKind> {
-    let mut selected = vec![];
-    if clients[0] {
-        selected.push(CliKind::Claude);
-    }
-    if clients[1] {
-        selected.push(CliKind::Codex);
-        if skills {
-            selected.extend([CliKind::Antigravity, CliKind::Pi]);
-        }
-    }
-    selected
+fn programs(clients: [bool; 4], skills: bool) -> Vec<CliKind> {
+    CLIENTS.iter().copied().zip(clients).take(if skills { 4 } else { 2 }).filter_map(|(cli, on)| on.then_some(cli)).collect()
+}
+
+fn scoped(server: &Server, req: Request) -> Request {
+    if server.projects.len() > 1 { Selection::Projects(server.projects.clone()).request(req) } else { req }
 }
 
 impl Editor {
     fn new(target: Target, task: Task, cx: &mut Cx<Self>) -> Self {
         let name = edit(cx, "Name", target.entry.as_ref().map_or("", Entry::name));
+        let mut selected = target.entry.as_ref().map(|e| e.projects().to_vec()).unwrap_or_default();
+        if selected.is_empty() && !target.tree.is_empty() {
+            selected.push(target.tree.clone());
+        }
         let mut this = Self {
+            selected,
+            vault_tree: target.tree.clone(),
+            project_scroll: Default::default(),
             name,
             task,
             target,
@@ -202,7 +205,7 @@ impl Editor {
             callback: cx.new_view(|_| TextField::new().name("Callback URL").password(true)),
             http: true,
             auth: 0,
-            clients: [true, true],
+            clients: [true; 4],
             variables: vec![],
             variable: 0,
             binding: no_field(),
@@ -214,7 +217,7 @@ impl Editor {
             result: None,
         };
         if let Some(Entry::Managed(s)) = &this.target.entry {
-            this.clients = [s.harnesses.contains(&CliKind::Claude), s.harnesses.contains(&CliKind::Codex)];
+            this.clients = CLIENTS.map(|c| s.harnesses.contains(&c));
             match &s.transport {
                 Transport::Http { url, auth } => {
                     this.url = edit(cx, "URL", url);
@@ -236,6 +239,14 @@ impl Editor {
                 }
             }
         }
+        if let Some(Entry::Skill(row)) = &this.target.entry {
+            this.clients = CLIENTS.map(|c| row.copies.iter().any(|r| r.harnesses.contains(&c)));
+        }
+        if task == Task::Edit && !this.target.skills {
+            for id in this.selected.clone() {
+                this.load_items(id, cx);
+            }
+        }
         match task {
             Task::Inspect | Task::Reload | Task::Update => this.preview(cx),
             Task::Login => this.sign_in(cx),
@@ -251,7 +262,7 @@ impl Editor {
         cx.work(
             move || {
                 current(&conn, &tree, &s)?;
-                match conn.call(request(&tree, s.scope, Mcp::SignIn { name: s.name.clone(), harness: CliKind::Codex }))? {
+                match conn.call(scoped(&s, request(&tree, s.scope, Mcp::SignIn { name: s.name.clone(), harness: CliKind::Codex })))? {
                     ResponseData::McpSignIn(link) => Ok(Arc::new(Login { conn, tree, server: s, link, submitted: AtomicBool::new(false) })),
                     _ => Err(tr("the daemon answered something else").into()),
                 }
@@ -264,6 +275,7 @@ impl Editor {
         let name = self.name.read(cx).text().trim().to_owned();
         match self.task {
             Task::Add => Skill::Import { name, source: self.command.read(cx).text().trim().to_owned(), harnesses: programs(self.clients, true), preview },
+            Task::Edit => Skill::Assign { name, harnesses: programs(self.clients, true) },
             Task::Update => Skill::Update { name, preview },
             Task::Remove => Skill::Remove { name },
             Task::Reload => Skill::Reload { name },
@@ -271,8 +283,35 @@ impl Editor {
         }
     }
 
+    fn load_items(&self, tree: String, cx: &mut Cx<Self>) {
+        if tree == self.target.tree {
+            return;
+        }
+        let conn = self.target.conn.clone();
+        let id = tree.clone();
+        cx.work(
+            move || match conn.call(Request::VaultList { tree_id: id, agent_handle: None, from_shell: false }) {
+                Ok(ResponseData::VaultSnapshot(s)) => s.items,
+                _ => vec![],
+            },
+            move |items| Event::Items(tree.clone(), items),
+        );
+    }
+
+    fn destination(&self, req: Request) -> Request {
+        let scope = self.target.scope;
+        let old = self.target.entry.as_ref().map_or(scope, Entry::scope);
+        let shared = self.target.entry.as_ref().is_some_and(|e| e.projects().len() > 1);
+        if scope == old && !shared && (scope == Scope::Host || self.selected.as_slice() == [self.target.tree.as_str()]) && !self.target.skills {
+            return req;
+        }
+        let selection = if scope == Scope::Host { Selection::Global } else { Selection::Projects(self.selected.clone()) };
+        selection.request(req)
+    }
+
     fn preview(&mut self, cx: &mut Cx<Self>) {
         let req = skill_request(&self.target.tree, self.target.scope, self.skill(true, cx));
+        let req = if matches!(self.task, Task::Add | Task::Update) { self.destination(req) } else { req };
         let conn = self.target.conn.clone();
         self.busy = true;
         cx.work(move || conn.call(req).and_then(skill_data).map(Arc::new), Event::Loaded);
@@ -302,7 +341,7 @@ impl Editor {
                 for copy in &s.copies {
                     let readers = copy.harnesses.iter().map(|c| c.display_name()).collect::<Vec<_>>().join(", ");
                     let flag = if copy.conflict { format!(" · {}", tr("Conflict")) } else { String::new() };
-                    lines.push(format!("{}/{} · {readers}{flag}", copy.folder, s.name));
+                    lines.push(format!("{readers}{flag}"));
                 }
                 lines.extend(s.files.iter().cloned());
             }
@@ -320,12 +359,31 @@ impl Editor {
         self.preview = Some(data);
     }
 
+    fn for_project(&self, b: &Binding, tree: &str) -> Binding {
+        if let Some((item, field)) = b.by_project.get(tree) {
+            return Binding { item_id: item.clone(), field: field.clone(), by_project: Default::default() };
+        }
+        if tree == self.target.tree { b.clone() } else { no_field() }
+    }
+
+    fn available(&self, b: &Binding) -> bool {
+        !self.selected.is_empty() && self.selected.iter().all(|t| field_available(&self.target.items, t, &self.for_project(b, t)).is_some())
+    }
+
     fn transport(&self, cx: &Cx<Self>) -> Result<Transport, &'static str> {
         let check = |binding: &Binding| {
-            if self.target.scope != Scope::Project || field_available(&self.target.items, &self.target.tree, binding).is_none() {
+            if self.target.scope != Scope::Project || !self.available(binding) {
                 return Err(tr("Choose a shared Vault field."));
             }
-            Ok(binding.clone())
+            if self.selected.len() == 1 {
+                return Ok(self.for_project(binding, &self.selected[0]));
+            }
+            let mut result = no_field();
+            for tree in &self.selected {
+                let b = self.for_project(binding, tree);
+                result.by_project.insert(tree.clone(), (b.item_id, b.field));
+            }
+            Ok(result)
         };
         if self.http {
             let auth = match self.auth {
@@ -373,20 +431,22 @@ impl Editor {
 
     fn apply(&mut self, cx: &mut Cx<Self>) {
         let target = &self.target;
+        let lookup = target.entry.as_ref().map_or(target.scope, Entry::scope);
         let request = if target.skills {
-            if self.task != Task::Remove && self.preview.is_none() {
+            if !matches!(self.task, Task::Edit | Task::Remove) && self.preview.is_none() {
                 return;
             }
-            skill_request(&target.tree, target.scope, self.skill(false, cx))
+            skill_request(&target.tree, lookup, self.skill(false, cx))
         } else {
             match self.server_change(cx) {
-                Ok(change) => request(&target.tree, target.scope, change),
+                Ok(change) => request(&target.tree, lookup, change),
                 Err(why) => {
                     self.error = Some(why.into());
                     return;
                 }
             }
         };
+        let request = self.destination(request);
         let (conn, tree, prior) = (target.conn.clone(), target.tree.clone(), target.entry.clone());
         let checked = self.preview.clone();
         let login = self.login.take();
@@ -399,20 +459,26 @@ impl Editor {
                 }
                 if let Some(Entry::Skill(s)) = &prior {
                     let info = conn.call(skill_request(&tree, s.scope, Skill::Show { name: s.name.clone() })).and_then(skill_data)?;
-                    if !info.skills.iter().any(|row| row.id == s.id && row.revision == s.revision && matches!(row.origin, Origin::Imported { .. })) {
+                    if !info.skills.iter().any(|row| {
+                        row.id == s.id
+                            && row.revision == s.revision
+                            && row.projects == s.projects
+                            && row.copies.iter().map(|c| &c.harnesses).eq(s.copies.iter().map(|c| &c.harnesses))
+                            && matches!(row.origin, Origin::Imported { .. })
+                    }) {
                         return Err(tr("Conflict").into());
                     }
                 }
                 if let Some(preview) = checked {
                     // The source may have changed while the person was reading it.
                     let mut reread = request.clone();
-                    if let Request::Skill { change: Skill::Import { preview, .. } | Skill::Update { preview, .. }, .. } = &mut reread {
+                    if let Request::Manage { change: Change::Skill(Skill::Import { preview, .. } | Skill::Update { preview, .. }), .. } = &mut reread {
                         *preview = true;
                     }
                     let mut now = conn.call(reread).and_then(skill_data)?;
                     // Each import preview generates a provisional id. Only the source,
                     // contents and destinations must match what the person reviewed.
-                    if matches!(request, Request::Skill { change: Skill::Import { .. }, .. })
+                    if matches!(request, Request::Manage { change: Change::Skill(Skill::Import { .. }), .. })
                         && let ([new], [old]) = (now.skills.as_mut_slice(), preview.skills.as_slice())
                     {
                         new.id.clone_from(&old.id);
@@ -434,7 +500,9 @@ impl Editor {
         if self.http { Some(&self.binding) } else { self.variables.get(self.variable).map(|v| &v.1) }
     }
 
-    fn set_binding(&mut self, value: Binding) {
+    fn set_binding(&mut self, item: String, field: String) {
+        let mut value = self.binding().cloned().unwrap_or_else(no_field);
+        value.by_project.insert(self.vault_tree.clone(), (item, field));
         if self.http {
             self.binding = value;
         } else if let Some(v) = self.variables.get_mut(self.variable) {
@@ -488,8 +556,9 @@ impl View for Editor {
                     Err(e) => self.error = Some(e),
                 }
             }
-            Event::Items(tree, items) if tree == self.target.tree => {
-                self.target.items = items.into_iter().filter(|i| !vault_tab::is_ssh_key(i)).collect();
+            Event::Items(tree, items) => {
+                self.target.items.retain(|v| v.tree_id != tree);
+                self.target.items.extend(items.into_iter().filter(|i| i.tree_id == tree && !vault_tab::is_ssh_key(i)));
             }
             Event::Close => cx.close_window(),
             Event::Expired if self.login.is_some() => {
@@ -498,7 +567,24 @@ impl View for Editor {
                 self.error = Some(tr("Sign-in expired.").into());
             }
             _ if self.busy => return,
-            Event::Scope(i) if self.task == Task::Add => {
+            Event::SelectProject(id, on) => {
+                self.selected.retain(|t| t != &id);
+                if on {
+                    self.selected.push(id.clone());
+                    if !self.target.skills {
+                        self.load_items(id, cx);
+                    }
+                }
+                if !self.selected.contains(&self.vault_tree) {
+                    self.vault_tree = self.selected.first().cloned().unwrap_or_default();
+                }
+            }
+            Event::VaultProject(i) => {
+                if let Some(t) = self.selected.get(i) {
+                    self.vault_tree = t.clone();
+                }
+            }
+            Event::Scope(i) if matches!(self.task, Task::Add | Task::Edit) => {
                 self.target.scope = if i == 0 { Scope::Project } else { Scope::Host };
                 if self.target.scope == Scope::Host {
                     if self.auth == 2 {
@@ -522,13 +608,14 @@ impl View for Editor {
                 self.variable = self.variable.saturating_sub(1);
             }
             Event::Item(i) => {
-                let Some(item) = self.target.items.get(i) else { return };
-                self.set_binding(Binding { item_id: item.item_id.clone(), field: item.field_keys.first().cloned().unwrap_or_default() });
+                let Some(item) = self.target.items.iter().filter(|v| v.tree_id == self.vault_tree).nth(i) else { return };
+                self.set_binding(item.item_id.clone(), item.field_keys.first().cloned().unwrap_or_default());
             }
             Event::Field(i) => {
                 let Some(b) = self.binding() else { return };
-                let Some(field) = self.target.items.iter().find(|v| v.item_id == b.item_id).and_then(|v| v.field_keys.get(i)) else { return };
-                self.set_binding(Binding { item_id: b.item_id.clone(), field: field.clone() });
+                let item = self.for_project(b, &self.vault_tree).item_id;
+                let Some(field) = self.target.items.iter().find(|v| v.tree_id == self.vault_tree && v.item_id == item).and_then(|v| v.field_keys.get(i)) else { return };
+                self.set_binding(item, field.clone());
             }
             Event::Vault => {
                 (self.target.on_done)(true);
@@ -579,25 +666,45 @@ impl View for Editor {
         let scope = scope_name(target.scope, &target.project);
         let mut page = div().flex().flex_col().w_full().gap(px(m::SPACING)).p(px(m::WINDOW_INSET));
         let divider = divider_for(&["Name", "Scope", "Command", "URL", "Sign in with", "Header", "Variable", "Arguments", "Vault item", "Field", "Folder"]);
-        if self.task == Task::Add && self.preview.is_none() && !self.busy {
-            page = page.child(TextControl::new(cx, &self.name).label("Name").divider(divider));
-            if !target.tree.is_empty() {
-                page = page.child(
-                    MenuField::new("destination", vec![scope_name(Scope::Project, &target.project).into(), tr("Host").into()], usize::from(target.scope == Scope::Host))
-                        .label("Scope")
-                        .divider(divider)
-                        .width(564.0)
-                        .on_change(cx.msg_with(|i: &usize| Event::Scope(*i))),
-                );
+        if matches!(self.task, Task::Add | Task::Edit) && self.preview.is_none() && !self.busy {
+            if self.task == Task::Add {
+                page = page.child(TextControl::new(cx, &self.name).label("Name").divider(divider));
             } else {
-                page = page.child(StringView::new(scope).bold(true));
+                page = page.child(StringView::new(self.name.read(cx).text().to_string()).bold(true));
+            }
+            page = page.child(
+                MenuField::new("destination", vec!["Projects".into(), "Global".into()], usize::from(target.scope == Scope::Host))
+                    .label("Scope")
+                    .divider(divider)
+                    .width(564.0)
+                    .enabled(!target.projects.is_empty())
+                    .on_change(cx.msg_with(|i: &usize| Event::Scope(*i))),
+            );
+            if target.scope == Scope::Project && !target.projects.is_empty() {
+                let mut checks = div().w_full().flex().flex_col().p(px(m::TIGHT));
+                for (id, name) in &target.projects {
+                    let label = if target.projects.iter().any(|(other, n)| other != id && n == name) { format!("{name} · {id}") } else { name.clone() };
+                    let id = id.clone();
+                    checks = checks.child(CheckBox::new(label, self.selected.contains(&id)).height(m::CONTROL_HEIGHT).on_toggle(cx.msg_with(move |on: &bool| Event::SelectProject(id.clone(), *on))));
+                }
+                page = page.child(
+                    div()
+                        .w_full()
+                        .pl(px(divider))
+                        .h(px(m::CONTROL_HEIGHT * target.projects.len().min(3) as f32 + 2. * m::TIGHT + 4.))
+                        .child(olo_kit::widgets::ScrollView::new(&self.project_scroll).auto_hide(true).child(checks)),
+                );
             }
         } else {
+            let scope = if target.scope == Scope::Project {
+                self.selected.iter().map(|id| target.projects.iter().find(|(t, _)| t == id).map_or(id, |(_, n)| n).as_str()).collect::<Vec<_>>().join(", ")
+            } else {
+                scope
+            };
             page = page.child(StringView::new(format!("{} · {scope}", self.name.read(cx).text())).bold(true).wrap(true));
         }
         if target.scope == Scope::Host && matches!(self.task, Task::Edit | Task::Add | Task::Remove | Task::Update | Task::Toggle(_)) {
-            let projects = if target.projects.is_empty() { tr("No projects").to_owned() } else { target.projects.join(", ") };
-            page = page.child(StringView::new(format!("{} · {projects}", tr("Affected projects"))).small(true).lines(3));
+            page = page.child(StringView::new("All projects").small(true));
         }
         let mut buttons = button_row();
         let close = |label: &'static str| Button::new(label).on_click(cx.msg(Event::Close));
@@ -642,17 +749,17 @@ impl View for Editor {
             }
         } else if matches!(self.task, Task::Add | Task::Edit) {
             let skills = target.skills;
-            if skills {
+            if skills && self.task == Task::Add {
                 page = page
                     .child(
                         bar().child(div().flex_1().min_w_0().child(TextControl::new(cx, &self.command).label("Folder").divider(divider))).child(Button::new("Choose…").on_click(cx.msg(Event::Browse))),
                     )
                     .child(StringView::new("Choose the folder on the host that contains SKILL.md.").small(true).dim(true).wrap(true));
-            } else {
+            } else if !skills {
                 page = page.child(self.server_fields(cx, divider));
             }
             let mut checks = bar().flex_wrap();
-            for (i, label) in if skills { [".claude/skills · Claude Code", ".agents/skills · Codex, Antigravity, Pi"] } else { ["Claude Code", "Codex"] }.into_iter().enumerate() {
+            for (i, label) in CLIENTS.iter().take(if skills { 4 } else { 2 }).map(|cli| cli.display_name()).enumerate() {
                 checks = checks.child(CheckBox::new(label.to_string(), self.clients[i]).on_toggle(cx.msg_with(move |on: &bool| Event::Client(i, *on))));
             }
             page = page.child(checks);
@@ -664,7 +771,7 @@ impl View for Editor {
                         .wrap(true),
                 );
             }
-            let label = if skills {
+            let label = if skills && self.task == Task::Add {
                 "Preview"
             } else if self.task == Task::Add {
                 "Add Server"
@@ -674,14 +781,15 @@ impl View for Editor {
             let valid = if skills {
                 self.clients.contains(&true)
             } else {
-                let available = |b: &Binding| field_available(&target.items, &target.tree, b).is_some();
+                let available = |b: &Binding| self.available(b);
                 if self.http { self.auth != 2 || available(&self.binding) } else { self.variables.iter().all(|(_, b)| available(b)) }
             };
-            buttons = buttons.child(close("Cancel")).child(Button::new(label).enabled(valid && (self.task == Task::Edit || self.clients.contains(&true))).default(true).on_click(cx.msg(if skills {
-                Event::Preview
-            } else {
-                Event::Apply
-            })));
+            buttons = buttons.child(close("Cancel")).child(
+                Button::new(label)
+                    .enabled(valid && (target.scope == Scope::Host || !self.selected.is_empty()) && (self.task == Task::Edit || self.clients[..2].contains(&true) || skills))
+                    .default(true)
+                    .on_click(cx.msg(if skills && self.task == Task::Add { Event::Preview } else { Event::Apply })),
+            );
         } else {
             if let Some(Entry::Managed(s)) = &target.entry {
                 page = page.child(StringView::new(summary(s)).wrap(true));
@@ -692,7 +800,7 @@ impl View for Editor {
                     let enabled = programs(self.clients, false).contains(&cli);
                     (if enabled { "Disable" } else { "Enable" }, format!("{} · {}", cli.display_name(), tr("Next start")))
                 }
-                _ if target.skills => ("Remove Skill", tr("Remove the installed copies and keep the source folder?").into()),
+                _ if target.skills => ("Remove Skill", tr("Remove this skill from Armada and keep its source folder?").into()),
                 _ => ("Remove Server", tr("Remove this server and keep its Vault item?").into()),
             };
             page = page.child(StringView::new(text).wrap(true));
@@ -746,8 +854,13 @@ impl Editor {
             let Some((key, _)) = self.variables.get(self.variable) else { return form.into_element() };
             form = form.child(TextControl::new(cx, key).label("Variable").divider(divider));
         }
-        let items = &self.target.items;
-        let binding = self.binding().unwrap();
+        if self.selected.len() > 1 {
+            let labels = self.selected.iter().map(|id| self.target.projects.iter().find(|(t, _)| t == id).map_or(id, |(_, n)| n).clone().into()).collect();
+            let pos = self.selected.iter().position(|t| t == &self.vault_tree).unwrap_or_default();
+            form = form.child(MenuField::new("vault-project", labels, pos).label("Project").divider(divider).width(564.0).on_change(cx.msg_with(|i: &usize| Event::VaultProject(*i))));
+        }
+        let items = self.target.items.iter().filter(|i| i.tree_id == self.vault_tree).collect::<Vec<_>>();
+        let binding = self.for_project(self.binding().unwrap(), &self.vault_tree);
         let selected = items.iter().position(|i| i.item_id == binding.item_id);
         let names = items
             .iter()
@@ -758,7 +871,7 @@ impl Editor {
             .collect();
         let keys = selected.map(|i| items[i].field_keys.as_slice()).unwrap_or_default();
         let key = keys.iter().position(|key| key == &binding.field);
-        let missing = field_available(items, &self.target.tree, binding).is_none();
+        let missing = field_available(&self.target.items, &self.vault_tree, &binding).is_none();
         form = form
             .child(
                 MenuField::new("vault-item", names, selected.unwrap_or(usize::MAX))
@@ -812,11 +925,13 @@ mod tests {
             name: "issues".into(),
             id: "project-server".into(),
             scope: Scope::Project,
+            projects: vec![],
             revision: "1".into(),
             transport: Transport::Http { url: "https://issues.example/mcp".into(), auth: Auth::OAuth },
             harnesses: vec![CliKind::Codex],
             status: Status::NeedsSignIn,
             tested_at: None,
+            tested_project: None,
         };
         let mut target = target(sock.clone(), false);
         target.entry = Some(Entry::Managed(server.clone()));
@@ -890,25 +1005,30 @@ mod tests {
         let sock = dir.join("d.sock");
         let reads = AtomicUsize::new(0);
         let asked = serve(&sock, move |req| {
-            let Request::Skill { change: Skill::Import { name, source, harnesses, preview: true }, .. } = req else { return Ok(ResponseData::Ok) };
+            let Request::Manage { change: Change::Skill(Skill::Import { name, source, harnesses, preview: true }), .. } = req else { return Ok(ResponseData::Ok) };
             let i = reads.fetch_add(1, Ordering::Relaxed);
             let row = Installed {
                 id: i.to_string(),
                 name: name.clone(),
                 scope: Scope::Project,
+                projects: vec!["t".into(), "billing".into()],
                 origin: Origin::Imported { source: source.clone() },
                 revision: if i == 0 { "before" } else { "after" }.into(),
-                copies: vec![CopyAt { folder: "orchard/.claude/skills".into(), harnesses: harnesses.clone(), conflict: false }],
+                copies: vec![CopyAt { folder: "state/skills/objects/before".into(), harnesses: harnesses.clone(), conflict: false }],
                 files: vec!["SKILL.md".into()],
             };
             Ok(ResponseData::ManagedSkills(Skills { skills: vec![row], agents: vec![], preview: Some("Check ripeness".into()) }))
         });
-        let target = target(sock, true);
+        let mut target = target(sock, true);
+        target.projects = vec![("t".into(), "Orchard".into()), ("billing".into(), "Billing".into())];
         let window = open_window(WindowOptions::new("Import Skill", 606.0, 1.0).dialog().fits_content(), move |cx| Editor::new(target, Task::Add, cx));
         ask(&window, |editor, cx| {
+            editor.message(Event::SelectProject("billing".into(), true), cx);
             editor.name.update(cx, |f, cx| f.set_text("pear", cx));
             editor.command.update(cx, |f, cx| f.set_text("/demo/pear", cx));
-            editor.message(Event::Client(1, false), cx);
+            for i in 1..4 {
+                editor.message(Event::Client(i, false), cx);
+            }
             editor.message(Event::Preview, cx);
         });
         assert!(comes_to_show(&window, "Back"));
@@ -921,9 +1041,12 @@ mod tests {
         assert!(comes_to_show(&window, "Back"));
         window.messenger().send(Event::Apply);
         for expected in [true, true, true, true, false] {
-            let Request::Skill { tree_id, scope: Scope::Project, change: Skill::Import { name, harnesses, preview, .. } } = asked.recv_timeout(WAIT).unwrap() else {
+            let Request::Manage { tree_id, scope: Scope::Project, selection: Selection::Projects(ids), change: Change::Skill(Skill::Import { name, harnesses, preview, .. }), .. } =
+                asked.recv_timeout(WAIT).unwrap()
+            else {
                 panic!("expected a project import")
             };
+            assert_eq!(ids, ["t", "billing"]);
             assert_eq!((tree_id.as_str(), name.as_str(), harnesses, preview), ("t", "pear", vec![CliKind::Claude], expected));
         }
         window.close();

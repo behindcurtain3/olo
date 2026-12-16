@@ -32607,3 +32607,30 @@ kache si riavvia per un istante.
 
 Saved settings take effect when kache restarts.
 Le impostazioni salvate si applicano al riavvio di kache.
+
+Global
+Globale
+
+Edit Skill
+Modifica skill
+
+Remove this skill from Armada and keep its source folder?
+Rimuovere questa skill da Armada e conservare la cartella di origine?
+
+Choose at least one project.
+Scegli almeno un progetto.
+
+Select the projects for this shared entry.
+Seleziona i progetti per questa voce condivisa.
+
+The saved skill has changed. Import it again.
+La skill salvata è cambiata. Importala di nuovo.
+
+Choose programs that read skills.
+Scegli programmi che leggono le skill.
+
+Only imported skills can be changed here.
+Qui puoi modificare solo le skill importate.
+
+Only a person can manage shared entries or sign in.
+Solo una persona può gestire le voci condivise o accedere.

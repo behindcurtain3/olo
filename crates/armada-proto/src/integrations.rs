@@ -1,4 +1,4 @@
-//! What a project or the host has installed. A Vault binding names a field.
+//! Managed servers and skills. A Vault binding names a field.
 //! The daemon reads its value only for the server that uses it.
 use crate::CliKind;
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,9 @@ pub enum Scope {
 pub struct Binding {
     pub item_id: String,
     pub field: String,
+    /// A shared server needs its own item and field in each project.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub by_project: BTreeMap<String, (String, String)>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -79,11 +82,16 @@ pub struct Server {
     pub id: String,
     pub name: String,
     pub scope: Scope,
+    #[serde(default)]
+    pub projects: Vec<String>,
     pub revision: String,
     pub transport: Transport,
     pub harnesses: Vec<CliKind>,
     pub status: Status,
     pub tested_at: Option<i64>,
+    /// Shared servers may have different Vault fields in each project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tested_project: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -115,6 +123,7 @@ pub enum Skill {
     Show { name: String },
     Import { name: String, source: String, harnesses: Vec<CliKind>, preview: bool },
     Update { name: String, preview: bool },
+    Assign { name: String, harnesses: Vec<CliKind> },
     Remove { name: String },
     Reload { name: String },
 }
@@ -123,8 +132,11 @@ pub enum Skill {
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
     BuiltIn,
-    Local,
-    Imported { source: String },
+    #[serde(rename = "local")]
+    LegacyLocal,
+    Imported {
+        source: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -139,6 +151,8 @@ pub struct Installed {
     pub id: String,
     pub name: String,
     pub scope: Scope,
+    #[serde(default)]
+    pub projects: Vec<String>,
     pub origin: Origin,
     pub revision: String,
     pub copies: Vec<CopyAt>,
@@ -167,4 +181,31 @@ pub struct Skills {
     pub skills: Vec<Installed>,
     pub agents: Vec<AgentSkill>,
     pub preview: Option<String>,
+}
+
+/// The original request selects an entry by name in one project or globally.
+/// A distinct method lets old daemons reject a change they cannot represent.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Selection {
+    Global,
+    Projects(Vec<String>),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Change {
+    Server(Mcp),
+    Skill(Skill),
+}
+
+impl Selection {
+    pub fn request(self, request: crate::Request) -> crate::Request {
+        use crate::Request;
+        match request {
+            Request::Mcp { tree_id, scope, change } => Request::Manage { tree_id, scope, selection: self, change: Change::Server(change) },
+            Request::Skill { tree_id, scope, change } => Request::Manage { tree_id, scope, selection: self, change: Change::Skill(change) },
+            _ => unreachable!("expected an integration request"),
+        }
+    }
 }

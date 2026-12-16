@@ -32607,3 +32607,30 @@ Isso reinicia o kache por um instante.
 
 Saved settings take effect when kache restarts.
 Os ajustes salvos entram em vigor ao reiniciar o kache.
+
+Global
+Global
+
+Edit Skill
+Editar habilidade
+
+Remove this skill from Armada and keep its source folder?
+Remover esta habilidade do Armada e manter a pasta de origem?
+
+Choose at least one project.
+Escolha pelo menos um projeto.
+
+Select the projects for this shared entry.
+Selecione os projetos para esta entrada compartilhada.
+
+The saved skill has changed. Import it again.
+A habilidade salva mudou. Importe-a novamente.
+
+Choose programs that read skills.
+Escolha programas que leem habilidades.
+
+Only imported skills can be changed here.
+Aqui você só pode alterar habilidades importadas.
+
+Only a person can manage shared entries or sign in.
+Só uma pessoa pode gerenciar entradas compartilhadas ou entrar na conta.

@@ -45550,16 +45550,23 @@ typed road is what is left where none is open
   leaves what the harness draws of a prompt.
 - **`delivers_natively`** (`AgentView`): whether every moment has a
   road of its harness's (today a Claude Code given the daemon's hooks).
-- **Managed MCP servers and skills** (Armada requests 130 and 131).
-  The app and `oa` use `Request::Mcp` and `Request::Skill`. The daemon
-  checks the caller on the run socket. A project's named lead can make
-  changes there at the user's request. Only people manage host entries
-  or sign in. The SQLite `integrations` table keeps entries by project,
-  kind and name. Host entries use a separate scope. The same display
-  name can occur in both. An old database starts with no entries.
-  People can replace TREE with `--host` even before they create a
-  project. For example, `oa mcp list --host` lists the host's servers.
-  Host stdio tests run in the account's home.
+- **Managed MCP servers and skills.** Choose Global for every project
+  on the host, including future projects, or check one or more projects.
+  In `oa`, replace TREE with `--global` or repeat `--project TREE`.
+  For example, `oa mcp list --global` works before you create a project.
+  Global stdio tests run in the account's home. Only people can manage
+  global or shared entries or sign in. At the user's request, the named
+  lead can manage entries confined to its own project.
+
+  The daemon accepts the original `Request::Mcp` and `Request::Skill`
+  for single scopes. `Request::Manage` carries a separate destination.
+  An older daemon will reject it. The database migrates the old rows
+  into `integration_entries` and `integration_members`. Each entry has
+  one ID. A transaction reserves its name in every selected project.
+  Global names stay separate. When changing scope, give the original
+  TREE (or `--host` for a global entry) before the name, then the new
+  selection. For example, `oa skill assign website notes --project
+  website --project shop --harnesses claude,codex`.
 
   `oa mcp add TREE NAME --url URL --auth oauth --harnesses claude,codex`
   leaves sign-in to a person. Codex 0.177.4 accepted a per-start server
@@ -45582,7 +45589,7 @@ typed road is what is left where none is open
   Closing Sign In cancels the pending request. Never put the return URL
   in the window's saved state.
 
-  Import Skill previews the files and every destination. Compare the
+  Import Skill previews the files and selected programs. Compare the
   preview again before copying. Each preview of a new import gets a
   temporary ID, so compare the contents and destinations independently
   of that ID. Open Files to check an installed copy, or Reload to see
@@ -45591,9 +45598,13 @@ typed road is what is left where none is open
   The start supplies one Codex `mcp_servers` table. Two overrides lost
   the account's disables in a private probe. Claude Code receives a
   single JSON configuration with its existing connector policy.
-  A Vault binding names an item and a field. Host entries cannot bind
-  them. The daemon checks the share and field when saving the binding,
-  testing and starting. Only the selected server receives the value.
+  A Vault binding names an item and a field for each selected project.
+  For example, use `--env API_KEY=website=ITEM1:token,shop=ITEM2:key`.
+  Global servers cannot bind Vault fields. A shared server shows its
+  latest test result only in the project that ran the test.
+  The daemon checks each share
+  and field on save. Tests and launches read the current project's value
+  only. Only the selected server receives it.
   The run bridge uses the run's own socket and an opaque revision.
   Before each HTTP request it checks the run, server revision, enabled
   program and shared field again. A stdio child gets its environment
@@ -45605,15 +45616,27 @@ typed road is what is left where none is open
 
   `oa skill import TREE NAME --from FOLDER --harnesses claude,codex
   --preview` reads a local folder containing SKILL.md. Review the files
-  and destinations before omitting `--preview`. Armada skips missing
-  worktrees, the daemon's state, the account's home and checkouts that
-  overlap other projects. Claude Code reads
-  `.claude/skills`. Codex reads `.agents/skills`, a folder it shares
-  with Antigravity and Pi. Updating or removing an import compares all
-  its files with the installed revision first. The host's own copies
-  and Olo's built-in installer stay separate. `oa skill reload TREE NAME`
-  reports the revision and the next start for each agent. It sends no
-  message and never restarts a running agent.
+  and selected programs before omitting `--preview`. Armada saves the
+  revision under its own `skills/objects` directory. It leaves repository
+  and personal skills to each program. On upgrade, Armada checks only
+  the paths recorded for earlier imports. It removes a checkout copy
+  only after saving the same SHA-256 revision and checking the copy
+  again. Tracked files, local edits and personal folders stay in place.
+  `oa skill reload TREE NAME` reports when agents can use the revision.
+  It sends no message and never restarts a running agent.
+
+  At launch, a project skill takes precedence over a global skill of
+  the same name. Claude Code receives `--plugin-dir` for each applicable
+  bundle. Pi receives `--skill` for each skill. Antigravity reads copies
+  inside the agent's existing rules folder via `--add-dir`. Codex reads
+  links in `CODEX_HOME/skills/olo-armada-managed`. Each start removes
+  stale links and excludes unselected skills through `skills.config`,
+  preserving the user's rules. A manual Codex session using the
+  same home can see the links because it runs without Armada's flags.
+  An old global import may also remain in a personal folder. Codex
+  can list both paths. Claude Code gives plugin skills the stable
+  prefixes `olo-armada-global` and `olo-armada-project`.
+  The account home, plugin policy and session history stay in place.
 
 - **The account's MCP connectors, off unless a person switches them
   on** (`AgentPolicy.account_mcp`, `oa agent assist … --account-mcp

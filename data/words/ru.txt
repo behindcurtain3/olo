@@ -33183,3 +33183,30 @@ kache ненадолго перезапустится.
 
 Saved settings take effect when kache restarts.
 Сохранённые настройки вступят в силу после перезапуска kache.
+
+Global
+Глобально
+
+Edit Skill
+Изменить навык
+
+Remove this skill from Armada and keep its source folder?
+Удалить этот навык из Armada и сохранить исходную папку?
+
+Choose at least one project.
+Выберите хотя бы один проект.
+
+Select the projects for this shared entry.
+Выберите проекты для этой общей записи.
+
+The saved skill has changed. Import it again.
+Сохранённый навык изменился. Импортируйте его заново.
+
+Choose programs that read skills.
+Выберите программы, которые читают навыки.
+
+Only imported skills can be changed here.
+Здесь можно изменять только импортированные навыки.
+
+Only a person can manage shared entries or sign in.
+Управлять общими записями или входить в систему может только человек.

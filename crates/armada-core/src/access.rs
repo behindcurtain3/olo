@@ -414,6 +414,15 @@ impl ArmadaEngine {
             Request::TreeUp { tree_id, .. } => own(tree_id).and(lead_only("start the whole project")),
             Request::TreeDrain { selector, .. } | Request::TreeRestore { selector, .. } => own(&selector.tree_id).and(lead_only("drain or restore the project")),
 
+            Request::Manage { tree_id, scope, selection, change } => {
+                use olo_armada_proto::integrations::{Change, Mcp, Scope, Selection};
+                self.require_project_owner(me, tree_id)?;
+                if *scope != Scope::Project || !matches!(selection, Selection::Projects(ids) if ids.as_slice() == [tree_id.as_str()])
+                    || matches!(change, Change::Server(Mcp::SignIn { .. } | Mcp::Finish { .. } | Mcp::Cancel { .. })) {
+                    return Err(refuse("Only a person can manage shared entries or sign in."));
+                }
+                Ok(())
+            }
             Request::Mcp { scope, tree_id, change } => {
                 use olo_armada_proto::integrations::{Mcp, Scope};
                 self.require_project_owner(me, tree_id)?;

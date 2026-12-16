@@ -1079,6 +1079,12 @@ pub struct GrantedKey {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Request {
+    Manage {
+        tree_id: String,
+        scope: crate::integrations::Scope,
+        selection: crate::integrations::Selection,
+        change: crate::integrations::Change,
+    },
     Mcp { tree_id: String, scope: crate::integrations::Scope, change: crate::integrations::Mcp },
     Skill { tree_id: String, scope: crate::integrations::Scope, change: crate::integrations::Skill },
     AnswerCurrent(crate::quick::Answer),

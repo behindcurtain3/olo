@@ -10769,3 +10769,12 @@ Up to
 Only index.db changes. The store keeps copy-on-write.
 This briefly restarts kache.
 Saved settings take effect when kache restarts.
+Global
+Edit Skill
+Remove this skill from Armada and keep its source folder?
+Choose at least one project.
+Select the projects for this shared entry.
+The saved skill has changed. Import it again.
+Choose programs that read skills.
+Only imported skills can be changed here.
+Only a person can manage shared entries or sign in.
