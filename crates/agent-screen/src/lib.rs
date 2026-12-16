@@ -435,19 +435,36 @@ fn agy_footer_start(lines: &[&str], field_bottom: usize) -> usize {
 /// running` above a `N task(s) · /tasks` footer) immediately under the
 /// field, `bottom_rule` stops at the rule above that task box so the task
 /// box is never read as part of the field. The upper rule is the nearest
-/// above the lower whose first line is a field's own: lines of dashes
-/// pasted into a draft, however many, are passed over. One reading for
+/// above the lower whose first line is a field's own. A draft can contain
+/// rules, but an earlier turn can have a ruled box too. One reading for
 /// whoever asks where the field is ([`classify`], [`at_prompt`]): two
 /// that differed made a working agy idle.
 fn agy_input_box(lines: &[&str]) -> Option<(usize, usize, bool)> {
-    let bottom = agy_trailing_task_box(lines).map(|(task_top, _)| task_top).or_else(|| lines.iter().rposition(|l| agy_rule(l)))?;
+    let (bottom, last_rule) = agy_trailing_task_box(lines).or_else(|| lines.iter().rposition(|l| agy_rule(l)).map(|i| (i, i)))?;
+    let assistant = |line: &str| line.trim_start().starts_with(['○', '•', '●']) && !agy_task_row_head(line);
+    // A survey can replace the prompt without drawing any new rule.
+    // Older versions also list tasks as indented bullets in the footer.
+    for line in &lines[last_rule + 1..] {
+        if line.starts_with("  ● ") || agy_task_row_head(line) {
+            continue;
+        }
+        if assistant(line) || !(agy_footer(line) || agy_work_hint(line)) {
+            return None;
+        }
+    }
     let mut under = bottom;
     // (No further up than a field is tall.)
     while bottom - under <= 60 {
         let top = lines[..under].iter().rposition(|l| agy_rule(l))?;
-        let first_inside = lines[top + 1..bottom].iter().map(|l| l.trim_start()).find(|l| !l.is_empty());
+        let inside = &lines[top + 1..under];
+        let first_inside = inside.iter().map(|l| l.trim_start()).find(|l| !l.is_empty());
         if let Some(first) = first_inside.filter(|l| l.starts_with(['>', '!', ':'])) {
             return Some((top, bottom, first.starts_with('>')));
+        }
+        // Only check for a closed turn when crossing a rule. A draft can
+        // quote the entire survey below its own prompt marker.
+        if inside.iter().any(|l| assistant(l)) || (inside.iter().any(|l| l.contains("[0]")) && agy_survey_tail(&lines[top + 1..bottom]).is_some()) {
+            return None;
         }
         under = top;
     }
@@ -2313,12 +2330,16 @@ fn parse_agy_survey(lines: &[&str]) -> Option<(usize, Survey)> {
     if agy_input_box(lines).is_some() {
         return None;
     }
+    agy_survey_tail(agy_trailing_task_box(lines).map_or(lines, |(task_top, _)| &lines[..task_top]))
+}
+
+// Match the survey itself without looking for another input box.
+fn agy_survey_tail(scan_lines: &[&str]) -> Option<(usize, Survey)> {
     fn strip_box(line: &str) -> &str {
         let t = line.trim();
         t.strip_prefix('│').and_then(|rest| rest.strip_suffix('│')).map_or(t, str::trim)
     }
     let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let scan_lines = agy_trailing_task_box(lines).map_or(lines, |(task_top, _)| &lines[..task_top]);
     let non_empty: Vec<_> = scan_lines.iter().copied().enumerate().filter(|(_, l)| !l.trim().is_empty()).collect();
     let end = non_empty.len();
     let (mut footer_rows, mut border_rows) = (0usize, 0usize);
@@ -6209,6 +6230,47 @@ mod tests {
         assert!(parse_survey(Agent::Claude, "● Ratings:\n  1: Bad    2: Fine   3: Good   0: Dismiss\n❯ ").is_none());
         let far = format!("{claude}\n{}", (0..14).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n"));
         assert!(parse_survey(Agent::Claude, &far).is_none());
+    }
+
+    #[test]
+    fn antigravity_survey_after_a_closed_turn_has_no_draft() {
+        let agent = Agent::Antigravity;
+        let rule = AGY_RULE;
+        let footer = "? for shortcuts   auto · Gemini 4 Neon · xhigh · 1 task(s) · /tasks";
+        let history = format!("{rule}\n> [Message from sam, a person, through Olo Agent Armada]\nCheck the build.\n{rule}");
+        let reply = "○ Thought for 2s\n• Ran the checks\n• Running the build\nThe checks passed.";
+        let survey = "How's the CLI experience so far? Help us improve:\n[1] Good  [2] Fine  [3] Bad  [0] Skip";
+        for body in [
+            format!("{reply}\n{survey}\n{rule}"),
+            format!("{reply}\n{rule}\n{survey}\n{rule}"),
+            format!("{reply}\n{survey}"),
+            format!("{survey}\n{rule}"),
+            format!("{survey}\n{rule}\n{rule}"),
+            format!("{reply}\n{survey}\n{rule}\n  ● [12:34:56] build … running\n{rule}"),
+        ] {
+            let screen = format!("{history}\n{body}\n{footer}\n");
+            assert_eq!(parse_survey(agent, &screen).map(|s| s.dismiss), Some("0"), "{screen}");
+            assert!(!at_prompt(agent, &screen));
+            assert_eq!(field_text(agent, &screen), None);
+        }
+
+        // Without a separating rule the same lines belong to the draft.
+        let draft = format!("Explain this:\n{reply}\n{survey}");
+        let screen = format!("{history}\n{rule}\n> {draft}\n{rule}\n{footer}");
+        assert_eq!(field_text(agent, &screen).as_deref(), Some(draft.as_str()));
+        assert!(parse_survey(agent, &screen).is_none());
+    }
+
+    #[test]
+    fn antigravity_output_after_a_closed_turn_is_not_a_prompt() {
+        let rule = AGY_RULE;
+        let history = format!("{rule}\n> Check the build.\n{rule}");
+        for output in ["The checks passed.", "○ Thought for 2s", "○ Thought · 2s", "• Ran the checks", "• Running the build", "• Running the build · esc to cancel"] {
+            let screen = format!("{history}\n{output}\n? for shortcuts");
+            assert_eq!(field_rows(Agent::Antigravity, &screen), None, "{screen}");
+        }
+        let screen = format!("{history}\n• Running the build\nThe checks passed.\n{rule}\n? for shortcuts");
+        assert_eq!(field_rows(Agent::Antigravity, &screen), None);
     }
 
     #[test]

@@ -26058,7 +26058,9 @@ buf = ""
 
 def draw():
     sys.stdout.write("\033[2J\033[H")
-    if state == "survey":
+    if state == "survey" and os.path.exists(p("survey")):
+        sys.stdout.write(open(p("survey")).read().replace("\n", "\r\n") + "\r\n")
+    elif state == "survey":
         sys.stdout.write(
             "● Done.\r\n" + survey_lines +
             "? for shortcuts                                 auto · Gemini 4 Neon · xhigh\r\n"
@@ -26127,6 +26129,8 @@ while True:
     if not chunk:
         break
     if state == "survey":
+        with open(p("raw"), "ab") as f:
+            f.write(chunk)
         for b in chunk:
             if b == ord("0"):
                 log("keys", "key:0")
@@ -26260,6 +26264,57 @@ while True:
 
         drop(eng);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn antigravity_survey_after_a_closed_turn_gets_only_zero_each_time() {
+        let (eng, dir) = test_engine();
+        project(&eng, "site");
+        let work = dir.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        eng.agy_auth.override_cli(CliKind::Antigravity, write_fake_script(&dir, "fake-agy", FAKE_AGY_SURVEY));
+        let mut lead = AgentManifest::minimal("site", "lead", CliKind::Claude, work.to_string_lossy());
+        lead.role = Some("lead".into());
+        lead.policy.allow_token_pool = false;
+        let mut ag = AgentManifest::minimal("site", "ag", CliKind::Antigravity, work.to_string_lossy());
+        ag.parent_handle = Some("lead".into());
+        ag.policy.allow_token_pool = false;
+        for manifest in [lead, ag] {
+            assert!(ask(&eng, &CallerContext::operator(), Request::AgentUpsert { manifest, start_now: false }).ok);
+        }
+
+        let rule = "─".repeat(60);
+        let history = format!("{rule}\n> [Message from sam, a person, through Olo Agent Armada]\nCheck the build.\n{rule}");
+        let turn = format!("{history}\n○ Thought for 2s\n• Ran the checks\n• Running the build\nThe checks passed.");
+        let survey = "How's the CLI experience so far? Help us improve:\n[1] Good  [2] Fine  [3] Bad  [0] Skip";
+        let screens = [
+            format!("{turn}\n{survey}\n{rule}\n? for shortcuts   auto · Gemini 4 Neon · xhigh · 1 task(s) · /tasks"),
+            format!("{turn}\n{rule}\n{survey}\n{rule}\nesc to cancel   auto · Gemini 4 Neon · xhigh"),
+            format!("{turn}\n{survey}\n? for shortcuts"),
+        ];
+        std::fs::write(work.join("ag-mode"), "skip").unwrap();
+        for (i, screen) in screens.iter().enumerate() {
+            std::fs::write(work.join("ag-survey"), screen).unwrap();
+            let message = format!("continue turn {i}");
+            if i == 0 {
+                assert_eq!(send_from_lead(&eng, "ag", &message).status, DeliveryStatus::StoredInInbox);
+                assert!(ask(&eng, &CallerContext::operator(), Request::AgentStart { tree_id: "site".into(), handle: "ag".into() }).ok);
+            } else {
+                // The next survey arrives with no waiting mail.
+                std::fs::write(work.join("ag-again"), "").unwrap();
+            }
+            let raw = || std::fs::read(work.join("ag-raw")).unwrap_or_default();
+            until("survey received a key", 15, &|| raw().len() > i);
+            assert_eq!(raw(), b"0".repeat(i + 1));
+            if i != 0 {
+                send_from_lead(&eng, "ag", &message);
+            }
+            // A real prompt and delivery separate showings in the same PTY.
+            let typed = || std::fs::read_to_string(work.join("ag-typed")).unwrap_or_default();
+            until("mail arrived after Skip", 15, &|| kept_ids(&eng, "ag").is_empty() && typed().contains(&message));
+            assert_eq!(typed().lines().count(), i + 1, "unexpected Enter");
+            assert_eq!(raw(), b"0".repeat(i + 1));
+        }
     }
 
     /// An Antigravity answer quoting the exact survey lines above its live prompt is never
