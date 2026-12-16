@@ -13,14 +13,21 @@ something nobody here has is in "Blocked", with what it waits for.
 
 ## Working on now
 
-- **Browser (issue #56).** Finish the approved Ladybird design as one
-  contribution. Check long calls with an older peer and count the actual
-  film frames presented at 60 and 120 Hz. This goes in a later release.
-- **Armada (261 and 267).** Keep Helm and Project as separate modes.
-  Put the existing switch beside Back and Forward. Helm shows projects
-  across hosts, Needs You and Job History. Project has its own picker,
-  pages, agents and tools. Check that each mode remembers its place.
-  Show both modes in the sidebar pin for Ben to review before shipping.
+- **Browser (issue #56).** Build all required first-release functionality
+  on top of the approved Ladybird design, including polished native Olo
+  Passwords integration (field-anchored suggestions, right-click Passwords
+  menu, one-click autofill and split sign-in, inline TOTP and SMS/email
+  codes, Credit Cards, 2FA QR scan, non-blocking Save and Update, and
+  conditional passkeys) plus remaining Phase 4 and 5 fixes, verified with
+  short focused checks.
+- **Armada Helm Tiles.** Build Ben's approved Helm Tiles design: a
+  tiled-terminal view at slightly smaller font size, full visible height,
+  horizontal scrolling, adaptive column width by selection count, and a
+  lead-picker dropdown with checkboxes and Select All.
+- **Armada login-shell PATH for Pi and Node harnesses.** Resolve and cache
+  the account's login-shell PATH and runtime-manager bin folders in
+  `olo-armadad` so harnesses using `#!/usr/bin/env node` launch reliably
+  even under systemd's minimal PATH.
 
 ### 20:44 UTC, 2026-12-13: Armada's message bar takes typing again after a bundle panel (ARMADA-BAR-TYPING, P1); Armada's Screens tabs in a quarter tile (P3); dates and times stage five, Armada; Account Pool's private quota check (stage three, part c); pull request #73, a window icon that loses its buffer early
 
@@ -19568,16 +19575,22 @@ spaces when another filter changes. Four tests, each failing on main
 
 ## Not started (highest priority first)
 
-- **About Olo (pull request #101).** Let About and Deskbar follow one
-  release source. Offer official releases, releases from a fork and a
-  local build folder. Start with the last successful upgrade or the
-  original installation. Keep the installed source visible until an
-  upgrade succeeds.
-
+- **Armada native goal command for leads (request 271).** Add Armada and
+  `oa` support for harnesses' native goal commands so project leads can
+  set, update, and clear goals for their agents.
+- **Armada one-click harness install (request 272).** Add an Install
+  button on the Providers tab for each agent program that is not installed
+  yet (Claude Code, Codex, Antigravity, Pi), and let users pick which
+  harnesses to install during Host Setup and provisioning. Design in
+  progress on `harnesses-setup-design`.
+- **Armada per-harness Advanced settings (request 273).** Add a right-click
+  Advanced settings option (with keyboard access) for each harness on the
+  Providers tab to customize its start command, default flags and
+  environment variables, and per-harness tweaks. Design in progress on
+  `harnesses-setup-design`.
 - **After the unsigned release.** Integrate the accepted changes for
-  holding a letter to type accents (#96, issue #95), scaling a display
-  on first connection (#97), signing in on the main display (#98)
-  and showing battery health (#99). Recheck each head before merging.
+  holding a letter to type accents (#96, issue #95) and scaling a display
+  on first connection (#97). Recheck each head before merging.
 - **Signing in Vault (request 168).** Ben chose Choose per Key. Separate
   SSH and signing in Key Use, find keys by their ordinary tags and
   migrate existing keys in place. Enable Ask Before Signing by default
@@ -36151,6 +36164,31 @@ people.
 
 ## Done (most recently finished first)
 
+- ~~**Armada Helm and Project modes (261, 267) and Active projects only.**~~
+  Kept Helm and Project as separate modes with Back, Forward, and the mode
+  switch above both sidebars (`d93d1eaf9`). Added Job History, Project
+  picker, disconnected-host scope handling, short-window spacing fixes,
+  and hid stopped projects when Active projects only is checked while
+  keeping open requests in Needs You.
+- ~~**About Olo and Deskbar release source chooser (PR #101, 262).**~~
+  Merged the contributor's shared release source rule and added the unified
+  source chooser across official releases, forks, and local build folders
+  (`17b40bf07`).
+- ~~**Lock and login password box on main display (PR #98).**~~ Kept the
+  password field and immediate keyboard focus on the lit main display
+  across Make Main changes and reloads (`67bc53f60`).
+- ~~**Doctor bounded OpenSSH configuration scan (PR #72).**~~ Bounded
+  OpenSSH config traversal against loops and deep includes with stay-home
+  and symlink coverage (`48f0dcbf5`).
+- ~~**Power battery health and zero guard (PR #99).**~~ Added battery
+  health reporting in Preferences with zero-reading guard and light/dark
+  journal captures (`624a266f0`).
+- ~~**Camera key service and indicator (PR #34).**~~ Integrated physical
+  camera-key switching, mixed-camera readback, and Doctor install check
+  (`a87f9da9a`).
+- ~~**Log Out session fix (PR #112) and busd-lenient tool (PR #111).**~~
+  Landed session Log Out reliability (`37bc3a79b`) and the lenient D-Bus
+  helper (`1ba47f87c`).
 - ~~**Deskbar and the Home menu (PR #102).**~~ We merged the
   contributor’s change for Tracker on the top and bottom edges
   (`04a7a6066`). Deskbar now shows only apps with windows on every
