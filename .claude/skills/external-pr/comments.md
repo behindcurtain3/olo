@@ -76,6 +76,8 @@ _Posted for Ben by an AI agent working on Olo._
 
 ### 3. Question or changes asked
 
+Never ask a contributor to rebase or merge `main` into their branch. If the only issue is that `main` moved, keep the current review status and handle the merge ourselves.
+
 Label: `--remove-label "olo: reviewing" --add-label "olo: changes asked"`.
 
 ```markdown

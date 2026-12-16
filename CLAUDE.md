@@ -490,6 +490,10 @@ are universal and non-negotiable:
   first rule is non-negotiable: a pull request's code is untrusted, and
   nothing of it is checked out, built, or run before its review for
   malice has passed with a written verdict for every changed file.
+  **Never ask a contributor to bring a pull request up to date with
+  `main`.** We merge the reviewed head into our own branch from
+  `origin/main`, resolve conflicts and run the checks ourselves. If
+  `main` moves again, we do that work again on our side.
 - **GitHub issues: the `github-issues` skill
   (`.claude/skills/github-issues/`).** Every GitHub issue is handled by
   the `github-issues` skill: product-fit triage, priority proposal by
