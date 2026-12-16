@@ -19978,9 +19978,10 @@ spaces when another filter changes. Four tests, each failing on main
   the unlock warning to skip it for every agent on this computer.
   This preference is independent of each terminal’s lock state.
   from whether any particular terminal is locked.
-- **Camera key (pull request #34).** Waiting for the author.
-  After the key turns the cameras off, only a physical press of it
-  can turn them back on. The other PX13 keys are in #64.
+- **Camera key (pull request #34).** Review the revised service and
+  the PX13 test results. We’ll handle the merge with main. After the
+  key turns the cameras off, only a physical press of it can turn
+  them back on. The other PX13 keys are in #64.
 - **Two reports from a comment on pull request #24 (Arch)**: Doctor
   offers no fix for rtkit on Arch, and the startup chime is not heard on
   a CachyOS laptop although its setting is on in Preferences. Both to be
