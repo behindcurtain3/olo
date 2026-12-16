@@ -188,9 +188,17 @@ fn a_clients_pointer_and_drag_icon_are_told_when_to_draw() {
     pump_until(server.deadline, &mut queue, &mut client, "the pointer to enter the window", |c| c.entered.is_some());
     let own_pointer = compositor.create_surface(&qh, ());
     pointer.set_cursor(client.entered.unwrap(), Some(&own_pointer), 0, 0);
+    // The first callback alone can come from Smithay's fallback for an
+    // off-screen surface. Each new picture needs the next display frame.
+    for frame in 1..=4 {
+        draw(&own_pointer, Picture::Pointer, &window, &pool, &qh);
+        let told = framed(&conn, &mut queue, &mut client, server.deadline);
+        assert!(told.contains(&Picture::Pointer), "pointer missed frame {frame}: {told:?}");
+    }
+
+    pointer.set_cursor(client.entered.unwrap(), None, 0, 0);
     draw(&own_pointer, Picture::Pointer, &window, &pool, &qh);
-    let told = framed(&conn, &mut queue, &mut client, server.deadline);
-    assert!(told.contains(&Picture::Pointer), "the window was told to draw and its pointer was not: {told:?}");
+    assert_eq!(framed(&conn, &mut queue, &mut client, server.deadline), [Picture::Window], "the old pointer is hidden");
 
     // A press there starts a drag with an icon.
     let device = client.data.as_ref().unwrap().get_data_device(&seat, &qh, ());
@@ -200,7 +208,9 @@ fn a_clients_pointer_and_drag_icon_are_told_when_to_draw() {
     pump_until(server.deadline, &mut queue, &mut client, "the press", |c| c.pressed.is_some());
     let icon = compositor.create_surface(&qh, ());
     device.start_drag(Some(&source), &window, Some(&icon), client.pressed.unwrap());
-    draw(&icon, Picture::DragIcon, &window, &pool, &qh);
-    let told = framed(&conn, &mut queue, &mut client, server.deadline);
-    assert!(told.contains(&Picture::DragIcon), "the window was told to draw and the icon it drags was not: {told:?}");
+    for frame in 1..=4 {
+        draw(&icon, Picture::DragIcon, &window, &pool, &qh);
+        let told = framed(&conn, &mut queue, &mut client, server.deadline);
+        assert!(told.contains(&Picture::DragIcon), "drag icon missed frame {frame}: {told:?}");
+    }
 }

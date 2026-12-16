@@ -16813,8 +16813,12 @@ window there, so an idle Olo window (which scrolls in its frames) barely
 scrolled under the wheel or the touchpad until something on its screen
 drew. The headless backend renders each frame whole, so tests didn't see
 it; Chromium draws on its own clock, so its windows didn't either.
-A client's own pointer surface and the icon it drags get their callbacks
-by the same rule (`AnvilState::send_frames`).
+The client's pointer and drag icon also use their primary display.
+The headless backend draws them separately for captures, so neither
+has a primary display in the frame's render states. In that case
+`AnvilState::send_frames` uses the display under the pointer while
+the surface is visible. Otherwise an animation gets its first callback
+and then only one a second.
 
 **Scrolls go on the frame clock** (`pace.rs`). A touchpad reports at its
 own rate, which beats against the display's: passed on as they came, one

@@ -2191,14 +2191,26 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
         if let Some(surface) = self.lock.surface_for(output) {
             smithay::desktop::utils::send_frames_surface_tree(surface, output, time, throttle, |_, _| Some(output.clone()));
         }
-        // A client's own pointer, and the icon it drags. One that animates
-        // either waits for the last picture's frame callback before it
-        // draws the next, so never told, it stays at its first picture.
+        // Headless draws the pointer and drag icon separately for captures.
+        // Without a scanout output, an animation would get its first frame
+        // and then only one a second. Use the display under the pointer.
+        let send_at_pointer = |surface: &WlSurface, visible: bool| {
+            smithay::desktop::utils::send_frames_surface_tree(surface, output, time, throttle, |s, states| {
+                surface_primary_scanout_output(s, states).or_else(|| {
+                    if !visible || self.lock.locked() {
+                        return None;
+                    }
+                    let area = self.space.output_geometry(output)?;
+                    area.to_f64().contains(self.pointer.current_location()).then(|| output.clone())
+                })
+            });
+        };
         if let CursorImageStatus::Surface(ref surface) = self.cursor_status {
-            smithay::desktop::utils::send_frames_surface_tree(surface, output, time, throttle, surface_primary_scanout_output);
+            let visible = !self.touch_hides_pointer && !matches!(crate::saver::shown_cursor(&self.saver, &self.cursor_status), CursorImageStatus::Hidden);
+            send_at_pointer(surface, visible);
         }
         if let Some(icon) = &self.dnd_icon {
-            smithay::desktop::utils::send_frames_surface_tree(&icon.surface, output, time, throttle, surface_primary_scanout_output);
+            send_at_pointer(&icon.surface, true);
         }
         self.overview_frames(output, time);
         // Windows parked on it that a share shows live (a workspace shown
