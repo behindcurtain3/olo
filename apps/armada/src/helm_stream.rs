@@ -42,6 +42,7 @@ struct State {
 struct Screen {
     frame: Option<Arc<Frame>>,
     unavailable: bool,
+    too_dense: bool,
     pending: bool,
 }
 
@@ -79,7 +80,7 @@ impl State {
                 self.ready = self.watch == *watch;
                 return;
             }
-            Reply::Unavailable { watch, tile } if self.ready && *watch == self.watch => *tile,
+            Reply::Unavailable { watch, tile } | Reply::TooDense { watch, tile } if self.ready && *watch == self.watch => *tile,
             Reply::Frame(f) if self.ready && f.watch == self.watch => f.tile,
             _ => return,
         };
@@ -99,7 +100,13 @@ impl State {
                 write.notify_one();
                 return;
             }
+            screen.too_dense = false;
             screen.pending = true;
+        } else if matches!(reply, Reply::TooDense { .. }) {
+            if screen.unavailable || !tile.whole() {
+                return;
+            }
+            *screen = Screen { too_dense: true, ..Default::default() };
         } else {
             *screen = Screen { unavailable: true, ..Default::default() };
         }
@@ -249,7 +256,7 @@ impl Lease {
             return Err(());
         }
         let Some(screen) = state.screens.get_mut(tile) else { return Ok(None) };
-        if screen.unavailable {
+        if screen.unavailable || screen.too_dense {
             return Err(());
         }
         let frame = screen.frame.clone();

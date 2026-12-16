@@ -43805,6 +43805,12 @@ watch, revocation or disconnect discards unfinished revisions. Quiet
 terminals wake the worker on output or exit. Hidden windows release
 their watches.
 
+A full preview can use up to 192 KiB packed, 4 MiB of JSON and 2 MiB
+of retained text and runs. When a screen exceeds a limit, the host sends
+`TooDense` once and the viewer clears the image. The host tries again
+when the terminal changes. It sends a fresh full screen as soon as one
+fits. Losing access ends that watch instead.
+
 - **Made by a person, from a name and a folder**
   (`Request::ProjectCreate`; `oa project create NAME --folder DIR
   [--make-folder]`; Project ▸ New Project…, ⌥⌘N, Ctrl+Alt+N on

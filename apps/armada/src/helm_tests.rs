@@ -374,6 +374,12 @@ fn helm_tiles_share_a_preview_only_while_a_window_shows_it() {
         out.write_all(&Reply::Frame(patch).encode().unwrap()).unwrap();
         assert!(matches!(read(), Request::Consumed { watch: w, revision: r, applied, .. } if w == watch && r == revision && applied == expected));
     }
+    out.write_all(&Reply::TooDense { watch, tile: 0 }.encode().unwrap()).unwrap();
+    for (revision, base, expected) in [(4, Some(3), false), (5, None, true)] {
+        let next = Frame { revision, frame_base: base, seq: 8 + revision, ..frame.clone() };
+        out.write_all(&Reply::Frame(next).encode().unwrap()).unwrap();
+        assert!(matches!(read(), Request::Consumed { watch: w, revision: r, applied, .. } if w == watch && r == revision && applied == expected));
+    }
     ask(&second, |_, cx| cx.headless_suspended(true));
     assert!(matches!(read(), Request::Watch { watch: w, tiles } if w > watch && tiles.is_empty()));
     assert!(lines.next().is_none());

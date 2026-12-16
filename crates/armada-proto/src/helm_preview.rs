@@ -48,6 +48,7 @@ pub enum Request {
 pub enum Reply {
     Watching { watch: u64 },
     Unavailable { watch: u64, tile: u16 },
+    TooDense { watch: u64, tile: u16 },
     Frame(Frame),
     Part { watch: u64, tile: u16, revision: u64, offset: usize, more: bool, data: String },
 }
@@ -65,7 +66,8 @@ impl Reply {
 // Keep the existing line limit and the rolling host budget. A busy screen
 // can take several turns. Only its final part earns a receipt.
 const PART: usize = 6000;
-const MAX_PACKED: usize = 128 * 1024;
+// Allow a 500 by 300 ASCII screen even if its text barely compresses.
+const MAX_PACKED: usize = 192 * 1024;
 const MAX_PLAIN: usize = 4 * 1024 * 1024;
 
 #[derive(Default)]
@@ -143,7 +145,7 @@ impl Decoder {
         const BAD: &str = "invalid preview part";
         match reply {
             Reply::Watching { .. } => self.parts.clear(),
-            Reply::Unavailable { tile, .. } => {
+            Reply::Unavailable { tile, .. } | Reply::TooDense { tile, .. } => {
                 self.parts.remove(&tile);
             }
             Reply::Frame(ref f) if self.parts.contains_key(&f.tile) => return Err(BAD),
@@ -372,6 +374,31 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_size_screen_of_random_ascii_round_trips() {
+        let (cols, rows) = WHOLE;
+        let mut seed = 19_u32;
+        let changed = (0..rows)
+            .map(|y| {
+                let text = (0..cols)
+                    .map(|_| {
+                        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                        char::from(33 + ((seed >> 16) % 94) as u8)
+                    })
+                    .collect();
+                Row { y, runs: vec![Run { x: 0, width: cols, text, ink: Ink::default() }] }
+            })
+            .collect();
+        let frame = Frame { watch: 1, tile: 0, revision: 1, frame_base: None, seq: 1, source_cols: cols, source_rows: rows, top: 0, cols, rows, omitted_right: false, changed };
+        let mut decoder = Decoder::default();
+        let mut screen = None;
+        for bytes in frame.clone().packets().expect("a plain 500 by 300 terminal") {
+            assert!(screen.is_none());
+            screen = decoder.accept(serde_json::from_slice(&bytes).unwrap()).unwrap();
+        }
+        assert!(matches!(screen, Some(Reply::Frame(f)) if f == frame));
+    }
 
     #[test]
     fn preview_rejects_oversize_or_interrupted_transfers() {

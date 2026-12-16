@@ -51,6 +51,7 @@ struct Slot {
     tile: Tile,
     source: Option<Preview>,
     reported: bool,
+    dense_at: Option<Instant>,
     last: Option<Frame>,
     pending: bool,
     pieces: VecDeque<Vec<u8>>,
@@ -129,7 +130,7 @@ impl Stream {
                             Preview::subscribe(&pty).ok()
                         }
                     });
-                    self.slots.push(Slot { tile, source, last: None, pending: false, reported: false, pieces: VecDeque::new() });
+                    self.slots.push(Slot { tile, source, last: None, pending: false, reported: false, dense_at: None, pieces: VecDeque::new() });
                 }
                 Ok(Some(Reply::Watching { watch }))
             }
@@ -207,7 +208,12 @@ impl Stream {
                 continue;
             }
             let last = self.sent.iter().rev().find(|s| s.pty == slot.tile.pty_id);
-            let due = if slot.pieces.is_empty() { last.map_or(room, |s| room.max(s.at + INTERVAL)) } else { room };
+            let due = if slot.pieces.is_empty() {
+                let last_attempt = last.map(|s| s.at).max(slot.dense_at);
+                last_attempt.map_or(room, |at| room.max(at + INTERVAL))
+            } else {
+                room
+            };
             if due > now {
                 wake = Some(wake.map_or(due, |w: Instant| w.min(due)));
                 continue;
@@ -228,9 +234,27 @@ impl Stream {
                     Err(_) => return slot.unavailable(self.watch, tile),
                 };
                 let full = if slot.tile.whole() { (full.complete() && full.fits_memory()).then_some(full) } else { full.bounded() };
-                let Some(full) = full else { return slot.unavailable(self.watch, tile) };
-                let Some(delta) = full.changes(slot.last.as_ref()) else { continue };
-                let Some(pieces) = delta.packets() else { return slot.unavailable(self.watch, tile) };
+                let transfer = if let Some(full) = full {
+                    let Some(delta) = full.changes(slot.last.as_ref()) else { continue };
+                    delta.packets().map(|pieces| (full, pieces))
+                } else {
+                    None
+                };
+                let Some((full, pieces)) = transfer else {
+                    if !slot.tile.whole() {
+                        return slot.unavailable(self.watch, tile);
+                    }
+                    // Clear the last image once. Only new PTY output or a
+                    // resize wakes us to try another full screen.
+                    slot.last = None;
+                    if slot.dense_at.replace(now).is_some() {
+                        continue;
+                    }
+                    let bytes = Reply::TooDense { watch: self.watch, tile }.encode().expect("fixed-size preview notice");
+                    self.sent.push_back(Sent { at: now, pty: slot.tile.pty_id.clone(), bytes: bytes.len() });
+                    return Next::Send(bytes);
+                };
+                slot.dense_at = None;
                 slot.pieces = pieces;
                 slot.last = Some(full);
                 self.revision += 1;
@@ -489,6 +513,33 @@ mod tests {
         watch(&mut stream, 2, &[&busy]);
         assert!(!frame(&mut stream, now + SECOND).complete());
         assert_eq!(busy.pty.input_screen().unwrap().cols, 100);
+    }
+
+    #[test]
+    fn a_dense_preview_recovers_on_the_next_change_without_another_watch() {
+        let (engine, _dir) = host();
+        let mut lead = Lead::start(&engine, "one");
+        (lead.tile.max_cols, lead.tile.max_rows) = olo_armada_proto::helm_preview::WHOLE;
+        let mut stream = Stream::new(engine, person());
+        let now = Instant::now();
+        watch(&mut stream, 1, &[&lead]);
+        let initial = frame(&mut stream, now);
+        receipt(&mut stream, &initial, true);
+        lead.pty.resize(300, 180, 8, 16).unwrap();
+        assert!(matches!(lead.output.recv_timeout(Duration::from_secs(10)), Ok(PtyEvent::Resized { cols: 300, rows: 180, .. })));
+        for y in 1..=160 {
+            lead.write(&format!("\x1b[{y};1H{}\x1b[180;1H", "é".repeat(299)));
+        }
+        let Next::Send(bytes) = stream.poll(now + INTERVAL) else { panic!("missing notice") };
+        assert!(matches!(serde_json::from_slice(&bytes).unwrap(), Reply::TooDense { watch: 1, tile: 0 }));
+        assert!(matches!(stream.poll(now + SECOND), Next::Sleep(None)));
+        lead.write("more");
+        assert!(matches!(stream.poll(now + SECOND), Next::Sleep(None)));
+        lead.write("\x1b[2J\x1b[Hback");
+        assert!(matches!(stream.poll(now + SECOND), Next::Sleep(Some(_))));
+        let fresh = frame(&mut stream, now + SECOND + INTERVAL);
+        assert!(fresh.complete() && fresh.frame_base.is_none());
+        assert!(fresh.changed[0].runs[0].text.starts_with("back"));
     }
 
     #[test]
