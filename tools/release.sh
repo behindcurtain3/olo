@@ -30,6 +30,8 @@
 #              session entry, udev rules, PAM services, the login screen's
 #              unit, user and folders (data/session, udev, pam, systemd,
 #              sysusers, tmpfiles)
+#   platform-fixes/ source patches and tests for distribution maintainers.
+#              Setup leaves them in the archive.
 #   VERSION, LICENSE
 # Every program it ships, in the bundle and beside it, keeps its symbol
 # table and loses its line tables (`strip --strip-debug`): a crash report
@@ -108,6 +110,19 @@ done
 echo "$VERSION" > "$STAGE/olo/VERSION"
 # (MIT: the notice goes with every copy.)
 cp LICENSE "$STAGE/olo/LICENSE"
+# Keep the system package fixes outside the trees that Setup installs.
+# Copy only the sources, even if someone ran a replay in this folder.
+(
+    mkdir "$STAGE/olo/platform-fixes"
+    patches=$(cd "$STAGE/olo/platform-fixes" && pwd)
+    cd tools/dev/platform-fixes
+    cp --parents README.md verify \
+        pipewire/0001-pulse-capture.patch pipewire/0002-raop-latency.patch \
+        pipewire/COPYING pipewire/LICENSE pipewire/pulse.c pipewire/raop.c \
+        pipewire/rtp.c pipewire/matrix.py pipewire/replay \
+        passt/0001-splice-close.patch passt/GPL-2.0-or-later.txt passt/splice.c passt/replay \
+        "$patches"
+)
 BUNDLE="olo-$VERSION-$ARCH.tar.zst"
 tar -C "$STAGE" --owner=0 --group=0 --numeric-owner --sort=name -cf - olo | zstd -q -19 --long=27 -T0 -o "$OUT/$BUNDLE" -f
 # (The pictures are compressed already: packed fast.)

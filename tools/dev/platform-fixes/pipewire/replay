@@ -1,0 +1,30 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+kit=$1
+for variant in original candidate; do
+    src=$PWD/$variant
+    b=$PWD/build/$variant
+    lib=$b/src/pipewire
+    echo "Building $variant"
+    (
+        meson setup "$b" "$src" --wrap-mode=nofallback -Dauto_features=disabled \
+            -Ddbus=disabled -Dflatpak=disabled -Dexamples=disabled -Dtests=disabled \
+            -Dpipewire-jack=disabled -Dpipewire-v4l2=disabled '-Dsession-managers=[]' \
+            -Draop=enabled --buildtype=debug &&
+        ninja -j4 -C "$b" src/modules/libpipewire-module-{protocol-pulse,raop-sink,rtp-sink,rtp-source}.so
+    ) > "logs/$variant.log" 2>&1 || { tail -40 "logs/$variant.log" >&2; exit 1; }
+    flags=(-std=gnu11 -D_GNU_SOURCE -DFASTPATH -fno-strict-aliasing -fno-strict-overflow
+        -D_FILE_OFFSET_BITS=64 -DSPA_AUDIO_MAX_CHANNELS=128u
+        -I"$b" -I"$b/src" -I"$src" -I"$src/src" -I"$src/src/modules"
+        -I"$src/spa/include" -I"$src/spa/include-private" -I"$b/spa/include"
+        -I"$src/src/modules/module-rtp" -ffunction-sections -fdata-sections
+        -O1 -g -fvisibility=hidden)
+    libs=(-Wl,--gc-sections -L"$lib" -Wl,-rpath,"$lib" -lpipewire-0.3 -lm -pthread)
+    gcc "${flags[@]}" "$kit/pulse.c" "${libs[@]}" -o "$b/capture"
+    "$b/capture" "$variant" 2>&1 | tee "logs/pulse-$variant.log"
+    gcc "${flags[@]}" "$kit/raop.c" "$kit/rtp.c" \
+        "$b/src/modules/libpipewire-module-raop-sink.so.p/module-raop_rtsp-client.c.o" \
+        -lssl -lcrypto "${libs[@]}" -o "$b/latency"
+done
+python3 -I "$kit/matrix.py"

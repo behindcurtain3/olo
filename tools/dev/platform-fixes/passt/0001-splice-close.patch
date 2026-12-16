@@ -1,0 +1,67 @@
+Subject: [PATCH] tcp_splice: stop dispatching events after a flow starts closing
+
+The other side's input or FIN may already be in the same epoll batch
+as a reset. Removing both descriptors from epoll cannot retract that
+event. Ignore it during deferred close to avoid forwarding more data,
+changing the epoll mask or calling shutdown on the reset socket.
+
+A reset can also arrive during a splice or a shutdown. Report a confirmed
+peer reset at the same debug level as EPOLLERR. Keep returning an error
+to the caller so the flow is reset. Unexplained failures remain errors.
+
+diff --git a/tcp_splice.c b/tcp_splice.c
+--- a/tcp_splice.c
++++ b/tcp_splice.c
+@@ -474,0 +475,31 @@
++ * tcp_splice_error() - Report a failed forward before resetting the flow
++ * @conn:	Connection pointer
++ * @sidei:	Side of the affected socket
++ * @op:		Operation attempted on the socket
++ * @now:	Current timestamp
++ */
++static void tcp_splice_error(const struct tcp_splice_conn *conn, unsigned sidei,
++			     const char *op, const struct timespec *now)
++{
++	int saved = errno, error = 0;
++	const char *name = pif_name(conn->f.pif[sidei]);
++	socklen_t len = sizeof(error);
++
++	/* A reset can race the splice or shutdown before we process EPOLLERR.
++	 * shutdown() can report ENOTCONN with the reset still pending. Only
++	 * treat it as a peer reset when the socket confirms the cause.
++	 */
++	if (saved == ECONNRESET ||
++	    (saved == ENOTCONN &&
++	     !getsockopt(conn->s[sidei], SOL_SOCKET, SO_ERROR, &error, &len) &&
++	     error == ECONNRESET)) {
++		errno = ECONNRESET;
++		flow_dbg_perror_ratelimit(conn, now, "%s %s socket", op, name);
++	} else {
++		errno = saved;
++		flow_perror_ratelimit(conn, now, "%s %s socket", op, name);
++	}
++	errno = saved;
++}
++
++/**
+@@ -504,3 +535 @@
+-			flow_perror_ratelimit(
+-				conn, now, "Splicing from %s socket",
+-				pif_name(conn->f.pif[fromsidei]));
++			tcp_splice_error(conn, fromsidei, "Splicing from", now);
+@@ -540,3 +569 @@
+-			flow_perror_ratelimit(
+-				conn, now, "Splicing to %s socket",
+-				pif_name(conn->f.pif[!fromsidei]));
++			tcp_splice_error(conn, !fromsidei, "Splicing to", now);
+@@ -574,2 +601 @@
+-			flow_perror_ratelimit(conn, now, "shutdown() on %s",
+-					      pif_name(conn->f.pif[!fromsidei]));
++			tcp_splice_error(conn, !fromsidei, "shutdown() on", now);
+@@ -599 +625,5 @@
+-	if (conn->events == SPLICE_CLOSED)
++	/* epoll_del() cannot withdraw an event for the other endpoint
++	 * already returned in this batch. Both descriptors stay open until
++	 * deferred cleanup, but the closing flow must not use them again.
++	 */
++	if (conn->events == SPLICE_CLOSED || (conn->flags & CLOSING))

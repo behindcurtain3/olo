@@ -1081,6 +1081,26 @@ errors, no "surface missing from known popups"). What this one found:
   (tests'). A day's log is also every test session's: their programs
   write to the journal as the person's do.
 
+**PipeWire and pasta in the journal** (2026-12-16). The
+[source patches and replay tests](../tools/dev/platform-fixes/README.md)
+also ship in `olo/platform-fixes` in the desktop archive. Setup leaves
+the system packages alone. A package maintainer can replay the cases
+from the matching source archives without using a live audio device or
+a container network.
+
+- The Pulse capture server can send several buffers on the first
+  completion. The remaining completions then report an empty ring
+  at the same read index. Check the bytes delivered before assuming
+  the recording client lost any sound.
+- PipeWire's RAOP sink requested 250 ms even when its RTP stream
+  selected 352 samples per packet at 44.1 kHz. Choosing 31 packets
+  gives the same 10,912 samples the stream already used. Olo AirPlay
+  creates its own sink and does not set that module's packet size.
+- A TCP reset can arrive in the same epoll batch as data or a FIN
+  from the other side of a spliced connection. Once pasta marks the
+  flow for closure, it must skip the second event. The test checks
+  that normal half-closes still deliver pending data in both directions.
+
 **Open files** (Ben, 2026-11-18: "why is there a 1024 soft limit? the
 file limits should be huuuuge … make sure all our apps will raise it as
 needed not just app_server"). A program starts with a login's soft

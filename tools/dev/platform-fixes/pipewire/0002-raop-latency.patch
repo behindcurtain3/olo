@@ -1,0 +1,81 @@
+Subject: [PATCH 2/2] raop-sink: fit the default latency to the effective RTP packet size
+
+At 44.1 kHz the sink supplies 11025 frames as a 250 ms session latency.
+RTP warns on that default and rounds it down to 31 packets of 352
+frames. The advertised RAOP frame count can differ from the packet
+size chosen by RTP, particularly for TCP.
+
+Pass the default separately to the private RTP stream constructor.
+Once the packet size is known, select the same whole-packet target as
+before, with a minimum of one packet. Keep the target in frames and
+publish the corresponding milliseconds without rounding a frame away.
+
+When both packet duration and frame count are supplied and agree, use
+the integer frame count. Reject empty packets before the calculation.
+
+Explicit session latency values still go through the normal checks.
+Leave other RTP callers and the receiver's timing negotiation alone.
+
+diff --git a/src/modules/module-raop-sink.c b/src/modules/module-raop-sink.c
+--- a/src/modules/module-raop-sink.c
++++ b/src/modules/module-raop-sink.c
+@@ -1901,2 +1900,0 @@
+-	if (pw_properties_get(props, "sess.latency.msec") == NULL)
+-		pw_properties_setf(props, "sess.latency.msec", "%d", RAOP_LATENCY_MS);
+@@ -1957 +1955 @@
+-	impl->stream = rtp_stream_new(impl->core,
++	impl->stream = rtp_stream_new_with_latency(impl->core,
+@@ -1959 +1957 @@
+-			&stream_events, impl);
++			&stream_events, impl, RAOP_LATENCY_MS);
+diff --git a/src/modules/module-rtp/stream.c b/src/modules/module-rtp/stream.c
+--- a/src/modules/module-rtp/stream.c
++++ b/src/modules/module-rtp/stream.c
+@@ -621,0 +622,7 @@
++	return rtp_stream_new_with_latency(core, direction, props, events, data, 0.0f);
++}
++
++struct rtp_stream *rtp_stream_new_with_latency(struct pw_core *core,
++		enum spa_direction direction, struct pw_properties *props,
++		const struct rtp_stream_events *events, void *data, float default_latency_msec)
++{
+@@ -852,0 +860,3 @@
++		} else {
++			/* Honor a consistent pair without rounding a frame away. */
++			impl->psamples = framecount;
+@@ -865,0 +876,6 @@
++	if (impl->psamples == 0) {
++		pw_log_error("RTP packet duration must cover at least one sample");
++		res = -EINVAL;
++		goto out;
++	}
++
+@@ -873,4 +889,14 @@
+-	if (!spa_atof(str, &latency_msec)) {
+-		latency_msec = direction == PW_DIRECTION_INPUT ?
+-			ptime :
+-			DEFAULT_SESS_LATENCY;
++	if (str == NULL && default_latency_msec > 0) {
++		/* Fit the module default to whole packets. Keep the frame count
++		 * exact even if the property rounds down when converted to ms. */
++		uint32_t samples = msec_to_samples(impl, default_latency_msec);
++		impl->target_buffer = SPA_MAX(impl->psamples, SPA_ROUND_DOWN(samples, impl->psamples));
++		latency_msec = samples_to_msec(impl, impl->target_buffer);
++		if (msec_to_samples(impl, latency_msec) < impl->target_buffer)
++			latency_msec = nextafterf(latency_msec, INFINITY);
++		pw_properties_set(props, "sess.latency.msec",
++				spa_dtoa(tmp, sizeof(tmp), latency_msec));
++	} else {
++		if (!spa_atof(str, &latency_msec))
++			latency_msec = direction == PW_DIRECTION_INPUT ? ptime : DEFAULT_SESS_LATENCY;
++		impl->target_buffer = msec_to_samples(impl, latency_msec);
+@@ -878 +903,0 @@
+-	impl->target_buffer = msec_to_samples(impl, latency_msec);
+diff --git a/src/modules/module-rtp/stream.h b/src/modules/module-rtp/stream.h
+--- a/src/modules/module-rtp/stream.h
++++ b/src/modules/module-rtp/stream.h
+@@ -61,0 +62,4 @@
++struct rtp_stream *rtp_stream_new_with_latency(struct pw_core *core,
++		enum pw_direction direction, struct pw_properties *props,
++		const struct rtp_stream_events *events, void *data, float default_latency_msec);
++

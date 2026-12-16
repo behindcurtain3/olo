@@ -1357,6 +1357,11 @@ mod tests {
             "share/olo/wallpapers/4k",
             "share/olo/wallpapers/tiles",
             "system/session/olo.desktop",
+            "platform-fixes/README.md",
+            "platform-fixes/verify",
+            "platform-fixes/pipewire/0001-pulse-capture.patch",
+            "platform-fixes/pipewire/0002-raop-latency.patch",
+            "platform-fixes/passt/0001-splice-close.patch",
             "LICENSE",
         ] {
             assert!(olo.join(needed).exists(), "{needed} is missing");

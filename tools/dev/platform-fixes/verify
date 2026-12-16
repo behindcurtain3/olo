@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Compare one unmodified source archive and a patched copy without installing either.
+set -euo pipefail
+umask 077
+if (( $# != 2 )); then
+    echo 'Usage: verify SOURCE_ARCHIVE NEW_WORK_DIRECTORY' >&2
+    exit 2
+fi
+here=$(cd "$(dirname "$0")" && pwd -P)
+archive=$(realpath -e -- "$1")
+case ${archive##*/} in
+    pipewire-1.6.11.tar.gz)
+        digest=f3f70c4af173cc93d05070a9d412efe3ef5889bdf4ac32298e2c0d9ae1350559
+        kit=$here/pipewire ;;
+    passt-cba357068dc586e7540971eb40bb56c5e62c4de1.tar.xz)
+        digest=2bd6f52562a201e8960c17d6ae459a10bb18dc7ef2e7fa617ec82a872db9e403
+        kit=$here/passt ;;
+    *) echo "Unrecognized source archive" >&2; exit 2 ;;
+esac
+mkdir -- "$2"
+cd -- "$2"
+# Check the private copy used for both builds. A different revision needs review.
+cp -- "$archive" source.tar
+echo "$digest  source.tar" | sha256sum --check -
+mkdir original home runtime tmp logs build
+tar -xf source.tar --no-same-owner --strip-components=1 -C original
+cp -a original candidate
+for patchfile in "$kit"/*.patch; do
+    patch --batch --fuzz=0 --forward --dry-run -p1 -d original < "$patchfile"
+    patch --batch --fuzz=0 --forward -p1 -d candidate < "$patchfile"
+done
+# The two builds and the probes share no configuration with the desktop.
+exec env -i PATH=/usr/bin:/bin HOME="$PWD/home" TMPDIR="$PWD/tmp" \
+    LANG=C LC_ALL=C TZ=UTC CC=gcc CXX=g++ CCACHE_DISABLE=1 \
+    XDG_RUNTIME_DIR="$PWD/runtime" PIPEWIRE_RUNTIME_DIR="$PWD/runtime" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=$PWD/no-bus" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$PWD/no-bus" \
+    PIPEWIRE_REMOTE=no-server PULSE_SERVER="unix:$PWD/no-pulse" \
+    bash "$kit/replay" "$kit"

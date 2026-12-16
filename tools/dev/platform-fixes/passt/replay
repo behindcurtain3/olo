@@ -1,0 +1,21 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -euo pipefail
+kit=$1
+targets=(pasta)
+# Check the AVX2 build on x86-64 too. The test program itself needs no AVX2.
+if [[ $(uname -m) == x86_64 ]]; then targets+=(pasta.avx2); fi
+for variant in original candidate; do
+    (
+        cd "$variant"
+        make -j4 VERSION=cba3570 "${targets[@]}" > "../logs/$variant.log" 2>&1 ||
+            { tail -40 "../logs/$variant.log" >&2; exit 1; }
+        gcc -O2 -Wall -Wextra -Wno-unused-parameter -I. -D_XOPEN_SOURCE=700 \
+            -D_GNU_SOURCE -DHAS_GETRANDOM -DPAGE_SIZE="$(getconf PAGE_SIZE)" \
+            '-DVERSION="probe"' -ffunction-sections -fdata-sections \
+            "$kit/splice.c" flow.c epoll_ctl.c tcp.c pif.c log.c util.c inany.c \
+            -Wl,--gc-sections -Wl,--wrap=flow_log__ -o "../build/test-$variant"
+    )
+    echo "Testing $variant"
+    "build/test-$variant" "$variant" 2>&1 | tee "logs/test-$variant.log"
+done

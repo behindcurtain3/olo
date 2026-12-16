@@ -1,0 +1,24 @@
+Subject: [PATCH 1/2] pulse-server: account for capture data drained by an earlier completion
+
+The data loop posts one completion per buffer, but do_process_done()
+drains all complete fragments available when it runs. If three buffers
+arrive before the first callback, that callback can send all three.
+The next two then report an underrun at the same read index.
+
+An empty ring on completion of a positive write needs no more work.
+Check it after accounting for the write and trying to flush any pending
+messages. Leave the zero-size input and negative availability diagnostics
+in place and continue to send new data from any completion.
+
+diff --git a/src/modules/module-protocol-pulse/pulse-server.c b/src/modules/module-protocol-pulse/pulse-server.c
+--- a/src/modules/module-protocol-pulse/pulse-server.c
++++ b/src/modules/module-protocol-pulse/pulse-server.c
+@@ -1375,0 +1376,5 @@
++		/* An earlier completion can drain several fragments, including
++		 * the data queued by this process cycle. */
++		if (avail == 0 && pd->write_inc > 0)
++			return 0;
++
+@@ -1377,2 +1381,0 @@
+-			/* underrun, can't really happen but if it does we
+-			 * do nothing and wait for more data */
