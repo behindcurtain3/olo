@@ -2,7 +2,7 @@
 //!
 //! It runs in the login screen's own session (`olo-session --greeter`,
 //! as the system's `olo-greeter` user), every display showing the
-//! desktop's colour and the time, the first the panel: who (their
+//! desktop's colour and the time, the main display the panel: who (their
 //! picture and name; a choice of people when there are several), their
 //! password, what PAM says, the session, and Restart, Shut Down and
 //! Sleep. It asks nothing itself: the login daemon (`olo-login`) runs the
@@ -13,8 +13,11 @@
 //!
 //! What it knows (who, the daemon's connection, what was said) is kept
 //! on the app's looper, apart from any window: each display's window is
-//! on a looper of its own, the first is told what its panel shows and
-//! says what was chosen and typed.
+//! on a looper of its own. The one with the panel is told what the panel
+//! shows, takes the keyboard, and says what was chosen and typed. The
+//! panel goes on the main display, or on the first that can be seen while
+//! the main one is dark (`olo_kit::watch_password_displays`), and moves
+//! when the displays change, as the lock screen's does.
 
 use std::{
     cell::RefCell,
@@ -55,6 +58,10 @@ enum Msg {
     Typed,
     /// The panel says: Sleep, Restart or Shut Down was pressed.
     Power(Power),
+    /// A display was plugged in or unplugged.
+    Displays,
+    /// The displays the panel may go on, best first, as app_server says.
+    Order(Vec<String>),
 }
 
 /// Who logged in last, and to what (the greeter's own, kept between
@@ -84,8 +91,16 @@ struct Greeter {
     /// In: their session starting.
     entering: bool,
     last: Last,
-    /// The first display's window: the panel's.
-    panel: Option<WindowHandle<Screen>>,
+    /// The first workspace's desktop colour, each display's backdrop.
+    desktop: [u8; 3],
+    /// A window on each display: its name, the number it arrived with
+    /// (`olo_kit::display_arrivals`: one plugged back in under the same
+    /// name is another), and the window. While no display is known, one
+    /// window on none.
+    screens: Vec<(Option<String>, u64, WindowHandle<Screen>)>,
+    /// The displays the panel may go on, best first, as app_server last
+    /// said (empty until it has: the first window has the panel then).
+    order: Vec<String>,
 }
 
 impl Greeter {
@@ -102,9 +117,41 @@ impl Greeter {
         self.chosen.and_then(|i| self.users.get(i))
     }
 
+    /// Which window has the panel: the one on the first display in
+    /// `order` that has one (the main display, unless it's dark), else the
+    /// first window. Only one, as only one may take the keyboard.
+    fn panel_at(&self) -> Option<usize> {
+        let on = |name: &String| self.screens.iter().position(|(output, _, _)| output.as_ref() == Some(name));
+        self.order.iter().find_map(on).or((!self.screens.is_empty()).then_some(0))
+    }
+
     fn to_panel(&self, message: ScreenMsg) {
-        if let Some(panel) = &self.panel {
-            panel.messenger().send(message);
+        if let Some(i) = self.panel_at() {
+            self.screens[i].2.messenger().send(message);
+        }
+    }
+
+    /// A window on every display, and none left on a display that went
+    /// (the compositor closes those, but a display back under the same
+    /// name may come before the old window has gone). With no display
+    /// known, one window on whichever the compositor picks.
+    fn sync_screens(&mut self) {
+        let now: Vec<(String, u64)> = olo_kit::display_arrivals().into_iter().filter_map(|(name, arrival)| Some((name?, arrival))).collect();
+        let wanted: Vec<(Option<String>, u64)> = if now.is_empty() { vec![(None, 0)] } else { now.into_iter().map(|(name, arrival)| (Some(name), arrival)).collect() };
+        let (keep, gone): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.screens).into_iter().partition(|(output, arrival, window)| window.is_open() && wanted.iter().any(|(o, a)| o == output && a == arrival));
+        self.screens = keep;
+        for (_, _, window) in gone {
+            window.close();
+        }
+        for (output, arrival) in wanted {
+            if !self.screens.iter().any(|(o, a, _)| *o == output && *a == arrival) {
+                // (The keyboard is the panel's: a window opened as the
+                // first takes it until it's told otherwise.)
+                let first = self.screens.is_empty();
+                let window = open_screen(self.desktop, output.clone(), first);
+                self.screens.push((output, arrival, window));
+            }
         }
     }
 
@@ -209,8 +256,10 @@ impl Greeter {
                 }
             }
             Msg::Power(action) => self.ask(&Request::Power { action }),
+            Msg::Displays => self.sync_screens(),
+            Msg::Order(order) => self.order = order,
         }
-        self.tell_panel();
+        self.tell_screens();
     }
 
     /// What shows under the field.
@@ -227,10 +276,13 @@ impl Greeter {
         (olo_kit::tr!("Enter your password").to_owned(), false)
     }
 
-    /// The panel is told what it shows now.
-    fn tell_panel(&self) {
+    /// Every window is told what it shows now: the panel's, the panel;
+    /// the rest, that they have none. (A window told what it shows
+    /// already draws nothing again.)
+    fn tell_screens(&self) {
         let (note, error) = self.note();
-        self.to_panel(ScreenMsg::Shown(Box::new(Shown {
+        let panel = Shown {
+            panel: true,
             users: self.users.clone(),
             chosen: self.chosen,
             sessions: self.sessions.iter().map(|s| s.name.clone().into()).collect(),
@@ -238,13 +290,20 @@ impl Greeter {
             note,
             error,
             asking: self.asking && !self.checking,
-        })));
+        };
+        let at = self.panel_at();
+        for (i, (_, _, window)) in self.screens.iter().enumerate() {
+            let shown = if Some(i) == at { panel.clone() } else { Shown::default() };
+            window.messenger().send(ScreenMsg::Shown(Box::new(shown)));
+        }
     }
 }
 
-/// What the panel shows of the login.
-#[derive(Clone, Default)]
+/// What a window shows of the login.
+#[derive(Clone, Default, PartialEq)]
 struct Shown {
+    /// It has the panel (and so the keyboard); the rest is the panel's.
+    panel: bool,
     users: Vec<User>,
     chosen: Option<usize>,
     sessions: Vec<SharedString>,
@@ -268,37 +327,39 @@ enum ScreenMsg {
     Frame,
 }
 
-/// One display's window: the desktop's colour, the time; on the first,
-/// the panel, the session and the power buttons.
+/// One display's window: the desktop's colour, the time; on the one with
+/// the panel, the panel, the session and the power buttons.
 struct Screen {
     desktop: [u8; 3],
-    /// The panel's, on the first display.
+    /// The panel's field (taken out while the panel is made round it).
     field: Option<Child<TextField>>,
     shown: Shown,
+    /// Whether its layer takes the keyboard (`LayerKeyboard::Exclusive`):
+    /// the panel's window, and no other.
+    keyboard: bool,
     shake: Option<Instant>,
 }
 
 impl Screen {
-    fn new(desktop: [u8; 3], panel: bool, cx: &mut Cx<Self>) -> Screen {
-        let field = panel.then(|| {
-            let field = text_field(cx, |f| f.name("Password").password(true).hint("Password"));
-            field.update(cx, |f, cx| f.set_enabled(false, cx));
-            cx.subscribe(&field, |screen: &mut Screen, e: &TextFieldEvent, cx| match e {
-                TextFieldEvent::Entered => screen.submit(cx),
-                TextFieldEvent::Changed => olo_kit::proxy().send(Msg::Typed),
-                _ => {}
-            });
-            field
+    /// A display's window; `keyboard`: it takes the keyboard as it opens
+    /// (it is to have the panel).
+    fn new(desktop: [u8; 3], keyboard: bool, cx: &mut Cx<Self>) -> Screen {
+        let field = text_field(cx, |f| f.name("Password").password(true).hint("Password"));
+        field.update(cx, |f, cx| f.set_enabled(false, cx));
+        cx.subscribe(&field, |screen: &mut Screen, e: &TextFieldEvent, cx| match e {
+            TextFieldEvent::Entered => screen.submit(cx),
+            TextFieldEvent::Changed => olo_kit::proxy().send(Msg::Typed),
+            _ => {}
         });
         // The clock ticks on the minute.
         cx.after(olo_kit::clock::to_next_minute(), ScreenMsg::Minute);
-        Screen { desktop, field, shown: Shown::default(), shake: None }
+        Screen { desktop, field: Some(field), shown: Shown { panel: keyboard, ..Shown::default() }, keyboard, shake: None }
     }
 
     /// The answer goes to the login, and leaves the field.
     fn submit(&mut self, cx: &mut Cx<Self>) {
         let Some(field) = &self.field else { return };
-        if !self.shown.asking {
+        if !self.shown.panel || !self.shown.asking {
             return;
         }
         let password = field.read(cx).text().to_owned();
@@ -322,12 +383,27 @@ impl View for Screen {
     fn message(&mut self, message: ScreenMsg, cx: &mut Cx<Self>) {
         match message {
             ScreenMsg::Shown(shown) => {
+                // (Told what it shows already: nothing to draw again.)
+                if *shown == self.shown {
+                    return;
+                }
+                let had_panel = self.shown.panel;
                 self.shown = *shown;
-                if let Some(field) = &self.field
-                    && field.read(cx).enabled() != self.shown.asking
-                {
-                    let asking = self.shown.asking;
-                    field.update(cx, |f, cx| f.set_enabled(asking, cx));
+                // The keyboard goes with the panel.
+                if self.keyboard != self.shown.panel {
+                    self.keyboard = self.shown.panel;
+                    cx.set_layer_keyboard(if self.keyboard { LayerKeyboard::Exclusive } else { LayerKeyboard::None });
+                }
+                if let Some(field) = &self.field {
+                    // (A panel gone to another display leaves nothing
+                    // typed behind.)
+                    if had_panel && !self.shown.panel {
+                        field.update(cx, |f, cx| f.clear_secret(cx));
+                    }
+                    let asking = self.shown.panel && self.shown.asking;
+                    if field.read(cx).enabled() != asking {
+                        field.update(cx, |f, cx| f.set_enabled(asking, cx));
+                    }
                 }
             }
             ScreenMsg::Forget => {
@@ -367,7 +443,9 @@ impl View for Screen {
         .inset_0();
         let mut root = div().relative().size_full().child(backdrop);
         // (The field out of the screen while the panel is made round it.)
-        if let Some(field) = self.field.take() {
+        if self.shown.panel
+            && let Some(field) = self.field.take()
+        {
             root = root.child(self.panel(&field, cx)).child(power_row(cx));
             if field.read(cx).enabled() && !field.is_focused(cx) {
                 field.focus(cx);
@@ -471,6 +549,17 @@ impl Screen {
     }
 }
 
+/// A display's window (on `output`; None: wherever the compositor puts
+/// it), over everything; `keyboard`: it takes the keyboard as it opens.
+fn open_screen(desktop: [u8; 3], output: Option<String>, keyboard: bool) -> WindowHandle<Screen> {
+    let window = WindowOptions::new("Login", 1.0, 1.0).layer("login", LayerShellLayer::Overlay, (true, true, true, true)).no_panel().layer_options(|l| {
+        l.exclusive_zone = -1;
+        l.keyboard = if keyboard { LayerKeyboard::Exclusive } else { LayerKeyboard::None };
+        l.output = output;
+    });
+    olo_kit::open_window(window, move |cx| Screen::new(desktop, keyboard, cx))
+}
+
 /// Restart, Shut Down and Sleep, along the bottom.
 fn power_row(_: &mut Cx<Screen>) -> Element {
     let button = |label: &'static str, action: Power| Button::new(label).on_click(move |_, _| olo_kit::proxy().send(Msg::Power(action)));
@@ -510,24 +599,6 @@ fn main() {
     olo_kit::run(APP_ID, |app| {
         let desktop = olo_kit::settings::current().unwrap_or_default().workspace_color(0);
         let last: Last = std::fs::read_to_string(last_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        // A window on each display, over everything, the first with the
-        // keyboard and the panel.
-        let mut outputs: Vec<Option<String>> = olo_kit::display_names().into_iter().flatten().map(Some).collect();
-        if outputs.is_empty() {
-            outputs.push(None);
-        }
-        let mut panel = None;
-        for (i, output) in outputs.into_iter().enumerate() {
-            let window = WindowOptions::new("Login", 1.0, 1.0).layer("login", LayerShellLayer::Overlay, (true, true, true, true)).no_panel().layer_options(|l| {
-                l.exclusive_zone = -1;
-                l.keyboard = if i == 0 { LayerKeyboard::Exclusive } else { LayerKeyboard::None };
-                l.output = output;
-            });
-            let handle = olo_kit::open_window(window, move |cx| Screen::new(desktop, i == 0, cx));
-            if i == 0 {
-                panel = Some(handle);
-            }
-        }
         let greeter = Rc::new(RefCell::new(Greeter {
             to_daemon: None,
             users: Vec::new(),
@@ -539,8 +610,18 @@ fn main() {
             note: None,
             entering: false,
             last,
-            panel,
+            desktop,
+            screens: Vec::new(),
+            order: Vec::new(),
         }));
+        // A window on each display, over everything, following the
+        // displays as they come and go; the panel's has the keyboard, on
+        // the main display once app_server has said which that is.
+        greeter.borrow_mut().sync_screens();
+        let proxy = olo_kit::proxy();
+        olo_kit::on_displays_changed(move || proxy.send(Msg::Displays));
+        let proxy = olo_kit::proxy();
+        olo_kit::watch_password_displays(move |order| proxy.send(Msg::Order(order)));
         let proxy = olo_kit::proxy();
         match UnixStream::connect(olo_greet::socket_path()) {
             Ok(stream) => {
@@ -551,7 +632,7 @@ fn main() {
                 g.to_daemon = Some(stream);
                 g.ask(&Request::Sessions);
                 g.ask(&Request::Users);
-                g.tell_panel();
+                g.tell_screens();
             }
             Err(e) => proxy.send(Msg::Gone(e.to_string())),
         }
@@ -577,7 +658,9 @@ fn a_refusal_clears_on_typing_and_a_disconnect_keeps_its_reason() {
         note: None,
         entering: false,
         last: Last::default(),
-        panel: None,
+        desktop: [0; 3],
+        screens: Vec::new(),
+        order: Vec::new(),
     };
     greeter.heard(Msg::Heard(Event::Failed { by: Way::Password, reason: "Authentication failure".into() }));
     assert_eq!(greeter.note(), ("Falsches Passwort".into(), true));

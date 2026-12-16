@@ -2068,7 +2068,10 @@ the Book: a worker with progress, a child view, a drawing, a menu.)
   `Exclusive` (every key while it is up: pickers such as Screenshot's
   region overlay; app_server gives it the keyboard on the commit it
   first shows with, and the clipboard's offer with it, so it can paste
-  or read the clipboard at once). A click on a top or overlay layer that is `None`
+  or read the clipboard at once). A layer already shown that is made
+  `Exclusive` (`WindowCx::set_layer_keyboard`) has the keyboard from
+  that commit too, as the login screen's window does when its panel
+  moves there. A click on a top or overlay layer that is `None`
   (Deskbar) leaves the keyboard where it was, never going through to
   what is under it; a menu of its closing hands the keyboard back to
   what had it as the menu opened.
@@ -2124,6 +2127,10 @@ the Book: a worker with progress, a child view, a drawing, a menu.)
   crossed the bar stays open for that press.
 * Session lock (the lock screen only): `olo_kit::lock_session` and
   `unlock_session`. See "The lock screen".
+* Where a password box goes (the lock and login screens):
+  `olo_kit::watch_password_displays` hears app_server's displays in
+  `olo_protocol::password_displays`' order (the main display first,
+  dark ones last), now and on every change, on a thread of its own.
 * A window opened from another (`open_window_here`) that takes a
   parent (floating, a dialog: an alert)
   has **the window it was opened from** for its parent
@@ -7513,12 +7520,21 @@ with `--revert-plymouth`.
   against the kernel in a guest.
 * `olo-session --greeter`: app_server and `olo-greeter` alone, no
   upgrades watched; the greeter quitting ends it.
-* `olo-greeter` (apps/greeter): a layer surface on every display, the
-  first holding the keyboard: the person's picture, who (a choice when
-  there are several), their password, what the ways in say ("Place your
-  finger on the reader"), the session, and Sleep, Restart and Shut
-  Down. It remembers who logged in last and their session
-  (`$XDG_STATE_HOME/olo/greeter.json`, in `/var/lib/olo-greeter`).
+* `olo-greeter` (apps/greeter): a layer surface on every display, and
+  on each display plugged in later. The one on the main display (the
+  first that can be seen while the main one is dark, as for the lock
+  screen: `olo_kit::watch_password_displays`) shows the panel and alone
+  takes the keyboard (`LayerKeyboard::Exclusive`, moved with the
+  panel): the person's picture, who (a choice when there are several),
+  their password, what the ways in say ("Place your finger on the
+  reader"), the session, and Sleep, Restart and Shut Down. Until
+  app_server has said which display is main, the first window has it.
+  The greeter's own app_server picks the main display from its own
+  settings, so without a choice saved there it is the first display
+  connected. It remembers who logged in last and their session
+  (`$XDG_STATE_HOME/olo/greeter.json`, in `/var/lib/olo-greeter`). It
+  used to put the panel on the first display in a hash map's order,
+  which changed from one start to the next (2026-12-15).
 * **Plymouth handed over as GDM does** (apps/login `plymouth.rs`,
   Plymouth's own protocol on its abstract socket): told to let go of the
   screen before the greeter's session takes it, then, once the greeter
@@ -31424,8 +31440,15 @@ outputs changed, `Finished` if refused, each with those windows) and
 returns; then quit). The lock itself (who is asked, what was answered)
 is kept on the app's looper, apart from any window: each screen is told
 what to show (`ScreenMsg::Shown`) and says what was typed through
-`olo_kit::proxy()`; the first open window has the panel, and the next
-one takes it if that window goes with its display. The Interface Kit
+`olo_kit::proxy()`. The panel with the password box goes on the main
+display (`OutputInfo::main`, set with Make Main in Display settings).
+While the main display is dark, the panel goes on the first display
+that can be seen. When the panel's display is unplugged, the next
+display in that order takes it. `olo_protocol::password_displays` puts
+the outputs app_server lists in that order, and app_server's
+`lock_target` gives the keyboard to the lock surface on the same
+display by the same order. In Rescue both use the person's own main
+display, as `Outputs` reports it. The Interface Kit
 takes app_server's `WAYLAND_SOCKET` as a Wayland connection, and a lock
 surface makes no commit before its first configure and checks the password with `olo_system::auth` (PAM via
 libpam, on a thread) while listening for Touch ID with

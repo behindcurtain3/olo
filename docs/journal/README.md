@@ -6,6 +6,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### The password box follows the main display
+
+*18:00* — The right display is main here. Both displays show the clock, and you type on the right. Choose Make Main on the other display and the password box and keyboard focus move together, on the login screen and the lock screen.
+
+![The password box follows the main display](2026-12-16/180029-the-password-box-follows-the-main-display.png)
+
 ### Open a folder from the O menu
 
 *11:16* — Choose Home, then Garden, to go straight to that folder in Tracker. Choose Open Home for your home folder. Both work with the widget off.

@@ -14,9 +14,10 @@
 //!
 //! The lock itself (who is asked, what was answered) is kept on the app's
 //! looper, apart from any window: each output's window is on a looper of
-//! its own, is told what to show, and says what was typed. The first
-//! output covered has the panel; if its window goes (its display
-//! unplugged), the next one has it.
+//! its own, is told what to show, and says what was typed. The panel
+//! goes on the main display, or on the first that can be seen while the
+//! main one is dark (`olo_protocol::password_displays`); if its window
+//! goes (its display unplugged), the next display in that order has it.
 
 use std::{
     cell::{Cell, RefCell},
@@ -95,10 +96,11 @@ struct Lock {
     face_looking: bool,
     face_last: Option<Instant>,
     unlocking: bool,
-    /// Every output's window (the first that's open has the panel).
+    /// Every output's window.
     screens: Vec<(String, WindowHandle<Screen>)>,
-    /// The displays of the desktop, by connector, as app_server last
-    /// said (empty until it has: the first window has the panel then).
+    /// The displays of the desktop, by connector, in the order the panel
+    /// tries them (`olo_protocol::password_displays`), as app_server last
+    /// said (empty until it has: every window has the panel then).
     desktop: Vec<String>,
 }
 
@@ -215,9 +217,10 @@ impl Lock {
     }
 
     /// Whether the screen at `i` shows the panel: the one on the first
-    /// display of the desktop as app_server lists them (those that can be
-    /// seen first), or, until it has said which those are, every screen
-    /// (the first may be switched off).
+    /// display in `desktop` that has a window (the main display, unless
+    /// it is dark), or, until app_server has said which displays those
+    /// are, every screen (the first may be switched off). app_server
+    /// gives the keyboard to the window on the same display.
     fn has_panel(&self, i: usize) -> bool {
         match self.desktop.iter().find_map(|name| self.screens.iter().position(|(output, _)| output == name)) {
             Some(first) => i == first,
@@ -313,57 +316,6 @@ impl Lock {
     }
 }
 
-/// Tells the lock which displays are in the desktop, now and each time
-/// app_server says they changed (a display switched off or on, one
-/// plugged in), on a thread of its own so typing never waits for it.
-/// It subscribes before it reads the list, so no change comes between
-/// the two unheard, and does both again each time it connects (after
-/// app_server's reload), for as long as the lock lasts.
-fn watch_desktop(proxy: olo_kit::Proxy) {
-    use olo_protocol::{Client, Event, EventKind, Reply, Request};
-    // The displays in the desktop, those that can be seen first: a panel
-    // turned down to dark is in the desktop still, but the password box
-    // on it went unseen (found on a laptop with a monitor, 2026-12-14).
-    let names = |outputs: Vec<olo_protocol::OutputInfo>| {
-        let mut shown: Vec<olo_protocol::OutputInfo> = outputs.into_iter().filter(|o| o.in_desktop()).collect();
-        shown.sort_by_key(|o| o.dark);
-        shown.into_iter().map(|o| o.name).collect::<Vec<_>>()
-    };
-    let spawned = std::thread::Builder::new().name("displays".into()).spawn(move || {
-        let mut wait = Duration::from_millis(250);
-        loop {
-            if let Ok(events) = Client::connect().and_then(|c| c.into_events_of(&[EventKind::Outputs])) {
-                // Subscribed, then the list as it is now. Without the list
-                // the screens don't know which of them is lit, and only a
-                // change would tell them: so it's tried again, subscribing
-                // afresh, as if app_server were away (a review of #69).
-                let Ok(Reply::Outputs { outputs }) = Client::connect().and_then(|mut c| c.request(&Request::Outputs)) else {
-                    drop(events);
-                    std::thread::sleep(wait);
-                    wait = (wait * 2).min(Duration::from_secs(2));
-                    continue;
-                };
-                wait = Duration::from_millis(250);
-                proxy.send(Msg::Desktop(names(outputs)));
-                for event in events {
-                    match event {
-                        Ok(Event::OutputsChanged { outputs }) => proxy.send(Msg::Desktop(names(outputs))),
-                        Ok(_) => {}
-                        Err(_) => break,
-                    }
-                }
-            }
-            // app_server is away (reloading): it comes back within
-            // seconds, so the wait grows to two at most.
-            std::thread::sleep(wait);
-            wait = (wait * 2).min(Duration::from_secs(2));
-        }
-    });
-    if let Err(e) = spawned {
-        tracing::warn!("lock: no display watch: {e}");
-    }
-}
-
 /// What a screen shows of the lock.
 #[derive(Clone, Default, PartialEq)]
 struct Shown {
@@ -386,7 +338,7 @@ enum ScreenMsg {
 }
 
 /// One output's window: the desktop's colour dimmed, the time, and on
-/// the first output the panel asking for the password.
+/// the main display the panel asking for the password.
 struct Screen {
     user: String,
     name: String,
@@ -602,7 +554,10 @@ fn main() {
         // if it had it. The next screen has it then.)
         let proxy = olo_kit::proxy();
         olo_kit::on_displays_changed(move || proxy.send(Msg::Displays));
-        watch_desktop(olo_kit::proxy());
+        // Which display has the panel: app_server's displays, the main one
+        // first and dark ones last.
+        let proxy = olo_kit::proxy();
+        olo_kit::watch_password_displays(move |names| proxy.send(Msg::Desktop(names)));
         let events = lock.clone();
         let locked = olo_kit::lock_session(
             app,
