@@ -113,9 +113,15 @@ enum One {
 }
 
 fn one(folder: &Path, skill: Skill) -> One {
-    let path = folder.join(skill.name).join("SKILL.md");
+    let directory = folder.join(skill.name);
+    // Only inspect .agents (or its equivalent), skills and the named skill.
+    // The system may mount the account itself through a link.
+    if directory.ancestors().take(3).any(Path::is_symlink) {
+        return One::Own;
+    }
+    let path = directory.join("SKILL.md");
     match std::fs::symlink_metadata(&path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return One::Missing,
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => return One::Missing,
         Err(_) => return One::Own,
         Ok(_) => {}
     }
@@ -248,11 +254,31 @@ mod tests {
         assert_eq!(install(&piped, &skills).unwrap(), ["olo-screens"]);
         assert!(std::fs::symlink_metadata(path).unwrap().file_type().is_fifo());
 
-        // (A skills folder that is a link of the person's: written where it leads.)
+        // The service must not write into a linked dotfiles checkout.
         std::fs::create_dir_all(root.join("dotfiles/skills")).unwrap();
         std::fs::create_dir_all(root.join("linked")).unwrap();
         std::os::unix::fs::symlink(root.join("dotfiles/skills"), root.join("linked/skills")).unwrap();
         install(&root.join("linked/skills"), &skills).unwrap();
-        assert_eq!(std::fs::read_to_string(root.join("dotfiles/skills/olo-agent-armada/SKILL.md")).unwrap(), ARMADA.text);
+        assert!(!root.join("dotfiles/skills/olo-agent-armada").exists());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_linked_personal_skill_folder_stays_untouched() {
+    let home = tempfile::tempdir().unwrap();
+    let skills = home.path().join("skills");
+    let own = home.path().join("personal");
+    std::fs::create_dir(&skills).unwrap();
+    std::fs::create_dir(&own).unwrap();
+    std::os::unix::fs::symlink(&own, skills.join("olo-agent-armada")).unwrap();
+    install(&skills, &carried(false)).unwrap();
+    assert!(!own.join("SKILL.md").exists());
+
+    // The system may expose /var/home as /home.
+    let mount = home.path().join("home");
+    std::os::unix::fs::symlink(&own, &mount).unwrap();
+    let account = mount.join("dana/.agents/skills");
+    assert_eq!(install(&account, &carried(false)).unwrap(), ["olo-agent-armada"]);
+    assert!(own.join("dana/.agents/skills/olo-agent-armada/SKILL.md").is_file());
 }

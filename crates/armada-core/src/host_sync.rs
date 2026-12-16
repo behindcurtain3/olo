@@ -545,23 +545,7 @@ impl HostSync {
     /// Refresh Olo-marked skills in `~/.claude/skills` and `~/.agents/skills`.
     /// Returns `(wrote_any, first_error)`.
     fn refresh_skills(&self, engine: &ArmadaEngine) -> (bool, Option<String>) {
-        let carried = crate::skills::carried(engine.screens.bin_dir().is_some());
-        let mut wrote_any = false;
-        let mut first_err: Option<String> = None;
-        for cli in [CliKind::Claude, CliKind::Codex] {
-            let Some(folder) = crate::skills::folder(cli, &engine.home_dir, None) else { continue };
-            match crate::skills::install(&folder, &carried) {
-                Ok(written) if !written.is_empty() => wrote_any = true,
-                Ok(_) => {}
-                Err(e) => {
-                    tracing::warn!(folder = %folder.display(), "host-sync skills refresh failed: {e}");
-                    if first_err.is_none() {
-                        first_err = Some(e);
-                    }
-                }
-            }
-        }
-        (wrote_any, first_err)
+        engine.refresh_program_skills(true)
     }
 
     /// Inspect all host pieces for a dev build (`is_release == false`).

@@ -168,7 +168,7 @@ impl AgyAuthManager {
             engine.watch_account_files();
         }
         let admitted = self.admit(cli)?;
-        let bin_path = self.find_cli_binary(cli).ok_or_else(|| format!("{} CLI (`{}`) was not found on this host.", cli_display_name(cli), cli.as_str()))?;
+        let (bin_path, prefix) = self.command(cli).ok_or_else(|| format!("{} CLI (`{}`) was not found on this host.", cli_display_name(cli), cli.as_str()))?;
 
         // Cancel any lingering in-progress login sessions so only one runs at a time.
         let old_ids: Vec<String> = self.sessions.lock().unwrap().keys().cloned().collect();
@@ -197,7 +197,8 @@ impl AgyAuthManager {
         let path = crate::account_path::path(&self.home_dir, Some(&bin_path), None);
         env.insert("PATH".into(), format!("{}:{path}", bin_dir.display()));
 
-        let cfg = login_config(cli, bin_path, staging_dir.clone(), env, Default::default());
+        let mut cfg = login_config(cli, bin_path, staging_dir.clone(), env, Default::default());
+        cfg.argv.splice(1..1, prefix);
 
         let pty = PtySession::spawn("provider-auth".into(), login_id.clone(), &cfg, None).map_err(|e| format!("spawn {} sign-in: {e}", cli_display_name(cli)))?;
 
@@ -308,6 +309,17 @@ impl AgyAuthManager {
 
     /// Use the configured program if present, otherwise search the account's PATH.
     pub fn find_cli_binary(&self, cli: CliKind) -> Option<PathBuf> {
+        self.command(cli).map(|(path, _)| path)
+    }
+
+    fn command(&self, cli: CliKind) -> Option<(PathBuf, Vec<String>)> {
+        if let Some(engine) = self.engine.get() {
+            return engine.upgrade()?.program_command(cli);
+        }
+        self.detected(cli).map(|path| (path, Vec::new()))
+    }
+
+    pub(crate) fn detected(&self, cli: CliKind) -> Option<PathBuf> {
         if let Some(custom) = self.cli_overrides.lock().unwrap_or_else(|e| e.into_inner()).get(&cli) {
             return custom.is_file().then(|| custom.clone());
         }

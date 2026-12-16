@@ -46721,27 +46721,36 @@ carries them (`crates/armada-core/src/skills.rs`):
   Decisions is drawn: each row with its own buttons) keeps the order its
   agent gave, and its titles are labels that take no press. Activity
   sorts on the host, Jobs as its own view does.
-- **The Providers tab** (`apps/armada/src/providers.rs`). A Skills column
-  (Up to date, Out of date, Not installed, Your own; "—" where the
-  program isn't on the host, as its sign-in is; empty where the daemon
-  doesn't say) where the table is 680 points wide, the first column
-  given up, whole, as it narrows. Under the selected program's sign-in,
-  a row of its own: Install Skills (Update Skills where older;
-  "Installing…" while asked), not enabled where they are current or the
-  person's own, the program isn't on the host, or the daemon is older
-  than skills; and beside it, where the box is wide, what Olo does with
-  them, or the way to a daemon that knows them ("This host's Olo Agent
-  Armada is older: update it with Armada ▸ Set Up This Host Again…"),
-  wrapped whole where a language's sentence is longer than the row and
-  its room counted (German's are); narrower, the stand alone ("Skills:
-  Up to date"), as no column says it there and the grey button needs its
-  reason. Where the row would leave the programs' list less than its two
-  rows (a horizontal third), Install Skills folds into the sign-in row
-  beside Sign In…, its words giving way and the table taking the room.
-  Its tip says the stand and the row's sentence in every layout: folded,
-  it is the only place the grey button's reason is said whole. What failed is said on the warning line under it, ended with a
-  stop. `oa provider skills CLI` is the same request; `oa skill
-  list|install|show` the same files, with no daemon.
+- **Agent Programs in Providers** (`apps/armada/src/providers.rs`).
+  Select Install… to review the host, account, publisher's command and
+  skills before starting. The same list appears after Inspect Host in
+  Host Setup. Each box starts unchecked. The service checks the target
+  account again after setup, even if the SSH login has a copy. A working
+  copy needs no installer. Removing a host leaves these programs alone.
+- The account's service takes a program ID and recipe revision
+  (`armada_proto::programs`). It downloads the complete HTTPS script
+  first. It runs the installer as the account, without a terminal or
+  input. Codex uses `CODEX_NON_INTERACTIVE=1`. Pi needs Node.js 22.19.0
+  or later and npm. Stop ends the process group and Armada checks what
+  runs. A successful install leaves sign-in to the user. Right-click
+  offers Reinstall… for a supported copy this service installed.
+  Antigravity updates itself.
+- **Customize…** changes the command for later starts and resumes,
+  including existing agents. For Pi, an absolute Node executable can
+  precede a quoted script path. Reset to Default clears the command.
+  Reset to Defaults clears the whole draft. Save checks the revision
+  and paths again. A missing override stops the launch.
+- The model, effort, permissions, arguments and environment seed new
+  agents. An explicit choice wins. With `oa agent add`, a trailing
+  `--` clears inherited flags. Use the Vault for secrets. The
+  Antigravity quota setting takes effect on the host when saved.
+- **Skills.** The release service checks the default folders and
+  configured account folders at startup, on update and on discovery.
+  Programs sharing a folder share one check. A failed write leaves
+  the program usable. Check the folder in Activity. Older hosts retain
+  the Skills controls until Set Up This Host Again… updates the service.
+  `oa provider skills CLI` asks the service to write the skills.
+  `oa skill list|install|show` uses the same files without a daemon.
 
 ### What an agent's folder brings, and Codex's hooks (ARMADA-HOST-21, 2026-12-08)
 

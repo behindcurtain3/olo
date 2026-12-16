@@ -6,6 +6,18 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Armada customizes Codex
+
+*22:16* — A changed command takes effect the next time an agent starts or resumes. The model, sandbox and review settings apply to new agents.
+
+![Armada customizes Codex](2026-12-16/221628-armada-customizes-codex.png)
+
+### Armada reviews Pi before installing it
+
+*22:16* — Providers shows the host account, the publisher’s command and the skills Armada will keep up to date. Cancel leaves the account unchanged.
+
+![Armada reviews Pi before installing it](2026-12-16/221628-armada-reviews-pi-before-installing-it.png)
+
 ### Notifications by app
 
 *21:49* — The Applications tab lets you find a sender and choose its banners, sounds and history. All Apps includes senders outside the search results.

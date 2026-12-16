@@ -200,7 +200,7 @@ impl Checks {
         if !engine.account_holds().iter().any(|h| h.reason == AccountReason::Managed && h.programs.contains(&cli)) {
             return Err(Failure::Writer(State::Cancelled));
         }
-        if cli != CliKind::Antigravity {
+        if cli != CliKind::Antigravity || engine.program_settings(cli).map_or(true, |s| s.disable_quota) {
             return Err(Failure::Off);
         }
         with_retry(|| {
@@ -307,6 +307,9 @@ impl ArmadaEngine {
     pub(crate) fn request_quota(self: &Arc<Self>, work: Arc<Demand>, why: Trigger) {
         let Some(target) = work.current.lock().unwrap().clone() else { return };
         let cli = target.program;
+        if cli == CliKind::Antigravity && self.program_settings(cli).map_or(true, |s| s.disable_quota) {
+            return;
+        }
         // Retirement removes the queue under this same lock. It either
         // sees the new caller or finishes before we choose a queue.
         let mut queues = self.quota_checks.by_program.lock().unwrap();

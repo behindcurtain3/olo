@@ -50,7 +50,13 @@ pub(crate) fn login_shell() -> String {
 /// its sandbox) name a mode: a person's `--permission-mode plan`, Codex's `-a` or `-s`, stand
 /// as they are.
 pub fn auto_mode(manifest: &AgentManifest) -> Option<&'static [&'static str]> {
-    if manifest.policy.full_permissions || names_a_mode(manifest) {
+    if manifest.policy.full_permissions || manifest.policy.program_mode || manifest.policy.ask_person {
+        return None;
+    }
+    if manifest.cli == CliKind::Codex && manifest.policy.keep_reviewer && !flags_name_a_mode(manifest.cli, &manifest.flags) {
+        return Some(&["-c", "approvals_reviewer=\"auto_review\"", "-c", CODEX_AUTO_POLICY]);
+    }
+    if names_a_mode(manifest) {
         return None;
     }
     match manifest.cli {
@@ -1048,13 +1054,16 @@ pub fn codex_permissions(manifest: &AgentManifest, account: &CodexAccount) -> Op
     // here is passed beside them.)
     let auto = auto_mode(manifest).is_some();
     let stands = codex_sandbox_of(manifest);
-    Some((CodexPermissions {
-        sandbox: (!auto).then(|| stands.clone().unwrap_or_else(|| CODEX_NO_SANDBOX.to_owned()).into()),
-        approval: (!auto).then(|| given(&["approval_policy"], CODEX_DEFAULT_APPROVAL.into())),
-        network_access: stands.is_some().then(|| given(&["sandbox_workspace_write", "network_access"], false.into())),
-        writable_roots: stands.is_some().then(|| given(&["sandbox_workspace_write", "writable_roots"], toml::Value::Array(Vec::new()))),
-        ignore_default_excludes: given(&["shell_environment_policy", "ignore_default_excludes"], false.into()),
-    }, why))
+    Some((
+        CodexPermissions {
+            sandbox: (!auto || manifest.policy.keep_reviewer).then(|| stands.clone().unwrap_or_else(|| CODEX_NO_SANDBOX.to_owned()).into()),
+            approval: (!auto).then(|| given(&["approval_policy"], CODEX_DEFAULT_APPROVAL.into())),
+            network_access: stands.is_some().then(|| given(&["sandbox_workspace_write", "network_access"], false.into())),
+            writable_roots: stands.is_some().then(|| given(&["sandbox_workspace_write", "writable_roots"], toml::Value::Array(Vec::new()))),
+            ignore_default_excludes: given(&["shell_environment_policy", "ignore_default_excludes"], false.into()),
+        },
+        why,
+    ))
 }
 
 /// The names of the account's own MCP servers, in its Codex `config.toml`.
@@ -1347,6 +1356,9 @@ pub fn build_spawn_argv_given(manifest: &AgentManifest, resume_id: Option<&str>,
             // with its screen. Its settings, its sandbox and its effort among them, are
             // [`codex_settings`]'s, after its manifest's flags.)
             argv.push("--no-daemon".into());
+            if manifest.policy.ask_person && !manifest.policy.full_permissions && !flags_name_a_mode(manifest.cli, &manifest.flags) {
+                argv.extend(["-c".into(), "approvals_reviewer=\"user\"".into(), "-a".into(), "on-request".into()]);
+            }
             if manifest.policy.full_permissions {
                 argv.push("--dangerously-bypass-approvals-and-sandbox".into());
             }
@@ -1378,7 +1390,7 @@ pub fn build_spawn_argv_given(manifest: &AgentManifest, resume_id: Option<&str>,
         }
         CliKind::Pi => {
             argv.push("pi".into());
-            if manifest.policy.full_permissions {
+            if (manifest.policy.full_permissions || manifest.policy.trust_project) && !manifest.flags.iter().any(|flag| flag == "--approve") {
                 argv.push("--approve".into());
             }
             if let Some(id) = resume_id.or(fresh_session_id) {

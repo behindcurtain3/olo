@@ -32083,3 +32083,273 @@ Annulaire droit
 
 Right thumb
 Pouce droit
+
+After setup, Armada checks the agents account and adds Olo’s skills to each selected program.
+Après la configuration, Armada vérifie le compte des agents et ajoute les compétences Olo aux programmes sélectionnés.
+
+Agent folder
+Dossier de l’agent
+
+Agent folder:
+Dossier de l’agent :
+
+Agent folder: {}
+Dossier de l’agent : {}
+
+Allow account MCP servers and connectors
+Autoriser les serveurs MCP et connecteurs du compte
+
+Already installed
+Déjà installé
+
+Another program is being installed.
+Une autre installation est en cours.
+
+Antigravity installs in ~/.local/bin and updates itself.
+Antigravity s’installe dans ~/.local/bin et se met à jour automatiquement.
+
+Antigravity updates itself.
+Antigravity se met à jour automatiquement.
+
+Armada checks the version and keeps olo-agent-armada and, where available, olo-screens up to date. This does not sign you in.
+Armada vérifie la version et tient à jour olo-agent-armada et, si disponible, olo-screens. Vous devrez vous connecter séparément.
+
+Armada could not read or save the program settings.
+Armada ne peut pas lire ou enregistrer les réglages du programme.
+
+Ask for approval
+Demander l’autorisation
+
+Check quota for managed accounts
+Vérifier les quotas des comptes gérés
+
+Check the executable in Customize.
+Vérifiez l’exécutable dans « Personnaliser ».
+
+Check write access to the account’s home folder.
+Vérifiez l’accès en écriture au dossier personnel.
+
+Checking the version…
+Vérification de la version…
+
+Choose a Pi agent folder this account can read and write.
+Choisissez un dossier d’agent Pi accessible en lecture et en écriture pour ce compte.
+
+Choose a readable script on this host.
+Choisissez un script lisible sur cet hôte.
+
+Choose an agent program.
+Choisissez un programme d’agent.
+
+Choose an executable on this host or reset the command.
+Choisissez un exécutable sur cet hôte ou réinitialisez la commande.
+
+Choose an unprivileged host account.
+Choisissez un compte sans privilèges sur l’hôte.
+
+Choose one script for the start command.
+Choisissez un script pour la commande de démarrage.
+
+Choose settings supported by this program.
+Choisissez des réglages compatibles avec ce programme.
+
+Claude Code installs in ~/.local/bin and checks your shell settings.
+Claude Code s’installe dans ~/.local/bin et vérifie vos réglages du shell.
+
+Close the quotation marks.
+Fermez les guillemets.
+
+Codex installs in ~/.local/bin and may add that folder to your shell profile.
+Codex s’installe dans ~/.local/bin et peut ajouter ce dossier au profil du shell.
+
+Codex sends only some requests for review. Other commands can run directly.
+Codex ne soumet que certaines demandes à révision. Les autres commandes peuvent s’exécuter directement.
+
+Customize Agent Program
+Personnaliser le programme de l’agent
+
+Customize {}
+Personnaliser {}
+
+Defaults for New Agents
+Réglages des nouveaux agents
+
+Detected on this host: {}
+Détecté sur cet hôte : {}
+
+Environment
+Environnement
+
+Environment ({})
+Environnement ({})
+
+Extra arguments
+Arguments supplémentaires
+
+Extra arguments:
+Arguments en plus :
+
+Finish the account change before installing.
+Terminez le changement de compte avant l’installation.
+
+Install Agent Program
+Installer un programme d’agent
+
+Install Node.js 22.19 or later and npm for this account before installing Pi.
+Installez Node.js 22.19 ou ultérieur et npm pour ce compte avant Pi.
+
+Install curl, the interpreter and the required system tools on this host.
+Installez curl, l’interpréteur et les outils système requis sur cet hôte.
+
+Install the release host service to set up agent programs.
+Installez la version publiée du service hôte pour configurer les programmes d’agent.
+
+Install {}
+Installer {}
+
+Install {} and Olo’s skills
+Installer {} et les compétences Olo
+
+Installation failed
+Échec de l’installation
+
+Installation stopped.
+Installation arrêtée.
+
+Installer command
+Commande d’installation
+
+Keep the arguments on one line.
+Gardez les arguments sur une seule ligne.
+
+Leave blank for automatic detection. Changes apply the next time an agent starts or resumes.
+Laissez vide pour la détection automatique. Le changement prendra effet au prochain démarrage ou à la reprise de l’agent.
+
+Needs attention
+À vérifier
+
+No sandbox
+Sans bac à sable
+
+Only a verified host operator can manage agent programs.
+Seul un opérateur vérifié de l’hôte peut gérer les programmes d’agent.
+
+Only enable this for agents that need your connected services.
+Activez cette option uniquement pour les agents qui ont besoin de vos services connectés.
+
+Pi can load project tools without asking. Full Permissions stays separate.
+Pi peut charger les outils du projet sans confirmation. Les autorisations complètes restent indépendantes.
+
+Pi installs in ~/.pi/agent. It needs Node.js 22.19 or later and npm.
+Pi s’installe dans ~/.pi/agent et nécessite Node.js 22.19 ou ultérieur et npm.
+
+Program default
+Par défaut du programme
+
+Refresh the program list and review the change again.
+Actualisez la liste des programmes et vérifiez à nouveau le changement.
+
+Refresh the program list.
+Actualisez la liste des programmes.
+
+Refresh the settings before saving.
+Actualisez les réglages avant d’enregistrer.
+
+Reinstall Agent Program
+Réinstaller le programme de l’agent
+
+Reinstall…
+Réinstaller…
+
+Remove unsupported arguments. Armada supplies the model, permissions and session.
+Retirez les arguments incompatibles. Armada fournit le modèle, les autorisations et la session.
+
+Reset to Default
+Rétablir la commande
+
+Reset to Defaults
+Tout réinitialiser
+
+Sandbox:
+Bac à sable :
+
+Start command
+Commande de démarrage
+
+Start command:
+Commande de démarrage :
+
+Start command: {}
+Commande de démarrage : {}
+
+Start in Auto mode
+Démarrer en mode automatique
+
+The download failed. Check the host’s connection and try again.
+Échec du téléchargement. Vérifiez la connexion de l’hôte et réessayez.
+
+The host could not start the installer.
+L’hôte n’a pas pu lancer le programme d’installation.
+
+The host service is ready. Check {} in Providers, or inspect the host again to retry unfinished steps.
+Le service hôte est prêt. Vérifiez {} dans Fournisseurs ou inspectez à nouveau l’hôte pour reprendre les étapes restantes.
+
+The installer failed. Check the account’s free space and permissions.
+Échec de l’installation. Vérifiez l’espace libre et les autorisations du compte.
+
+The program changed. Refresh and review it again.
+Le programme a changé. Actualisez puis vérifiez à nouveau.
+
+The program did not report its version. Check the executable in Customize.
+Le programme n’indique pas sa version. Vérifiez l’exécutable dans « Personnaliser ».
+
+The publisher’s current release replaces version {} for this account.
+La version actuelle de l’éditeur remplace la version {} pour ce compte.
+
+The service is stopping.
+Le service s’arrête.
+
+This affects existing accounts on this host now. Earlier readings may be out of date.
+Ce réglage s’applique immédiatement aux comptes existants de cet hôte. Les relevés précédents peuvent être périmés.
+
+This host cannot run the installer.
+Cet hôte ne peut pas exécuter le programme d’installation.
+
+Trust local project files
+Faire confiance aux fichiers locaux du projet
+
+Try Again…
+Réessayer…
+
+Updating Olo’s skills…
+Mise à jour des compétences Olo…
+
+Use literal arguments without shell commands or expansions.
+Saisissez des arguments littéraux, sans commandes ni expansions du shell.
+
+Use the Vault for secrets. Armada checks each name before saving.
+Utilisez le coffre pour les secrets. Armada vérifie chaque nom avant d’enregistrer.
+
+Use the automatic reviewer
+Utiliser la révision automatique
+
+Use the host service to check this program.
+Utilisez le service hôte pour vérifier ce programme.
+
+Workspace write
+Écriture dans l’espace de travail
+
+{} could not update Olo’s skills in {}. Check folder permissions.
+{} n’a pas pu mettre à jour les compétences Olo dans {}. Vérifiez les autorisations du dossier.
+
+{} on {} for {}
+{} sur {} pour {}
+
+{} runs the installer only if the program is missing. Armada checks the version and updates the skills.
+{} exécute l’installation uniquement si le programme manque. Armada vérifie la version et met à jour les compétences.
+
+Remove the protected or duplicate variable. Keep secrets in the Vault.
+Supprimez la variable protégée ou en double. Gardez les secrets dans le coffre.
+
+Free 512 MB of memory on this host before installing Claude Code.
+Libérez 512 Mo de mémoire sur cet hôte avant d’installer Claude Code.

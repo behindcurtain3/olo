@@ -31791,3 +31791,273 @@ Right ring finger
 
 Right thumb
 右手の親指
+
+After setup, Armada checks the agents account and adds Olo’s skills to each selected program.
+設定後、Armada がエージェント用アカウントを確認し、選択した各プログラムに Olo のスキルを追加します。
+
+Agent folder
+エージェントフォルダ
+
+Agent folder:
+エージェントフォルダ：
+
+Agent folder: {}
+エージェントフォルダ：{}
+
+Allow account MCP servers and connectors
+アカウントの MCP サーバーとコネクタを許可
+
+Already installed
+インストール済み
+
+Another program is being installed.
+別のプログラムをインストールしています。
+
+Antigravity installs in ~/.local/bin and updates itself.
+Antigravity は ~/.local/bin にインストールされ、自動で更新されます。
+
+Antigravity updates itself.
+Antigravity は自動で更新されます。
+
+Armada checks the version and keeps olo-agent-armada and, where available, olo-screens up to date. This does not sign you in.
+Armada はバージョンを確認し、olo-agent-armada と、利用可能な場合は olo-screens を最新に保ちます。サインインは別途必要です。
+
+Armada could not read or save the program settings.
+Armada はプログラムの設定を読み込むか保存することができませんでした。
+
+Ask for approval
+承認を求める
+
+Check quota for managed accounts
+管理対象アカウントの割り当て量を確認
+
+Check the executable in Customize.
+「カスタマイズ」で実行ファイルを確認してください。
+
+Check write access to the account’s home folder.
+アカウントのホームフォルダへの書き込み権限を確認してください。
+
+Checking the version…
+バージョンを確認中…
+
+Choose a Pi agent folder this account can read and write.
+このアカウントが読み書きできる Pi のエージェントフォルダを選んでください。
+
+Choose a readable script on this host.
+このホストで読み込めるスクリプトを選んでください。
+
+Choose an agent program.
+エージェントプログラムを選んでください。
+
+Choose an executable on this host or reset the command.
+このホストの実行ファイルを選ぶか、コマンドをリセットしてください。
+
+Choose an unprivileged host account.
+特権のないホストアカウントを選んでください。
+
+Choose one script for the start command.
+起動コマンド用のスクリプトを 1 つ選んでください。
+
+Choose settings supported by this program.
+このプログラムが対応する設定を選んでください。
+
+Claude Code installs in ~/.local/bin and checks your shell settings.
+Claude Code は ~/.local/bin にインストールされ、シェルの設定を確認します。
+
+Close the quotation marks.
+引用符を閉じてください。
+
+Codex installs in ~/.local/bin and may add that folder to your shell profile.
+Codex は ~/.local/bin にインストールされます。このフォルダをシェルのプロファイルに追加する場合があります。
+
+Codex sends only some requests for review. Other commands can run directly.
+Codex は一部のリクエストだけを審査に送ります。他のコマンドは直接実行できます。
+
+Customize Agent Program
+エージェントプログラムをカスタマイズ
+
+Customize {}
+{} をカスタマイズ
+
+Defaults for New Agents
+新規エージェントの既定値
+
+Detected on this host: {}
+このホストで検出：{}
+
+Environment
+環境
+
+Environment ({})
+環境（{}）
+
+Extra arguments
+追加の引数
+
+Extra arguments:
+追加の引数：
+
+Finish the account change before installing.
+アカウントの変更を完了してからインストールしてください。
+
+Install Agent Program
+エージェントプログラムをインストール
+
+Install Node.js 22.19 or later and npm for this account before installing Pi.
+Pi のインストール前に、このアカウントに Node.js 22.19 以降と npm をインストールしてください。
+
+Install curl, the interpreter and the required system tools on this host.
+このホストに curl、インタープリタ、必要なシステムツールをインストールしてください。
+
+Install the release host service to set up agent programs.
+エージェントプログラムを設定するには、正式版のホストサービスをインストールしてください。
+
+Install {}
+{} をインストール
+
+Install {} and Olo’s skills
+{} と Olo のスキルをインストール
+
+Installation failed
+インストールに失敗しました
+
+Installation stopped.
+インストールを停止しました。
+
+Installer command
+インストールコマンド
+
+Keep the arguments on one line.
+引数は 1 行で入力してください。
+
+Leave blank for automatic detection. Changes apply the next time an agent starts or resumes.
+自動検出するには空欄にします。次回エージェントの起動時または再開時に反映されます。
+
+Needs attention
+要確認
+
+No sandbox
+サンドボックスなし
+
+Only a verified host operator can manage agent programs.
+エージェントプログラムを管理できるのは、認証済みのホスト管理者だけです。
+
+Only enable this for agents that need your connected services.
+接続済みのサービスを必要とするエージェントだけで有効にしてください。
+
+Pi can load project tools without asking. Full Permissions stays separate.
+Pi は確認なしでプロジェクトのツールを読み込めます。フルアクセス権は別の設定です。
+
+Pi installs in ~/.pi/agent. It needs Node.js 22.19 or later and npm.
+Pi は ~/.pi/agent にインストールされます。Node.js 22.19 以降と npm が必要です。
+
+Program default
+プログラムの既定値
+
+Refresh the program list and review the change again.
+プログラム一覧を更新し、変更を再確認してください。
+
+Refresh the program list.
+プログラム一覧を更新してください。
+
+Refresh the settings before saving.
+設定を更新してから保存してください。
+
+Reinstall Agent Program
+エージェントプログラムを再インストール
+
+Reinstall…
+再インストール…
+
+Remove unsupported arguments. Armada supplies the model, permissions and session.
+未対応の引数を削除してください。モデル、権限、セッションは Armada が指定します。
+
+Reset to Default
+既定値に戻す
+
+Reset to Defaults
+すべて既定値に戻す
+
+Sandbox:
+サンドボックス：
+
+Start command
+起動コマンド
+
+Start command:
+起動コマンド：
+
+Start command: {}
+起動コマンド：{}
+
+Start in Auto mode
+自動モードで起動
+
+The download failed. Check the host’s connection and try again.
+ダウンロードできませんでした。ホストの接続を確認してやり直してください。
+
+The host could not start the installer.
+ホストでインストーラを起動できませんでした。
+
+The host service is ready. Check {} in Providers, or inspect the host again to retry unfinished steps.
+ホストサービスの準備ができました。「プロバイダ」で {} を確認するか、ホストを再検査して未完了の手順をやり直してください。
+
+The installer failed. Check the account’s free space and permissions.
+インストールできませんでした。アカウントの空き容量と権限を確認してください。
+
+The program changed. Refresh and review it again.
+プログラムが変わりました。更新して再確認してください。
+
+The program did not report its version. Check the executable in Customize.
+プログラムがバージョンを返しませんでした。「カスタマイズ」で実行ファイルを確認してください。
+
+The publisher’s current release replaces version {} for this account.
+このアカウントのバージョン {} を配布元の現行版で置き換えます。
+
+The service is stopping.
+サービスを停止中です。
+
+This affects existing accounts on this host now. Earlier readings may be out of date.
+このホストの既存のアカウントに直ちに反映されます。以前の数値は古い場合があります。
+
+This host cannot run the installer.
+このホストではインストーラを実行できません。
+
+Trust local project files
+ローカルのプロジェクトファイルを信頼
+
+Try Again…
+やり直す…
+
+Updating Olo’s skills…
+Olo のスキルを更新中…
+
+Use literal arguments without shell commands or expansions.
+シェルコマンドや展開式を使わず、引数をそのまま入力してください。
+
+Use the Vault for secrets. Armada checks each name before saving.
+機密情報は保管庫に保存してください。Armada は保存前に各名前を確認します。
+
+Use the automatic reviewer
+自動レビューを使う
+
+Use the host service to check this program.
+ホストサービスでこのプログラムを確認してください。
+
+Workspace write
+ワークスペースへの書き込み
+
+{} could not update Olo’s skills in {}. Check folder permissions.
+{} は {} の Olo スキルを更新できませんでした。フォルダの権限を確認してください。
+
+{} on {} for {}
+{}（ホスト {}、アカウント {}）
+
+{} runs the installer only if the program is missing. Armada checks the version and updates the skills.
+{} はプログラムがない場合のみインストーラを実行します。Armada がバージョンを確認してスキルを更新します。
+
+Remove the protected or duplicate variable. Keep secrets in the Vault.
+保護された変数または重複する変数を削除してください。機密情報は保管庫に保存してください。
+
+Free 512 MB of memory on this host before installing Claude Code.
+Claude Code のインストール前に、このホストで 512 MB のメモリを確保してください。

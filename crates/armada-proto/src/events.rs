@@ -1710,6 +1710,8 @@ pub struct ProviderConfigInfo {
     /// (ARMADA-HOST-1). None: a daemon older than skills says nothing of them.
     #[serde(default)]
     pub skills: Option<SkillsStand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<crate::programs::Status>,
 }
 
 /// How Olo's skills (Armada's, and Agent Screens' where they are set up) stand in a

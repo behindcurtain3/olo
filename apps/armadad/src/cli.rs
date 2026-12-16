@@ -646,7 +646,7 @@ pub fn run_from_args(args: Vec<String>) -> i32 {
     if clean[0] == "agy" && clean.get(1).map(String::as_str) == Some("login") && clean.len() == 2 && !json_out {
         return run_interactive_provider_login(CliKind::Antigravity);
     }
-    if clean[0] == "provider" && clean.get(1).is_some_and(|v| matches!(v.as_str(), "list" | "account" | "confirm" | "mode")) {
+    if clean[0] == "provider" && clean.get(1).is_some_and(|v| matches!(v.as_str(), "list" | "account" | "confirm" | "mode" | "inspect-programs" | "setup-program")) {
         return provider_cmd::run(&clean[1..], json_out);
     }
     if clean[0] == "provider" && clean.get(1).map(String::as_str) == Some("login") && clean.len() == 3 && !json_out {
@@ -2802,6 +2802,7 @@ fn agent_add(args: &[String]) -> Result<Request, String> {
     m.policy.full_permissions = given.once.contains_key("--full-permissions");
     m.policy.auto_approve = given.once.contains_key("--auto-approve");
     m.policy.keep_going = given.once.contains_key("--keep-going");
+    m.policy.explicit_flags = flags.is_some();
     m.flags = flags.map(<[String]>::to_vec).unwrap_or_default();
     Ok(Request::AgentUpsert { manifest: m, start_now: given.once.contains_key("--start") })
 }

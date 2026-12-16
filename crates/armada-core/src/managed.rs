@@ -523,13 +523,16 @@ pub(crate) fn bind(cli: CliKind, root: &Path, cfg: &mut PtySpawnConfig, personal
     Ok(())
 }
 
+pub(crate) fn skill_folder(cli: CliKind, root: &Path) -> PathBuf {
+    if cli == CliKind::Antigravity { root.join(".agents/skills") } else { root.join("skills") }
+}
+
 fn configure(cli: CliKind, root: &Path, cfg: &mut PtySpawnConfig, store: &mut Store, carried: &[skills::Skill], bucket: Option<&str>) -> Result<()> {
     bind(cli, root, cfg, &store.home, bucket, None)?;
-    let folder = match cli {
-        CliKind::Claude | CliKind::Codex => root.join("skills"),
-        CliKind::Antigravity => root.join(".agents/skills"),
-        _ => return Err(Override),
-    };
+    if !super::PROGRAMS.contains(&cli) {
+        return Err(Override);
+    }
+    let folder = skill_folder(cli, root);
     let parents = [folder.parent().ok_or(Override)?.to_owned(), folder.clone()];
     for path in parents.into_iter().chain(carried.iter().map(|skill| folder.join(skill.name))) {
         match fs::symlink_metadata(path) {

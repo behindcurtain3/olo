@@ -32079,3 +32079,273 @@ Rechterringvinger
 
 Right thumb
 Rechterduim
+
+After setup, Armada checks the agents account and adds Olo’s skills to each selected program.
+Na de configuratie controleert Armada het agentaccount en voegt Olo-vaardigheden toe aan elk gekozen programma.
+
+Agent folder
+Agentmap
+
+Agent folder:
+Agentmap:
+
+Agent folder: {}
+Agentmap: {}
+
+Allow account MCP servers and connectors
+MCP-servers en connectors van account toestaan
+
+Already installed
+Al geïnstalleerd
+
+Another program is being installed.
+Er wordt een ander programma geïnstalleerd.
+
+Antigravity installs in ~/.local/bin and updates itself.
+Antigravity wordt in ~/.local/bin geïnstalleerd en werkt zichzelf bij.
+
+Antigravity updates itself.
+Antigravity werkt zichzelf bij.
+
+Armada checks the version and keeps olo-agent-armada and, where available, olo-screens up to date. This does not sign you in.
+Armada controleert de versie en houdt olo-agent-armada en indien beschikbaar olo-screens bij. Dit meldt u niet aan.
+
+Armada could not read or save the program settings.
+Armada kon de programma-instellingen niet lezen of opslaan.
+
+Ask for approval
+Goedkeuring vragen
+
+Check quota for managed accounts
+Quota voor beheerde accounts controleren
+
+Check the executable in Customize.
+Controleer het uitvoerbare bestand in Aanpassen.
+
+Check write access to the account’s home folder.
+Controleer de schrijfrechten voor de persoonlijke map van het account.
+
+Checking the version…
+Versie controleren…
+
+Choose a Pi agent folder this account can read and write.
+Kies een Pi-agentmap waarin dit account kan lezen en schrijven.
+
+Choose a readable script on this host.
+Kies een leesbaar script op deze host.
+
+Choose an agent program.
+Kies een agentprogramma.
+
+Choose an executable on this host or reset the command.
+Kies een uitvoerbaar bestand op deze host of herstel de opdracht.
+
+Choose an unprivileged host account.
+Kies een hostaccount zonder speciale rechten.
+
+Choose one script for the start command.
+Kies één script voor de startopdracht.
+
+Choose settings supported by this program.
+Kies instellingen die dit programma ondersteunt.
+
+Claude Code installs in ~/.local/bin and checks your shell settings.
+Claude Code wordt in ~/.local/bin geïnstalleerd en controleert uw shellinstellingen.
+
+Close the quotation marks.
+Sluit de aanhalingstekens.
+
+Codex installs in ~/.local/bin and may add that folder to your shell profile.
+Codex wordt in ~/.local/bin geïnstalleerd en kan die map aan uw shellprofiel toevoegen.
+
+Codex sends only some requests for review. Other commands can run directly.
+Codex laat slechts enkele verzoeken beoordelen. Andere opdrachten kunnen direct worden uitgevoerd.
+
+Customize Agent Program
+Agentprogramma aanpassen
+
+Customize {}
+{} aanpassen
+
+Defaults for New Agents
+Standaardwaarden voor nieuwe agenten
+
+Detected on this host: {}
+Gevonden op deze host: {}
+
+Environment
+Omgeving
+
+Environment ({})
+Omgeving ({})
+
+Extra arguments
+Extra argumenten
+
+Extra arguments:
+Extra argumenten:
+
+Finish the account change before installing.
+Voltooi de accountwijziging vóór de installatie.
+
+Install Agent Program
+Agentprogramma installeren
+
+Install Node.js 22.19 or later and npm for this account before installing Pi.
+Installeer Node.js 22.19 of hoger en npm voor dit account voordat u Pi installeert.
+
+Install curl, the interpreter and the required system tools on this host.
+Installeer curl, de interpreter en de vereiste systeemhulpmiddelen op deze host.
+
+Install the release host service to set up agent programs.
+Installeer de officiële versie van de hostservice om agentprogramma’s in te stellen.
+
+Install {}
+{} installeren
+
+Install {} and Olo’s skills
+{} en Olo-vaardigheden installeren
+
+Installation failed
+Installatie mislukt
+
+Installation stopped.
+Installatie gestopt.
+
+Installer command
+Installatieopdracht
+
+Keep the arguments on one line.
+Zet alle argumenten op één regel.
+
+Leave blank for automatic detection. Changes apply the next time an agent starts or resumes.
+Laat leeg voor automatische detectie. Wijzigingen gelden zodra een agent start of hervat.
+
+Needs attention
+Vereist aandacht
+
+No sandbox
+Geen sandbox
+
+Only a verified host operator can manage agent programs.
+Alleen een geverifieerde hostbeheerder kan agentprogramma’s beheren.
+
+Only enable this for agents that need your connected services.
+Schakel dit alleen in voor agenten die uw gekoppelde diensten nodig hebben.
+
+Pi can load project tools without asking. Full Permissions stays separate.
+Pi kan projecthulpmiddelen laden zonder te vragen. Volledige rechten staan hier los van.
+
+Pi installs in ~/.pi/agent. It needs Node.js 22.19 or later and npm.
+Pi wordt in ~/.pi/agent geïnstalleerd en vereist Node.js 22.19 of hoger en npm.
+
+Program default
+Programmastandaard
+
+Refresh the program list and review the change again.
+Vernieuw de programmalijst en bekijk de wijziging opnieuw.
+
+Refresh the program list.
+Vernieuw de programmalijst.
+
+Refresh the settings before saving.
+Vernieuw de instellingen voordat u ze opslaat.
+
+Reinstall Agent Program
+Agentprogramma opnieuw installeren
+
+Reinstall…
+Opnieuw installeren…
+
+Remove unsupported arguments. Armada supplies the model, permissions and session.
+Verwijder niet-ondersteunde argumenten. Armada levert het model, de rechten en de sessie.
+
+Reset to Default
+Standaard herstellen
+
+Reset to Defaults
+Standaardwaarden herstellen
+
+Sandbox:
+Sandbox:
+
+Start command
+Startopdracht
+
+Start command:
+Startopdracht:
+
+Start command: {}
+Startopdracht: {}
+
+Start in Auto mode
+In automatische modus starten
+
+The download failed. Check the host’s connection and try again.
+Download mislukt. Controleer de verbinding van de host en probeer opnieuw.
+
+The host could not start the installer.
+De host kon het installatieprogramma niet starten.
+
+The host service is ready. Check {} in Providers, or inspect the host again to retry unfinished steps.
+De hostservice is gereed. Controleer {} in Providers of inspecteer de host opnieuw voor de resterende stappen.
+
+The installer failed. Check the account’s free space and permissions.
+Installatie mislukt. Controleer de vrije ruimte en rechten van het account.
+
+The program changed. Refresh and review it again.
+Het programma is gewijzigd. Vernieuw en controleer opnieuw.
+
+The program did not report its version. Check the executable in Customize.
+Het programma gaf geen versie door. Controleer het uitvoerbare bestand in Aanpassen.
+
+The publisher’s current release replaces version {} for this account.
+De huidige uitgave van de uitgever vervangt versie {} voor dit account.
+
+The service is stopping.
+De service stopt.
+
+This affects existing accounts on this host now. Earlier readings may be out of date.
+Dit geldt direct voor bestaande accounts op deze host. Eerdere metingen kunnen verouderd zijn.
+
+This host cannot run the installer.
+Deze host kan het installatieprogramma niet uitvoeren.
+
+Trust local project files
+Lokale projectbestanden vertrouwen
+
+Try Again…
+Opnieuw proberen…
+
+Updating Olo’s skills…
+Olo-vaardigheden bijwerken…
+
+Use literal arguments without shell commands or expansions.
+Gebruik letterlijke argumenten zonder shellopdrachten of expansies.
+
+Use the Vault for secrets. Armada checks each name before saving.
+Bewaar geheimen in de kluis. Armada controleert elke naam vóór het opslaan.
+
+Use the automatic reviewer
+Automatische beoordeling gebruiken
+
+Use the host service to check this program.
+Controleer dit programma met de hostservice.
+
+Workspace write
+Schrijven in werkruimte
+
+{} could not update Olo’s skills in {}. Check folder permissions.
+{} kon Olo-vaardigheden in {} niet bijwerken. Controleer de maprechten.
+
+{} on {} for {}
+{} op {} voor {}
+
+{} runs the installer only if the program is missing. Armada checks the version and updates the skills.
+{} installeert alleen als het programma ontbreekt. Armada controleert de versie en werkt de vaardigheden bij.
+
+Remove the protected or duplicate variable. Keep secrets in the Vault.
+Verwijder de beschermde of dubbele variabele. Bewaar geheimen in de kluis.
+
+Free 512 MB of memory on this host before installing Claude Code.
+Maak 512 MB geheugen vrij op deze host voordat u Claude Code installeert.

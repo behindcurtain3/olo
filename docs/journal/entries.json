@@ -1395,4 +1395,6 @@
 ,{"time": "2026-12-16T21:49:13", "title": "Window rules by app", "caption": "App Rules shows which apps always float and where their windows open. Reset Floating leaves workspace assignments in place.", "image": "2026-12-16/214913-window-rules-by-app.png"}
 ,{"time": "2026-12-16T21:49:13", "title": "Power tuning", "caption": "Tuning shows the processor, graphics, fan and drive settings for the active power mode. Apply saves pending changes across modes.", "image": "2026-12-16/214913-power-tuning.png"}
 ,{"time": "2026-12-16T21:49:14", "title": "Notifications by app", "caption": "The Applications tab lets you find a sender and choose its banners, sounds and history. All Apps includes senders outside the search results.", "image": "2026-12-16/214914-notifications-by-app.png"}
+,{"time": "2026-12-16T22:16:28", "title": "Armada reviews Pi before installing it", "caption": "Providers shows the host account, the publisher’s command and the skills Armada will keep up to date. Cancel leaves the account unchanged.", "image": "2026-12-16/221628-armada-reviews-pi-before-installing-it.png"}
+,{"time": "2026-12-16T22:16:28", "title": "Armada customizes Codex", "caption": "A changed command takes effect the next time an agent starts or resumes. The model, sandbox and review settings apply to new agents.", "image": "2026-12-16/221628-armada-customizes-codex.png"}
 ]

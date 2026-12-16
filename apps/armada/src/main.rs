@@ -47,6 +47,7 @@ mod pin_pictures;
 mod pins;
 mod ports;
 mod ports_view;
+mod program_dialog;
 mod provider_login_dialog;
 mod account_dialog;
 mod provider_accounts;
@@ -905,6 +906,7 @@ struct ArmadaApp {
     /// Whether the file managers show hidden files (View ▸ Show Hidden Files of each).
     hidden_files: bool,
     program_list: ListModel,
+    program_editor: Option<(std::sync::Weak<ArmadaConn>, olo_kit::WindowHandle<program_dialog::ProgramDialog>)>,
     pool_account_list: ListModel,
     pool_pane: PoolPane,
     skills_pane: crate::providers::SkillsPane,
@@ -1256,6 +1258,7 @@ impl ArmadaApp {
             selected_files: None,
             hidden_files: saved.as_ref().is_some_and(|s| s.hidden_files),
             program_list: ListModel::new(false),
+            program_editor: None,
             pool_account_list: ListModel::new(false),
             pool_pane: PoolPane::default(),
             skills_pane: crate::providers::SkillsPane::default(),
@@ -5253,6 +5256,11 @@ impl View for ArmadaApp {
         self.handle(msg, cx);
         self.sync_integrations(cx);
         self.check_question(cx);
+        if self.program_editor.as_ref().is_some_and(|(from, _)| !self.still_connected_by(from))
+            && let Some((_, window)) = self.program_editor.take()
+        {
+            window.close();
+        }
         if self.starting_project.as_ref().is_some_and(|(q, _)| !self.still_connected_by(&q.from))
             && let Some((_, alert)) = self.starting_project.take()
         {
@@ -5873,6 +5881,7 @@ impl ArmadaApp {
                 let messenger = cx.messenger();
                 let from = Arc::downgrade(&conn);
                 LaunchLeadDialog::open(
+                    self.providers.iter().filter_map(|p| p.program.as_ref().map(|s| s.target.clone())).collect(),
                     conn,
                     self.connection_name(),
                     project,
@@ -8898,10 +8907,26 @@ fn fetch_snapshot_until(conn: &Arc<ArmadaConn>, requested_tree: Option<String>, 
         Ok(ResponseData::PoolStatus(p)) => p,
         _ => PoolStatus::default(),
     };
-    let providers = match call(Request::ProviderList) {
+    let mut providers = match call(Request::ProviderList) {
         Ok(ResponseData::Providers(p)) => p,
         _ => Vec::new(),
     };
+    // Keep a pending row blocked if the host cannot confirm its operation after reconnect.
+    for program in &mut providers {
+        if let Some(status) = &mut program.program
+            && let Some(op) = status.operation.as_ref().filter(|op| op.step.active())
+        {
+            use olo_armada_proto::programs::{Action, Request as ProgramRequest};
+            let query = ProgramRequest { target: status.target.clone(), action: Action::Status(op.id.clone()) };
+            if let Ok(ResponseData::AgentProgram(reply)) = call(Request::AgentProgram(Box::new(query)))
+                && reply.status.target.host == status.target.host
+                && reply.status.target.cli == program.cli
+                && reply.status.operation.as_ref().is_some_and(|new| new.id == op.id)
+            {
+                *status = reply.status;
+            }
+        }
+    }
     let agy_auth = match call(Request::AgyAuthStatus) {
         Ok(ResponseData::AgyAuthStatus(a)) => a,
         _ => AgyAuthStatus::default(),
@@ -10937,6 +10962,7 @@ mod tree_rows {
                 direct_signed_in: false,
                 direct_email: None,
                 direct_detail: None,
+                program: None,
                 quota_issue: None,
                 skills: None,
             }];
@@ -11396,6 +11422,7 @@ mod tree_rows {
             direct_signed_in: true,
             direct_email: Some(format!("{of}@example.com")),
             direct_detail: None,
+            program: None,
             quota_issue: None,
             skills: Some(olo_armada_proto::SkillsStand::NotInstalled),
         };

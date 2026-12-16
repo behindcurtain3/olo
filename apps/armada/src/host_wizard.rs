@@ -122,6 +122,7 @@ pub enum WizardMsg {
     ToggleTakeBack(bool),
     /// Set Up's "Let ACCOUNT run containers", ticked or not ([`SetupRequest::containers`]).
     ToggleContainers(bool),
+    Program(usize, bool),
     ToggleEditIdentity,
     FieldChanged,
     Inspect,
@@ -158,6 +159,7 @@ pub struct HostSetupWizard {
     /// comes, unless the person unticked it for this host before.
     containers: bool,
     editing_identity: bool,
+    programs: [bool; 4],
 
     label: Child<TextField>,
     address: Child<TextField>,
@@ -248,6 +250,8 @@ impl HostSetupWizard {
                     service_start_limited: true,
                     daemon_healthy: true,
                     rex_detected: false,
+                    program_account: String::new(),
+                    verified_programs: Vec::new(),
                     installed_clis: vec!["claude".into(), "codex".into(), "agy".into(), "pi".into()],
                     authenticated_pubkey: None,
                     local_binary_path: find_local_armadad_binary("x86_64").or_else(|| std::env::current_exe().ok()),
@@ -312,7 +316,9 @@ impl HostSetupWizard {
                     service_start_limited: true,
                     daemon_healthy: true,
                     rex_detected: false,
-                    installed_clis: vec!["claude".into(), "codex".into(), "agy".into(), "pi".into()],
+                    program_account: "dana".into(),
+                    verified_programs: vec!["claude".into()],
+                    installed_clis: vec!["claude".into()],
                     authenticated_pubkey: None,
                     local_binary_path: None,
                     existing_receipt: None,
@@ -469,6 +475,7 @@ impl HostSetupWizard {
             sudo_pw,
             form_error: None,
             last_request: None,
+            programs: [false; 4],
             last_confirm: None,
             confirm_scroll: ScrollHandle::new(),
             stop_flag: Arc::new(AtomicBool::new(false)),
@@ -812,6 +819,21 @@ impl HostSetupWizard {
             }
         }
 
+        let mut choices = div().flex().flex_row().gap(px(m::SPACING)).w_full();
+        for (index, cli) in olo_armada_proto::programs::ALL.into_iter().enumerate() {
+            let label = cli.display_name();
+            let item = if probe.has_program(self.mode, cli) {
+                div().flex().flex_col().child(StringView::new(label).height(m::CONTROL_HEIGHT)).child(StringView::new("Already installed").dim(true).small(true).wrap(true))
+            } else {
+                let allowed = if self.mode == SetupMode::DedicatedUser { probe.has_sudo || probe.is_root } else { !probe.is_root };
+                div().child(CheckBox::new(label, self.programs[index]).height(m::CONTROL_HEIGHT).enabled(allowed).on_toggle(cx.msg_with(move |on: &bool| WizardMsg::Program(index, *on))))
+            };
+            choices = choices.child(item.flex_1().min_w_0());
+        }
+        col = col
+            .child(StringView::new("Agent Programs").bold(true))
+            .child(choices)
+            .child(StringView::new("After setup, Armada checks the agents account and adds Olo’s skills to each selected program.").small(true).dim(true).wrap(true));
         if steps.is_empty() {
             col = col.child(
                 StringView::new("olo-armadad and the “oa” command are already installed, active, and healthy on this host. No changes are needed — save the connection to start using it now.")
@@ -868,7 +890,7 @@ impl HostSetupWizard {
             // Size Confirm well cleanly to content for short plans (zero dead space) and cap in a ScrollView for tall plans so Sudo Authentication + buttons always fit 1280×800.
             let sections = steps.iter().enumerate().filter(|(i, s)| *i == 0 || steps[i - 1].needs_root != s.needs_root).count();
             let cmd_lines: usize = steps.iter().map(|s| s.preview_cmd.lines().count()).sum();
-            let cap_h = if needs_pw { 320.0 } else { 420.0 };
+            let cap_h = if needs_pw { 210.0 } else { 310.0 };
             let est_h = estimate_steps_height(sections, steps.len(), cmd_lines);
             if est_h <= cap_h - 16.0 {
                 col = col.child(sunken_panel_box("wizard-confirm-panel", list.into_element()));
@@ -1406,8 +1428,16 @@ impl View for HostSetupWizard {
             }
             WizardMsg::SetMode(i) => {
                 self.mode = if i == 1 { SetupMode::LoginUser } else { SetupMode::DedicatedUser };
+                self.programs = [false; 4];
                 self.form_error = None;
                 cx.invalidate();
+            }
+            WizardMsg::Program(index, on) => {
+                if let Stage::Confirm { probe, steps } = &mut self.stage {
+                    self.programs[index] = on;
+                    crate::host_setup::add_program_steps(probe, self.mode, steps, self.programs);
+                    cx.invalidate();
+                }
             }
             WizardMsg::ToggleTakeBack(on) | WizardMsg::ToggleContainers(on) => {
                 let containers = matches!(msg, WizardMsg::ToggleContainers(_));
@@ -1428,6 +1458,7 @@ impl View for HostSetupWizard {
                     && let Ok(planned) = plan_setup(probe, req)
                 {
                     *steps = planned;
+                    crate::host_setup::add_program_steps(probe, self.mode, steps, self.programs);
                 }
                 self.form_error = None;
                 cx.invalidate();
@@ -1451,7 +1482,8 @@ impl View for HostSetupWizard {
                 }
                 self.set_busy_timer(false, cx);
                 match res {
-                    Ok((probe, steps)) => {
+                    Ok((probe, mut steps)) => {
+                        crate::host_setup::add_program_steps(&probe, self.mode, &mut steps, self.programs);
                         let needs_pw = probe.needs_sudo_password(&steps);
                         self.confirm_scroll.set_offset(cx, point(px(0.0), px(0.0)));
                         self.stage = Stage::Confirm { probe, steps };
@@ -1522,6 +1554,7 @@ impl View for HostSetupWizard {
                 cx.invalidate();
             }
             WizardMsg::Back => {
+                self.programs = [false; 4];
                 self.turn += 1;
                 self.stop_flag.store(true, Ordering::SeqCst);
                 self.set_busy_timer(false, cx);

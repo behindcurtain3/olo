@@ -122,7 +122,7 @@ fn stand_ins(home: &Path, out: &Path) {
         let program = home.join(".local/bin").join(name);
         std::fs::create_dir_all(program.parent().unwrap()).unwrap();
         let given = out.join(format!("{name}.env"));
-        std::fs::write(&program, format!("#!/bin/sh\nenv > {0}.part; echo end >> {0}.part; mv {0}.part {0}\nexec sleep 600\n", given.display())).unwrap();
+        std::fs::write(&program, format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.2.3; exit; fi\nenv > {0}.part; echo end >> {0}.part; mv {0}.part {0}\nexec sleep 600\n", given.display())).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 }

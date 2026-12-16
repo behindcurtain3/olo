@@ -31791,3 +31791,273 @@ Right ring finger
 
 Right thumb
 右手拇指
+
+After setup, Armada checks the agents account and adds Olo’s skills to each selected program.
+设置后，Armada 会检查代理账户，并为所选的每个程序添加 Olo 技能。
+
+Agent folder
+代理文件夹
+
+Agent folder:
+代理文件夹：
+
+Agent folder: {}
+代理文件夹：{}
+
+Allow account MCP servers and connectors
+允许账户的 MCP 服务器和连接器
+
+Already installed
+已安装
+
+Another program is being installed.
+正在安装其他程序。
+
+Antigravity installs in ~/.local/bin and updates itself.
+Antigravity 会安装到 ~/.local/bin 并自动更新。
+
+Antigravity updates itself.
+Antigravity 会自动更新。
+
+Armada checks the version and keeps olo-agent-armada and, where available, olo-screens up to date. This does not sign you in.
+Armada 会检查版本并更新 olo-agent-armada，在支持时还会更新 olo-screens。此操作不会登录。
+
+Armada could not read or save the program settings.
+Armada 无法读取或保存程序设置。
+
+Ask for approval
+请求批准
+
+Check quota for managed accounts
+检查托管账户的配额
+
+Check the executable in Customize.
+请在“自定义”中检查可执行文件。
+
+Check write access to the account’s home folder.
+请检查账户主文件夹的写入权限。
+
+Checking the version…
+正在检查版本…
+
+Choose a Pi agent folder this account can read and write.
+请选择此账户可读写的 Pi 代理文件夹。
+
+Choose a readable script on this host.
+请选择此主机上可读取的脚本。
+
+Choose an agent program.
+请选择代理程序。
+
+Choose an executable on this host or reset the command.
+请选择此主机上的可执行文件或重置命令。
+
+Choose an unprivileged host account.
+请选择非特权主机账户。
+
+Choose one script for the start command.
+请为启动命令选择一个脚本。
+
+Choose settings supported by this program.
+请选择此程序支持的设置。
+
+Claude Code installs in ~/.local/bin and checks your shell settings.
+Claude Code 会安装到 ~/.local/bin 并检查 shell 设置。
+
+Close the quotation marks.
+请补上结束引号。
+
+Codex installs in ~/.local/bin and may add that folder to your shell profile.
+Codex 会安装到 ~/.local/bin，可能会将该文件夹添加到 shell 配置中。
+
+Codex sends only some requests for review. Other commands can run directly.
+Codex 只提交部分请求供审核。其他命令可直接运行。
+
+Customize Agent Program
+自定义代理程序
+
+Customize {}
+自定义 {}
+
+Defaults for New Agents
+新代理的默认设置
+
+Detected on this host: {}
+在此主机上检测到：{}
+
+Environment
+环境
+
+Environment ({})
+环境（{}）
+
+Extra arguments
+附加参数
+
+Extra arguments:
+附加参数：
+
+Finish the account change before installing.
+请先完成账户更改再安装。
+
+Install Agent Program
+安装代理程序
+
+Install Node.js 22.19 or later and npm for this account before installing Pi.
+请先为此账户安装 Node.js 22.19 或更高版本及 npm，再安装 Pi。
+
+Install curl, the interpreter and the required system tools on this host.
+请在此主机上安装 curl、解释器和所需的系统工具。
+
+Install the release host service to set up agent programs.
+请安装正式版主机服务以设置代理程序。
+
+Install {}
+安装 {}
+
+Install {} and Olo’s skills
+安装 {} 和 Olo 技能
+
+Installation failed
+安装失败
+
+Installation stopped.
+安装已停止。
+
+Installer command
+安装命令
+
+Keep the arguments on one line.
+请将参数写在同一行。
+
+Leave blank for automatic detection. Changes apply the next time an agent starts or resumes.
+留空以自动检测。更改在下次启动或恢复代理时生效。
+
+Needs attention
+需要处理
+
+No sandbox
+无沙盒
+
+Only a verified host operator can manage agent programs.
+只有已验证的主机操作员才能管理代理程序。
+
+Only enable this for agents that need your connected services.
+仅为需要访问已连接服务的代理启用此项。
+
+Pi can load project tools without asking. Full Permissions stays separate.
+Pi 可直接加载项目工具。完全权限仍需单独设置。
+
+Pi installs in ~/.pi/agent. It needs Node.js 22.19 or later and npm.
+Pi 会安装到 ~/.pi/agent。需要 Node.js 22.19 或更高版本及 npm。
+
+Program default
+程序默认值
+
+Refresh the program list and review the change again.
+请刷新程序列表并重新查看更改。
+
+Refresh the program list.
+请刷新程序列表。
+
+Refresh the settings before saving.
+请先刷新设置再保存。
+
+Reinstall Agent Program
+重新安装代理程序
+
+Reinstall…
+重新安装…
+
+Remove unsupported arguments. Armada supplies the model, permissions and session.
+请移除不支持的参数。Armada 会提供模型、权限和会话。
+
+Reset to Default
+恢复默认值
+
+Reset to Defaults
+恢复所有默认值
+
+Sandbox:
+沙盒：
+
+Start command
+启动命令
+
+Start command:
+启动命令：
+
+Start command: {}
+启动命令：{}
+
+Start in Auto mode
+以自动模式启动
+
+The download failed. Check the host’s connection and try again.
+下载失败。请检查主机连接后重试。
+
+The host could not start the installer.
+主机无法启动安装程序。
+
+The host service is ready. Check {} in Providers, or inspect the host again to retry unfinished steps.
+主机服务已就绪。请在“提供商”中检查 {}，或重新检查主机以重试未完成的步骤。
+
+The installer failed. Check the account’s free space and permissions.
+安装失败。请检查账户的可用空间和权限。
+
+The program changed. Refresh and review it again.
+程序已更改。请刷新后再次查看。
+
+The program did not report its version. Check the executable in Customize.
+程序未报告版本。请在“自定义”中检查可执行文件。
+
+The publisher’s current release replaces version {} for this account.
+发布者的当前版本将替换此账户的 {} 版。
+
+The service is stopping.
+服务正在停止。
+
+This affects existing accounts on this host now. Earlier readings may be out of date.
+此更改立即影响此主机上的现有账户。之前的读数可能已过时。
+
+This host cannot run the installer.
+此主机无法运行安装程序。
+
+Trust local project files
+信任本地项目文件
+
+Try Again…
+重试…
+
+Updating Olo’s skills…
+正在更新 Olo 技能…
+
+Use literal arguments without shell commands or expansions.
+请使用字面参数，不要使用 shell 命令或展开式。
+
+Use the Vault for secrets. Armada checks each name before saving.
+请将机密存入保险库。Armada 会在保存前检查每个名称。
+
+Use the automatic reviewer
+使用自动审核
+
+Use the host service to check this program.
+请使用主机服务检查此程序。
+
+Workspace write
+工作区可写
+
+{} could not update Olo’s skills in {}. Check folder permissions.
+{} 无法更新 {} 中的 Olo 技能。请检查文件夹权限。
+
+{} on {} for {}
+{}，主机 {}，账户 {}
+
+{} runs the installer only if the program is missing. Armada checks the version and updates the skills.
+{} 仅在缺少该程序时运行安装程序。Armada 会检查版本并更新技能。
+
+Remove the protected or duplicate variable. Keep secrets in the Vault.
+请移除受保护或重复的变量。请将机密存入保险库。
+
+Free 512 MB of memory on this host before installing Claude Code.
+请先在此主机上释放 512 MB 内存再安装 Claude Code。

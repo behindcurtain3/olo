@@ -88,6 +88,10 @@ struct Sample {
 type Samples = HashMap<(PathBuf, String), Arc<Mutex<Option<Sample>>>>;
 static SAMPLES: LazyLock<Mutex<Samples>> = LazyLock::new(Mutex::default);
 
+pub(crate) fn forget(home: &Path) {
+    SAMPLES.lock().unwrap_or_else(|e| e.into_inner()).retain(|(dir, _), _| dir != home);
+}
+
 fn shell_dirs(home: &Path, missed: bool) -> Vec<PathBuf> {
     // SAFETY: getuid takes no arguments.
     let account = crate::accounts::record(unsafe { libc::getuid() });

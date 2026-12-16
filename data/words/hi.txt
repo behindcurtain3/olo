@@ -32082,3 +32082,273 @@ Right ring finger
 
 Right thumb
 दाएँ हाथ का अंगूठा
+
+After setup, Armada checks the agents account and adds Olo’s skills to each selected program.
+सेटअप के बाद Armada एजेंट खाते की जाँच करता है और हर चुने हुए प्रोग्राम में Olo के कौशल जोड़ता है।
+
+Agent folder
+एजेंट फ़ोल्डर
+
+Agent folder:
+एजेंट फ़ोल्डर:
+
+Agent folder: {}
+एजेंट फ़ोल्डर: {}
+
+Allow account MCP servers and connectors
+खाते के MCP सर्वर और कनेक्टर की अनुमति दें
+
+Already installed
+पहले से इंस्टॉल है
+
+Another program is being installed.
+दूसरा प्रोग्राम इंस्टॉल हो रहा है।
+
+Antigravity installs in ~/.local/bin and updates itself.
+Antigravity ~/.local/bin में इंस्टॉल होता है और अपने आप अपडेट होता है।
+
+Antigravity updates itself.
+Antigravity अपने आप अपडेट होता है।
+
+Armada checks the version and keeps olo-agent-armada and, where available, olo-screens up to date. This does not sign you in.
+Armada वर्शन की जाँच करता है और olo-agent-armada व उपलब्ध होने पर olo-screens को अपडेट रखता है। इससे आप साइन इन नहीं होते।
+
+Armada could not read or save the program settings.
+Armada प्रोग्राम की सेटिंग पढ़ या सहेज नहीं सका।
+
+Ask for approval
+मंज़ूरी माँगें
+
+Check quota for managed accounts
+प्रबंधित खातों का कोटा जाँचें
+
+Check the executable in Customize.
+अनुकूलित करें में निष्पादन योग्य फ़ाइल जाँचें।
+
+Check write access to the account’s home folder.
+खाते के होम फ़ोल्डर में लिखने की अनुमति जाँचें।
+
+Checking the version…
+वर्शन की जाँच हो रही है…
+
+Choose a Pi agent folder this account can read and write.
+ऐसा Pi एजेंट फ़ोल्डर चुनें जिसे यह खाता पढ़ और लिख सकता है।
+
+Choose a readable script on this host.
+इस होस्ट पर पढ़ने योग्य स्क्रिप्ट चुनें।
+
+Choose an agent program.
+एजेंट प्रोग्राम चुनें।
+
+Choose an executable on this host or reset the command.
+इस होस्ट पर निष्पादन योग्य फ़ाइल चुनें या कमांड रीसेट करें।
+
+Choose an unprivileged host account.
+होस्ट का सामान्य खाता चुनें।
+
+Choose one script for the start command.
+शुरू करने की कमांड के लिए एक स्क्रिप्ट चुनें।
+
+Choose settings supported by this program.
+इस प्रोग्राम की समर्थित सेटिंग चुनें।
+
+Claude Code installs in ~/.local/bin and checks your shell settings.
+Claude Code ~/.local/bin में इंस्टॉल होता है और शेल की सेटिंग जाँचता है।
+
+Close the quotation marks.
+उद्धरण चिह्न बंद करें।
+
+Codex installs in ~/.local/bin and may add that folder to your shell profile.
+Codex ~/.local/bin में इंस्टॉल होता है और यह फ़ोल्डर शेल प्रोफ़ाइल में जोड़ सकता है।
+
+Codex sends only some requests for review. Other commands can run directly.
+Codex कुछ ही अनुरोध समीक्षा के लिए भेजता है। अन्य कमांड सीधे चल सकती हैं।
+
+Customize Agent Program
+एजेंट प्रोग्राम अनुकूलित करें
+
+Customize {}
+{} अनुकूलित करें
+
+Defaults for New Agents
+नए एजेंटों के डिफ़ॉल्ट
+
+Detected on this host: {}
+इस होस्ट पर मिला: {}
+
+Environment
+परिवेश
+
+Environment ({})
+परिवेश ({})
+
+Extra arguments
+अतिरिक्त तर्क
+
+Extra arguments:
+अतिरिक्त तर्क:
+
+Finish the account change before installing.
+इंस्टॉल करने से पहले खाते में बदलाव पूरा करें।
+
+Install Agent Program
+एजेंट प्रोग्राम इंस्टॉल करें
+
+Install Node.js 22.19 or later and npm for this account before installing Pi.
+Pi से पहले इस खाते में Node.js 22.19 या बाद का वर्शन और npm इंस्टॉल करें।
+
+Install curl, the interpreter and the required system tools on this host.
+इस होस्ट पर curl, इंटरप्रेटर और ज़रूरी सिस्टम टूल इंस्टॉल करें।
+
+Install the release host service to set up agent programs.
+एजेंट प्रोग्राम सेट अप करने के लिए होस्ट सेवा का रिलीज़ वर्शन इंस्टॉल करें।
+
+Install {}
+{} इंस्टॉल करें
+
+Install {} and Olo’s skills
+{} और Olo के कौशल इंस्टॉल करें
+
+Installation failed
+इंस्टॉल नहीं हुआ
+
+Installation stopped.
+इंस्टॉल करना रोक दिया गया।
+
+Installer command
+इंस्टॉल करने की कमांड
+
+Keep the arguments on one line.
+तर्क एक ही पंक्ति में रखें।
+
+Leave blank for automatic detection. Changes apply the next time an agent starts or resumes.
+अपने आप पता लगाने के लिए खाली छोड़ें। अगली बार एजेंट शुरू होने या काम फिर शुरू करने पर बदलाव लागू होंगे।
+
+Needs attention
+ध्यान दें
+
+No sandbox
+सैंडबॉक्स के बिना
+
+Only a verified host operator can manage agent programs.
+सिर्फ़ सत्यापित होस्ट ऑपरेटर एजेंट प्रोग्राम का प्रबंधन कर सकता है।
+
+Only enable this for agents that need your connected services.
+इसे उन्हीं एजेंटों के लिए चालू करें जिन्हें आपकी जुड़ी हुई सेवाएँ चाहिए।
+
+Pi can load project tools without asking. Full Permissions stays separate.
+Pi बिना पूछे प्रोजेक्ट के टूल लोड कर सकता है। पूरी अनुमतियाँ अलग हैं।
+
+Pi installs in ~/.pi/agent. It needs Node.js 22.19 or later and npm.
+Pi ~/.pi/agent में इंस्टॉल होता है। इसके लिए Node.js 22.19 या बाद का वर्शन और npm चाहिए।
+
+Program default
+प्रोग्राम का डिफ़ॉल्ट
+
+Refresh the program list and review the change again.
+प्रोग्राम सूची रीफ़्रेश करें और बदलाव की फिर समीक्षा करें।
+
+Refresh the program list.
+प्रोग्राम सूची रीफ़्रेश करें।
+
+Refresh the settings before saving.
+सहेजने से पहले सेटिंग रीफ़्रेश करें।
+
+Reinstall Agent Program
+एजेंट प्रोग्राम फिर इंस्टॉल करें
+
+Reinstall…
+फिर इंस्टॉल करें…
+
+Remove unsupported arguments. Armada supplies the model, permissions and session.
+असमर्थित तर्क हटाएँ। मॉडल, अनुमतियाँ और सत्र Armada तय करता है।
+
+Reset to Default
+डिफ़ॉल्ट पर रीसेट करें
+
+Reset to Defaults
+सभी डिफ़ॉल्ट बहाल करें
+
+Sandbox:
+सैंडबॉक्स:
+
+Start command
+शुरू करने की कमांड
+
+Start command:
+शुरू करने की कमांड:
+
+Start command: {}
+शुरू करने की कमांड: {}
+
+Start in Auto mode
+अपने आप मोड में शुरू करें
+
+The download failed. Check the host’s connection and try again.
+डाउनलोड नहीं हुआ। होस्ट का कनेक्शन जाँचें और फिर प्रयास करें।
+
+The host could not start the installer.
+होस्ट इंस्टॉलर शुरू नहीं कर सका।
+
+The host service is ready. Check {} in Providers, or inspect the host again to retry unfinished steps.
+होस्ट सेवा तैयार है। प्रदाताओं में {} जाँचें या अधूरे चरणों को फिर चलाने के लिए होस्ट की फिर से जाँच करें।
+
+The installer failed. Check the account’s free space and permissions.
+इंस्टॉल नहीं हुआ। खाते का खाली स्थान और अनुमतियाँ जाँचें।
+
+The program changed. Refresh and review it again.
+प्रोग्राम बदल गया। रीफ़्रेश करें और फिर समीक्षा करें।
+
+The program did not report its version. Check the executable in Customize.
+प्रोग्राम ने वर्शन नहीं बताया। अनुकूलित करें में निष्पादन योग्य फ़ाइल जाँचें।
+
+The publisher’s current release replaces version {} for this account.
+इस खाते में वर्शन {} की जगह प्रकाशक का मौजूदा रिलीज़ आएगा।
+
+The service is stopping.
+सेवा रुक रही है।
+
+This affects existing accounts on this host now. Earlier readings may be out of date.
+इसका असर इस होस्ट के मौजूदा खातों पर तुरंत होगा। पहले की रीडिंग पुरानी हो सकती हैं।
+
+This host cannot run the installer.
+यह होस्ट इंस्टॉलर नहीं चला सकता।
+
+Trust local project files
+स्थानीय प्रोजेक्ट फ़ाइलों पर भरोसा करें
+
+Try Again…
+फिर प्रयास करें…
+
+Updating Olo’s skills…
+Olo कौशल अपडेट हो रहे हैं…
+
+Use literal arguments without shell commands or expansions.
+शेल कमांड या विस्तार के बिना सीधे तर्क लिखें।
+
+Use the Vault for secrets. Armada checks each name before saving.
+गुप्त जानकारी तिजोरी में रखें। सहेजने से पहले Armada हर नाम जाँचता है।
+
+Use the automatic reviewer
+स्वचालित समीक्षक का उपयोग करें
+
+Use the host service to check this program.
+यह प्रोग्राम जाँचने के लिए होस्ट सेवा का उपयोग करें।
+
+Workspace write
+कार्यक्षेत्र में लिखें
+
+{} could not update Olo’s skills in {}. Check folder permissions.
+{} ने {} में Olo के कौशल अपडेट नहीं किए। फ़ोल्डर की अनुमतियाँ जाँचें।
+
+{} on {} for {}
+{} · होस्ट {} · खाता {}
+
+{} runs the installer only if the program is missing. Armada checks the version and updates the skills.
+{} सिर्फ़ प्रोग्राम न होने पर इंस्टॉलर चलाता है। Armada वर्शन जाँचता है और कौशल अपडेट करता है।
+
+Remove the protected or duplicate variable. Keep secrets in the Vault.
+सुरक्षित या दोहराया गया वैरिएबल हटाएँ। गुप्त जानकारी तिजोरी में रखें।
+
+Free 512 MB of memory on this host before installing Claude Code.
+Claude Code इंस्टॉल करने से पहले इस होस्ट पर 512 MB मेमोरी खाली करें।

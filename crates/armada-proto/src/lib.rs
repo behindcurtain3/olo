@@ -27,6 +27,7 @@ pub mod pin_kinds;
 pub mod pin_view;
 pub mod ports;
 pub mod presence;
+pub mod programs;
 pub mod project;
 pub mod provider_accounts;
 pub mod quick;

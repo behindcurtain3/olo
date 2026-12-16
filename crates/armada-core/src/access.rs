@@ -357,6 +357,9 @@ impl ArmadaEngine {
             }
             manifest.policy.allow_token_pool = false;
         }
+        if manifest.policy.trust_project && !before.is_some_and(|old| old.policy.trust_project) {
+            return Err(refuse("Only a person can approve Pi project files."));
+        }
         if manifest.policy.account_mcp && !before.is_some_and(|old| old.policy.account_mcp) {
             if from_tree {
                 return Err(refuse("Ask a person to turn on account connectors. You can leave them off."));
@@ -770,6 +773,7 @@ impl ArmadaEngine {
             | Request::PoolAccountUpsert { .. }
             | Request::PoolAccountSetEnabled { .. }
             | Request::PoolAccountRemove { .. }
+            | Request::AgentProgram(_)
             | Request::ProviderList
             | Request::ProviderAccounts(_)
             | Request::ProviderSetPoolEnabled { .. }

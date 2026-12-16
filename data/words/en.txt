@@ -10595,3 +10595,93 @@ Right little finger
 Right middle finger
 Right ring finger
 Right thumb
+After setup, Armada checks the agents account and adds Olo’s skills to each selected program.
+Agent folder
+Agent folder:
+Agent folder: {}
+Allow account MCP servers and connectors
+Already installed
+Another program is being installed.
+Antigravity installs in ~/.local/bin and updates itself.
+Antigravity updates itself.
+Armada checks the version and keeps olo-agent-armada and, where available, olo-screens up to date. This does not sign you in.
+Armada could not read or save the program settings.
+Ask for approval
+Check quota for managed accounts
+Check the executable in Customize.
+Check write access to the account’s home folder.
+Checking the version…
+Choose a Pi agent folder this account can read and write.
+Choose a readable script on this host.
+Choose an agent program.
+Choose an executable on this host or reset the command.
+Choose an unprivileged host account.
+Choose one script for the start command.
+Choose settings supported by this program.
+Claude Code installs in ~/.local/bin and checks your shell settings.
+Close the quotation marks.
+Codex installs in ~/.local/bin and may add that folder to your shell profile.
+Codex sends only some requests for review. Other commands can run directly.
+Customize Agent Program
+Customize {}
+Defaults for New Agents
+Detected on this host: {}
+Environment
+Environment ({})
+Extra arguments
+Extra arguments:
+Finish the account change before installing.
+Install Agent Program
+Install Node.js 22.19 or later and npm for this account before installing Pi.
+Install curl, the interpreter and the required system tools on this host.
+Install the release host service to set up agent programs.
+Install {}
+Install {} and Olo’s skills
+Installation failed
+Installation stopped.
+Installer command
+Keep the arguments on one line.
+Leave blank for automatic detection. Changes apply the next time an agent starts or resumes.
+Needs attention
+No sandbox
+Only a verified host operator can manage agent programs.
+Only enable this for agents that need your connected services.
+Pi can load project tools without asking. Full Permissions stays separate.
+Pi installs in ~/.pi/agent. It needs Node.js 22.19 or later and npm.
+Program default
+Refresh the program list and review the change again.
+Refresh the program list.
+Refresh the settings before saving.
+Reinstall Agent Program
+Reinstall…
+Remove unsupported arguments. Armada supplies the model, permissions and session.
+Reset to Default
+Reset to Defaults
+Sandbox:
+Start command
+Start command:
+Start command: {}
+Start in Auto mode
+The download failed. Check the host’s connection and try again.
+The host could not start the installer.
+The host service is ready. Check {} in Providers, or inspect the host again to retry unfinished steps.
+The installer failed. Check the account’s free space and permissions.
+The program changed. Refresh and review it again.
+The program did not report its version. Check the executable in Customize.
+The publisher’s current release replaces version {} for this account.
+The service is stopping.
+This affects existing accounts on this host now. Earlier readings may be out of date.
+This host cannot run the installer.
+Trust local project files
+Try Again…
+Updating Olo’s skills…
+Use literal arguments without shell commands or expansions.
+Use the Vault for secrets. Armada checks each name before saving.
+Use the automatic reviewer
+Use the host service to check this program.
+Workspace write
+{} could not update Olo’s skills in {}. Check folder permissions.
+{} on {} for {}
+{} runs the installer only if the program is missing. Armada checks the version and updates the skills.
+Remove the protected or duplicate variable. Keep secrets in the Vault.
+Free 512 MB of memory on this host before installing Claude Code.

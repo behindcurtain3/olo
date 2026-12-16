@@ -32658,3 +32658,273 @@ Right ring finger
 
 Right thumb
 Большой палец правой руки
+
+After setup, Armada checks the agents account and adds Olo’s skills to each selected program.
+После настройки Armada проверит учётную запись агентов и добавит навыки Olo в каждую выбранную программу.
+
+Agent folder
+Папка агента
+
+Agent folder:
+Папка агента:
+
+Agent folder: {}
+Папка агента: {}
+
+Allow account MCP servers and connectors
+Разрешить серверы MCP и коннекторы учётной записи
+
+Already installed
+Уже установлено
+
+Another program is being installed.
+Идёт установка другой программы.
+
+Antigravity installs in ~/.local/bin and updates itself.
+Antigravity устанавливается в ~/.local/bin и обновляется автоматически.
+
+Antigravity updates itself.
+Antigravity обновляется автоматически.
+
+Armada checks the version and keeps olo-agent-armada and, where available, olo-screens up to date. This does not sign you in.
+Armada проверяет версию и обновляет olo-agent-armada и, если доступно, olo-screens. Вход выполняется отдельно.
+
+Armada could not read or save the program settings.
+Armada не удалось прочитать или сохранить настройки программы.
+
+Ask for approval
+Запрашивать одобрение
+
+Check quota for managed accounts
+Проверять квоты управляемых учётных записей
+
+Check the executable in Customize.
+Проверьте исполняемый файл в настройках программы.
+
+Check write access to the account’s home folder.
+Проверьте права на запись в домашнюю папку учётной записи.
+
+Checking the version…
+Проверка версии…
+
+Choose a Pi agent folder this account can read and write.
+Выберите папку агента Pi, доступную этой учётной записи для чтения и записи.
+
+Choose a readable script on this host.
+Выберите доступный для чтения скрипт на этом хосте.
+
+Choose an agent program.
+Выберите программу агента.
+
+Choose an executable on this host or reset the command.
+Выберите исполняемый файл на этом хосте или сбросьте команду.
+
+Choose an unprivileged host account.
+Выберите непривилегированную учётную запись хоста.
+
+Choose one script for the start command.
+Выберите один скрипт для команды запуска.
+
+Choose settings supported by this program.
+Выберите настройки, которые поддерживает программа.
+
+Claude Code installs in ~/.local/bin and checks your shell settings.
+Claude Code устанавливается в ~/.local/bin и проверяет настройки оболочки.
+
+Close the quotation marks.
+Закройте кавычки.
+
+Codex installs in ~/.local/bin and may add that folder to your shell profile.
+Codex устанавливается в ~/.local/bin и может добавить эту папку в профиль оболочки.
+
+Codex sends only some requests for review. Other commands can run directly.
+Codex отправляет на проверку лишь часть запросов. Остальные команды могут выполняться сразу.
+
+Customize Agent Program
+Настройка программы агента
+
+Customize {}
+Настроить {}
+
+Defaults for New Agents
+Настройки для новых агентов
+
+Detected on this host: {}
+Обнаружено на хосте: {}
+
+Environment
+Окружение
+
+Environment ({})
+Окружение ({})
+
+Extra arguments
+Дополнительные аргументы
+
+Extra arguments:
+Дополнительные аргументы:
+
+Finish the account change before installing.
+Завершите смену учётной записи перед установкой.
+
+Install Agent Program
+Установка программы агента
+
+Install Node.js 22.19 or later and npm for this account before installing Pi.
+Перед установкой Pi установите для этой учётной записи Node.js 22.19 или новее и npm.
+
+Install curl, the interpreter and the required system tools on this host.
+Установите на хосте curl, интерпретатор и необходимые системные утилиты.
+
+Install the release host service to set up agent programs.
+Для настройки программ агентов установите выпуск службы хоста.
+
+Install {}
+Установить {}
+
+Install {} and Olo’s skills
+Установить {} и навыки Olo
+
+Installation failed
+Ошибка установки
+
+Installation stopped.
+Установка остановлена.
+
+Installer command
+Команда установки
+
+Keep the arguments on one line.
+Введите аргументы в одну строку.
+
+Leave blank for automatic detection. Changes apply the next time an agent starts or resumes.
+Оставьте поле пустым для автоопределения. Изменения вступят в силу при следующем запуске или возобновлении работы агента.
+
+Needs attention
+Требует внимания
+
+No sandbox
+Без песочницы
+
+Only a verified host operator can manage agent programs.
+Управлять программами агентов может только подтверждённый оператор хоста.
+
+Only enable this for agents that need your connected services.
+Включайте только для агентов, которым нужны подключённые сервисы.
+
+Pi can load project tools without asking. Full Permissions stays separate.
+Pi может загружать инструменты проекта без запроса. Полные права задаются отдельно.
+
+Pi installs in ~/.pi/agent. It needs Node.js 22.19 or later and npm.
+Pi устанавливается в ~/.pi/agent. Требуются Node.js 22.19 или новее и npm.
+
+Program default
+Как в программе
+
+Refresh the program list and review the change again.
+Обновите список программ и ещё раз проверьте изменение.
+
+Refresh the program list.
+Обновите список программ.
+
+Refresh the settings before saving.
+Обновите настройки перед сохранением.
+
+Reinstall Agent Program
+Переустановка программы агента
+
+Reinstall…
+Переустановить…
+
+Remove unsupported arguments. Armada supplies the model, permissions and session.
+Удалите неподдерживаемые аргументы. Armada задаёт модель, права и сеанс.
+
+Reset to Default
+Сбросить команду
+
+Reset to Defaults
+Сбросить настройки
+
+Sandbox:
+Песочница:
+
+Start command
+Команда запуска
+
+Start command:
+Команда запуска:
+
+Start command: {}
+Команда запуска: {}
+
+Start in Auto mode
+Запускать в авторежиме
+
+The download failed. Check the host’s connection and try again.
+Не удалось загрузить. Проверьте подключение хоста и повторите попытку.
+
+The host could not start the installer.
+Хосту не удалось запустить установщик.
+
+The host service is ready. Check {} in Providers, or inspect the host again to retry unfinished steps.
+Служба хоста готова. Проверьте {} в разделе «Провайдеры» или повторите проверку хоста, чтобы завершить оставшиеся шаги.
+
+The installer failed. Check the account’s free space and permissions.
+Установка не удалась. Проверьте свободное место и права учётной записи.
+
+The program changed. Refresh and review it again.
+Программа изменилась. Обновите данные и проверьте ещё раз.
+
+The program did not report its version. Check the executable in Customize.
+Программа не сообщила версию. Проверьте исполняемый файл в настройках программы.
+
+The publisher’s current release replaces version {} for this account.
+Текущий выпуск издателя заменит версию {} для этой учётной записи.
+
+The service is stopping.
+Служба останавливается.
+
+This affects existing accounts on this host now. Earlier readings may be out of date.
+Это сразу затронет существующие учётные записи на хосте. Прежние показания могут устареть.
+
+This host cannot run the installer.
+На этом хосте нельзя запустить установщик.
+
+Trust local project files
+Доверять локальным файлам проекта
+
+Try Again…
+Повторить…
+
+Updating Olo’s skills…
+Обновление навыков Olo…
+
+Use literal arguments without shell commands or expansions.
+Введите аргументы буквально, без команд и подстановок оболочки.
+
+Use the Vault for secrets. Armada checks each name before saving.
+Храните секреты в хранилище. Armada проверит каждое имя перед сохранением.
+
+Use the automatic reviewer
+Автоматическая проверка
+
+Use the host service to check this program.
+Используйте службу хоста для проверки программы.
+
+Workspace write
+Запись в рабочую область
+
+{} could not update Olo’s skills in {}. Check folder permissions.
+{} не удалось обновить навыки Olo в {}. Проверьте права на папку.
+
+{} on {} for {}
+{} на {} для {}
+
+{} runs the installer only if the program is missing. Armada checks the version and updates the skills.
+{} запускает установщик только при отсутствии программы. Armada проверяет версию и обновляет навыки.
+
+Remove the protected or duplicate variable. Keep secrets in the Vault.
+Удалите защищённую или повторяющуюся переменную. Храните секреты в хранилище.
+
+Free 512 MB of memory on this host before installing Claude Code.
+Перед установкой Claude Code освободите на хосте 512 МБ памяти.

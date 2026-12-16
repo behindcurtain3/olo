@@ -280,6 +280,8 @@ pub struct HostProbe {
     pub daemon_healthy: bool,
     pub rex_detected: bool,
     pub installed_clis: Vec<String>,
+    pub program_account: String,
+    pub verified_programs: Vec<String>,
     /// OpenSSH public key line that succeeded during SSH auth (auto-installed for dedicated user).
     pub authenticated_pubkey: Option<String>,
     /// Matching-arch local `olo-armadad` binary path (if present on the client machine).
@@ -972,6 +974,11 @@ pub struct CantReason {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StepAction {
+    AgentProgram {
+        cli: olo_armada_proto::CliKind,
+        target_user: String,
+        as_dedicated: bool,
+    },
     CreateDedicatedUser {
         user: String,
         /// The key authorized for the account, where it isn't yet: its line as Set Up writes it.
@@ -1623,6 +1630,37 @@ pub(crate) fn plan_setup_for_release(
     }
 
     Ok(steps)
+}
+
+impl HostProbe {
+    pub fn has_program(&self, mode: SetupMode, cli: olo_armada_proto::CliKind) -> bool {
+        let user = if mode == SetupMode::DedicatedUser { DEFAULT_HOST_USER } else { &self.login_user };
+        self.program_account == user && self.verified_programs.iter().any(|p| p == cli.as_str())
+    }
+}
+
+pub fn add_program_steps(probe: &HostProbe, mode: SetupMode, steps: &mut Vec<SetupStep>, selected: [bool; 4]) {
+    use olo_armada_proto::programs::ALL;
+    steps.retain(|step| !matches!(step.action, StepAction::AgentProgram { .. }));
+    let as_dedicated = mode == SetupMode::DedicatedUser;
+    let user = if as_dedicated { DEFAULT_HOST_USER } else { &probe.login_user };
+    if (as_dedicated && !probe.has_sudo && !probe.is_root) || user == "root" {
+        return;
+    }
+    for ((cli, id), pick) in ALL.into_iter().zip(["install-claude", "install-codex", "install-agy", "install-pi"]).zip(selected) {
+        if !pick || probe.has_program(mode, cli) {
+            continue;
+        }
+        let action = StepAction::AgentProgram { cli, target_user: user.to_owned(), as_dedicated };
+        steps.push(SetupStep {
+            id,
+            title: olo_kit::tr!("Install {} and Olo’s skills", cli.display_name()),
+            detail: olo_kit::tr!("{} runs the installer only if the program is missing. Armada checks the version and updates the skills.", user),
+            needs_root: as_dedicated,
+            preview_cmd: render_step_script(&action, probe.is_local, true),
+            action,
+        });
+    }
 }
 
 /// Whether the step that installs and starts the service is part of the plan: not only when the
@@ -2835,6 +2873,15 @@ for c in claude codex agy pi jato op; do
   fi
 done
 echo "CLIS=$CLIS"
+if [ "$HEALTH" = 1 ]; then
+  if [ "{mode_tag}" = "dedicated" ]; then
+    programs=$(sudo -n -u {DEFAULT_HOST_USER} -H "{INSTALL_CLI_PATH}" provider inspect-programs 2>/dev/null) || programs=""
+  else
+    programs=$("{INSTALL_CLI_PATH}" provider inspect-programs 2>/dev/null) || programs=""
+  fi
+  echo "PROGRAM_ACCOUNT=$CU"
+  echo "PROGRAMS=$(printf '%s' "$programs" | tr '\n' ' ')"
+fi
 {records}
 "#
     )
@@ -3071,6 +3118,8 @@ pub fn parse_probe_output(stdout: &str, is_local: bool, authenticated_pubkey: Op
         daemon_healthy: flag("DAEMON_HEALTHY"),
         rex_detected: flag("REX"),
         installed_clis,
+        program_account: get("PROGRAM_ACCOUNT").to_owned(),
+        verified_programs: get("PROGRAMS").split_whitespace().map(str::to_owned).collect(),
         authenticated_pubkey,
         local_binary_path,
         existing_receipt,
@@ -3312,7 +3361,9 @@ pub fn execute_setup(
             } else {
                 output
             };
-            let detail = if refused {
+            let detail = if let StepAction::AgentProgram { cli, .. } = &step.action {
+                olo_kit::tr!("The host service is ready. Check {} in Providers, or inspect the host again to retry unfinished steps.", cli.display_name())
+            } else if refused {
                 reason
             } else if completed.is_empty() {
                 olo_kit::tr!("{} Click Try Again to re-inspect the host and retry.", reason)
@@ -4115,6 +4166,18 @@ exit 1"#,
                 await_daemon_script(target_user, *as_dedicated)
             }
         }
+        StepAction::AgentProgram { cli, target_user, as_dedicated } => {
+            let user = sh_escape(target_user);
+            let cmd = format!("'{INSTALL_CLI_PATH}' provider setup-program {} '{user}' {}", cli.as_str(), olo_armada_proto::programs::REVISION);
+            let switch = if *as_dedicated { format!("runuser -u '{user}' -- env -u OLO_ARMADA_SOCK -u OLO_ARMADA_STATE_DIR HOME='/home/{user}' ") } else { String::new() };
+            let run = format!("{switch}{cmd}");
+            if preview {
+                let recipe = olo_armada_proto::programs::recipe(*cli).expect("reviewed program");
+                format!("{run}\n{}", recipe.preview())
+            } else {
+                run
+            }
+        }
         StepAction::CleanTempByAge { target_user, as_dedicated, days } => {
             let oa = format!("'{INSTALL_CLI_PATH}' temp clean --days {days}");
             if *as_dedicated { format!("runuser -u '{}' -- {oa}", sh_escape(target_user)) } else { oa }
@@ -4375,6 +4438,7 @@ fn run_step(runner: &Runner, probe: &HostProbe, action: &StepAction, sudo_pw: Op
         StepAction::UpdateHelper { .. } => Duration::from_secs(60),
         StepAction::InstallDedicatedService { .. } | StepAction::InstallLoginUserService { .. } | StepAction::VerifyDaemon { .. } => DAEMON_STEP_HANG_GUARD,
         // (The daemon cleans for up to a minute before it answers.)
+        StepAction::AgentProgram { .. } => Duration::from_secs(460),
         StepAction::CleanTempByAge { .. } => Duration::from_secs(90),
         _ => Duration::from_secs(30),
     };
@@ -4411,6 +4475,7 @@ fn step_runs_as_root(action: &StepAction) -> bool {
         StepAction::InstallQuicWrapper { needs_root, .. } => *needs_root,
         StepAction::VerifyDaemon { as_dedicated, .. }
         | StepAction::ReloadDaemon { as_dedicated, .. }
+        | StepAction::AgentProgram { as_dedicated, .. }
         | StepAction::CleanTempByAge { as_dedicated, .. }
         | StepAction::UpdateHelper { as_dedicated, .. }
         | StepAction::UpdateTokenPool { as_dedicated, .. }
@@ -4642,6 +4707,8 @@ impl DeprovisionProbe {
             service_start_limited: false,
             daemon_healthy: false,
             rex_detected: self.rex_detected,
+            program_account: String::new(),
+            verified_programs: Vec::new(),
             installed_clis: Vec::new(),
             authenticated_pubkey: None,
             local_binary_path: None,
@@ -5635,6 +5702,32 @@ mod test_container;
 mod tests {
     use super::*;
 
+    #[test]
+    fn setup_checks_the_service_account_and_retries_only_missing_programs() {
+        let mut probe = sample_probe(false);
+        let mut steps = vec![];
+        // Login has all four, but this service only confirmed Pi.
+        probe.program_account = DEFAULT_HOST_USER.into();
+        probe.verified_programs = vec!["pi".into()];
+        add_program_steps(&probe, SetupMode::DedicatedUser, &mut steps, [true; 4]);
+        assert_eq!(steps.len(), 3);
+        let step = steps.iter().find(|s| s.id == "install-codex").unwrap();
+        assert!(step.preview_cmd.contains(DEFAULT_HOST_USER));
+        assert!(step.preview_cmd.contains("CODEX_NON_INTERACTIVE=1"));
+        let cmd = render_step_script(&step.action, false, false);
+        assert!(cmd.starts_with("runuser -u "));
+        assert!(!cmd.contains("curl"));
+        probe.verified_programs.push("codex".into());
+        add_program_steps(&probe, SetupMode::DedicatedUser, &mut steps, [false, true, false, true]);
+        assert!(steps.is_empty());
+        add_program_steps(&probe, SetupMode::LoginUser, &mut steps, [false, true, false, false]);
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].preview_cmd.contains("sam"));
+        assert!(!steps[0].needs_root);
+        add_program_steps(&probe, SetupMode::LoginUser, &mut steps, [false; 4]);
+        assert!(steps.is_empty());
+    }
+
     fn sample_probe(is_local: bool) -> HostProbe {
         HostProbe {
             is_local,
@@ -5676,6 +5769,8 @@ mod tests {
             service_start_limited: false,
             daemon_healthy: false,
             rex_detected: true,
+            program_account: String::new(),
+            verified_programs: Vec::new(),
             installed_clis: vec!["claude".into(), "codex".into(), "agy".into(), "pi".into()],
             authenticated_pubkey: Some("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey sam@workstation".into()),
             local_binary_path: None,
@@ -6787,6 +6882,7 @@ if [ "$n" -lt 20 ]; then echo activating; else echo active; fi"#,
             StepAction::EnableUserLinger { .. } => 10,
             StepAction::InstallLoginUserService { .. } => 11,
             StepAction::VerifyDaemon { .. } => 12,
+            StepAction::AgentProgram { .. } => 16,
             StepAction::CleanTempByAge { .. } => 13,
             StepAction::RaiseLimits { .. } => 14,
             StepAction::UpdateHelper { .. } => 15,

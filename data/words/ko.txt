@@ -31791,3 +31791,273 @@ Right ring finger
 
 Right thumb
 오른손 엄지
+
+After setup, Armada checks the agents account and adds Olo’s skills to each selected program.
+설정 후 Armada가 에이전트 계정을 확인하고 선택한 프로그램마다 Olo 스킬을 추가합니다.
+
+Agent folder
+에이전트 폴더
+
+Agent folder:
+에이전트 폴더:
+
+Agent folder: {}
+에이전트 폴더: {}
+
+Allow account MCP servers and connectors
+계정의 MCP 서버 및 커넥터 허용
+
+Already installed
+이미 설치됨
+
+Another program is being installed.
+다른 프로그램을 설치하고 있습니다.
+
+Antigravity installs in ~/.local/bin and updates itself.
+Antigravity는 ~/.local/bin에 설치되며 자동으로 업데이트됩니다.
+
+Antigravity updates itself.
+Antigravity는 자동으로 업데이트됩니다.
+
+Armada checks the version and keeps olo-agent-armada and, where available, olo-screens up to date. This does not sign you in.
+Armada가 버전을 확인하고 olo-agent-armada와 사용 가능한 경우 olo-screens를 최신으로 유지합니다. 로그인은 별도로 해야 합니다.
+
+Armada could not read or save the program settings.
+Armada가 프로그램 설정을 읽거나 저장하지 못했습니다.
+
+Ask for approval
+승인 요청
+
+Check quota for managed accounts
+관리 계정의 할당량 확인
+
+Check the executable in Customize.
+사용자화에서 실행 파일을 확인하세요.
+
+Check write access to the account’s home folder.
+계정 홈 폴더의 쓰기 권한을 확인하세요.
+
+Checking the version…
+버전 확인 중…
+
+Choose a Pi agent folder this account can read and write.
+이 계정이 읽고 쓸 수 있는 Pi 에이전트 폴더를 선택하세요.
+
+Choose a readable script on this host.
+이 호스트에서 읽을 수 있는 스크립트를 선택하세요.
+
+Choose an agent program.
+에이전트 프로그램을 선택하세요.
+
+Choose an executable on this host or reset the command.
+이 호스트의 실행 파일을 선택하거나 명령을 재설정하세요.
+
+Choose an unprivileged host account.
+특수 권한이 없는 호스트 계정을 선택하세요.
+
+Choose one script for the start command.
+시작 명령에 사용할 스크립트 하나를 선택하세요.
+
+Choose settings supported by this program.
+이 프로그램이 지원하는 설정을 선택하세요.
+
+Claude Code installs in ~/.local/bin and checks your shell settings.
+Claude Code는 ~/.local/bin에 설치되며 셸 설정을 확인합니다.
+
+Close the quotation marks.
+따옴표를 닫으세요.
+
+Codex installs in ~/.local/bin and may add that folder to your shell profile.
+Codex는 ~/.local/bin에 설치되며 이 폴더를 셸 프로필에 추가할 수 있습니다.
+
+Codex sends only some requests for review. Other commands can run directly.
+Codex는 일부 요청만 검토에 제출합니다. 다른 명령은 바로 실행할 수 있습니다.
+
+Customize Agent Program
+에이전트 프로그램 사용자화
+
+Customize {}
+{} 사용자화
+
+Defaults for New Agents
+새 에이전트 기본값
+
+Detected on this host: {}
+이 호스트에서 감지됨: {}
+
+Environment
+환경
+
+Environment ({})
+환경 ({})
+
+Extra arguments
+추가 인수
+
+Extra arguments:
+추가 인수:
+
+Finish the account change before installing.
+계정 변경을 완료한 후 설치하세요.
+
+Install Agent Program
+에이전트 프로그램 설치
+
+Install Node.js 22.19 or later and npm for this account before installing Pi.
+Pi를 설치하기 전에 이 계정에 Node.js 22.19 이상과 npm을 설치하세요.
+
+Install curl, the interpreter and the required system tools on this host.
+이 호스트에 curl, 인터프리터 및 필요한 시스템 도구를 설치하세요.
+
+Install the release host service to set up agent programs.
+에이전트 프로그램을 설정하려면 정식 호스트 서비스를 설치하세요.
+
+Install {}
+{} 설치
+
+Install {} and Olo’s skills
+{} 및 Olo 스킬 설치
+
+Installation failed
+설치 실패
+
+Installation stopped.
+설치가 중지되었습니다.
+
+Installer command
+설치 명령
+
+Keep the arguments on one line.
+인수를 한 줄에 입력하세요.
+
+Leave blank for automatic detection. Changes apply the next time an agent starts or resumes.
+자동으로 감지하려면 비워 두세요. 다음에 에이전트를 시작하거나 재개할 때 적용됩니다.
+
+Needs attention
+확인 필요
+
+No sandbox
+샌드박스 없음
+
+Only a verified host operator can manage agent programs.
+인증된 호스트 운영자만 에이전트 프로그램을 관리할 수 있습니다.
+
+Only enable this for agents that need your connected services.
+연결된 서비스가 필요한 에이전트에만 사용하세요.
+
+Pi can load project tools without asking. Full Permissions stays separate.
+Pi가 묻지 않고 프로젝트 도구를 불러올 수 있습니다. 전체 권한은 별도 설정입니다.
+
+Pi installs in ~/.pi/agent. It needs Node.js 22.19 or later and npm.
+Pi는 ~/.pi/agent에 설치됩니다. Node.js 22.19 이상과 npm이 필요합니다.
+
+Program default
+프로그램 기본값
+
+Refresh the program list and review the change again.
+프로그램 목록을 새로 고치고 변경 사항을 다시 검토하세요.
+
+Refresh the program list.
+프로그램 목록을 새로 고치세요.
+
+Refresh the settings before saving.
+저장하기 전에 설정을 새로 고치세요.
+
+Reinstall Agent Program
+에이전트 프로그램 다시 설치
+
+Reinstall…
+다시 설치…
+
+Remove unsupported arguments. Armada supplies the model, permissions and session.
+지원하지 않는 인수를 제거하세요. 모델, 권한 및 세션은 Armada가 지정합니다.
+
+Reset to Default
+기본값으로 재설정
+
+Reset to Defaults
+모두 기본값으로 재설정
+
+Sandbox:
+샌드박스:
+
+Start command
+시작 명령
+
+Start command:
+시작 명령:
+
+Start command: {}
+시작 명령: {}
+
+Start in Auto mode
+자동 모드로 시작
+
+The download failed. Check the host’s connection and try again.
+다운로드하지 못했습니다. 호스트 연결을 확인하고 다시 시도하세요.
+
+The host could not start the installer.
+호스트에서 설치 프로그램을 시작하지 못했습니다.
+
+The host service is ready. Check {} in Providers, or inspect the host again to retry unfinished steps.
+호스트 서비스가 준비되었습니다. 공급자에서 {} 항목을 확인하거나 호스트를 다시 점검해 남은 단계를 재시도하세요.
+
+The installer failed. Check the account’s free space and permissions.
+설치하지 못했습니다. 계정의 여유 공간과 권한을 확인하세요.
+
+The program changed. Refresh and review it again.
+프로그램이 변경되었습니다. 새로 고친 후 다시 검토하세요.
+
+The program did not report its version. Check the executable in Customize.
+프로그램이 버전을 알리지 않았습니다. 사용자화에서 실행 파일을 확인하세요.
+
+The publisher’s current release replaces version {} for this account.
+이 계정의 버전 {}을 공급자의 현재 릴리스로 교체합니다.
+
+The service is stopping.
+서비스를 중지하고 있습니다.
+
+This affects existing accounts on this host now. Earlier readings may be out of date.
+이 호스트의 기존 계정에 즉시 적용됩니다. 이전 측정값은 오래된 것일 수 있습니다.
+
+This host cannot run the installer.
+이 호스트에서 설치 프로그램을 실행할 수 없습니다.
+
+Trust local project files
+로컬 프로젝트 파일 신뢰
+
+Try Again…
+다시 시도…
+
+Updating Olo’s skills…
+Olo 스킬 업데이트 중…
+
+Use literal arguments without shell commands or expansions.
+셸 명령이나 확장 없이 인수를 그대로 입력하세요.
+
+Use the Vault for secrets. Armada checks each name before saving.
+비밀 정보는 보관함에 저장하세요. Armada가 저장 전에 각 이름을 확인합니다.
+
+Use the automatic reviewer
+자동 검토 사용
+
+Use the host service to check this program.
+호스트 서비스로 이 프로그램을 확인하세요.
+
+Workspace write
+작업 공간 쓰기
+
+{} could not update Olo’s skills in {}. Check folder permissions.
+{}에서 {}의 Olo 스킬을 업데이트하지 못했습니다. 폴더 권한을 확인하세요.
+
+{} on {} for {}
+{} · 호스트 {} · 계정 {}
+
+{} runs the installer only if the program is missing. Armada checks the version and updates the skills.
+{} 계정에서 프로그램이 없을 때만 설치 프로그램을 실행합니다. Armada가 버전을 확인하고 스킬을 업데이트합니다.
+
+Remove the protected or duplicate variable. Keep secrets in the Vault.
+보호되거나 중복된 변수를 제거하세요. 비밀 정보는 보관함에 저장하세요.
+
+Free 512 MB of memory on this host before installing Claude Code.
+Claude Code를 설치하기 전에 이 호스트에서 메모리 512MB를 확보하세요.

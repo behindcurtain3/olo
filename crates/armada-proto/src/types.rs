@@ -440,6 +440,19 @@ pub struct AgentPolicy {
     /// its own either way. Takes effect at its next start.
     #[serde(default)]
     pub account_mcp: bool,
+    #[serde(default)]
+    pub program_mode: bool,
+    #[serde(default)]
+    pub trust_project: bool,
+    #[serde(default)]
+    pub ask_person: bool,
+    #[serde(default)]
+    pub keep_reviewer: bool,
+    /// Set when the creator already chose the defaults, including an empty argument list.
+    #[serde(default)]
+    pub program_choices: bool,
+    #[serde(default)]
+    pub explicit_flags: bool,
     /// Rex-style Auto Approve: automatically approves safe-once approval boxes after a brief grace window.
     #[serde(default)]
     pub auto_approve: bool,
@@ -560,6 +573,12 @@ impl Default for AgentPolicy {
             slow_response: SlowResponsePolicy::KeepWaiting,
             sandbox: None,
             account_mcp: false,
+            program_mode: false,
+            trust_project: false,
+            ask_person: false,
+            keep_reviewer: false,
+            program_choices: false,
+            explicit_flags: false,
             auto_approve: false,
             keep_going: false,
             keep_going_message: None,

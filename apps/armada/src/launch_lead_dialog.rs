@@ -2,6 +2,7 @@
 //! 4 first-class harnesses (`claude`, `codex`, `agy`, `pi`), full-permissions
 //! skip-all-prompts mode, Rex-style Auto Approve, Keep It Going, and optional sudo.
 
+use olo_armada_proto::programs::{Action, Settings, Target};
 use std::sync::Arc;
 
 use olo_armada_proto::{AgentManifest, AgentView, CliKind, Effort, Request, ResponseData, TreeSummary};
@@ -72,11 +73,17 @@ pub struct LaunchLeadDialog {
     busy: bool,
     error: Option<String>,
     on_launched: OnLeadLaunched,
+    targets: Vec<Target>,
+    defaults: Option<Settings>,
+    loading: bool,
+    defaults_turn: u64,
+    args: Child<TextField>,
 }
 
 #[derive(Clone)]
 pub enum LaunchLeadMsg {
     SelectCli(usize),
+    Defaults(u64, Result<Box<Settings>, String>),
     SelectEffort(usize),
     SelectModelPreset(usize),
     ToggleFullPermissions(bool),
@@ -92,11 +99,26 @@ pub enum LaunchLeadMsg {
 
 impl LaunchLeadDialog {
     /// Open the dialog in the chosen project, with `cli` selected if given.
-    pub fn open(conn: Arc<ArmadaConn>, host_label: crate::HostName, project: TreeSummary, home: String, wire: u32, cli: Option<CliKind>, on_launched: OnLeadLaunched) -> WindowHandle<Self> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn open(
+        targets: Vec<Target>,
+        conn: Arc<ArmadaConn>,
+        host_label: crate::HostName,
+        project: TreeSummary,
+        home: String,
+        wire: u32,
+        cli: Option<CliKind>,
+        on_launched: OnLeadLaunched,
+    ) -> WindowHandle<Self> {
         // (Fixed: it follows what it shows down as well as up, a model of the person's own
         // being one more row.)
         let opts = WindowOptions { fixed: true, ..WindowOptions::new("Launch Lead Agent", 560.0, 320.0).dialog().child() };
-        open_window(opts, move |cx| Self::new(conn, host_label, project, home, wire, cli, on_launched, cx))
+        open_window(opts, move |cx| {
+            let mut dialog = Self::new(conn, host_label, project, home, wire, cli, on_launched, cx);
+            dialog.targets = targets;
+            dialog.load_defaults(cx);
+            dialog
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -133,7 +155,25 @@ impl LaunchLeadDialog {
             busy: false,
             error: None,
             on_launched,
+            targets: Vec::new(),
+            defaults: None,
+            loading: false,
+            defaults_turn: 0,
+            args: cx.new_view(|_| TextField::new().name("Extra arguments")),
         }
+    }
+
+    fn load_defaults(&mut self, cx: &mut Cx<Self>) {
+        self.defaults = None;
+        self.defaults_turn += 1;
+        let turn = self.defaults_turn;
+        self.loading = false;
+        self.error = None;
+        let cli = self.selected_cli();
+        let Some(target) = self.targets.iter().find(|t| t.cli == cli).cloned() else { return };
+        self.loading = true;
+        let conn = self.conn.clone();
+        cx.work(move || crate::program_dialog::send(&conn, target, Action::Defaults).map(|e| Box::new(e.settings)), move |r| LaunchLeadMsg::Defaults(turn, r));
     }
 
     fn selected_cli(&self) -> CliKind {
@@ -175,6 +215,9 @@ impl LaunchLeadDialog {
     }
 
     fn submit(&mut self, cx: &mut Cx<Self>) {
+        if self.loading || self.busy || self.defaults.is_none() && self.targets.iter().any(|t| t.cli == self.selected_cli()) {
+            return;
+        }
         let tree_id = self.tree_id.clone();
         let handle = self.handle.read(cx).text().trim().to_owned();
         let cwd = self.cwd.read(cx).text().trim().to_owned();
@@ -197,6 +240,30 @@ impl LaunchLeadDialog {
         manifest.model = model;
         manifest.effort = effort;
         manifest.policy.full_permissions = self.full_permissions;
+        if let Some(defaults) = &self.defaults {
+            // The menus already show the host defaults. Choosing the program’s own
+            // model must also clear an inherited one.
+            let mut choices = defaults.clone();
+            choices.model = None;
+            choices.effort = None;
+            choices.seed(&mut manifest);
+            manifest.policy.program_choices = true;
+            if !defaults.extra.is_empty() {
+                match olo_armada_proto::programs::arguments(self.args.read(cx).text()) {
+                    Ok(args) if olo_armada_proto::programs::extra_allowed(cli, &args) => manifest.flags = args,
+                    Ok(_) => {
+                        self.error = Some(olo_kit::words::tr("Remove unsupported arguments. Armada supplies the model, permissions and session.").into());
+                        cx.invalidate();
+                        return;
+                    }
+                    Err(e) => {
+                        self.error = Some(e.into());
+                        cx.invalidate();
+                        return;
+                    }
+                }
+            }
+        }
         // (Both kept as set: with Full Permissions, Claude Code still asks of what it keeps.)
         // (Never for a harness Auto Approve answers nothing of, chosen after it was ticked: the
         // daemon would refuse the launch.)
@@ -228,9 +295,27 @@ impl View for LaunchLeadDialog {
 
     fn message(&mut self, msg: LaunchLeadMsg, cx: &mut Cx<Self>) {
         match msg {
+            LaunchLeadMsg::Defaults(turn, result) if turn == self.defaults_turn => {
+                let cli = self.selected_cli();
+                self.loading = false;
+                match result {
+                    Ok(settings) => {
+                        let presets = model_presets(cli);
+                        self.model_idx = presets.iter().position(|(_, v)| *v == settings.model.as_deref()).unwrap_or(presets.len() - 1);
+                        self.model.update(cx, |f, cx| f.set_text(settings.model.clone().unwrap_or_default(), cx));
+                        self.args.update(cx, |f, cx| f.set_text(olo_armada_proto::programs::quoted(&settings.extra), cx));
+                        self.effort = settings.effort.unwrap_or(Effort::Max);
+                        self.defaults = Some(*settings);
+                    }
+                    Err(e) => self.error = Some(e),
+                }
+                cx.invalidate();
+            }
+            LaunchLeadMsg::Defaults(..) => {}
             LaunchLeadMsg::SelectCli(i) => {
                 self.cli_idx = i;
                 self.model_idx = 0;
+                self.load_defaults(cx);
                 cx.invalidate();
             }
             LaunchLeadMsg::SelectEffort(i) => {
@@ -343,15 +428,52 @@ impl View for LaunchLeadDialog {
                     .gap(px(m::SPACING))
                     .w_full()
                     .child(MenuField::new("lead-cli", cli_opts, self.cli_idx).label("Harness:").divider(div_x).width(harness_w).on_change(cx.msg_with(|i: &usize| LaunchLeadMsg::SelectCli(*i))))
-                    .child(MenuField::new("lead-effort", eff_opts, effort_idx).label("Effort:").width(effort_w).on_change(cx.msg_with(|i: &usize| LaunchLeadMsg::SelectEffort(*i)))),
+                    .child(MenuField::new("lead-effort", eff_opts, effort_idx).enabled(!self.loading).label("Effort:").width(effort_w).on_change(cx.msg_with(|i: &usize| LaunchLeadMsg::SelectEffort(*i)))),
             )
-            .child(MenuField::new("lead-model", model_opts, self.model_idx).label("Model:").divider(div_x).width(inner_w).on_change(cx.msg_with(|i: &usize| LaunchLeadMsg::SelectModelPreset(*i))));
+            .child(MenuField::new("lead-model", model_opts, self.model_idx).enabled(!self.loading).label("Model:").divider(div_x).width(inner_w).on_change(cx.msg_with(|i: &usize| LaunchLeadMsg::SelectModelPreset(*i))));
         if self.is_custom_model() {
             agent_box = agent_box.child(TextControl::new(cx, &self.model).label("").divider(div_x));
         }
 
-        let flag_note = if self.full_permissions {
-            StringView::new(Self::full_perm_flag_desc(cli, true)).size(style::SMALL_SIZE).color(style::c(olo_theme::readable(WARNING_AMBER, p.panel_background, 4.5))).wrap(true)
+        let mut details = Vec::new();
+        if let Some(s) = &self.defaults {
+            if let Some(cmd) = &s.executable {
+                let mut command = vec![cmd.display().to_string()];
+                command.extend(s.prefix.iter().cloned());
+                details.push(olo_kit::tr!("Start command: {}", olo_armada_proto::programs::quoted(&command)));
+            }
+            if let Some(dir) = &s.pi_folder {
+                details.push(olo_kit::tr!("Agent folder: {}", dir.display()));
+            }
+            if !s.environment.is_empty() {
+                details.push(s.environment.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "));
+            }
+            if !s.extra.is_empty() {
+                agent_box = agent_box.child(TextControl::new(cx, &self.args).label("Extra arguments:").divider(div_x));
+            }
+            if s.account_mcp {
+                details.push(olo_kit::words::tr("Allow account MCP servers and connectors").into());
+            }
+            if !self.full_permissions {
+                if s.program_mode {
+                    details.push(olo_kit::words::tr("Program default").into());
+                }
+                if s.trust_project {
+                    details.push(olo_kit::words::tr("Trust local project files").into());
+                }
+                if s.sandbox.is_some() || s.ask_person {
+                    details.push(s.sandbox.clone().unwrap_or_else(|| olo_kit::words::tr("No sandbox").into()));
+                    details.push(olo_kit::words::tr(if s.ask_person { "Ask for approval" } else { "Use the automatic reviewer" }).into());
+                }
+            }
+        }
+        let flag_note = if self.loading {
+            StringView::new("Checking…").small(true)
+        } else if self.full_permissions {
+            details.push(olo_kit::words::tr(Self::full_perm_flag_desc(cli, true)).into());
+            StringView::new(details.join(" · ")).size(style::SMALL_SIZE).color(style::c(olo_theme::readable(WARNING_AMBER, p.panel_background, 4.5))).wrap(true)
+        } else if !details.is_empty() {
+            StringView::new(details.join(" · ")).small(true).wrap(true)
         } else {
             StringView::new(Self::full_perm_flag_desc(cli, false)).size(style::SMALL_SIZE).dim(true).wrap(true)
         };
@@ -394,9 +516,12 @@ impl View for LaunchLeadDialog {
             col = col.child(inline_error(err.clone()));
         }
 
-        let buttons = button_row()
-            .child(Button::new("Cancel").on_click(cx.msg(LaunchLeadMsg::Cancel)))
-            .child(Button::new(if self.busy { "Launching…" } else { "Launch Lead Agent" }).default(true).enabled(!self.busy).on_click(cx.msg(LaunchLeadMsg::Launch)));
+        let buttons = button_row().child(Button::new("Cancel").on_click(cx.msg(LaunchLeadMsg::Cancel))).child(
+            Button::new(if self.busy { "Launching…" } else { "Launch Lead Agent" })
+                .default(true)
+                .enabled(!self.busy && !self.loading && (self.defaults.is_some() || !self.targets.iter().any(|t| t.cli == cli)))
+                .on_click(cx.msg(LaunchLeadMsg::Launch)),
+        );
 
         crate::dialog_csd_wrap(olo_kit::words::tr("Launch Lead Agent"), "launch-lead-border", col.child(buttons).into_element(), cx)
     }
@@ -456,7 +581,7 @@ mod tests {
             ("/home/zoe2/src/website", "/home/zoe2/src/website"),
         ] {
             let project = TreeSummary { root_cwd: path.into(), ..project("website", "Website", 0) };
-            let window = LaunchLeadDialog::open(conn.clone(), crate::HostName::Named("build-box".into()), project, status(true).home, olo_armada_proto::WIRE_LEVEL, None, Arc::new(|_| {}));
+            let window = LaunchLeadDialog::open(vec![], conn.clone(), crate::HostName::Named("build-box".into()), project, status(true).home, olo_armada_proto::WIRE_LEVEL, None, Arc::new(|_| {}));
             let until = Instant::now() + LAUNCH_HANG_GUARD;
             let at = loop {
                 let nodes = olo_kit::lint::nodes(&window);

@@ -147,3 +147,15 @@ export PATH=".:$HOME/other::relative:$PATH"
     assert!(std::env::split_paths(&path).all(|p| p.is_absolute()));
     assert_eq!(fs::read_to_string(dir.join("read")).unwrap(), "login\n");
 }
+
+#[test]
+fn providers_distinguish_a_broken_program_from_a_working_copy() {
+    let (eng, _dir) = test_engine();
+    let pi = program(&eng.home_dir, "custom/pi", "#!/bin/sh\nexit 127\n");
+    eng.agy_auth.override_cli(CliKind::Pi, pi);
+    let info = eng.program_status_info(CliKind::Pi).unwrap();
+    let result = ask(&eng, &person("ana"), Request::AgentProgram(Box::new(olo_armada_proto::programs::Request { target: info.target, action: olo_armada_proto::programs::Action::Read })));
+    assert!(result.ok, "{:?}", result.error);
+    let row = eng.provider_configs().into_iter().find(|r| r.cli == CliKind::Pi).unwrap();
+    assert!(!row.cli_available, "a file alone does not prove that Pi runs");
+}

@@ -82,9 +82,78 @@ fn list(sock: &Path) -> Result<Snapshot> {
     }
 }
 
+// Host Setup has already shown the account, program and recipe. Never replace a copy
+// installed since inspection. A lost reply must not repeat the install.
+fn host_program(sock: &Path, args: &[&str]) -> Result<()> {
+    use olo_armada_proto::programs::{self, Action, Step};
+    let Some(ResponseData::Providers(rows)) = ask(sock, Request::ProviderList)?.data else { return Err(UNCERTAIN) };
+    let verify = |status: programs::Status| -> Result<programs::Status> {
+        let target = status.target;
+        let check = programs::Request { target: target.clone(), action: Action::Read };
+        match ask(sock, Request::AgentProgram(Box::new(check)))?.data {
+            Some(ResponseData::AgentProgram(reply)) if reply.status.target == target => Ok(reply.status),
+            _ => Err(UNCERTAIN),
+        }
+    };
+    if args == ["inspect-programs"] {
+        for row in rows {
+            if let Some(status) = row.program
+                && status.target.installed.is_some()
+                && verify(status)?.version.is_some()
+            {
+                println!("{}", row.cli.as_str());
+            }
+        }
+        return Ok(());
+    }
+    let ["setup-program", name, account, revision] = args else { return Err(USAGE) };
+    let cli = CliKind::parse(name).ok_or(USAGE)?;
+    let status = rows.into_iter().find(|r| r.cli == cli).and_then(|r| r.program).ok_or(("unsupported", "Update the host service to set up agent programs."))?;
+    let target = status.target.clone();
+    if target.user != *account || target.cli != cli || target.recipe != programs::REVISION || target.recipe.to_string() != *revision {
+        return Err(UNCERTAIN);
+    }
+    let status = verify(status)?;
+    if status.version.is_some() {
+        return Ok(());
+    }
+    if status.issue.is_some() || target.installed.is_some() || status.custom {
+        return Err(("program", "Check this program and its prerequisites in Providers."));
+    }
+    let request = |action| {
+        let cmd = programs::Request { target: target.clone(), action };
+        match ask(sock, Request::AgentProgram(Box::new(cmd)))?.data {
+            Some(ResponseData::AgentProgram(editor)) if editor.status.target.host == target.host && editor.status.target.user == target.user && editor.status.target.cli == cli => {
+                editor.status.operation.ok_or(UNCERTAIN)
+            }
+            _ => Err(UNCERTAIN),
+        }
+    };
+    let mut op = request(Action::Install)?;
+    let end = std::time::Instant::now() + Duration::from_secs(400);
+    while op.step.active() {
+        if std::time::Instant::now() >= end {
+            return Err(UNCERTAIN);
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        let next = request(Action::Status(op.id.clone()))?;
+        if op.id != next.id {
+            return Err(UNCERTAIN);
+        }
+        if op.step != next.step {
+            println!("{} {:?}", cli.display_name(), next.step);
+        }
+        op = next;
+    }
+    if op.step == Step::Done { Ok(()) } else { Err(("program", "Setup stopped. Check the program in Providers.")) }
+}
+
 fn execute(args: &[&str], json: bool) -> Result<()> {
     let path = crate::server::client_socket_path().map_err(|_| UNCERTAIN)?;
     let sock = &path;
+    if matches!(args, ["inspect-programs"] | ["setup-program", ..]) {
+        return host_program(sock, args);
+    }
     if args == ["list"] {
         let reply = ask(sock, Request::ProviderList)?;
         let Some(ResponseData::Providers(programs)) = &reply.data else { return Err(UNCERTAIN) };

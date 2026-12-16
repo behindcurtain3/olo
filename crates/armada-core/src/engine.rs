@@ -32,6 +32,8 @@ mod account_login;
 #[path = "account_mode.rs"]
 #[cfg_attr(not(test), allow(dead_code, reason = "The operator request comes with the provider protocol."))]
 mod account_mode;
+#[path = "programs.rs"]
+mod programs;
 #[path = "provider_accounts.rs"]
 mod provider_accounts;
 #[path = "quota/check.rs"]
@@ -389,6 +391,7 @@ pub struct ArmadaEngine {
     /// and state folder it was given): only it writes Olo's skills into the home
     /// ([`crate::skills`]).
     skills_written: bool,
+    programs: programs::Programs,
     pub user_name: String,
     started_at: Instant,
     monitor_heartbeat_ms: AtomicI64,
@@ -1359,6 +1362,7 @@ impl ArmadaEngine {
             socket_path,
             home_dir,
             skills_written,
+            programs: Default::default(),
             user_name,
             started_at: Instant::now(),
             monitor_heartbeat_ms: AtomicI64::new(now_ms()),
@@ -4047,6 +4051,14 @@ impl ArmadaEngine {
         if matches!(caller.principal, olo_armada_proto::Principal::Operator) {
             self.with_kind(&mut manifest);
         }
+        if manifest.cli != CliKind::Command && !manifest.policy.program_choices && matches!(self.db.get_agent(&manifest.tree_id, &manifest.handle), Err(crate::db::DbError::NotFound(_))) {
+            let mut settings = self.program_settings(manifest.cli)?;
+            if self.resolve_caller_agent(caller)?.is_some() {
+                settings.account_mcp = false;
+                settings.trust_project = false;
+            }
+            settings.seed(&mut manifest);
+        }
         // (Its kind's template may name one.)
         settle_model(&mut manifest.model)?;
         codex_effort::validate(&manifest, manifest.effort)?;
@@ -6045,7 +6057,13 @@ impl ArmadaEngine {
 
             // --- Per-Harness Provider Pool Mode & Direct Sign-In (`claude`, `codex`, `agy`, `pi`) ---
             Request::ProviderAccounts(command) => self.provider_accounts(caller, command),
-            Request::ProviderList => Ok(ResponseData::Providers(self.provider_configs())),
+            Request::AgentProgram(request) => self.agent_program(caller, *request),
+            Request::ProviderList => {
+                if self.skills_written && caller.principal == olo_armada_proto::Principal::Operator {
+                    self.discover_programs();
+                }
+                Ok(ResponseData::Providers(self.provider_configs()))
+            }
 
             Request::ProviderSetPoolEnabled { cli, enabled } => {
                 self.require_lead_or_operator(None, caller, "provider_set_pool")?;
@@ -7887,7 +7905,7 @@ impl ArmadaEngine {
         // doesn't have is said so, in words, and nothing starts (it started, exited 1 and
         // left "bwrap: execvp claude: No such file or directory" in a dead terminal).
         if stored.manifest.cli != CliKind::Command {
-            let Some(program) = self.agy_auth.find_cli_binary(stored.manifest.cli) else {
+            let Some((program, prefix)) = self.program_command(stored.manifest.cli) else {
                 let name = crate::agy_auth::cli_display_name(stored.manifest.cli);
                 return Err((
                     "cli_missing".into(),
@@ -7900,6 +7918,7 @@ impl ArmadaEngine {
             };
             if let Some(first) = argv.first_mut() {
                 *first = program.to_string_lossy().into_owned();
+                argv.splice(1..1, prefix);
             }
         }
         let mut env: BTreeMap<String, String> = stored.manifest.env.clone();
@@ -9009,16 +9028,18 @@ impl ArmadaEngine {
             .map(|cli| {
                 let st = self.agy_auth.status_for(cli);
                 let supports_pool = crate::pool::provider_of(cli).is_some();
+                let program = self.program_status_info(cli);
                 ProviderConfigInfo {
                     cli,
                     display_name: crate::agy_auth::cli_display_name(cli).into(),
                     supports_pool,
                     use_token_pool: supports_pool && self.provider_pool_enabled(cli),
-                    cli_available: st.cli_available,
+                    cli_available: st.cli_available && program.as_ref().is_none_or(|p| p.issue.is_none()),
                     direct_signed_in: st.signed_in,
                     direct_email: st.email,
                     direct_detail: st.detail,
                     quota_issue: None,
+                    program,
                     skills: self.account_skills(cli).map(|(folder, skills)| crate::skills::stand(&folder, &skills)),
                 }
             })
