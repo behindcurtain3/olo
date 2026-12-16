@@ -770,6 +770,9 @@ Acerca de {}
 About…
 Acerca de…
 
+Above the Tray
+Encima de la bandeja
+
 Acceleration:
 Aceleración:
 
@@ -2223,6 +2226,9 @@ Abajo
 At the Start
 Al empezar
 
+At the Top
+Arriba
+
 At the start
 Al empezar
 
@@ -3092,6 +3098,9 @@ Limitar los datos pendientes de escritura en memoria
 Caps Lock is another Control key
 Bloq Mayús es otra tecla Control
 
+The workspace pager appears when Deskbar is in a corner.
+El selector de espacios de trabajo aparece cuando Deskbar está en una esquina.
+
 Turn on another display before switching off {}.
 Enciende otra pantalla antes de apagar {}.
 
@@ -3654,9 +3663,6 @@ Haz clic en Hacer copia ahora para hacer la primera.
 
 Click a graph to see what was busy then
 Haz clic en un gráfico para ver qué estaba ocupado entonces
-
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
-Haga clic en un medidor o widget de aplicación para abrir su aplicación: Activity Monitor, Token Pool o la aplicación de la que procede.
 
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Haz clic en un anillo para entrar en una carpeta y en el centro para volver; arrastra lo que no necesites al Colector.

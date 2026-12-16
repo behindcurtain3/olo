@@ -445,14 +445,24 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
         if smithay::wayland::compositor::get_role(surface) != Some(LAYER_SURFACE_ROLE) || self.lock.locked() {
             return;
         }
-        let (came, takes) = with_states(surface, |states| {
+        let (came, takes, released) = with_states(surface, |states| {
             let shown = states.data_map.get::<RendererSurfaceStateUserData>().is_some_and(|d| d.lock().unwrap().buffer().is_some());
             let mut cached = states.cached_state.get::<LayerSurfaceCachedState>();
             let c = cached.current();
             let exclusive = shown && c.keyboard_interactivity == KeyboardInteractivity::Exclusive && matches!(c.layer, Layer::Top | Layer::Overlay);
             let (was, was_exclusive) = states.data_map.get_or_insert(|| LayerShown(std::cell::Cell::new((false, false)))).0.replace((shown, exclusive));
-            (shown && !was, exclusive && !was_exclusive)
+            (shown && !was, exclusive && !was_exclusive, was_exclusive && c.keyboard_interactivity == KeyboardInteractivity::None)
         });
+        // Deskbar takes Escape during a drag and gives the keyboard
+        // back without unmapping. A menu may already have taken it.
+        if released
+            && !crate::rescue::active()
+            && let Some(crate::focus::KeyboardFocusTarget::LayerSurface(layer)) = self.seat.get_keyboard().and_then(|k| k.current_focus())
+            && layer.wl_surface() == surface
+            && layer.namespace() == "deskbar"
+        {
+            self.focus_topmost();
+        }
         if came {
             // (Under the pointer, it has it: Quick Look over Tracker takes
             // the scroll that comes next without the pointer moving.)

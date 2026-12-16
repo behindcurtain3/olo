@@ -37,8 +37,8 @@ mod test_language;
 mod approve;
 mod coming;
 mod glances;
-mod pager;
 mod home;
+mod pager;
 #[cfg(test)]
 mod return_test;
 mod sni;
@@ -193,7 +193,8 @@ impl Power {
 
 enum Msg {
     Windows(Vec<WindowInfo>),
-    WorkspaceMap(Vec<olo_protocol::WorkspaceMapWindow>),
+    WorkspaceMap(String, u64, Vec<olo_protocol::WorkspaceMapWindow>),
+    MapsCleared,
     /// The applications that run on with no windows, as app_server lists
     /// them (`Request::Announce`).
     Apps(Vec<olo_protocol::AppInfo>),
@@ -263,7 +264,7 @@ impl Msg {
     fn name(&self) -> &'static str {
         match self {
             Msg::Windows(_) => "windows",
-            Msg::WorkspaceMap(_) => "workspace map",
+            Msg::WorkspaceMap(..) | Msg::MapsCleared => "workspace map",
             Msg::Apps(_) => "apps",
             Msg::Workspace(..) => "workspace",
             Msg::Status(_) => "status",
@@ -534,6 +535,7 @@ fn scan_appimages(proxy: olo_kit::Proxy) {
 
 /// What Deskbar follows of app_server's settings.
 struct Settings {
+    workspaces: u32,
     clock: olo_protocol::ClockSettings,
     /// Whether the Olo menu shows icons.
     menu_icons: bool,
@@ -601,7 +603,7 @@ struct Deskbar {
     drawing_for: Option<String>,
     outputs: Vec<OutputInfo>,
     windows: Vec<WindowInfo>,
-    workspace_map: Vec<olo_protocol::WorkspaceMapWindow>,
+    maps: HashMap<String, pager::Map>,
     /// Team keys in order of first appearance. One whose windows have
     /// gone keeps its place for a while (`GONE_KEEP`): an app that starts
     /// itself anew (it lost its GPU, or was upgraded) comes back to it.
@@ -1303,7 +1305,7 @@ impl Deskbar {
     /// Go to one of `display`'s workspaces, or move the focused window to
     /// one of its display's.
     fn workspaces_menu(&self, display: Option<&str>) -> Menu {
-        let (current, count) = (self.showing(display), self.workspace.1.clamp(1, 9));
+        let (current, count) = (self.showing(display), self.workspace.1.clamp(1, 10));
         let mut m = Menu::new("Workspaces");
         for i in 0..count {
             m = m.item(self.workspace_name(display, i), format!("workspace:{i}")).checked(i == current);
@@ -1317,7 +1319,9 @@ impl Deskbar {
             let mut to = Menu::new("Move Window");
             for i in 0..count {
                 let name = self.workspace_name(w.output.as_deref(), i);
-                to = to.item(name, format!("arrange:window-to-workspace-{}", i + 1)).enabled(i != w.workspace);
+                let shortcut = format!("window-to-workspace-{}", i + 1);
+                let action = if shortcuts::by_id(&shortcut).is_some() { format!("arrange:{shortcut}") } else { format!("move-focused:{i}") };
+                to = to.item(name, action).enabled(i != w.workspace);
             }
             m = m.separator().submenu(to);
         }
@@ -1868,6 +1872,14 @@ impl Deskbar {
                     request(Request::SwitchWorkspace { index, output: self.menu_output.clone() });
                 }
             }
+            Some(("move-focused", n)) => {
+                if let Some(id) = self.focused_window()
+                    && let Ok(index) = n.parse::<u32>()
+                    && index < self.workspace.1
+                {
+                    request(Request::MoveToWorkspace { id, index, output: None });
+                }
+            }
             Some(("arrange", id)) => request(Request::RunShortcut { id: id.into(), window: self.focused_window(), output: None }),
             Some(("notif", "history")) => spawn("olo-notifications --history"),
             Some(("notif", arg)) => self.do_not_disturb(arg),
@@ -2127,7 +2139,15 @@ impl Deskbar {
         let proxy = olo_kit::proxy();
         match m {
             Msg::Windows(w) => self.set_windows(w),
-            Msg::WorkspaceMap(windows) => self.workspace_map = windows,
+            Msg::MapsCleared => self.maps.clear(),
+            Msg::WorkspaceMap(output, revision, windows) => {
+                if revision == 0 {
+                    self.maps.remove(&output);
+                } else {
+                    self.maps.insert(output.clone(), pager::Map { revision, windows, cache: Default::default() });
+                }
+                return Taken::Map(output);
+            }
             Msg::Apps(apps) => self.set_apps(apps),
             Msg::Workspace(cur, count, showing) => {
                 self.workspace = (cur, count);
@@ -2155,6 +2175,8 @@ impl Deskbar {
             }
             Msg::Settings(s) => {
                 let seconds = s.clock.show_seconds != self.clock.show_seconds;
+                // Changing the count alone need not switch workspaces.
+                self.workspace.1 = s.workspaces;
                 self.clock = s.clock;
                 self.menu_icons = s.menu_icons;
                 self.tiling = s.tiling;
@@ -2164,6 +2186,9 @@ impl Deskbar {
                 self.others_collapsed = s.others_collapsed;
                 self.running_group = s.running_group;
                 self.spot = s.spot;
+                for map in self.maps.values_mut() {
+                    map.cache.get_mut().retain(|id, _| s.widgets.iter().any(|w| w.id == *id && w.is_pager()));
+                }
                 self.glances.set(&s.widgets, &proxy);
                 self.live.set(s.widgets, &proxy);
                 if seconds {
@@ -2173,6 +2198,9 @@ impl Deskbar {
             // Each bar draws its display's number and name: drawn again
             // now (a display told who it is, the main one changed).
             Msg::Outputs(outputs) => {
+                for map in self.maps.values_mut() {
+                    map.cache.get_mut().clear();
+                }
                 self.outputs = outputs;
                 return Taken::Displays;
             }
@@ -2341,6 +2369,7 @@ impl Deskbar {
 
 /// What the app does about word the model took.
 enum Taken {
+    Map(String),
     /// Every bar drawn again.
     Changed,
     /// The clock shows seconds now, or doesn't: its tick follows.
@@ -2503,6 +2532,7 @@ fn settings_msg(settings: olo_protocol::Settings) -> Msg {
         settings.clock.show_seconds = false;
     }
     Msg::Settings(Settings {
+        workspaces: settings.workspace_count,
         clock: settings.clock,
         menu_icons: settings.appearance.menu_icons,
         tiling: settings.tiling,
@@ -3028,6 +3058,7 @@ fn open_bar(model: Model, output: Option<String>) -> WindowHandle<BarView> {
             open: None,
             press: None,
             pager_press: None,
+            pager_focus: olo_kit::FocusHandle::new(),
             inbox_press: None,
             picture_press: None,
             picture_found: None,
@@ -3091,6 +3122,7 @@ struct BarView {
     open: Option<SharedString>,
     press: Option<Press>,
     pager_press: Option<pager::Press>,
+    pager_focus: olo_kit::FocusHandle,
     /// Inbox footer/receipt button captured at mouse-down.
     inbox_press: Option<InboxPress>,
     /// An inbox card's picture held, to be dragged out as its file.
@@ -3149,6 +3181,26 @@ enum BarMsg {
 }
 
 impl BarView {
+    fn end_pager(&mut self, cx: &mut Cx<Self>) -> Option<pager::Press> {
+        let press = self.pager_press.take()?;
+        if press.captured {
+            cx.set_layer_keyboard(LayerKeyboard::None);
+        }
+        cx.invalidate();
+        Some(press)
+    }
+
+    fn check_pager(&mut self, cx: &mut Cx<Self>) {
+        if let Some(p) = &self.pager_press {
+            let d = self.model.read();
+            let current = d.pager_is_current(self.output.as_deref(), p);
+            drop(d);
+            if !current {
+                self.end_pager(cx);
+            }
+        }
+    }
+
     fn set_hot(&mut self, key: &SharedString, on: bool, cx: &mut Cx<Self>) {
         let hot = if on {
             Some(key.clone())
@@ -3602,8 +3654,8 @@ fn hit_tipped(view: &ViewRef<BarView>, key: &str, r: Bounds<Pixels>, tip_text: O
 
 /// Whether Super (⌘ on a Mac's keys) or Control was held as a menu's item
 /// was chosen or a row clicked: an app started then is a copy of its own
-/// (`olo_protocol::launch::Mode::NewInstance`). Deskbar never has the keyboard,
-/// so Wayland doesn't say: app_server is asked (`HeldModifiers`), at
+/// (`olo_protocol::launch::Mode::NewInstance`). Deskbar has no keyboard focus
+/// on an app click, so it asks app_server for the keys (`HeldModifiers`), at
 /// the click only.
 fn command_held() -> bool {
     let asked = olo_protocol::Client::connect().ok().and_then(|mut c| c.request(&Request::HeldModifiers).ok());
@@ -3685,7 +3737,10 @@ impl View for BarView {
 
     fn message(&mut self, msg: BarMsg, cx: &mut Cx<Self>) {
         match msg {
-            BarMsg::Changed => cx.invalidate(),
+            BarMsg::Changed => {
+                self.check_pager(cx);
+                cx.invalidate();
+            }
             BarMsg::PictureFound(file, id, still) => self.picture_found = Some((file, id, still)),
             // Dropped somewhere as its file: it has been used, so it is
             // read, as when dragged out of its banner (its card leaves the
@@ -3719,6 +3774,7 @@ impl View for BarView {
     /// Closed under it (the compositor took its display's surface): the
     /// app opens another as soon as its display is listed again.
     fn window_closing(&mut self, cx: &mut Cx<Self>) {
+        self.end_pager(cx);
         tell(Msg::BarClosing(cx.window_id()));
     }
 
@@ -3775,6 +3831,12 @@ impl View for BarView {
         }
         let paint = drawing.paint;
         div()
+            .track_focus(&self.pager_focus)
+            .on_key_down(cx.listener(|bar: &mut Self, e: &olo_kit::KeyDownEvent, cx| {
+                if e.keystroke.key == "escape" && bar.end_pager(cx).is_some() {
+                    cx.stop_propagation();
+                }
+            }))
             .relative()
             .w(px(width))
             .h(px(height))
@@ -4521,9 +4583,6 @@ impl Deskbar {
         // shows, as buttons between the tile and the tray, sharing the
         // room; then the line where it meets the desktop.
         if let Some((on, ws, teams)) = row_teams {
-            let pager = self.live.widgets.iter().find(|w| matches!(w.measure, olo_protocol::deskbar::Measure::WorkspacePager)).map(|w| w.id);
-            let pager_width = if pager.is_some() { (self.workspace.1.clamp(1, 9) as f32 * 25.0 + 3.0).min((f32::from(tray.left()) - ROW_TILE_W).max(0.0)) } else { 0.0 };
-            let teams_right = f32::from(tray.left()) - pager_width;
             let strip = rect(ROW_TILE_W, 0.0, (f32::from(tray.left()) - ROW_TILE_W).max(0.0), BAR_ROW);
             d.paint(move |g| {
                 let p = theme::palette();
@@ -4532,7 +4591,7 @@ impl Deskbar {
                 style::vline_left_of(g, px(ROW_TILE_W), px(0.0), px(BAR_ROW), sep);
                 style::vline(g, tray.left(), px(0.0), px(BAR_ROW), sep);
             });
-            let mut end = teams_right;
+            let mut end = f32::from(tray.left());
             if let Some(width) = background
                 && let Some(r) = background_rect(end, width, teams.len())
             {
@@ -4541,9 +4600,6 @@ impl Deskbar {
             }
             for (team, button_r) in teams.iter().zip(row_team_rects(end, teams.len())) {
                 self.team_row(&mut d, &p, button_r, team, on, Some(ws), pointer, view, &model, cx);
-            }
-            if let Some(id) = pager.filter(|_| pager_width > 0.0) {
-                self.pager(&mut d, id, rect(teams_right, 0.0, pager_width, BAR_ROW), true, pager_press, view, &model);
             }
             d.paint(move |g| {
                 let p = theme::palette();
@@ -5090,24 +5146,48 @@ impl Deskbar {
 }
 
 impl Deskbar {
-    #[allow(clippy::too_many_arguments)]
-    fn pager(&self, drawing: &mut Drawing, id: u32, bounds: Bounds<Pixels>, horizontal: bool, press: Option<&pager::Press>, view: &ViewRef<BarView>, model: &Model) {
-        let output = self.drawing_for.clone();
-        let info = output.as_ref().and_then(|name| self.outputs.iter().find(|o| &o.name == name));
-        let cells = pager::cells(bounds, horizontal, self.workspace.1, info, &self.workspace_map);
-        let current = self.showing(output.as_deref());
+    fn pager_is_current(&self, on: Option<&str>, p: &pager::Press) -> bool {
+        !self.folded
+            && !self.spot.is_row()
+            && self.shown_on(on).as_ref() == Some(&p.output)
+            && self.live.widgets.iter().any(|w| w.id == p.widget && w.is_pager())
+            && p.count == self.workspace.1
+            && p.workspace < self.workspace.1
+            && self.maps.get(&p.output).is_some_and(|map| map.revision == p.revision)
+    }
+
+    fn pager(&self, drawing: &mut Drawing, id: u32, bounds: Bounds<Pixels>, press: Option<&pager::Press>, view: &ViewRef<BarView>) {
+        let Some(output) = self.drawing_for.clone() else { return };
+        let Some(info) = self.outputs.iter().find(|o| o.name == output && o.in_desktop()) else { return };
+        let Some(map) = self.maps.get(&output) else { return };
+        let revision = map.revision;
+        let current = self.showing(Some(&output));
+        let cells = map.projected(id, bounds, current, self.workspace.1, info);
         let (paint_cells, paint_press) = (cells.clone(), press.filter(|p| p.widget == id).cloned());
-        drawing.paint(move |g| pager::paint(g, &paint_cells, current, horizontal, paint_press.as_ref()));
+        let name = output.clone();
+        let display = olo_protocol::display_number(&self.outputs, &output);
+        drawing.paint(move |g| pager::paint(g, &paint_cells, current, id, &name, display, paint_press.as_ref()));
         let (down_view, move_view, up_view, out_view) = (*view, *view, *view, *view);
+        let count = self.workspace.1;
         let down_cells = cells.clone();
         let up_cells = cells;
-        let model = model.clone();
         drawing.hits.push(
             hit(view, &format!("workspace-pager:{id}"), bounds, Some(olo_kit::words::tr("Click a workspace to switch to it. Drag a window to another workspace to move it.").into()))
                 .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, cx| {
                     if let Some(cell) = pager::cell_at(&down_cells, event.position) {
-                        let press = pager::Press { widget: id, at: event.position, position: event.position, workspace: cell.workspace, window: pager::window_at(cell, event.position) };
+                        let press = pager::Press {
+                            widget: id,
+                            output: output.clone(),
+                            revision,
+                            count,
+                            captured: false,
+                            at: event.position,
+                            position: event.position,
+                            workspace: cell.workspace,
+                            window: pager::window_at(cell, event.position),
+                        };
                         down_view.update(cx, move |view, cx| {
+                            view.end_pager(cx);
                             view.pager_press = Some(press);
                             cx.invalidate();
                         });
@@ -5121,6 +5201,11 @@ impl Deskbar {
                             && press.widget == id
                         {
                             press.position = position;
+                            if !press.captured && press.window.is_some() && pager::moved(press) {
+                                press.captured = true;
+                                view.pager_focus.focus_if_none(cx);
+                                cx.set_layer_keyboard(LayerKeyboard::Exclusive);
+                            }
                             cx.invalidate();
                         }
                     });
@@ -5128,34 +5213,28 @@ impl Deskbar {
                 .on_mouse_up(MouseButton::Left, move |event, cx| {
                     let position = event.position;
                     let cells = up_cells.clone();
-                    let output = output.clone();
-                    let model = model.clone();
                     up_view.update(cx, move |view, cx| {
-                        if view.pager_press.as_ref().is_none_or(|press| press.widget != id) {
+                        let Some(mut press) = view.end_pager(cx) else { return };
+                        if press.widget != id || revision != press.revision || !view.model.read().pager_is_current(view.output.as_deref(), &press) {
                             return;
                         }
-                        let Some(mut press) = view.pager_press.take() else { return };
                         press.position = position;
-                        if let Some(target) = pager::cell_at(&cells, position) {
-                            if pager::moved(&press) {
-                                if let Some(id) = press.window
-                                    && target.workspace != press.workspace
-                                    && model.read().workspace_map.iter().any(|w| w.id == id && w.output == output && w.workspace == press.workspace && !w.all_workspaces && !w.minimized)
-                                {
-                                    pager::request(Request::MoveToWorkspace { id, index: target.workspace, output });
-                                }
-                            } else if target.workspace == press.workspace {
-                                pager::request(Request::SwitchWorkspace { index: target.workspace, output });
-                            }
-                        }
-                        cx.invalidate();
+                        let Some(target) = pager::cell_at(&cells, position) else { return };
+                        let window = if press.captured || pager::moved(&press) {
+                            let Some(window) = press.window.filter(|_| target.workspace != press.workspace) else { return };
+                            Some(window)
+                        } else if target.workspace == press.workspace {
+                            None
+                        } else {
+                            return;
+                        };
+                        pager::request(Request::PagerAction { widget: id, output: press.output, revision, index: target.workspace, window });
                     });
                 })
                 .on_mouse_up_out(MouseButton::Left, move |_, cx| {
                     out_view.update(cx, move |view, cx| {
                         if view.pager_press.as_ref().is_some_and(|press| press.widget == id) {
-                            view.pager_press = None;
-                            cx.invalidate();
+                            view.end_pager(cx);
                         }
                     });
                 }),
@@ -5177,7 +5256,7 @@ impl Deskbar {
         let top = y;
         let app_height = |w: &olo_protocol::deskbar::Widget| self.glances.height(w);
         // Measure each row once (zero-copy for Inbox, Astra 24).
-        let row_heights: Vec<f32> = rows.iter().map(|row| widgets::row_height(row, &app_height)).collect();
+        let row_heights: Vec<f32> = rows.iter().map(|row| widgets::row_height(row, self.workspace.1, &app_height)).collect();
         let height: f32 = row_heights.iter().sum();
         if self.glances.fading() {
             d.fading = true;
@@ -5199,7 +5278,7 @@ impl Deskbar {
             let spots: Vec<widgets::Spot> = if row.len() == 1 { vec![widgets::Spot::Row(r)] } else { widgets::cells(r, row.len(), TRAY_TEXT).into_iter().map(widgets::Spot::Cell).collect() };
             for (w, spot) in row.into_iter().zip(spots) {
                 if matches!(w.measure, olo_protocol::deskbar::Measure::WorkspacePager) {
-                    self.pager(d, w.id, r, false, pager_press, view, model);
+                    self.pager(d, w.id, r, pager_press, view);
                     continue;
                 }
                 let key = format!("widget:{}", w.id);
@@ -5784,6 +5863,7 @@ fn watch_server(proxy: olo_kit::Proxy) {
             loop {
                 if let Some(path) = olo_protocol::socket_path() {
                     watch_connection(&path, |msg| proxy.send(msg));
+                    proxy.send(Msg::MapsCleared);
                 }
                 std::thread::sleep(Duration::from_secs(1));
             }
@@ -5802,20 +5882,17 @@ fn watch_connection(path: &std::path::Path, mut send: impl FnMut(Msg)) {
     // explicit kinds it does know (never the generic Subscribe, which
     // leaves out the opt-in PowerButton events). One from before
     // `SubscribeTo` itself gets the generic Subscribe, as it always did.
-    let has_map = if watch.subscribe_to(&[explicit.as_slice(), &[K::Apps, K::WorkspaceMap]].concat()).is_ok()
-        || watch.subscribe_to(&[explicit.as_slice(), &[K::WorkspaceMap]].concat()).is_ok()
+    let has_map = if !on_an_agents_screen()
+        && (watch.subscribe_to(&[explicit.as_slice(), &[K::Apps, K::WorkspaceMap]].concat()).is_ok() || watch.subscribe_to(&[explicit.as_slice(), &[K::WorkspaceMap]].concat()).is_ok())
     {
         true
-    } else if watch.subscribe_to(&[explicit.as_slice(), &[K::Apps]].concat()).is_ok()
-        || watch.subscribe_to(&explicit).is_ok()
-        || watch.subscribe().is_ok()
-    {
+    } else if watch.subscribe_to(&[explicit.as_slice(), &[K::Apps]].concat()).is_ok() || watch.subscribe_to(&explicit).is_ok() || watch.subscribe().is_ok() {
         false
     } else {
         return;
     };
     if !has_map {
-        send(Msg::WorkspaceMap(Vec::new()));
+        send(Msg::MapsCleared);
     }
     let events = watch.into_subscribed_events();
     let Ok(mut c) = Client::connect_to(path) else { return };
@@ -5848,7 +5925,7 @@ fn watch_connection(path: &std::path::Path, mut send: impl FnMut(Msg)) {
     for e in events.flatten() {
         match e {
             Event::WindowsChanged { windows } => send(Msg::Windows(windows)),
-            Event::WorkspaceMapChanged { windows } => send(Msg::WorkspaceMap(windows)),
+            Event::WorkspaceMapChanged { output, revision, windows } => send(Msg::WorkspaceMap(output, revision, windows)),
             Event::AppsChanged { apps } => send(Msg::Apps(apps)),
             Event::WorkspaceChanged { current, count, displays } => send(Msg::Workspace(current, count, displays)),
             Event::PowerChanged { status } => send(Msg::Power(status)),
@@ -5978,6 +6055,13 @@ impl Hub {
             m => {
                 let taken = self.model.read().take(m);
                 match taken {
+                    Taken::Map(display) => {
+                        for (name, bar) in &self.bars {
+                            if name.as_ref().is_none_or(|n| *n == display) {
+                                bar.messenger().send(BarMsg::Changed);
+                            }
+                        }
+                    }
                     Taken::Changed => self.tell_bars(|| BarMsg::Changed),
                     Taken::Seconds(on) => {
                         let _ = self.seconds.send(on);
@@ -6085,7 +6169,7 @@ fn main() {
             drawing_for: None,
             outputs: Vec::new(),
             windows: Vec::new(),
-            workspace_map: Vec::new(),
+            maps: HashMap::new(),
             order,
             gone: HashMap::new(),
             workspace: (0, 1),
@@ -6310,7 +6394,14 @@ mod tests {
     /// (PowerButton among them, which the old generic Subscribe omits),
     /// and clears its cached roster when `ListApps` is refused.
     #[test]
-    fn an_old_server_gets_the_old_subscription_and_clears_the_roster() {
+    fn pager_subscriptions_keep_power_button_on_intermediate_servers() {
+        for (apps, maps) in [(true, true), (false, true), (true, false), (false, false)] {
+            check_subscriptions(apps, maps);
+        }
+    }
+
+    fn check_subscriptions(roster: bool, maps: bool) {
+        use olo_protocol::EventKind as K;
         use std::io::{BufRead, BufReader, Write};
         use std::os::unix::net::UnixListener;
         const HANG_GUARD: Duration = Duration::from_secs(75);
@@ -6333,15 +6424,18 @@ mod tests {
         events.set_read_timeout(Some(HANG_GUARD)).unwrap();
         let mut reader = BufReader::new(events.try_clone().unwrap());
         let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        let Request::SubscribeTo { events: kinds } = serde_json::from_str(&line).unwrap() else { panic!("expected SubscribeTo") };
-        assert!(kinds.contains(&olo_protocol::EventKind::Apps), "{kinds:?}");
-        answer(&mut events, &Reply::Error { message: "bad request: unknown variant `apps`".into() });
-        line.clear();
-        reader.read_line(&mut line).unwrap();
-        let Request::SubscribeTo { events: kinds } = serde_json::from_str(&line).unwrap() else { panic!("expected the retried SubscribeTo") };
-        assert!(kinds.contains(&olo_protocol::EventKind::PowerButton) && !kinds.contains(&olo_protocol::EventKind::Apps), "retried with {kinds:?}");
-        answer(&mut events, &Reply::Ok);
+        for (apps, map) in [(true, true), (false, true), (true, false), (false, false)] {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            let Request::SubscribeTo { events: kinds } = serde_json::from_str(&line).unwrap() else { panic!("expected SubscribeTo") };
+            assert!(kinds.contains(&K::PowerButton), "{kinds:?}");
+            assert_eq!((kinds.contains(&K::Apps), kinds.contains(&K::WorkspaceMap)), (apps, map));
+            if (!apps || roster) && (!map || maps) {
+                answer(&mut events, &Reply::Ok);
+                break;
+            }
+            answer(&mut events, &Reply::Error { message: "unknown event".into() });
+        }
         let mut asked = accept_within(&listener, HANG_GUARD);
         asked.set_read_timeout(Some(HANG_GUARD)).unwrap();
         let questions = BufReader::new(asked.try_clone().unwrap());
@@ -6395,8 +6489,8 @@ mod tests {
                 Msg::Workspace(current, count, displays) => {
                     let _ = tx.send(Seen::Workspace(current, count, displays.len()));
                 }
-                Msg::WorkspaceMap(windows) => {
-                    let _ = tx.send(Seen::WorkspaceMap(windows.len()));
+                Msg::MapsCleared => {
+                    let _ = tx.send(Seen::WorkspaceMap(0));
                 }
                 Msg::Power(status) => {
                     let _ = tx.send(Seen::Power(status.auto_approve_until));

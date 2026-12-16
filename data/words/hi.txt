@@ -770,6 +770,9 @@ About {}
 About…
 परिचय…
 
+Above the Tray
+ट्रे के ऊपर
+
 Acceleration:
 त्वरण:
 
@@ -2223,6 +2226,9 @@ At the Bottom
 At the Start
 शुरुआत में
 
+At the Top
+सबसे ऊपर
+
 At the start
 शुरुआत में
 
@@ -3092,6 +3098,9 @@ Cap unwritten data in memory
 Caps Lock is another Control key
 Caps Lock को दूसरी Control कुंजी बनाएँ
 
+The workspace pager appears when Deskbar is in a corner.
+डेस्कबार को किसी कोने में रखने पर कार्यस्थान अवलोकन दिखाई देता है।
+
 Turn on another display before switching off {}.
 {} को बंद करने से पहले दूसरा डिस्प्ले चालू करें।
 
@@ -3654,9 +3663,6 @@ Click Back Up Now to make the first.
 
 Click a graph to see what was busy then
 उस समय क्या व्यस्त था, यह देखने के लिए ग्राफ़ पर क्लिक करें
-
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
-उसका ऐप खोलने के लिए मीटर या ऐप विजेट पर क्लिक करें: Activity Monitor, Token Pool या वह ऐप जिससे विजेट आया है।
 
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 फ़ोल्डर में जाने के लिए छल्ले पर और वापस जाने के लिए बीच में क्लिक करें। गैरज़रूरी आइटम संग्रह-पटल पर खींचें।

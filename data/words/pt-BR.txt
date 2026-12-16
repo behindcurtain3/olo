@@ -770,6 +770,9 @@ Sobre {}
 About…
 Sobre…
 
+Above the Tray
+Acima da bandeja
+
 Acceleration:
 Aceleração:
 
@@ -2223,6 +2226,9 @@ Na parte inferior
 At the Start
 No início
 
+At the Top
+No topo
+
 At the start
 No início
 
@@ -3092,6 +3098,9 @@ Limitar dados não gravados na memória
 Caps Lock is another Control key
 Usar Caps Lock como outra tecla Control
 
+The workspace pager appears when Deskbar is in a corner.
+A visão geral dos espaços de trabalho aparece quando a Deskbar está em um canto.
+
 Turn on another display before switching off {}.
 Ligue outra tela antes de desligar {}.
 
@@ -3654,9 +3663,6 @@ Clique em Fazer backup agora para criar o primeiro.
 
 Click a graph to see what was busy then
 Clique em um gráfico para ver o que estava ocupado naquele momento
-
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
-Clique em um medidor ou widget de aplicativo para abrir seu aplicativo: Activity Monitor, Token Pool ou o aplicativo de origem.
 
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Clique em um anel para abrir a pasta ou no centro para voltar. Arraste para o coletor o que quiser descartar.

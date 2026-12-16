@@ -778,6 +778,9 @@ About {}
 About…
 О программе…
 
+Above the Tray
+Над треем
+
 Acceleration:
 Ускорение:
 
@@ -2239,6 +2242,9 @@ At the Bottom
 At the Start
 В начале
 
+At the Top
+Вверху
+
 At the start
 В начале
 
@@ -3124,6 +3130,9 @@ Cap unwritten data in memory
 Caps Lock is another Control key
 Использовать Caps Lock как ещё одну клавишу Control
 
+The workspace pager appears when Deskbar is in a corner.
+Обзор рабочих пространств виден, когда Deskbar находится в углу.
+
 Turn on another display before switching off {}.
 Прежде чем выключить {}, включите другой экран.
 
@@ -3696,9 +3705,6 @@ Click Back Up Now to make the first.
 
 Click a graph to see what was busy then
 Нажмите на график, чтобы увидеть, что создавало нагрузку в тот момент
-
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
-Нажмите на индикатор или виджет приложения, чтобы открыть его приложение: Activity Monitor, Token Pool или исходное приложение.
 
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Кольцо открывает папку, центр возвращает на уровень выше. Перетащите ненужное в подборку.

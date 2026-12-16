@@ -770,6 +770,9 @@ About {}
 About…
 Über …
 
+Above the Tray
+Über dem Infobereich
+
 Acceleration:
 Beschleunigung:
 
@@ -2223,6 +2226,9 @@ Unten
 At the Start
 Zu Beginn
 
+At the Top
+Ganz oben
+
 At the start
 Zu Beginn
 
@@ -3092,6 +3098,9 @@ Ungeschriebene Daten im Speicher begrenzen
 Caps Lock is another Control key
 Feststelltaste ist eine weitere Strg-Taste
 
+The workspace pager appears when Deskbar is in a corner.
+Die Arbeitsflächenübersicht erscheint, wenn die Deskbar in einer Ecke steht.
+
 Turn on another display before switching off {}.
 Schalten Sie einen anderen Bildschirm ein, bevor Sie {} ausschalten.
 
@@ -3654,9 +3663,6 @@ Klicken Sie auf „Jetzt sichern“, um die erste zu erstellen.
 
 Click a graph to see what was busy then
 Klicken Sie auf einen Graphen, um zu sehen, was damals beschäftigt war
-
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
-Klicken Sie auf eine Anzeige oder ein App-Widget, um die zugehörige App zu öffnen: Activity Monitor, Token Pool oder die App, aus der es stammt.
 
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Klicken Sie auf einen Ring, um einen Ordner zu öffnen, auf die Mitte, um zurückzugehen; ziehen Sie Unnötiges in den Sammler.
@@ -5117,7 +5123,7 @@ Deskbar clock
 Deskbar-Uhr
 
 Deskbar folds only at the top right, where it covers no window.
-Deskbar lässt sich nur oben rechts einklappen, wo sie kein Fenster verdeckt.
+Nur oben rechts lässt sich die Deskbar einklappen.
 
 Deskbar shows: {}
 Die Deskbar zeigt: {}
@@ -7827,7 +7833,7 @@ In Use for Internet Traffic
 Für Internetverkehr in Gebrauch
 
 In a corner, windows stop beside it. Along the top or the bottom, it keeps that edge from windows.
-In einer Ecke halten Fenster daneben an. Oben oder unten entlang hält sie diesen Rand frei von Fenstern.
+Fenster lassen Platz für die Deskbar.
 
 In a group
 In einer Gruppe
@@ -31348,7 +31354,7 @@ Below the workspaces
 Unter den Arbeitsflächen
 
 Choose a widget and click Add. Select it in the list to change or remove it.
-Wählen Sie ein Widget und klicken Sie auf „Hinzufügen“. Wählen Sie es in der Liste aus, um es zu ändern oder zu entfernen.
+Wählen Sie ein Widget und klicken Sie auf „Hinzufügen“. Zum Ändern oder Entfernen wählen Sie es in der Liste.
 
 Each display’s Deskbar keeps the workspace that display shows open. Use the arrow beside another workspace to show or hide its applications.
 Auf jedem Bildschirm bleibt die aktuelle Arbeitsfläche in der Deskbar aufgeklappt. Der Pfeil neben einer anderen Arbeitsfläche zeigt oder verbirgt ihre Programme.

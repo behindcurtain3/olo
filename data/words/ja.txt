@@ -766,6 +766,9 @@ About {}
 About…
 このアプリについて…
 
+Above the Tray
+トレイの上
+
 Acceleration:
 加速:
 
@@ -2215,6 +2218,9 @@ At the Bottom
 At the Start
 先頭
 
+At the Top
+一番上
+
 At the start
 先頭
 
@@ -3076,6 +3082,9 @@ Cap unwritten data in memory
 Caps Lock is another Control key
 Caps Lockをもう1つのControlキーにする
 
+The workspace pager appears when Deskbar is in a corner.
+デスクバーを画面の隅に置くと、ワークスペース一覧が表示されます。
+
 Turn on another display before switching off {}.
 {} をオフにする前に、別のディスプレイをオンにしてください。
 
@@ -3633,9 +3642,6 @@ Click Back Up Now to make the first.
 
 Click a graph to see what was busy then
 グラフをクリックすると、その時点で負荷の高かった項目がわかります
-
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
-メーターまたはアプリのウィジェットをクリックすると、Activity Monitor、Token Pool、または元のアプリが開きます。
 
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 リングをクリックするとフォルダーが開き、中央をクリックすると戻ります。不要なものはコレクターにドラッグしてください。

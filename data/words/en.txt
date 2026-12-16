@@ -253,6 +253,7 @@ About {n} hours left
 About {n} minutes left
 About {}
 About…
+Above the Tray
 Acceleration:
 Accent
 Accept
@@ -736,6 +737,7 @@ At least
 At once
 At the Bottom
 At the Start
+At the Top
 At the start
 At the time it's due
 At this density, text is hinted so its stems and baseline fall on whole pixels, crisp without colour fringes.
@@ -1205,7 +1207,6 @@ Click Add Account… to add the Claude Code or Codex sign-in on this computer.
 Click Add Account… to add the Claude Code or Codex sign-in on {}, or Sync from Desktop… to bring accounts from this computer.
 Click Back Up Now to make the first.
 Click a graph to see what was busy then
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Click a shortcut to give it other keys.
 Click a workspace to switch to it. Drag a window to another workspace to move it.
@@ -2852,6 +2853,7 @@ Don’t Install
 Replace {} with {}?
 The video couldn’t be saved: {}
 The video couldn’t be started: {}
+The workspace pager appears when Deskbar is in a corner.
 There isn’t enough USB bandwidth for {}.
 Timer
 Timer:

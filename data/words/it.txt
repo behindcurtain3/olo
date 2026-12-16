@@ -770,6 +770,9 @@ Informazioni su {}
 About…
 Informazioni…
 
+Above the Tray
+Sopra l’area di notifica
+
 Acceleration:
 Accelerazione:
 
@@ -2223,6 +2226,9 @@ In basso
 At the Start
 All’inizio
 
+At the Top
+In alto
+
 At the start
 All’inizio
 
@@ -3092,6 +3098,9 @@ Limita i dati non ancora scritti in memoria
 Caps Lock is another Control key
 Usa Blocco maiuscole come secondo tasto Control
 
+The workspace pager appears when Deskbar is in a corner.
+Il selettore delle aree di lavoro appare quando Deskbar è in un angolo.
+
 Turn on another display before switching off {}.
 Accendi un altro schermo prima di spegnere {}.
 
@@ -3654,9 +3663,6 @@ Per creare il primo backup, fai clic su Esegui backup ora.
 
 Click a graph to see what was busy then
 Fai clic su un grafico per vedere quali risorse erano occupate
-
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
-Fai clic su un indicatore o un widget di un’app per aprire la relativa app: Activity Monitor, Token Pool o l’app da cui proviene.
 
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Fai clic su un anello per aprire una cartella o sul centro per risalire. Trascina nel raccoglitore ciò che non ti serve.

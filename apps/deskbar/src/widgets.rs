@@ -747,14 +747,7 @@ pub fn rows(widgets: &[Widget]) -> Vec<Vec<Widget>> {
     for w in widgets {
         match rows.last_mut() {
             // (A divider is a row of its own, and nothing is beside one.)
-            Some(row)
-                if w.beside
-                    && !w.measure.is_divider()
-                    && !matches!(w.measure, Measure::WorkspacePager)
-                    && !row.last().is_some_and(|l| l.measure.is_divider() || matches!(l.measure, Measure::WorkspacePager)) =>
-            {
-                row.push(w.clone())
-            }
+            Some(row) if w.beside && !w.takes_row() && !row.last().is_some_and(Widget::takes_row) => row.push(w.clone()),
             _ => rows.push(vec![w.clone()]),
         }
     }
@@ -764,10 +757,12 @@ pub fn rows(widgets: &[Widget]) -> Vec<Vec<Widget>> {
 /// A row's height: a widget on its own by its size (one with only words
 /// is shorter; an app's, `app`, as tall as what it shows); side by side,
 /// the tallest's (each its label over its drawing).
-pub fn row_height(row: &[Widget], app: &dyn Fn(&Widget) -> f32) -> f32 {
+pub fn row_height(row: &[Widget], workspaces: u32, app: &dyn Fn(&Widget) -> f32) -> f32 {
     if let [w] = row {
         if matches!(w.measure, Measure::WorkspacePager) {
-            return 86.0;
+            // The tenth workspace starts a fourth row. Leave room for
+            // the numbers and a full gap between click targets.
+            return if workspaces >= 10 { 4.0 * 20.0 + 5.0 * olo_kit::metrics::TIGHT } else { 86.0 };
         }
         if matches!(w.measure, Measure::App { .. }) {
             return app(w);
@@ -1247,7 +1242,7 @@ mod tests {
         let list = [Widget::new(1, Measure::Cpu { cores: false }), beside(divider(2)), beside(Widget::new(3, Measure::Memory { swap: false })), beside(Widget::new(4, Measure::Cpu { cores: true }))];
         let got: Vec<Vec<u32>> = rows(&list).iter().map(|r| r.iter().map(|w| w.id).collect()).collect();
         assert_eq!(got, vec![vec![1], vec![2], vec![3, 4]], "nothing beside a divider, a divider beside nothing");
-        let height = |w: &Widget| row_height(std::slice::from_ref(w), &|_| 0.0);
+        let height = |w: &Widget| row_height(std::slice::from_ref(w), 4, &|_| 0.0);
         let mut d = divider(5);
         let sizes: Vec<f32> = [Size::Small, Size::Medium, Size::Large]
             .into_iter()

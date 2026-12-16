@@ -2397,6 +2397,34 @@ mod tests {
     }
 
     #[test]
+    fn pager_layout_returns_with_the_desktop_backup() {
+        use olo_protocol::deskbar::{DeskbarSettings, Measure, Widget};
+        let (base, roots) = dirs("pager");
+        let folder = &roots[0].1;
+        std::fs::create_dir_all(folder).unwrap();
+        let mut bar = DeskbarSettings { running_group: true, widgets: vec![Widget::new(1, Measure::Power), Widget::new(2, Measure::WorkspacePager)], ..Default::default() };
+        let saved = bar.clone();
+        let file = folder.join("app_server.json");
+        let companion = folder.join("app_server.widgets.json");
+        write_atomic(&companion, &serde_json::to_vec(&bar.pagers()).unwrap(), 0o600).unwrap();
+        bar.pagers_omitted.0 = true;
+        write_atomic(&file, &serde_json::to_vec(&serde_json::json!({"deskbar": bar})).unwrap(), 0o600).unwrap();
+        let archive = base.path().join("desk.olo-backup");
+        let no = AtomicBool::new(false);
+        let ring = Memory::default();
+        let me = here("/home/sam", "laptop");
+        let saved_files = export(&roots, &archive, &Seal::Open, &on(&ring, &me), &|_, _| {}, &no).unwrap();
+        assert_eq!(saved_files.files.len(), 2);
+        assert_eq!(saved_files.groups().len(), 1);
+        write_atomic(&file, b"{}", 0o600).unwrap();
+        std::fs::remove_file(&companion).unwrap();
+        import(&roots, &archive, None, &on(&ring, &me), &|_, _| {}, &no).unwrap();
+        let mut restored: olo_protocol::Settings = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        restored.deskbar.put_pagers(serde_json::from_slice(&std::fs::read(companion).unwrap()).unwrap());
+        assert_eq!(restored.deskbar, saved);
+    }
+
+    #[test]
     fn export_and_import_round_trip() {
         let (base, roots) = dirs("trip");
         let (cfg, state) = (roots[0].1.clone(), roots[1].1.clone());

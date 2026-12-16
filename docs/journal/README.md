@@ -862,7 +862,7 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ### Workspace Pager
 
-*16:42* — The Deskbar pager shows windows on each workspace; click a workspace to switch or drag a window to move it.
+*16:42* — Add Workspace Pager to a corner Deskbar. Click a number to switch workspaces or drag a window outline to move it.
 
 ![Workspace Pager](2026-12-12/164219-workspace-pager.png)
 

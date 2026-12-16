@@ -766,6 +766,9 @@ About {}
 About…
 정보…
 
+Above the Tray
+트레이 위
+
 Acceleration:
 가속:
 
@@ -2215,6 +2218,9 @@ At the Bottom
 At the Start
 맨 앞에
 
+At the Top
+맨 위
+
 At the start
 맨 앞에
 
@@ -3076,6 +3082,9 @@ Cap unwritten data in memory
 Caps Lock is another Control key
 Caps Lock을 Control 키로 사용
 
+The workspace pager appears when Deskbar is in a corner.
+Deskbar를 모서리에 두면 작업 공간 목록이 표시됩니다.
+
 Turn on another display before switching off {}.
 {}을(를) 끄기 전에 다른 디스플레이를 켜세요.
 
@@ -3633,9 +3642,6 @@ Click Back Up Now to make the first.
 
 Click a graph to see what was busy then
 그래프를 클릭해 그때 무엇이 바빴는지 확인하세요
-
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
-계기 또는 앱 위젯을 클릭하면 해당 앱인 Activity Monitor, Token Pool 또는 위젯의 원래 앱이 열립니다.
 
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 고리를 클릭하면 폴더가 열리고 가운데를 누르면 위로 갑니다. 필요 없는 항목은 수집기에 끌어다 놓으세요.

@@ -324,6 +324,14 @@ pub enum Request {
     /// What Undo and Redo Window Arrangement would take back or put again,
     /// by name (Deskbar's menu): `Reply::ArrangementUndo`.
     ArrangementUndo,
+    /// Act on one Deskbar map while its display and revision still match.
+    PagerAction {
+        widget: u32,
+        output: String,
+        revision: u64,
+        index: u32,
+        window: Option<WindowId>,
+    },
     /// Show workspace `index` on a display (`output`, a connector; else
     /// the active one). Every display has its own workspaces, and
     /// switching one leaves the others as they are.
@@ -1525,6 +1533,9 @@ pub enum Event {
         windows: Vec<WindowInfo>,
     },
     WorkspaceMapChanged {
+        output: String,
+        /// Zero retires the map, including any drag started on it.
+        revision: u64,
         windows: Vec<WorkspaceMapWindow>,
     },
     /// A display switched workspace, another display became the active
@@ -1895,11 +1906,8 @@ pub struct Frame {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WorkspaceMapWindow {
     pub id: WindowId,
-    pub output: Option<String>,
     pub workspace: u32,
     pub frame: Frame,
-    pub minimized: bool,
-    pub behind: bool,
     pub all_workspaces: bool,
 }
 

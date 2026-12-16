@@ -770,6 +770,9 @@ About {}
 About…
 À propos…
 
+Above the Tray
+Au-dessus de la zone d’état
+
 Acceleration:
 Accélération :
 
@@ -2223,6 +2226,9 @@ En bas
 At the Start
 Au début
 
+At the Top
+En haut
+
 At the start
 Au début
 
@@ -3092,6 +3098,9 @@ Plafonner les données non écrites en mémoire
 Caps Lock is another Control key
 Utiliser Verr. Maj comme touche Contrôle
 
+The workspace pager appears when Deskbar is in a corner.
+Le sélecteur d’espaces de travail apparaît quand Deskbar se trouve dans un coin.
+
 Turn on another display before switching off {}.
 Allumez un autre écran avant d’éteindre {}.
 
@@ -3654,9 +3663,6 @@ Cliquez sur Sauvegarder maintenant pour faire la première.
 
 Click a graph to see what was busy then
 Cliquez sur un graphique pour voir ce qui était occupé à ce moment
-
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
-Cliquez sur un indicateur ou un widget d’application pour ouvrir son application : Activity Monitor, Token Pool ou l’application dont il provient.
 
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Cliquez sur un anneau pour ouvrir un dossier, sur le centre pour remonter ; glissez les fichiers à écarter dans le Collecteur.

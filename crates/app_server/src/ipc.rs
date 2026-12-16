@@ -419,7 +419,9 @@ pub struct IpcState {
     /// The socket file, when we made it (not olo-session).
     _file: Option<crate::sockfile::Owned>,
     subscribers: Vec<Subscriber>,
-    workspace_map: Option<Vec<olo_protocol::WorkspaceMapWindow>>,
+    pub(crate) saving_pagers: bool,
+    pub(crate) maps: Vec<crate::desktop::pager::Map>,
+    pub(crate) map_revision: u64,
     /// Keys other programs took (`GrabKeys`, grabs.rs): who, the id they
     /// gave, the chord.
     pub key_grabs: Vec<(Rc<Conn>, String, olo_protocol::shortcuts::Chord)>,
@@ -477,17 +479,6 @@ impl IpcState {
         self.subscribers.retain(|s| !Rc::ptr_eq(&s.conn, conn));
         let pid = conn.peer_pid();
         self.subscribers.push(Subscriber { conn: conn.clone(), kinds, pid, sent: None });
-    }
-
-    pub fn publish_workspace_map(&mut self, windows: Vec<olo_protocol::WorkspaceMapWindow>) {
-        if self.workspace_map.as_ref() != Some(&windows) {
-            self.workspace_map = Some(windows.clone());
-            self.broadcast(Event::WorkspaceMapChanged { windows });
-        }
-    }
-
-    pub fn clear_workspace_map(&mut self) {
-        self.workspace_map = None;
     }
 
     /// Whether anyone takes `kind` (to skip making an event no one reads).
@@ -613,7 +604,9 @@ pub fn init<B: Backend + 'static>(handle: &LoopHandle<'static, AnvilState<B>>, w
         path,
         _file: file,
         subscribers: Vec::new(),
-        workspace_map: None,
+        saving_pagers: false,
+        maps: Vec::new(),
+        map_revision: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_micros() as u64,
         key_grabs: Vec::new(),
         roster: Default::default(),
         owned_input: Vec::new(),
@@ -801,8 +794,10 @@ impl<B: Backend + 'static> AnvilState<B> {
                     if usable {
                         conn.send(&Reply::Event { event: Event::UsableAreasChanged { areas: self.usable_areas() } });
                     }
-                    if map && let Some(windows) = &self.ipc.workspace_map {
-                        conn.send(&Reply::Event { event: Event::WorkspaceMapChanged { windows: windows.clone() } });
+                    if map {
+                        for map in &self.ipc.maps {
+                            conn.send(&Reply::Event { event: map.event() });
+                        }
                     }
                     return None;
                 }
@@ -1209,6 +1204,13 @@ impl<B: Backend + 'static> AnvilState<B> {
                 Reply::Ok
             }
             Request::Workspaces => Reply::Workspaces { current: self.workspace(), count: self.settings.workspace_count, displays: self.display_workspaces() },
+            Request::PagerAction { widget, output, revision, index, window } => {
+                if self.pager_action(widget, &output, revision, index, window) {
+                    Reply::Ok
+                } else {
+                    Reply::Error { message: "workspace map changed".into() }
+                }
+            }
             Request::SwitchWorkspace { index, output: None } => {
                 self.switch_workspace(index);
                 Reply::Ok
@@ -1526,10 +1528,7 @@ impl<B: Backend + 'static> AnvilState<B> {
             }
             Request::Snap => Reply::Snap { snap: self.snap_info() },
             Request::Chord { first } => Reply::Chord { chord: self.chord_info(first.as_deref()) },
-            Request::SetSettings { settings } => {
-                self.set_settings(settings);
-                Reply::Ok
-            }
+            Request::SetSettings { settings } => return self.save_pager_edit(settings, conn),
             Request::Synthetic { events } => {
                 // (What a connection that owns its input has down after
                 // this: `Request::OwnInput`. Nothing is looked up or

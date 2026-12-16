@@ -30466,7 +30466,7 @@ own beside the one running (`launch_again`,
 `instance::forward` hands nothing over (and clears it; `spawn_detached`
 never passes it on), so the copy opens its own window and leaves the
 launch socket to the first; another program does as it does (Chrome
-opens a window in the one it has). Deskbar never has the keyboard, so
+opens a window in the one it has). Deskbar has no keyboard focus during a launch, so
 Wayland doesn't say what's held: it asks app_server at the click
 (`Request::HeldModifiers`, the seat's keys as pressed). Tried headless:
 ⌘-clicking Terminal's row, and ⌘-choosing Terminal in Applications,
@@ -30891,27 +30891,43 @@ button looked at in light and dark at 1×, 1.5× and 2×.
 
 ### Live widgets (widgets.rs, Preferences ▸ Deskbar)
 
-**Workspace Pager** is added in Preferences ▸ Deskbar. Each display's
-pager shows that display's workspaces; click a workspace to switch, or
-drag a window outline to move it. Minimized windows and tabs behind
-another tab are omitted. Windows on every workspace appear on each one
-and cannot be moved with the pager. In a corner Deskbar the pager takes a
-row under the tray or at the foot; along an edge it sits beside the
-application buttons.
+**Workspace Pager** shows a map of this display’s workspaces. Add one
+in Preferences ▸ Deskbar when Deskbar is in a corner. A pager takes its
+own row beside the tray or at the other end of the column. In either
+bottom corner the tray is below the applications. Moving Deskbar to a
+horizontal edge hides its pagers and keeps their places for its return.
 
-Agents can add it with `GetSettings` and `SetSettings`, using a widget
-whose `measure` is `{"kind":"workspace_pager"}` and whose `place` is
-`"top"` or `"foot"` (`"tray"` is normalized to `"top"`).
-`SubscribeTo` with `workspace_map` sends
-`workspace_map_changed` snapshots of window IDs, display, workspace,
-global logical frame and visibility. The compositor computes these only
-while a pager is configured and a client subscribes. It uses saved
-locations for parked windows, and sends another snapshot only when one
-changes. `switch_workspace` and `move_to_workspace` perform the same
-actions as the pager.
-`tools/dev/test-workspace-pager` exercises dragging and switching through
-two pagers on an isolated desktop; build app_server, olo-deskbar and
-olo-preferences in the dev profile first.
+Click a number to switch workspaces. The Workspaces menu also lists
+them for keyboard users. Drag a window outline to move its tab group.
+Escape cancels the drag. Deskbar asks for the keyboard only during the
+drag and releases it when the drag ends. A press on overlapping outlines
+can switch workspaces but cannot move a window. The map leaves out
+minimized windows, hidden tabs and picture in picture. Windows on all
+workspaces appear in each cell and stay put.
+
+Older builds must be able to read every measure in `deskbar.widgets`.
+The settings service keeps pager positions in `app_server.widgets.json`
+beside the regular settings, with the same name prefix for a custom
+settings file. The `deskbar.pagers` field in `GetSettings` and
+`SetSettings` carries that record. For example,
+`{"version":1,"entries":[{"id":7,"place":"top","after":2,"before":4}]}`
+places a pager after widget 2, or before 4 if 2 goes away. Use a fresh
+ID. Place `top` keeps it near the tray and `foot` at the other end.
+An empty list removes all pagers. Omitting the field keeps them.
+If the server omits it, the editor leaves pagers alone.
+
+Ask `SubscribeTo` for `workspace_map` to get one snapshot per display.
+The reply comes first. Each `workspace_map_changed` gives the display,
+a revision, and window IDs with zero-based workspace numbers, logical
+frames and the all-workspaces flag. Revision zero withdraws the map.
+The ordinary windows pass collects outlines only for visible pagers
+with subscribers. It uses saved positions on other workspaces. Only
+changed displays send updates. A `pager_action` names the widget,
+output, revision and destination index. Giving a window ID moves it
+instead of switching. The server rejects a stale map or window.
+
+Run `tools/dev/test-workspace-pager` with a private TMPDIR after building
+app_server, olo-bus, olo-deskbar and olo-preferences in the dev profile.
 
 Ben, 2026-11-07: "add a preferences app for the deskbar and in it
 support configuring/adding live performance widgets into it e.g. cpu,

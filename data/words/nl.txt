@@ -770,6 +770,9 @@ Over {}
 About…
 Over…
 
+Above the Tray
+Boven het systeemvak
+
 Acceleration:
 Versnelling:
 
@@ -2223,6 +2226,9 @@ Onderaan
 At the Start
 Aan het begin
 
+At the Top
+Bovenaan
+
 At the start
 Aan het begin
 
@@ -3092,6 +3098,9 @@ Ongeschreven gegevens in het geheugen begrenzen
 Caps Lock is another Control key
 Caps Lock als extra Control-toets gebruiken
 
+The workspace pager appears when Deskbar is in a corner.
+Het werkbladoverzicht verschijnt als Deskbar in een hoek staat.
+
 Turn on another display before switching off {}.
 Zet een ander beeldscherm aan voordat je {} uitzet.
 
@@ -3654,9 +3663,6 @@ Klik op Nu back-up maken voor de eerste back-up.
 
 Click a graph to see what was busy then
 Klik op een grafiek om te zien wat er toen druk was
-
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
-Klik op een meter of appwidget om de bijbehorende app te openen: Activity Monitor, Token Pool of de app waaruit de widget komt.
 
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Klik op een ring om een map te openen, of in het midden om terug te gaan. Sleep wat weg mag naar het verzamelvak.

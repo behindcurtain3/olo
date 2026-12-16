@@ -766,6 +766,9 @@ About {}
 About…
 关于…
 
+Above the Tray
+在托盘上方
+
 Acceleration:
 加速度：
 
@@ -2215,6 +2218,9 @@ At the Bottom
 At the Start
 开头
 
+At the Top
+顶部
+
 At the start
 开头
 
@@ -3076,6 +3082,9 @@ Cap unwritten data in memory
 Caps Lock is another Control key
 将 Caps Lock 用作额外的 Control 键
 
+The workspace pager appears when Deskbar is in a corner.
+将桌面栏放在屏幕一角时，会显示工作区概览。
+
 Turn on another display before switching off {}.
 请先打开另一台显示器，再关闭 {}。
 
@@ -3633,9 +3642,6 @@ Click Back Up Now to make the first.
 
 Click a graph to see what was busy then
 点击图表查看当时哪些任务最繁忙
-
-Click a meter or app widget to open its app: Activity Monitor, Token Pool or the app it’s from.
-点击仪表或应用小组件可打开对应的应用：Activity Monitor、Token Pool 或该小组件所属的应用。
 
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 点击圆环进入文件夹，点击中心返回上级；不需要的项目可以拖到收集器中。
