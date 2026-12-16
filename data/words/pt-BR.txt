@@ -770,6 +770,9 @@ Sobre {}
 About…
 Sobre…
 
+Above the Tray
+Acima da bandeja
+
 Acceleration:
 Aceleração:
 
@@ -2223,6 +2226,9 @@ Na parte inferior
 At the Start
 No início
 
+At the Top
+No topo
+
 At the start
 No início
 
@@ -3092,6 +3098,9 @@ Limitar dados não gravados na memória
 Caps Lock is another Control key
 Usar Caps Lock como outra tecla Control
 
+The workspace pager appears when Deskbar is in a corner.
+A visão geral dos espaços de trabalho aparece quando a Deskbar está em um canto.
+
 Turn on another display before switching off {}.
 Ligue outra tela antes de desligar {}.
 
@@ -3660,6 +3669,9 @@ Clique em um anel para abrir a pasta ou no centro para voltar. Arraste para o co
 
 Click a shortcut to give it other keys.
 Clique no atalho para mudar as teclas.
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+Clique em um espaço de trabalho para acessá-lo. Arraste uma janela para outro espaço de trabalho para movê-la.
 
 Click an event to see it here; double-click it to change it.
 Clique em um evento para vê-lo aqui ou clique duas vezes para editá-lo.
@@ -21326,6 +21338,12 @@ Espaço de trabalho 8
 Workspace 9
 Espaço de trabalho 9
 
+Workspace Pager
+Visão geral dos espaços de trabalho
+
+Workspace {}
+Espaço de trabalho {}
+
 Workspace:
 Espaço de trabalho:
 
@@ -21801,6 +21819,9 @@ no máximo {}
 
 at once
 na hora
+
+at the bottom
+na parte inferior
 
 at {}
 às {}
@@ -23152,6 +23173,9 @@ menos de um minuto
 
 under a second
 menos de um segundo
+
+under the tray
+abaixo da bandeja
 
 unknown
 desconhecido

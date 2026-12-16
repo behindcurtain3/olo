@@ -419,6 +419,9 @@ pub struct IpcState {
     /// The socket file, when we made it (not olo-session).
     _file: Option<crate::sockfile::Owned>,
     subscribers: Vec<Subscriber>,
+    pub(crate) saving_pagers: bool,
+    pub(crate) maps: Vec<crate::desktop::pager::Map>,
+    pub(crate) map_revision: u64,
     /// Keys other programs took (`GrabKeys`, grabs.rs): who, the id they
     /// gave, the chord.
     pub key_grabs: Vec<(Rc<Conn>, String, olo_protocol::shortcuts::Chord)>,
@@ -466,7 +469,7 @@ impl Subscriber {
         match &self.kinds {
             Some(k) => k.contains(&kind),
             // (Frames only by name: they come as often as frames do.)
-            None => !matches!(kind, EventKind::Painted | EventKind::TouchContacts | EventKind::PowerButton | EventKind::Chord | EventKind::UsableAreas | EventKind::Apps | EventKind::Accents),
+            None => !matches!(kind, EventKind::Painted | EventKind::TouchContacts | EventKind::PowerButton | EventKind::Chord | EventKind::UsableAreas | EventKind::Apps | EventKind::Accents | EventKind::WorkspaceMap),
         }
     }
 }
@@ -601,6 +604,9 @@ pub fn init<B: Backend + 'static>(handle: &LoopHandle<'static, AnvilState<B>>, w
         path,
         _file: file,
         subscribers: Vec::new(),
+        saving_pagers: false,
+        maps: Vec::new(),
+        map_revision: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_micros() as u64,
         key_grabs: Vec::new(),
         roster: Default::default(),
         owned_input: Vec::new(),
@@ -778,14 +784,22 @@ impl<B: Backend + 'static> AnvilState<B> {
             }
             Request::SubscribeTo { events } => {
                 let usable = events.contains(&EventKind::UsableAreas);
+                let map = events.contains(&EventKind::WorkspaceMap);
                 self.ipc.subscribe(conn, Some(events));
                 // Where windows go now, right after the answer, to one
                 // that asks to be told as it changes: one told only of
                 // changes missed a fold between its question and its
                 // subscription (Astra's review, 2026-11-28).
-                if usable {
+                if usable || map {
                     conn.send(&Reply::Ok);
-                    conn.send(&Reply::Event { event: Event::UsableAreasChanged { areas: self.usable_areas() } });
+                    if usable {
+                        conn.send(&Reply::Event { event: Event::UsableAreasChanged { areas: self.usable_areas() } });
+                    }
+                    if map {
+                        for map in &self.ipc.maps {
+                            conn.send(&Reply::Event { event: map.event() });
+                        }
+                    }
                     return None;
                 }
                 Reply::Ok
@@ -1191,6 +1205,13 @@ impl<B: Backend + 'static> AnvilState<B> {
                 Reply::Ok
             }
             Request::Workspaces => Reply::Workspaces { current: self.workspace(), count: self.settings.workspace_count, displays: self.display_workspaces() },
+            Request::PagerAction { widget, output, revision, index, window } => {
+                if self.pager_action(widget, &output, revision, index, window) {
+                    Reply::Ok
+                } else {
+                    Reply::Error { message: "workspace map changed".into() }
+                }
+            }
             Request::SwitchWorkspace { index, output: None } => {
                 self.switch_workspace(index);
                 Reply::Ok
@@ -1509,10 +1530,7 @@ impl<B: Backend + 'static> AnvilState<B> {
             }
             Request::Snap => Reply::Snap { snap: self.snap_info() },
             Request::Chord { first } => Reply::Chord { chord: self.chord_info(first.as_deref()) },
-            Request::SetSettings { settings } => {
-                self.set_settings(settings);
-                Reply::Ok
-            }
+            Request::SetSettings { settings } => return self.save_pager_edit(settings, conn),
             Request::Synthetic { events } => {
                 // (What a connection that owns its input has down after
                 // this: `Request::OwnInput`. Nothing is looked up or

@@ -37,7 +37,7 @@ pub struct State {
     /// opens, off the UI thread).
     mail_accounts: MailAccounts,
     /// The kind Add adds.
-    add: usize,
+    add: Option<Measure>,
 }
 
 /// The mail accounts set up, for Mail's widget's Account menu: each
@@ -77,7 +77,7 @@ impl State {
             *mail.lock().unwrap_or_else(|e| e.into_inner()) = mail_accounts(listed);
             proxy.send(crate::Msg::Redraw);
         });
-        State { list: ListModel::new(false), sources, mail_accounts: accounts, add: 0 }
+        State { list: ListModel::new(false), sources, mail_accounts: accounts, add: Some(Measure::Cpu { cores: false }) }
     }
 }
 
@@ -108,7 +108,7 @@ const SPANS: [(u32, &str); 7] = [(30, "30 seconds"), (60, "1 minute"), (120, "2 
 /// What a widget is, said in its list row: "CPU, a graph under the tray";
 /// an app's, "Weather: Next Hours, the next 6 hours, chance of rain, under
 /// the tray".
-fn summary(w: &Widget, shares: bool, sources: &Sources) -> String {
+fn summary(w: &Widget, shares: bool, sources: &Sources, spot: Spot) -> String {
     let app = matches!(w.measure, Measure::App { .. });
     let look = match w.look {
         _ if app => "",
@@ -135,17 +135,33 @@ fn summary(w: &Widget, shares: bool, sources: &Sources) -> String {
         let words = line.name();
         return format!("Divider: {}{} {place}", words[..1].to_lowercase(), &words[1..]);
     }
+    if matches!(w.measure, Measure::WorkspacePager) {
+        let where_ = pager_place(w.place, spot);
+        return format!("{} · {}", olo_kit::words::tr("Workspace Pager"), olo_kit::words::tr(where_));
+    }
     if app {
         return format!("{named}{}, {place}{beside}", meters::describe(&w.measure, sources));
     }
     format!("{named}{}, {look} {place}{beside}", meters::describe(&w.measure, sources))
 }
 
-/// Whether the widget at `i` shares the row of the one before it: it
-/// asks to, out of the tray, and one before it is in its place.
-fn shares(widgets: &[Widget], i: usize) -> bool {
+fn pager_place(place: Place, spot: Spot) -> &'static str {
+    match (place, spot.is_bottom()) {
+        (Place::Top, true) => "Above the Tray",
+        (Place::Foot, true) => "At the Top",
+        _ => place.name(),
+    }
+}
+
+fn can_share(widgets: &[Widget], i: usize) -> bool {
     let w = &widgets[i];
-    w.beside && w.place != Place::Tray && widgets[..i].iter().any(|o| o.place == w.place)
+    !w.takes_row() && w.place != Place::Tray && widgets[..i].iter().rev().find(|o| o.place == w.place).is_some_and(|o| !o.takes_row())
+}
+
+fn measures(ui: &Ui, current: Option<&Widget>) -> Vec<Measure> {
+    let bar = &ui.s.deskbar;
+    let pager = !bar.pagers_omitted.0 && (!bar.spot().is_row() || current.is_some_and(Widget::is_pager));
+    Measure::kinds().into_iter().filter(|m| pager || !matches!(m, Measure::WorkspacePager)).collect()
 }
 
 const BACKGROUND: &str = "Background Applications";
@@ -153,8 +169,8 @@ const DIVIDER: f32 = 104.0;
 
 /// Background Applications has a fixed place on each edge. Keep its
 /// existing setting so a saved Running choice adds the widget just once.
-fn kinds(include_background: bool) -> Vec<SharedString> {
-    let mut names: Vec<_> = Measure::kinds().iter().map(|k| SharedString::from(k.kind_name())).collect();
+fn kinds(regular: &[Measure], include_background: bool) -> Vec<SharedString> {
+    let mut names: Vec<_> = regular.iter().map(|k| SharedString::from(k.kind_name())).collect();
     if include_background {
         names.push(BACKGROUND.into());
     }
@@ -169,14 +185,15 @@ fn select_widget(list: &ListModel, at: usize, cx: &mut WindowCx) {
 
 fn widget_kind(ui: &mut Ui, list: &ListModel, current: Option<&Widget>) {
     let id = current.map(|w| w.id);
-    let regular = Measure::kinds();
+    let regular = measures(ui, current);
+    let n = regular.len();
     let now = current.map_or(regular.len(), |w| regular.iter().position(|k| k.same_kind(&w.measure)).unwrap_or(0));
     let list = list.clone();
     let count = ui.s.deskbar.widgets.len();
-    let choices = kinds(!ui.s.deskbar.running_group || current.is_none());
+    let choices = kinds(&regular, !ui.s.deskbar.running_group || current.is_none());
     let change = ui.edit(move |s, i: usize| {
         let d = &mut s.deskbar;
-        let kind = Measure::kinds().into_iter().nth(i);
+        let kind = regular.get(i).cloned();
         match (id, kind) {
             (Some(id), Some(k)) => {
                 if let Some(w) = d.get_mut(id)
@@ -184,6 +201,10 @@ fn widget_kind(ui: &mut Ui, list: &ListModel, current: Option<&Widget>) {
                 {
                     w.hue = (!k.is_divider()).then(|| k.hue());
                     w.measure = k;
+                    if matches!(w.measure, Measure::WorkspacePager) {
+                        w.place = Place::Top;
+                        w.beside = false;
+                    }
                 }
             }
             (Some(id), None) if !d.running_group => {
@@ -201,7 +222,7 @@ fn widget_kind(ui: &mut Ui, list: &ListModel, current: Option<&Widget>) {
     });
     ui.add(MenuField::new("widget-kind", choices, now).label("Shows:").divider(DIVIDER).on_change(move |i, cx| {
         change(i, cx);
-        if id.is_some() && *i == regular.len() {
+        if id.is_some() && *i == n {
             select_widget(&list, count.saturating_sub(1), cx);
         }
     }));
@@ -241,7 +262,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
                 ui.note("Deskbar folds only at the top right, where it covers no window.");
             }
         });
-        let mut rows: Vec<String> = widgets.iter().enumerate().map(|(i, w)| summary(w, shares(&widgets, i), &sources)).collect();
+        let mut rows: Vec<String> = widgets.iter().enumerate().map(|(i, w)| summary(w, w.beside && can_share(&widgets, i), &sources, spot)).collect();
         if background {
             rows.push(olo_kit::words::tr(BACKGROUND).to_owned());
         }
@@ -252,21 +273,23 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
             .on_select(ui.cx.listener(|_: &mut PanelView, _: &(), cx| cx.notify()));
         // Add: one of the chosen kind, after the chosen widget (else at
         // the end), chosen.
-        let choices = kinds(true);
-        let add_background = st.add == choices.len() - 1;
-        let pick = ui.on_view(|v, i: &usize, cx| {
+        let regular = measures(ui, None);
+        let choices = kinds(&regular, true);
+        let add_kind = st.add.as_ref().map_or(regular.len(), |kind| regular.iter().position(|k| k.same_kind(kind)).unwrap_or(0));
+        let adding = regular.get(add_kind).cloned();
+        let add_background = adding.is_none();
+        let pick = ui.on_view(move |v, i: &usize, cx| {
             if let Some(st) = state_of(v) {
-                st.add = *i;
+                st.add = regular.get(*i).cloned();
             }
             cx.notify();
         });
-        let add_kind = st.add;
         let (lm2, lm3, lm4) = (list_model.clone(), list_model.clone(), list_model.clone());
         let at = if add_background { count } else { selected.map_or(count, |i| (i + 1).min(count)) };
         let add = ui.edit_click(move |s| {
             if add_background {
                 s.deskbar.running_group = true;
-            } else if let Some(kind) = Measure::kinds().into_iter().nth(add_kind) {
+            } else if let Some(kind) = adding.clone() {
                 let w = Widget::new(s.deskbar.next_id(), kind);
                 s.deskbar.widgets.insert(at.min(s.deskbar.widgets.len()), w);
             }
@@ -354,7 +377,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     });
     let right = ui.collect(|ui| match selected.and_then(|i| widgets.get(i)) {
         None if selected.is_some() => background_editor(ui, &list_model),
-        Some(w) => editor(ui, &list_model, w, selected.is_some_and(|i| widgets[..i].iter().any(|o| o.place == w.place)), &sources, &mail),
+        Some(w) => editor(ui, &list_model, w, selected.is_some_and(|i| can_share(&widgets, i)), &sources, &mail),
         None => ui.bbox("Widget", |ui| ui.note("Choose a widget to change it, or add one.")),
     });
     ui.add_columns(left, right);
@@ -375,6 +398,16 @@ fn editor(ui: &mut Ui, list: &ListModel, w: &Widget, after: bool, sources: &Sour
     ui.bbox("Widget", |ui| {
         widget_kind(ui, list, Some(w));
         measure_options(ui, w, sources, mail, DIVIDER);
+        if w.is_pager() {
+            let spot = ui.s.deskbar.spot();
+            if spot.is_row() {
+                ui.note("The workspace pager appears when Deskbar is in a corner.");
+                return;
+            }
+            ui.choose("widget-place", &[Place::Top, Place::Foot].map(|p| (p, pager_place(p, spot))), &w.place, |f| f.label("Where:").divider(DIVIDER), move |s, v| change(id, move |w| w.place = v)(s));
+            ui.note("Click a workspace to switch to it. Drag a window to another workspace to move it.");
+            return;
+        }
         // Its own name (Ben, 2026-11-14: "let me provide a custom name for
         // the widget if i want to override/customize the name"), its name
         // by what it measures as the hint; emptied, that again.
@@ -427,7 +460,7 @@ fn editor(ui: &mut Ui, list: &ListModel, w: &Widget, after: bool, sources: &Sour
         });
         // (Side by side, each small: its name over its drawing.)
         ui.enabled_if(!in_tray && after, |ui| {
-            ui.check("Beside the widget before it", w.beside, move |s, v| change(id, move |w| w.beside = v)(s));
+            ui.check("Beside the widget before it", after && w.beside, move |s, v| change(id, move |w| w.beside = v)(s));
         });
         if in_tray {
             ui.note("In the tray it's an icon's size; its name and value are in its tip.");
@@ -538,6 +571,7 @@ fn measure_options(ui: &mut Ui, w: &Widget, sources: &Sources, mail: &[(String, 
         }
         Measure::Temperature { sensor } => pick(ui, "widget-sensor", "Sensor:", Some("The processor"), &sources.sensors, sensor, |m, v| *m = Measure::Temperature { sensor: v }),
         Measure::Power => ui.note(if sources.battery { "What it draws from the battery; on power, it says so." } else { "This computer has no battery." }),
+        Measure::WorkspacePager => {}
         Measure::Pool { provider, quotas, view, used, count_off, warn, notify } => {
             pool_options(ui, id, provider, quotas, *view, [*used, *count_off, *warn, *notify], w.look == Look::Heatmap, sources, divider)
         }

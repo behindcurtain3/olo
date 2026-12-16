@@ -770,6 +770,9 @@ Over {}
 About…
 Over…
 
+Above the Tray
+Boven het systeemvak
+
 Acceleration:
 Versnelling:
 
@@ -2223,6 +2226,9 @@ Onderaan
 At the Start
 Aan het begin
 
+At the Top
+Bovenaan
+
 At the start
 Aan het begin
 
@@ -3092,6 +3098,9 @@ Ongeschreven gegevens in het geheugen begrenzen
 Caps Lock is another Control key
 Caps Lock als extra Control-toets gebruiken
 
+The workspace pager appears when Deskbar is in a corner.
+Het werkbladoverzicht verschijnt als Deskbar in een hoek staat.
+
 Turn on another display before switching off {}.
 Zet een ander beeldscherm aan voordat je {} uitzet.
 
@@ -3660,6 +3669,9 @@ Klik op een ring om een map te openen, of in het midden om terug te gaan. Sleep 
 
 Click a shortcut to give it other keys.
 Klik op een sneltoets om andere toetsen toe te wijzen.
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+Klik op een werkblad om ernaartoe te gaan. Sleep een venster naar een ander werkblad om het te verplaatsen.
 
 Click an event to see it here; double-click it to change it.
 Klik op een afspraak om die hier te bekijken. Dubbelklik om die te wijzigen.
@@ -21326,6 +21338,12 @@ Werkblad 8
 Workspace 9
 Werkblad 9
 
+Workspace Pager
+Werkbladoverzicht
+
+Workspace {}
+Werkblad {}
+
 Workspace:
 Werkblad:
 
@@ -21801,6 +21819,9 @@ hoogstens {}
 
 at once
 meteen
+
+at the bottom
+onderaan
 
 at {}
 om {}
@@ -23152,6 +23173,9 @@ minder dan een minuut
 
 under a second
 minder dan een seconde
+
+under the tray
+onder het systeemvak
 
 unknown
 onbekend

@@ -1,0 +1,176 @@
+#!/usr/bin/python3 -I
+"""Drag and switch through two Deskbar maps on an isolated software desktop."""
+import json
+import os
+from pathlib import Path
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
+HANG_GUARD = 75
+
+
+def check(root):
+    end = time.monotonic() + HANG_GUARD
+
+    def remaining():
+        left = end - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("Deskbar pager test stopped responding")
+        return left
+
+    def wait_for(what, read):
+        while time.monotonic() < end:
+            try:
+                result = read()
+            except FileNotFoundError:
+                result = None
+            if result:
+                return result
+            time.sleep(min(0.05, max(0, end - time.monotonic())))
+        raise TimeoutError(what)
+
+    def desktop(name):
+        base = root / name
+        home = base / "home"
+        base.mkdir(mode=0o700)
+        home.mkdir(mode=0o700)
+        runtime = base / "run"
+        env = dict(PATH="/usr/bin:/bin", HOME=str(home), TMPDIR=str(root), TSESSION_DIR=str(base),
+                   CARGO_TARGET_DIR=str(TARGET), TSESSION_TREE_ONLY="1", OLO_MAIL_DEMO="1",
+                   OLO_POOL_PORT="0", OLO_POOL_PROXY_PORT="0", OLO_LANGUAGE="en",
+                   OLO_DATA=str(ROOT / "data"), DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={base}/absent")
+
+        def ts(action, *args):
+            return subprocess.check_output(
+                [sys.executable, "-I", ROOT / "tools/dev/tsession", action, name, *map(str, args)],
+                env=env, text=True, timeout=10 if action == "stop" else remaining())
+
+        def owned(path, identity=None):
+            path = Path(path)
+            if path.parent.resolve() != runtime or path.is_symlink():
+                raise RuntimeError("socket outside the test runtime folder")
+            info = path.stat()
+            if (not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid()
+                    or identity and identity != [info.st_dev, info.st_ino]):
+                raise RuntimeError("test socket changed")
+            return str(path)
+
+        def request(data, pid=None):
+            saved = json.loads((base / "desks" / name / "env.json").read_text())
+            if Path(saved["XDG_RUNTIME_DIR"]) != runtime:
+                raise RuntimeError("wrong test runtime folder")
+            owned(runtime / saved["WAYLAND_DISPLAY"], saved["sockets"][0])
+            path = owned(saved["OLO_SOCKET"], saved["sockets"][1])
+            if pid is not None:
+                path = owned(runtime / f"olo-menus-{pid}.sock")
+            with socket.socket(socket.AF_UNIX) as conn:
+                conn.settimeout(remaining())
+                conn.connect(path)
+                conn.sendall((json.dumps(data) + "\n").encode())
+                with conn.makefile() as lines:
+                    return json.loads(lines.readline())
+
+        return ts, request
+
+    ts, request = desktop("sam")
+    peer, ask = desktop("kim")
+    try:
+        ts("start", "1280x800", "--light", "--scale", 1, "--owner", os.getpid())
+        settings = request({"type": "get_settings"})["settings"]
+        settings["workspace_count"] = 10
+        settings["deskbar"]["pagers"] = {"version": 1, "entries": [
+            {"id": i, "place": "top"} for i in (1, 2)]}
+        if request({"type": "set_settings", "settings": settings})["type"] != "ok":
+            raise RuntimeError("could not enable the test maps")
+        pid = int(ts("run", "olo-deskbar").split()[-1])
+        ts("run", "olo-preferences", "deskbar")
+
+        def window():
+            return next((w for w in request({"type": "list_windows"})["windows"]
+                         if w["app_id"] == "olo.preferences"), None)
+
+        original = wait_for("Preferences", lambda: (w if (w := window()) and w.get("content") and not w.get("settling") else None))
+
+        def cells(count=4):
+            trees = request({"tree": True}, pid)
+            found = [(t, n) for t in trees for n in t["nodes"] if (n.get("value") or "").startswith("pager:")]
+            return sorted(found, key=lambda x: x[1]["value"]) if len(found) == 2 * count else None
+
+        wait_for("both ten-workspace maps", lambda: cells(10))
+        settings["workspace_count"] = 4
+        if request({"type": "set_settings", "settings": settings})["type"] != "ok":
+            raise RuntimeError("could not resize the maps")
+        positions = wait_for("both workspace maps", cells)
+
+        def point(index, u=0.5, v=0.5):
+            tree, node = positions[index]
+            return (round(1280 - tree["width"] + node["x"] + 2 + u * (node["width"] - 4)),
+                    round(node["y"] + 2 + v * (node["height"] - 4)))
+
+        frame = original["frame"]
+        source = point(0, (frame["x"] + frame["width"] / 2) / 1280,
+                       (frame["y"] + frame["height"] / 2) / 800)
+
+        def begin():
+            wait_for("focused window", lambda: (w := window()) and w.get("focused"))
+            ts("down", *source)
+            ts("move", *point(1))
+            wait_for("Deskbar taking Escape", lambda: (w := window()) and not w.get("focused"))
+
+        def cancel():
+            wait_for("keyboard returned", lambda: (w := window()) and w.get("focused"))
+            ts("up")
+            if window()["workspace"] != 0:
+                raise AssertionError("a cancelled drag moved a window")
+
+        begin()
+        ts("key", 1)
+        cancel()
+        begin()
+        settings["deskbar"]["folded"] = True
+        if request({"type": "set_settings", "settings": settings})["type"] != "ok":
+            raise RuntimeError("could not fold Deskbar")
+        cancel()
+        settings["deskbar"]["folded"] = False
+        if request({"type": "set_settings", "settings": settings})["type"] != "ok":
+            raise RuntimeError("could not unfold Deskbar")
+        positions = wait_for("maps after unfolding", cells)
+        begin()
+        entries = settings["deskbar"]["pagers"]["entries"]
+        settings["deskbar"]["pagers"]["entries"] = []
+        if request({"type": "set_settings", "settings": settings})["type"] != "ok":
+            raise RuntimeError("could not remove the pagers")
+        cancel()
+        settings["deskbar"]["pagers"]["entries"] = entries
+        if request({"type": "set_settings", "settings": settings})["type"] != "ok":
+            raise RuntimeError("could not put the pagers back")
+        positions = wait_for("maps after restoring", cells)
+        ts("drag", *source, *point(1))
+        wait_for("window on workspace 2", lambda: (w := window()) and w["id"] == original["id"] and w["workspace"] == 1)
+        ts("click", *point(5))
+        wait_for("workspace 2 visible", lambda: (w := window()) and w["workspace"] == 1 and w.get("frame"))
+        try:
+            peer("start", "1280x800", "--owner", os.getpid())
+            other = int(peer("run", "olo-deskbar").split()[-1])
+            ts("stop")
+            ts = None
+            wait_for("peer Deskbar", lambda: ask({"tree": True}, other))
+        finally:
+            peer("stop")
+    finally:
+        if ts:
+            ts("stop")
+
+
+if __name__ == "__main__":
+    if not (TARGET / "debug" / "olo-bus").is_file():
+        sys.exit("Build olo-bus so the test has a private bus.")
+    with tempfile.TemporaryDirectory(prefix="pg", dir=os.environ["TMPDIR"]) as tmp:
+        check(Path(tmp).resolve())
+    print("Deskbar moved the window, switched workspace and left the other desktop running.")

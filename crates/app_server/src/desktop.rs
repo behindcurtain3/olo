@@ -8,6 +8,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+pub(crate) mod pager;
+
 use olo_protocol::shortcuts::CommandShortcut;
 use olo_protocol::{Event, NightLightMode, OutputConfig, OutputInfo, Settings, ThemePreference, WindowInfo};
 use olo_theme::ThemeMode;
@@ -488,14 +490,16 @@ pub fn load_commands() -> Vec<CommandShortcut> {
 /// `commands` written to `commands_path`, through a temporary file of
 /// this process's own in the same folder, renamed into place.
 pub(crate) fn save_commands(commands: &[CommandShortcut]) -> std::io::Result<()> {
+    write_private_file(commands_path(), serde_json::to_vec_pretty(commands)?)
+}
+
+fn write_private_file(path: PathBuf, bytes: Vec<u8>) -> std::io::Result<()> {
     static TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let path = commands_path();
     let dir = path.parent().map(PathBuf::from).unwrap_or_default();
     std::fs::create_dir_all(&dir)?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    let bytes = serde_json::to_vec_pretty(commands)?;
     for _ in 0..32 {
         let tmp = dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp) {
@@ -604,6 +608,48 @@ pub(crate) fn session_env(wayland_display: Option<&str>) -> Vec<(std::ffi::OsStr
     env
 }
 
+fn pager_path() -> PathBuf {
+    config_path().with_extension("widgets.json")
+}
+
+// An unknown version stays on disk, including through an unrelated save.
+fn read_pagers() -> Option<olo_protocol::deskbar::Pagers> {
+    if std::env::var_os("OLO_SCREEN").is_some_and(|s| !s.is_empty()) || greeter_session() {
+        return None;
+    }
+    match std::fs::read(pager_path()) {
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(layout) => Some(layout),
+            Err(error) => {
+                warn!(%error, "leaving an unreadable Deskbar widget file alone");
+                None
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(olo_protocol::deskbar::Pagers { version: 1, entries: Vec::new() }),
+        Err(error) => {
+            warn!(%error, "could not load Deskbar widgets");
+            None
+        }
+    }
+}
+
+fn write_pagers(next: &olo_protocol::deskbar::Pagers) -> std::io::Result<()> {
+    let path = pager_path();
+    let mut saved = match std::fs::read(&path) {
+        Ok(bytes) => {
+            let saved: serde_json::Value = serde_json::from_slice(&bytes)?;
+            if saved["version"] != 1 {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            saved
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => serde_json::json!({"version": 1}),
+        Err(error) => return Err(error),
+    };
+    saved["entries"] = serde_json::to_value(&next.entries)?;
+    write_private_file(path, serde_json::to_vec_pretty(&saved)?)
+}
+
 pub fn load_settings() -> Settings {
     let mut settings = match std::fs::read_to_string(config_path()) {
         Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
@@ -612,6 +658,7 @@ pub fn load_settings() -> Settings {
         }),
         Err(_) => Settings::default(),
     };
+    settings.deskbar.put_pagers(read_pagers());
     normalize_loaded_settings(&mut settings);
     settings
 }
@@ -634,7 +681,9 @@ fn normalize_loaded_settings(settings: &mut Settings) {
     // explicit Spot so Preferences' Revert resets cleanly back to TopRight,
     // and clear `folded` anywhere except TopRight.
     settings.deskbar.place = Some(settings.deskbar.spot());
+    settings.deskbar.running_group_omitted.0 = false;
     settings.deskbar.normalize_folded();
+    settings.deskbar.normalize_widgets();
     // A file from before the pointer could be chosen: Olo's own, said, so
     // that Preferences' Revert resets to it.
     settings.appearance.pointer = Some(pointer_theme_id(settings.appearance.pointer()).to_owned());
@@ -684,7 +733,10 @@ fn write_settings(path: &std::path::Path, settings: &Settings) -> std::io::Resul
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(settings)?)?;
+    // Old readers must see only measures they can decode.
+    let mut disk = settings.clone();
+    disk.deskbar.pagers_omitted.0 = true;
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&disk)?)?;
     std::fs::rename(&tmp, path)
 }
 
@@ -890,6 +942,10 @@ fn keep_omitted_rex_settings(settings: &mut Settings, current: &Settings) {
     // Deskbar folds only at TopRight: moving a folded Deskbar elsewhere
     // unfolds it and saved state never keeps `folded = true` off TopRight.
     settings.deskbar.normalize_folded();
+    if settings.deskbar.pagers_omitted.0 || current.deskbar.pagers_omitted.0 {
+        settings.deskbar.put_pagers(current.deskbar.pagers());
+    }
+    settings.deskbar.normalize_widgets();
     if settings.rex.notify_minded_subagents_omitted.0 {
         settings.rex.notify_minded_subagents = current.rex.notify_minded_subagents;
         settings.rex.notify_minded_subagents_omitted.0 = false;
@@ -1046,6 +1102,10 @@ impl<B: Backend + 'static> AnvilState<B> {
         if self.space.element_location(w).is_some() {
             return self.window_output(w);
         }
+        self.parked_display(w)
+    }
+
+    fn parked_display(&self, w: &WindowElement) -> Option<Output> {
         let parked_on = w.meta().parked_on.borrow().clone();
         if let Some(o) = parked_on.and_then(|name| self.space.outputs().find(|o| o.name() == name).cloned()) {
             return Some(o);
@@ -1185,6 +1245,10 @@ impl<B: Backend + 'static> AnvilState<B> {
     }
 
     pub fn window_infos(&self) -> Vec<WindowInfo> {
+        self.collect_window_infos(&mut [])
+    }
+
+    fn collect_window_infos(&self, maps: &mut [pager::Map]) -> Vec<WindowInfo> {
         let focused = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl_surface().map(|s| s.into_owned()));
         let mains = self.main_windows();
         let pinned = self.pinned_mains();
@@ -1197,6 +1261,13 @@ impl<B: Backend + 'static> AnvilState<B> {
                 let pid = client.as_ref().and_then(|c| crate::state::client_pid(c, &self.display_handle));
                 let kept = olo_xdg::apps::our_app(&w.app_id()).is_some() || client.and_then(|c| c.get_data::<crate::state::ClientState>().map(|s| s.proxied)).unwrap_or(false);
                 let meta = w.meta();
+                let at = self.space.element_location(&w);
+                let display = if at.is_some() { self.window_output(&w) } else { self.parked_display(&w) };
+                let shown = || display.as_ref().map_or(0, |o| self.showing(o));
+                let workspace = if at.is_some() { shown() } else { meta.workspace.get().unwrap_or_else(shown) };
+                if !maps.is_empty() {
+                    self.map_window(maps, &w, display.as_ref(), workspace, at);
+                }
                 let place = self.groups.place(&w);
                 let label = meta.window_name.borrow();
                 WindowInfo {
@@ -1206,7 +1277,7 @@ impl<B: Backend + 'static> AnvilState<B> {
                     name: label.as_ref().and_then(|l| l.name.clone()),
                     emoji: label.as_ref().and_then(|l| l.emoji.clone()),
                     pid,
-                    workspace: self.workspace_of(&w),
+                    workspace,
                     minimized: meta.minimized.get(),
                     focused: focused.is_some() && w.wl_surface().map(|s| s.into_owned()) == focused,
                     chosen: self.twitch.as_ref().is_some_and(|t| t.rows.get(t.row).and_then(|r| r.1.get(t.index)) == Some(&meta.id)),
@@ -1238,7 +1309,7 @@ impl<B: Backend + 'static> AnvilState<B> {
                     main: mains.contains(&meta.id),
                     main_pinned: pinned.contains(&meta.id),
                     locked_slot: locked_slots.get(&meta.id).copied(),
-                    output: self.display_of(&w).map(|o| o.name()),
+                    output: display.map(|o| o.name()),
                     tab: place.map(|(_, t)| t),
                     behind: self.behind_in_group(&w),
                     frame: None,
@@ -1360,7 +1431,8 @@ impl<B: Backend + 'static> AnvilState<B> {
             self.told_active = active;
             self.tell_workspaces();
         }
-        let infos = self.window_infos();
+        let mut maps = self.begin_maps();
+        let infos = self.collect_window_infos(&mut maps);
         crate::render::part("tick: window infos", t);
         for (name, took) in crate::render::take_parts() {
             self.timings.add(name, took);
@@ -1375,6 +1447,7 @@ impl<B: Backend + 'static> AnvilState<B> {
             self.last_window_infos = infos.clone();
             self.ipc.broadcast(Event::WindowsChanged { windows: infos });
         }
+        self.finish_maps(maps);
         self.sight_tick();
     }
 
@@ -3434,6 +3507,48 @@ impl<B: Backend + 'static> AnvilState<B> {
     }
 
     // ---- settings ------------------------------------------------------
+
+    /// Keep the ordering of SetSettings replies. Only a pager edit needs
+    /// the companion file. Its write finishes before the new menu appears.
+    pub(crate) fn save_pager_edit(&mut self, settings: Settings, conn: &std::rc::Rc<crate::ipc::Conn>) -> Option<olo_protocol::Reply> {
+        use olo_protocol::Reply;
+        use smithay::reexports::calloop::channel;
+        let failed = || Reply::Error { message: "Could not save Deskbar widgets.".into() };
+        if self.ipc.saving_pagers {
+            return Some(failed());
+        }
+        let current = self.rescue.as_ref().map_or(&self.settings, |r| &r.real);
+        let Some(next) = settings.deskbar.pagers().filter(|p| !current.deskbar.pagers_omitted.0 && Some(p) != current.deskbar.pagers().as_ref()) else {
+            self.set_settings(settings);
+            return Some(Reply::Ok);
+        };
+        let (tx, rx) = channel::channel();
+        let mut pending = Some((settings, conn.clone()));
+        let Ok(listener) = self.handle.insert_source(rx, move |event, _, state| {
+            let Some((settings, conn)) = pending.take() else { return };
+            state.ipc.saving_pagers = false;
+            if let channel::Event::Msg(Ok(())) = event {
+                state.set_settings(settings);
+                conn.send(&Reply::Ok);
+            } else {
+                conn.send(&failed());
+            }
+        }) else {
+            return Some(failed());
+        };
+        if std::thread::Builder::new()
+            .name("save-pagers".into())
+            .spawn(move || {
+                let _ = tx.send(write_pagers(&next));
+            })
+            .is_err()
+        {
+            self.handle.remove(listener);
+            return Some(failed());
+        }
+        self.ipc.saving_pagers = true;
+        None
+    }
 
     pub(crate) fn set_chrome_choice(&mut self, use_installed: bool) -> std::io::Result<()> {
         let settings = self.rescue.as_mut().map_or(&mut self.settings, |r| &mut r.real);

@@ -766,6 +766,9 @@ About {}
 About…
 このアプリについて…
 
+Above the Tray
+トレイの上
+
 Acceleration:
 加速:
 
@@ -2215,6 +2218,9 @@ At the Bottom
 At the Start
 先頭
 
+At the Top
+一番上
+
 At the start
 先頭
 
@@ -3076,6 +3082,9 @@ Cap unwritten data in memory
 Caps Lock is another Control key
 Caps Lockをもう1つのControlキーにする
 
+The workspace pager appears when Deskbar is in a corner.
+デスクバーを画面の隅に置くと、ワークスペース一覧が表示されます。
+
 Turn on another display before switching off {}.
 {} をオフにする前に、別のディスプレイをオンにしてください。
 
@@ -3639,6 +3648,9 @@ Click a ring to go into a folder, the middle to go back up; drag anything you do
 
 Click a shortcut to give it other keys.
 ショートカットをクリックしてキーを変更します。
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+ワークスペースをクリックして切り替えます。ウィンドウを別のワークスペースへドラッグして移動します。
 
 Click an event to see it here; double-click it to change it.
 予定をクリックすると詳細を表示し、ダブルクリックすると編集できます。
@@ -21247,6 +21259,12 @@ Workspace 8
 Workspace 9
 ワークスペース9
 
+Workspace Pager
+ワークスペース一覧
+
+Workspace {}
+ワークスペース {}
+
 Workspace:
 ワークスペース:
 
@@ -21717,6 +21735,9 @@ at most {}
 
 at once
 すぐに
+
+at the bottom
+下部
 
 at {}
 {}時点
@@ -23052,6 +23073,9 @@ under a minute
 
 under a second
 1秒未満
+
+under the tray
+トレイの下
 
 unknown
 不明

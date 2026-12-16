@@ -770,6 +770,9 @@ About {}
 About…
 Über …
 
+Above the Tray
+Über dem Infobereich
+
 Acceleration:
 Beschleunigung:
 
@@ -2223,6 +2226,9 @@ Unten
 At the Start
 Zu Beginn
 
+At the Top
+Ganz oben
+
 At the start
 Zu Beginn
 
@@ -3092,6 +3098,9 @@ Ungeschriebene Daten im Speicher begrenzen
 Caps Lock is another Control key
 Feststelltaste ist eine weitere Strg-Taste
 
+The workspace pager appears when Deskbar is in a corner.
+Die Arbeitsflächenübersicht erscheint, wenn die Deskbar in einer Ecke steht.
+
 Turn on another display before switching off {}.
 Schalten Sie einen anderen Bildschirm ein, bevor Sie {} ausschalten.
 
@@ -3660,6 +3669,9 @@ Klicken Sie auf einen Ring, um einen Ordner zu öffnen, auf die Mitte, um zurüc
 
 Click a shortcut to give it other keys.
 Klicken Sie auf ein Tastenkürzel, um es zu ändern.
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+Klicken Sie auf eine Arbeitsfläche, um zu ihr zu wechseln. Ziehen Sie ein Fenster auf eine andere Arbeitsfläche, um es zu verschieben.
 
 Click an event to see it here; double-click it to change it.
 Ein Klick zeigt den Termin an. Mit einem Doppelklick ändern Sie ihn.
@@ -5111,7 +5123,7 @@ Deskbar clock
 Deskbar-Uhr
 
 Deskbar folds only at the top right, where it covers no window.
-Deskbar lässt sich nur oben rechts einklappen, wo sie kein Fenster verdeckt.
+Nur oben rechts lässt sich die Deskbar einklappen.
 
 Deskbar shows: {}
 Die Deskbar zeigt: {}
@@ -7824,7 +7836,7 @@ In Use for Internet Traffic
 Für Internetverkehr in Gebrauch
 
 In a corner, windows stop beside it. Along the top or the bottom, it keeps that edge from windows.
-In einer Ecke halten Fenster daneben an. Oben oder unten entlang hält sie diesen Rand frei von Fenstern.
+Fenster lassen Platz für die Deskbar.
 
 In a group
 In einer Gruppe
@@ -21326,6 +21338,12 @@ Arbeitsfläche 8
 Workspace 9
 Arbeitsfläche 9
 
+Workspace Pager
+Arbeitsflächenübersicht
+
+Workspace {}
+Arbeitsfläche {}
+
 Workspace:
 Arbeitsfläche:
 
@@ -21801,6 +21819,9 @@ höchstens {}
 
 at once
 sofort
+
+at the bottom
+unten
 
 at {}
 um {}
@@ -23152,6 +23173,9 @@ unter einer Minute
 
 under a second
 unter einer Sekunde
+
+under the tray
+unter der Systemleiste
 
 unknown
 unbekannt
@@ -31333,7 +31357,7 @@ Below the workspaces
 Unter den Arbeitsflächen
 
 Choose a widget and click Add. Select it in the list to change or remove it.
-Wählen Sie ein Widget und klicken Sie auf „Hinzufügen“. Wählen Sie es in der Liste aus, um es zu ändern oder zu entfernen.
+Wählen Sie ein Widget und klicken Sie auf „Hinzufügen“. Zum Ändern oder Entfernen wählen Sie es in der Liste.
 
 Each display’s Deskbar keeps the workspace that display shows open. Use the arrow beside another workspace to show or hide its applications.
 Auf jedem Bildschirm bleibt die aktuelle Arbeitsfläche in der Deskbar aufgeklappt. Der Pfeil neben einer anderen Arbeitsfläche zeigt oder verbirgt ihre Programme.

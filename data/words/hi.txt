@@ -770,6 +770,9 @@ About {}
 About…
 परिचय…
 
+Above the Tray
+ट्रे के ऊपर
+
 Acceleration:
 त्वरण:
 
@@ -2223,6 +2226,9 @@ At the Bottom
 At the Start
 शुरुआत में
 
+At the Top
+सबसे ऊपर
+
 At the start
 शुरुआत में
 
@@ -3092,6 +3098,9 @@ Cap unwritten data in memory
 Caps Lock is another Control key
 Caps Lock को दूसरी Control कुंजी बनाएँ
 
+The workspace pager appears when Deskbar is in a corner.
+डेस्कबार को किसी कोने में रखने पर कार्यस्थान अवलोकन दिखाई देता है।
+
 Turn on another display before switching off {}.
 {} को बंद करने से पहले दूसरा डिस्प्ले चालू करें।
 
@@ -3660,6 +3669,9 @@ Click a ring to go into a folder, the middle to go back up; drag anything you do
 
 Click a shortcut to give it other keys.
 नई कुंजियाँ देने के लिए शॉर्टकट पर क्लिक करें।
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+किसी कार्यस्थान पर जाने के लिए उस पर क्लिक करें। विंडो को दूसरे कार्यस्थान में ले जाने के लिए उसे वहाँ खींचें।
 
 Click an event to see it here; double-click it to change it.
 कार्यक्रम देखने के लिए क्लिक करें, बदलने के लिए डबल-क्लिक करें।
@@ -21326,6 +21338,12 @@ Workspace 8
 Workspace 9
 कार्यक्षेत्र 9
 
+Workspace Pager
+कार्यस्थान अवलोकन
+
+Workspace {}
+कार्यस्थान {}
+
 Workspace:
 कार्यक्षेत्र:
 
@@ -21801,6 +21819,9 @@ at most {}
 
 at once
 तुरंत
+
+at the bottom
+सबसे नीचे
 
 at {}
 {} पर
@@ -23152,6 +23173,9 @@ under a minute
 
 under a second
 एक सेकंड से कम
+
+under the tray
+ट्रे के नीचे
 
 unknown
 अज्ञात

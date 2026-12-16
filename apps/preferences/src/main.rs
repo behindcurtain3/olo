@@ -218,6 +218,9 @@ impl Shown {
 // Box Reset and Undo rebuild settings from JSON. Only the server's
 // reply tells us which Security controls it supports.
 fn keep_server_support(new: &mut Settings, before: &Settings) {
+    if before.deskbar.pagers_omitted.0 {
+        new.deskbar.put_pagers(None);
+    }
     if before.security.never_lock_by_itself.is_none() {
         new.security.never_lock_by_itself = None;
     }

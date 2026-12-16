@@ -17,20 +17,21 @@
 //! 6. A panel moving to a new edge clears the windows under it. A restart
 //!    at the same edge leaves them in place.
 
+mod headless;
+#[path = "../../../tools/dev/test_dir.rs"]
+pub mod test_dir;
+type Client = ClientState;
+use headless::Server as TestServer;
+
 use std::{
     fs::{File, OpenOptions},
-    io::{BufRead, BufReader, Write},
+    io::Write,
     os::{
         fd::{AsFd, AsRawFd},
-        unix::{fs::DirBuilderExt, net::UnixStream},
+        unix::net::UnixStream,
     },
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    sync::{
-        Mutex,
-        atomic::{AtomicU32, Ordering},
-        mpsc,
-    },
+    sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 
@@ -48,116 +49,11 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_surface_v1::{self, Anchor},
 };
 
-const HANG_GUARD: Duration = Duration::from_secs(75);
-
-struct ServerGuard {
-    child: Mutex<Child>,
-    dir: PathBuf,
-}
-
-impl Drop for ServerGuard {
-    fn drop(&mut self) {
-        let child = self.child.get_mut().unwrap();
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-struct TestServer {
-    guard: ServerGuard,
-    wayland_socket: PathBuf,
-    ipc_socket: PathBuf,
-}
-
-fn mesa_egl_vendor_manifest() -> Option<PathBuf> {
-    for p in ["/usr/share/glvnd/egl_vendor.d/50_mesa.json", "/etc/glvnd/egl_vendor.d/50_mesa.json"] {
-        let pb = PathBuf::from(p);
-        if pb.is_file() {
-            return Some(pb);
-        }
-    }
-    None
-}
-
 impl TestServer {
-    fn start(size: &str) -> Self {
-        static NEXT_DIR: AtomicU32 = AtomicU32::new(0);
-        let base = std::env::temp_dir();
-        let mut dir = None;
-        for _ in 0..32u32 {
-            let n = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
-            let candidate = base.join(format!("dc-{}-{n}", std::process::id()));
-            if std::fs::DirBuilder::new().mode(0o700).create(&candidate).is_ok() {
-                dir = Some(candidate);
-                break;
-            }
-        }
-        let dir = dir.expect("create private scratch dir");
-        let runtime = dir.join("r");
-        let home = dir.join("h");
-        std::fs::DirBuilder::new().mode(0o700).create(&runtime).unwrap();
-        std::fs::DirBuilder::new().mode(0o700).create(&home).unwrap();
-        let stderr_path = dir.join("stderr.log");
-        let stderr_file = OpenOptions::new().create_new(true).write(true).open(&stderr_path).unwrap();
-
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_olo-app-server"));
-        cmd.args(["--headless", size])
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("HOME", &home)
-            .env("XDG_RUNTIME_DIR", &runtime)
-            .env("XDG_CONFIG_HOME", home.join(".config"))
-            .env("XDG_STATE_HOME", home.join(".local/state"))
-            .env("XDG_DATA_HOME", home.join(".local/share"))
-            .env("OLO_REALTIME", "0")
-            .env("OLO_HEADLESS_RENDERER", "software")
-            .env("LIBGL_ALWAYS_SOFTWARE", "1")
-            .env("GALLIUM_DRIVER", "llvmpipe")
-            .env("LP_NUM_THREADS", "2")
-            .stdout(Stdio::null())
-            .stderr(Stdio::from(stderr_file));
-        if let Some(manifest) = mesa_egl_vendor_manifest() {
-            cmd.env("__EGL_VENDOR_LIBRARY_FILENAMES", manifest);
-        }
-        let child = cmd.spawn().expect("spawn olo-app-server");
-        let guard = ServerGuard { child: Mutex::new(child), dir: dir.clone() };
-        let deadline = Instant::now() + HANG_GUARD;
-        let (wayland_socket, ipc_socket) = loop {
-            if let Ok(entries) = std::fs::read_dir(&runtime) {
-                let mut wl = None;
-                let mut ipc = None;
-                for e in entries.flatten() {
-                    let name = e.file_name();
-                    let s = name.to_string_lossy();
-                    if s.starts_with("wayland-") && !s.ends_with(".lock") {
-                        wl = Some(e.path());
-                    } else if s.starts_with("olo-wayland-") && s.ends_with(".sock") {
-                        ipc = Some(e.path());
-                    }
-                }
-                if let (Some(wl), Some(ipc)) = (wl, ipc)
-                    && UnixStream::connect(&ipc).is_ok()
-                {
-                    break (wl, ipc);
-                }
-            }
-            assert!(Instant::now() < deadline, "app_server did not start; stderr:\n{}", std::fs::read_to_string(&stderr_path).unwrap_or_default());
-            std::thread::sleep(Duration::from_millis(25));
-        };
-        Self { guard, wayland_socket, ipc_socket }
-    }
-
-    fn request(&self, req: &Request) -> Reply {
-        let mut stream = UnixStream::connect(&self.ipc_socket).expect("connect ipc");
-        stream.set_read_timeout(Some(HANG_GUARD)).unwrap();
-        stream.set_write_timeout(Some(HANG_GUARD)).unwrap();
-        let line = serde_json::to_string(req).unwrap();
-        writeln!(stream, "{line}").unwrap();
-        stream.flush().unwrap();
-        let mut buf = String::new();
-        BufReader::new(stream).read_line(&mut buf).unwrap();
-        serde_json::from_str(&buf).unwrap()
+    fn pager_reply(&self, request: &Request) -> Reply {
+        let mut ipc = self.ipc();
+        ipc.send(request).unwrap();
+        ipc.read().unwrap()
     }
 
     fn plug_display(&self, name: &str, plugged: bool) {
@@ -186,7 +82,7 @@ impl TestServer {
     }
 
     fn place(&self, id: u64, frame: Frame) {
-        let _ = self.request(&Request::Place { id, frame });
+        self.ask(Request::Place { id, frame });
     }
 }
 
@@ -318,7 +214,7 @@ struct FloatWindow {
 
 impl FloatWindow {
     fn open(server: &TestServer, title: &str, app_id: &str, w: i32, h: i32) -> Self {
-        let stream = UnixStream::connect(&server.wayland_socket).expect("connect wayland");
+        let stream = UnixStream::connect(&server.wayland).expect("connect wayland");
         let conn = Connection::from_socket(stream).unwrap();
         let mut queue = conn.new_event_queue::<ClientState>();
         let qh = queue.handle();
@@ -340,12 +236,8 @@ impl FloatWindow {
             d
         });
         surface.commit();
-        let deadline = Instant::now() + HANG_GUARD;
-        while !app.configured {
-            assert!(Instant::now() < deadline, "xdg configure timeout for {title}");
-            queue.roundtrip(&mut app).unwrap();
-        }
-        let dir = server.guard.dir.clone();
+        headless::pump_until(server.deadline, &mut queue, &mut app, "window configure", |app| app.configured);
+        let dir = server.dir.path().to_owned();
         let (file, pool, buffer) = make_buffer(&dir, w, h, &shm, &qh);
         surface.attach(Some(&buffer), 0, 0);
         surface.commit();
@@ -409,7 +301,7 @@ impl FakeLayer {
     }
 
     fn connect(server: &TestServer, plane: Layer, name: &str, anchor: Anchor, exclusive_zone: i32, (w, h): (u32, u32), bind_output: bool) -> Self {
-        let stream = UnixStream::connect(&server.wayland_socket).expect("connect wayland");
+        let stream = UnixStream::connect(&server.wayland).expect("connect wayland");
         let conn = Connection::from_socket(stream).unwrap();
         let mut queue = conn.new_event_queue::<ClientState>();
         let qh = queue.handle();
@@ -423,7 +315,7 @@ impl FakeLayer {
         let output = bind_output.then(|| app.output.as_ref().expect("Deskbar needs an output"));
         let surface = compositor.create_surface(&qh, ());
         let layer = layer_shell.get_layer_surface(&surface, output, plane, name.into(), &qh, ());
-        let mut bar = Self { conn, queue, app, dir: server.guard.dir.clone(), surface, layer, _pool: None, _buffer: None, _file: None };
+        let mut bar = Self { conn, queue, app, dir: server.dir.path().to_owned(), surface, layer, _pool: None, _buffer: None, _file: None };
         bar.set_place(anchor, exclusive_zone, w, h);
         bar
     }
@@ -488,9 +380,178 @@ fn wait_until<T>(server: &TestServer, wins: &mut [&mut FloatWindow], desc: &str,
 }
 
 #[test]
+fn pager_hands_the_keyboard_back_without_closing_the_bar() {
+    use zwlr_layer_surface_v1::KeyboardInteractivity::{Exclusive, None as Off};
+    let server = TestServer::start();
+    let mut window = FloatWindow::open(&server, "Map", "map", 240, 160);
+    let focused = || server.list_windows().iter().any(|w| w.focused && w.title == "Map");
+    wait_until(&server, &mut [&mut window], "focused window", |_| focused().then_some(()));
+    let mut bar = FakeLayer::open(&server, Anchor::Top | Anchor::Right, 0, 172, 240);
+    let mut keyboard = |mode| {
+        bar.layer.set_keyboard_interactivity(mode);
+        bar.surface.commit();
+        bar.queue.roundtrip(&mut bar.app).unwrap();
+    };
+    keyboard(Exclusive);
+    assert!(!focused(), "Deskbar didn't take Escape for the drag");
+    keyboard(Off);
+    assert!(focused(), "the bar stayed focused after the drag");
+    keyboard(Exclusive);
+    let mut menu = FakeLayer::open_layer(&server, Layer::Overlay, "menu", Anchor::Top, 0, 90, 50);
+    menu.layer.set_keyboard_interactivity(Exclusive);
+    menu.surface.commit();
+    menu.queue.roundtrip(&mut menu.app).unwrap();
+    keyboard(Off);
+    assert!(!focused(), "Deskbar took the keyboard back from another layer");
+    menu.destroy();
+}
+
+#[test]
+fn pager_only_updates_the_display_that_changed() {
+    use olo_protocol::{
+        Event, EventKind,
+        deskbar::{Measure, Widget},
+    };
+    let server = TestServer::with_screens("2560x1600,2880x1800", &[]);
+    let Reply::Settings { mut settings } = server.request(&Request::GetSettings) else { panic!("no settings") };
+    settings.workspace_count = 4;
+    settings.deskbar.widgets = vec![Widget::new(1, Measure::WorkspacePager)];
+    server.ask(Request::SetSettings { settings: settings.clone() });
+    let mut socket = server.ipc();
+    socket.send(&Request::SubscribeTo { events: vec![EventKind::WorkspaceMap] }).unwrap();
+    assert!(matches!(socket.read().unwrap(), Reply::Ok));
+    let mut next = || match socket.read().unwrap() {
+        Reply::Event { event: Event::WorkspaceMapChanged { output, revision, windows } } => (output, revision, windows),
+        event => panic!("unexpected map event {event:?}"),
+    };
+    let mut originals = [next(), next()];
+    originals.sort_by(|a, b| a.0.cmp(&b.0));
+    let [(first, initial, empty), (second, other, _)] = originals;
+    assert!(empty.is_empty() && first != second);
+    let action = |output: &str, revision| server.pager_reply(&Request::PagerAction { widget: 1, output: output.into(), revision, index: 1, window: None });
+    let mut window = FloatWindow::open(&server, "Mountain", "map", 220, 150);
+    let output = wait_until(&server, &mut [&mut window], "mapped window", |s| s.list_windows().into_iter().find(|w| w.title == "Mountain")?.output);
+    let (changed, version, windows) = next();
+    assert_eq!(changed, output);
+    assert_eq!(windows.len(), 1);
+    let (unchanged, good, stale) = if output == first { (second, other, initial) } else { (first, initial, other) };
+    assert_ne!(version, stale);
+    assert!(matches!(action(&output, stale), Reply::Error { .. }));
+    assert!(matches!(action(&unchanged, good), Reply::Ok));
+    server.plug_display(&unchanged, false);
+    assert!(matches!(action(&unchanged, good), Reply::Error { .. }));
+    loop {
+        let (display, revision, _) = next();
+        if display == unchanged {
+            assert_eq!(revision, 0);
+            break;
+        }
+    }
+    settings.deskbar.folded = true;
+    server.ask(Request::SetSettings { settings });
+    loop {
+        let (display, revision, _) = next();
+        if display == output && revision == 0 {
+            break;
+        }
+    }
+    assert!(matches!(action(&output, version), Reply::Error { .. }));
+}
+
+#[test]
+fn pager_survives_old_edits_and_restore() {
+    use olo_protocol::deskbar::{Measure, Widget};
+    let server = TestServer::start();
+    let config = server.dir.path().join("h/.config/olo/app_server.json");
+    let layout = config.with_extension("widgets.json");
+    let get = || {
+        let Reply::Settings { settings } = server.request(&Request::GetSettings) else { panic!("missing settings") };
+        settings
+    };
+    let mut current = get();
+    current.deskbar.running_group = true;
+    current.deskbar.widgets = vec![Widget::new(1, Measure::Power), Widget::new(2, Measure::WorkspacePager), Widget::new(3, Measure::Cpu { cores: false })];
+    server.ask(Request::SetSettings { settings: current.clone() });
+    let base = std::fs::read(&config).unwrap();
+    let mut old: serde_json::Value = serde_json::from_slice(&base).unwrap();
+    let bar = old["deskbar"].as_object_mut().unwrap();
+    assert!(bar.get("pagers").is_none());
+    assert_eq!(bar["widgets"].as_array().unwrap().len(), 2);
+    let backup = std::fs::read(&layout).expect("pager backup");
+    bar.remove("running_group");
+    bar.get_mut("widgets").unwrap().as_array_mut().unwrap().reverse();
+    let edited = serde_json::from_value(serde_json::json!({"type":"set_settings","settings":old})).unwrap();
+    server.ask(edited);
+    let loaded = get();
+    assert_eq!(loaded.deskbar.widgets.iter().map(|w| w.id).collect::<Vec<_>>(), [3, 1, 2]);
+    assert!(loaded.deskbar.running_group);
+    let mut reset = loaded;
+    reset.deskbar = Default::default();
+    server.ask(Request::SetSettings { settings: reset });
+    assert!(get().deskbar.widgets.is_empty());
+    server.ask(Request::SetSettings { settings: current.clone() });
+    assert_eq!(get().deskbar, current.deskbar);
+    assert_eq!(std::fs::read(layout).unwrap(), backup);
+}
+
+#[test]
+#[ignore = "live: workspace map tracks real Wayland windows"]
+fn workspace_map_tracks_moved_and_parked_windows() {
+    use olo_protocol::{
+        Event, EventKind,
+        deskbar::{Measure, Place, Widget},
+    };
+    let server = TestServer::with_screens("1280x800", &[]);
+    let mut window = FloatWindow::open(&server, "Pager test", "pager-test", 300, 200);
+    let id = wait_until(&server, &mut [&mut window], "window mapped", |server| server.list_windows().into_iter().find(|w| w.title == "Pager test").map(|w| w.id));
+    let Reply::Settings { mut settings } = server.request(&Request::GetSettings) else { panic!("no settings") };
+    settings.workspace_count = 2;
+    let mut pager = Widget::new(1, Measure::WorkspacePager);
+    pager.place = Place::Tray;
+    settings.deskbar.widgets.push(pager);
+    assert!(matches!(server.request(&Request::SetSettings { settings }), Reply::Ok));
+    let Reply::Settings { settings } = server.request(&Request::GetSettings) else { panic!("no settings") };
+    assert_eq!(settings.deskbar.widgets.iter().find(|w| w.id == 1).unwrap().place, Place::Top);
+    let mut socket = server.ipc();
+    socket.send(&Request::SubscribeTo { events: vec![EventKind::WorkspaceMap] }).unwrap();
+    assert!(matches!(socket.read().unwrap(), Reply::Ok), "subscription must answer before its first event");
+    let mut map_until = |predicate: &dyn Fn(&olo_protocol::WorkspaceMapWindow) -> bool| {
+        loop {
+            if let Reply::Event { event: Event::WorkspaceMapChanged { output, revision, windows } } = socket.read().expect("workspace map event")
+                && let Some(window) = windows.into_iter().find(|w| w.id == id && predicate(w))
+            {
+                break (window, output, revision);
+            }
+        }
+    };
+    let (initial, output, old) = map_until(&|w| w.workspace == 0 && w.frame.width > 0);
+    let action = |revision, index, window| server.pager_reply(&Request::PagerAction { widget: 1, output: output.clone(), revision, index, window });
+    let mut late = server.ipc();
+    late.send(&Request::SubscribeTo { events: vec![EventKind::UsableAreas, EventKind::WorkspaceMap] }).unwrap();
+    assert!(matches!(late.read().unwrap(), Reply::Ok));
+    assert!(matches!(late.read().unwrap(), Reply::Event { event: Event::UsableAreasChanged { .. } }));
+    assert!(matches!(late.read().unwrap(), Reply::Event { event: Event::WorkspaceMapChanged { revision, .. } } if revision == old));
+    server.place(id, Frame { x: 100, y: 120, width: initial.frame.width, height: initial.frame.height });
+    let (moved, _, version) = map_until(&|w| w.frame.x == 100 && w.frame.y == 120);
+    assert!(matches!(action(old, 1, Some(id)), Reply::Error { .. }));
+    assert!(matches!(action(version, 2, Some(id)), Reply::Error { .. }));
+    assert!(matches!(action(version, 1, Some(id)), Reply::Ok));
+    let (_, _, version) = map_until(&|w| w.workspace == 1 && w.frame == moved.frame);
+    assert!(matches!(action(version, 1, None), Reply::Ok));
+    assert!(matches!(action(version, 0, Some(id)), Reply::Ok));
+    let (_, _, version) = map_until(&|w| w.workspace == 0 && w.frame.width > 0);
+    assert!(matches!(action(version, 0, None), Reply::Ok));
+    window._toplevel.set_fullscreen(None);
+    window.surface.commit();
+    window.conn.flush().unwrap();
+    let fullscreen = wait_until(&server, &mut [&mut window], "fullscreen window", |server| server.list_windows().into_iter().find(|w| w.id == id && w.fullscreen).and_then(|w| w.frame));
+    map_until(&|w| w.frame == fullscreen);
+}
+
+#[test]
 #[ignore = "live: app_server routes clicks at the screen edge to Deskbar"]
 fn bottom_row_gets_clicks_against_the_screen_edges() {
-    let server = TestServer::start("2560x1600");
+    let server = TestServer::with_screens("2560x1600", &[]);
     let mut bar = FakeLayer::open(&server, Anchor::Bottom | Anchor::Left | Anchor::Right, 30, 1280, 30);
     // A mouse pushed past the bottom stops at 799.999. At 2× the last
     // device pixel on the right starts at 1279.5 points.
@@ -504,12 +565,12 @@ fn bottom_row_gets_clicks_against_the_screen_edges() {
 #[test]
 fn deskbar_reaches_the_last_pixel_without_losing_a_row() {
     for (width, height, scale) in [(2560, 1600, 1.5), (2559, 1599, 1.25), (2561, 1601, 1.75), (2559, 1599, 2.0)] {
-        let server = TestServer::start(&format!("{width}x{height}"));
+        let server = TestServer::with_screens(&format!("{width}x{height}"), &[]);
         let Reply::Settings { mut settings } = server.request(&Request::GetSettings) else { panic!("no settings") };
         settings.display.scale = scale;
         assert!(matches!(server.request(&Request::SetSettings { settings }), Reply::Ok));
         let mut bar = FakeLayer::open(&server, Anchor::Bottom | Anchor::Right, 0, 172, 110);
-        let path = server.guard.dir.join("bar.png");
+        let path = server.dir.path().join("bar.png");
         let shot = Request::Screenshot { path: path.to_string_lossy().into_owned(), format: olo_protocol::ImageFormat::Png, output: None, window: None, border: true, pointer: false, as_shown: false };
         assert!(matches!(server.request(&shot), Reply::Ok));
         let frame = image::open(path).unwrap().to_rgb8();
@@ -527,7 +588,7 @@ fn deskbar_reaches_the_last_pixel_without_losing_a_row() {
 
 #[test]
 fn moving_deskbar_clears_covered_floating_windows_and_leaves_untouched_alone() {
-    let server = TestServer::start("2560x1600");
+    let server = TestServer::with_screens("2560x1600", &[]);
     let mut deskbar = FakeLayer::open(&server, Anchor::Top | Anchor::Right, 0, 172, 200);
     let mut alpha = FloatWindow::open(&server, "Alpha", "olo.test.alpha", 560, 360);
     let mut beta = FloatWindow::open(&server, "Beta", "olo.test.beta", 460, 340);
@@ -611,7 +672,7 @@ fn moving_deskbar_clears_covered_floating_windows_and_leaves_untouched_alone() {
 
 #[test]
 fn bottom_row_first_taking_edge_lifts_covered_window_and_shrinks_tall_window() {
-    let server = TestServer::start("2560x1600");
+    let server = TestServer::with_screens("2560x1600", &[]);
     let mut foot = FloatWindow::open(&server, "Foot", "olo.test.foot", 500, 400);
     let mut tall = FloatWindow::open(&server, "Tall", "olo.test.tall", 420, 750);
 
@@ -648,7 +709,7 @@ fn bottom_row_first_taking_edge_lifts_covered_window_and_shrinks_tall_window() {
 
 #[test]
 fn fold_unfold_leaves_window_alone_and_subsequent_move_still_clears() {
-    let server = TestServer::start("2560x1600");
+    let server = TestServer::with_screens("2560x1600", &[]);
     let mut deskbar = FakeLayer::open(&server, Anchor::Top | Anchor::Right, 0, 172, 200);
     let mut right_win = FloatWindow::open(&server, "RightWin", "olo.test.right", 440, 320);
     let mut left_win = FloatWindow::open(&server, "LeftWin", "olo.test.left", 440, 320);
@@ -695,7 +756,7 @@ fn fold_unfold_leaves_window_alone_and_subsequent_move_still_clears() {
 
 #[test]
 fn deskbar_restart_at_same_spot_leaves_covered_window_alone() {
-    let server = TestServer::start("2560x1600");
+    let server = TestServer::with_screens("2560x1600", &[]);
     let deskbar = FakeLayer::open(&server, Anchor::Top | Anchor::Right, 0, 172, 200);
     let mut win = FloatWindow::open(&server, "UnderBar", "olo.test.under", 440, 320);
 
@@ -722,21 +783,7 @@ fn deskbar_restart_at_same_spot_leaves_covered_window_alone() {
 }
 
 fn with_server(size: &str, check: impl FnOnce(&TestServer)) {
-    let server = TestServer::start(size);
-    std::thread::scope(|scope| {
-        // A Wayland round trip blocks if the compositor stops answering.
-        let (done, wait) = mpsc::channel::<()>();
-        let child = &server.guard.child;
-        scope.spawn(move || {
-            if let Err(mpsc::RecvTimeoutError::Timeout) = wait.recv_timeout(HANG_GUARD) {
-                let _ = child.lock().unwrap().kill();
-                panic!("app_server stopped answering");
-            }
-        });
-
-        check(&server);
-        drop(done);
-    });
+    check(&TestServer::with_screens(size, &[]));
 }
 
 /// A real connector returns with a fresh layer map. Use a second headless
@@ -922,10 +969,9 @@ fn opposing_panels_can_leave_no_room_for_windows() {
         let right = Frame { x: 800, width: 480, ..full };
         let bottom = Frame { y: 500, height: 300, ..full };
         check(full);
-        for (first, second, depth, remaining, empty) in [
-            (Anchor::Left, Anchor::Right, 800, right, Frame { width: 0, ..right }),
-            (Anchor::Top, Anchor::Bottom, 500, bottom, Frame { height: 0, ..bottom }),
-        ] {
+        for (first, second, depth, remaining, empty) in
+            [(Anchor::Left, Anchor::Right, 800, right, Frame { width: 0, ..right }), (Anchor::Top, Anchor::Bottom, 500, bottom, Frame { height: 0, ..bottom })]
+        {
             let a = FakeLayer::open_layer(server, Layer::Top, "first", first, depth, 80, 80);
             check(remaining);
             let b = FakeLayer::open_layer(server, Layer::Top, "second", second, depth, 80, 80);
@@ -981,7 +1027,7 @@ fn new_windows_open_in_the_middle_of_the_space_between_panels() {
     let mut positions = Vec::new();
     let mut centres = Vec::new();
     for (deskbar, panel, width) in [(true, false, 1104), (false, true, 1200), (true, true, 1024)] {
-        let server = TestServer::start("2560x1600");
+        let server = TestServer::with_screens("2560x1600", &[]);
         let Reply::Settings { mut settings } = server.request(&Request::GetSettings) else { panic!("no settings") };
         settings.tiling.new_window_place = Some(olo_protocol::NewWindowPlace::Center);
         assert!(matches!(server.request(&Request::SetSettings { settings }), Reply::Ok));
@@ -995,4 +1041,37 @@ fn new_windows_open_in_the_middle_of_the_space_between_panels() {
         centres.push((area.x + (width - frame.width) / 2, area.y + (area.height - frame.height) / 2));
     }
     assert_eq!(positions, centres);
+}
+#[test]
+fn pager_moves_a_group_together_and_omits_minimized_windows() {
+    use olo_protocol::{
+        Event, EventKind,
+        deskbar::{Measure, Widget},
+    };
+    let server = TestServer::start();
+    let mut a = FloatWindow::open(&server, "Birch", "map-a", 280, 180);
+    let mut b = FloatWindow::open(&server, "Pine", "map-b", 280, 180);
+    let mut c = FloatWindow::open(&server, "Ash", "map-c", 280, 180);
+    wait_until(&server, &mut [&mut a, &mut b, &mut c], "three windows", |s| (s.list_windows().iter().filter(|w| w.frame.is_some()).count() == 3).then_some(()));
+    let (front, back, hidden) = (find_win(&server, "Pine").id, find_win(&server, "Birch").id, find_win(&server, "Ash").id);
+    server.ask(Request::Minimize { id: hidden });
+    server.ask(Request::GroupWindow { id: front, with: back, index: None });
+    wait_until(&server, &mut [&mut a, &mut b], "tabs", |s| find_win(s, "Birch").behind.then_some(()));
+    let Reply::Settings { mut settings } = server.request(&Request::GetSettings) else { panic!("no settings") };
+    settings.workspace_count = 3;
+    settings.deskbar.widgets = vec![Widget::new(1, Measure::WorkspacePager)];
+    server.ask(Request::SetSettings { settings });
+    let mut socket = server.ipc();
+    socket.send(&Request::SubscribeTo { events: vec![EventKind::WorkspaceMap] }).unwrap();
+    assert!(matches!(socket.read().unwrap(), Reply::Ok));
+    for source in 0..2 {
+        let Reply::Event { event: Event::WorkspaceMapChanged { output, revision, windows } } = socket.read().unwrap() else { panic!("expected group map") };
+        assert_eq!(windows.iter().map(|w| (w.id, w.workspace)).collect::<Vec<_>>(), [(front, source)]);
+        let action = |window| Request::PagerAction { widget: 1, output: output.clone(), revision, index: source + 1, window: Some(window) };
+        assert!(matches!(server.pager_reply(&action(back)), Reply::Error { .. }));
+        server.ask(action(front));
+        let list = server.list_windows();
+        assert_eq!(list.iter().filter(|w| w.workspace == source + 1).count(), 2);
+        assert!(list.iter().any(|w| w.id == hidden && w.minimized && w.workspace == 0));
+    }
 }

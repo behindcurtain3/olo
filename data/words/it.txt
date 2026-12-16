@@ -770,6 +770,9 @@ Informazioni su {}
 About…
 Informazioni…
 
+Above the Tray
+Sopra l’area di notifica
+
 Acceleration:
 Accelerazione:
 
@@ -2223,6 +2226,9 @@ In basso
 At the Start
 All’inizio
 
+At the Top
+In alto
+
 At the start
 All’inizio
 
@@ -3092,6 +3098,9 @@ Limita i dati non ancora scritti in memoria
 Caps Lock is another Control key
 Usa Blocco maiuscole come secondo tasto Control
 
+The workspace pager appears when Deskbar is in a corner.
+Il selettore delle aree di lavoro appare quando Deskbar è in un angolo.
+
 Turn on another display before switching off {}.
 Accendi un altro schermo prima di spegnere {}.
 
@@ -3660,6 +3669,9 @@ Fai clic su un anello per aprire una cartella o sul centro per risalire. Trascin
 
 Click a shortcut to give it other keys.
 Fai clic su un’abbreviazione per cambiarne i tasti.
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+Fai clic su un’area di lavoro per passare ad essa. Trascina una finestra in un’altra area di lavoro per spostarla.
 
 Click an event to see it here; double-click it to change it.
 Fai clic su un evento per vederlo qui o fai doppio clic per modificarlo.
@@ -21326,6 +21338,12 @@ Spazio di lavoro 8
 Workspace 9
 Spazio di lavoro 9
 
+Workspace Pager
+Selettore delle aree di lavoro
+
+Workspace {}
+Area di lavoro {}
+
 Workspace:
 Spazio di lavoro:
 
@@ -21801,6 +21819,9 @@ al massimo {}
 
 at once
 subito
+
+at the bottom
+in basso
 
 at {}
 alle {}
@@ -23152,6 +23173,9 @@ meno di un minuto
 
 under a second
 meno di un secondo
+
+under the tray
+sotto il vassoio
 
 unknown
 sconosciuto

@@ -253,6 +253,7 @@ About {n} hours left
 About {n} minutes left
 About {}
 About…
+Above the Tray
 Acceleration:
 Accent
 Accept
@@ -736,6 +737,7 @@ At least
 At once
 At the Bottom
 At the Start
+At the Top
 At the start
 At the time it's due
 At this density, text is hinted so its stems and baseline fall on whole pixels, crisp without colour fringes.
@@ -1207,6 +1209,7 @@ Click Back Up Now to make the first.
 Click a graph to see what was busy then
 Click a ring to go into a folder, the middle to go back up; drag anything you don’t need into the Collector.
 Click a shortcut to give it other keys.
+Click a workspace to switch to it. Drag a window to another workspace to move it.
 Click an event to see it here; double-click it to change it.
 Click and hold
 Click pressure:
@@ -2852,6 +2855,7 @@ Don’t Install
 Replace {} with {}?
 The video couldn’t be saved: {}
 The video couldn’t be started: {}
+The workspace pager appears when Deskbar is in a corner.
 There isn’t enough USB bandwidth for {}.
 Timer
 Timer:
@@ -7080,6 +7084,8 @@ Workspace 6
 Workspace 7
 Workspace 8
 Workspace 9
+Workspace Pager
+Workspace {}
 Workspace:
 Workspaces
 Worst
@@ -7238,6 +7244,7 @@ asleep
 at least {}
 at most {}
 at once
+at the bottom
 at {}
 at {},{}
 auto approving
@@ -7683,6 +7690,7 @@ unassigned
 unchanged: the one in the keyring
 under a minute
 under a second
+under the tray
 unknown
 unpacking
 up to

@@ -766,6 +766,9 @@ About {}
 About…
 关于…
 
+Above the Tray
+在托盘上方
+
 Acceleration:
 加速度：
 
@@ -2215,6 +2218,9 @@ At the Bottom
 At the Start
 开头
 
+At the Top
+顶部
+
 At the start
 开头
 
@@ -3076,6 +3082,9 @@ Cap unwritten data in memory
 Caps Lock is another Control key
 将 Caps Lock 用作额外的 Control 键
 
+The workspace pager appears when Deskbar is in a corner.
+将桌面栏放在屏幕一角时，会显示工作区概览。
+
 Turn on another display before switching off {}.
 请先打开另一台显示器，再关闭 {}。
 
@@ -3639,6 +3648,9 @@ Click a ring to go into a folder, the middle to go back up; drag anything you do
 
 Click a shortcut to give it other keys.
 点击快捷键可重新指定按键。
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+点击工作区可切换到该工作区。将窗口拖到其他工作区即可移动。
 
 Click an event to see it here; double-click it to change it.
 点击日程在此查看，连按两下可编辑。
@@ -21247,6 +21259,12 @@ Workspace 8
 Workspace 9
 工作区 9
 
+Workspace Pager
+工作区概览
+
+Workspace {}
+工作区 {}
+
 Workspace:
 工作区：
 
@@ -21717,6 +21735,9 @@ at most {}
 
 at once
 立即
+
+at the bottom
+底部
 
 at {}
 在 {}
@@ -23052,6 +23073,9 @@ under a minute
 
 under a second
 不到一秒
+
+under the tray
+托盘下方
 
 unknown
 未知

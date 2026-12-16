@@ -778,6 +778,9 @@ About {}
 About…
 О программе…
 
+Above the Tray
+Над треем
+
 Acceleration:
 Ускорение:
 
@@ -2239,6 +2242,9 @@ At the Bottom
 At the Start
 В начале
 
+At the Top
+Вверху
+
 At the start
 В начале
 
@@ -3124,6 +3130,9 @@ Cap unwritten data in memory
 Caps Lock is another Control key
 Использовать Caps Lock как ещё одну клавишу Control
 
+The workspace pager appears when Deskbar is in a corner.
+Обзор рабочих пространств виден, когда Deskbar находится в углу.
+
 Turn on another display before switching off {}.
 Прежде чем выключить {}, включите другой экран.
 
@@ -3702,6 +3711,9 @@ Click a ring to go into a folder, the middle to go back up; drag anything you do
 
 Click a shortcut to give it other keys.
 Нажмите на сочетание клавиш, чтобы назначить другое.
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+Нажмите на рабочее пространство, чтобы перейти к нему. Перетащите окно в другое рабочее пространство, чтобы переместить его.
 
 Click an event to see it here; double-click it to change it.
 Нажмите на событие, чтобы просмотреть его здесь. Двойной щелчок откроет его для редактирования.
@@ -21484,6 +21496,12 @@ Workspace 8
 Workspace 9
 Рабочее пространство 9
 
+Workspace Pager
+Обзор рабочих пространств
+
+Workspace {}
+Рабочее пространство {}
+
 Workspace:
 Рабочее пространство:
 
@@ -21969,6 +21987,9 @@ at most {}
 
 at once
 сразу
+
+at the bottom
+внизу
 
 at {}
 в {}
@@ -23352,6 +23373,9 @@ under a minute
 
 under a second
 меньше секунды
+
+under the tray
+под треем
 
 unknown
 неизвестно

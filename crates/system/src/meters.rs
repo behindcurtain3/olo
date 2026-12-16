@@ -212,6 +212,7 @@ pub fn describe(measure: &Measure, sources: &Sources) -> String {
         Measure::Temperature { sensor: None } => "Temperature: the processor".into(),
         Measure::Temperature { sensor: Some(s) } => format!("Temperature: {}", named(&sources.sensors, s)),
         Measure::Power => "Power from the battery".into(),
+        Measure::WorkspacePager => "Workspace Pager".into(),
         Measure::Pool { provider, quotas, view, .. } => {
             let what = match quotas.as_slice() {
                 [] => format!("{}, what holds each account back", pool::provider_name(provider)),
@@ -541,7 +542,7 @@ impl Reader {
             }
             // (What an app gives isn't read: `olo_protocol::glance`; a
             // divider shows nothing.)
-            Measure::App { .. } | Measure::Divider { .. } => None,
+            Measure::App { .. } | Measure::Divider { .. } | Measure::WorkspacePager => None,
             Measure::Power => {
                 let Some(bat) = battery_dir() else { return Some(Reading::missing(Unit::Watts, "no battery")) };
                 let status = read(bat.join("status"));

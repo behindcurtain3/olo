@@ -770,6 +770,9 @@ About {}
 About…
 À propos…
 
+Above the Tray
+Au-dessus de la zone d’état
+
 Acceleration:
 Accélération :
 
@@ -2223,6 +2226,9 @@ En bas
 At the Start
 Au début
 
+At the Top
+En haut
+
 At the start
 Au début
 
@@ -3092,6 +3098,9 @@ Plafonner les données non écrites en mémoire
 Caps Lock is another Control key
 Utiliser Verr. Maj comme touche Contrôle
 
+The workspace pager appears when Deskbar is in a corner.
+Le sélecteur d’espaces de travail apparaît quand Deskbar se trouve dans un coin.
+
 Turn on another display before switching off {}.
 Allumez un autre écran avant d’éteindre {}.
 
@@ -3660,6 +3669,9 @@ Cliquez sur un anneau pour ouvrir un dossier, sur le centre pour remonter ; gl
 
 Click a shortcut to give it other keys.
 Cliquez sur un raccourci pour lui donner d’autres touches.
+
+Click a workspace to switch to it. Drag a window to another workspace to move it.
+Cliquez sur un espace de travail pour y accéder. Faites glisser une fenêtre vers un autre espace de travail pour la déplacer.
 
 Click an event to see it here; double-click it to change it.
 Cliquez sur un événement pour le voir ici ; double-cliquez pour le modifier.
@@ -21326,6 +21338,12 @@ Espace de travail 8
 Workspace 9
 Espace de travail 9
 
+Workspace Pager
+Sélecteur d’espaces de travail
+
+Workspace {}
+Espace de travail {}
+
 Workspace:
 Espace de travail :
 
@@ -21801,6 +21819,9 @@ au plus {}
 
 at once
 aussitôt
+
+at the bottom
+en bas
 
 at {}
 à {}
@@ -23152,6 +23173,9 @@ moins d’une minute
 
 under a second
 moins d’une seconde
+
+under the tray
+sous la zone de notification
 
 unknown
 inconnu
