@@ -54,6 +54,9 @@ fn test_facts() -> Facts {
 struct Update {
     /// What is installed under `prefix` (version, committed/published times, repo).
     installed: olo_release::Installed,
+    /// Whether the session asks GitHub for releases (`olo_protocol::updates::sources`,
+    /// the session's own rule). A session installed from a build tree asks too.
+    takes_releases: bool,
     /// What the session last heard from GitHub (`upgrade-releases-DISPLAY.json`).
     heard: serde_json::Value,
     /// What it offers and is doing (`upgrade-DISPLAY.json`: Deskbar's).
@@ -127,9 +130,8 @@ impl State {
         }
         // (Pictures of the update's states: `OLO_PREFS_DEMO_UPDATE=newer`,
         // `current`, `newer-no-summary`, `installing`, `build`, `both`,
-        // `fork`, `fork-bad`, `fork-empty`, `fork-long`, `first`; the
-        // test machine's facts, never the host's own.
-        // A build from source has no release, so shows none of them.)
+        // `fork`, `fork-bad`, `fork-empty`, `fork-long`, `first`, `source`,
+        // `source-only`; the test machine's facts, never the host's own.)
         if let Ok(demo) = std::env::var("OLO_PREFS_DEMO_UPDATE") {
             let (u, checked, text) = demo_update(&demo);
             *facts.lock().unwrap() = Some(test_facts());
@@ -172,6 +174,8 @@ impl State {
             {
                 let mut u = out.lock().unwrap();
                 u.installed = prefix().map(|p| olo_release::installed_in(&p)).unwrap_or_default();
+                let real = std::env::var_os("OLO_REAL_SESSION").is_some();
+                u.takes_releases = std::env::current_exe().ok().and_then(|exe| Some(olo_protocol::updates::sources(exe.parent()?, real).releases)).unwrap_or(false);
                 reread(&mut u);
                 reloads = available_build_reloads(&u.available);
                 seq = u.probe_gen;
@@ -261,7 +265,7 @@ pub fn for_lint(st: &mut State, cx: &mut Cx<PanelView>, kind: &str) {
 
 #[cfg(test)]
 pub fn lint_states() -> &'static [&'static str] {
-    &["current", "newer", "newer-no-summary", "installing", "build", "both", "fork", "fork-bad", "fork-empty", "fork-long"]
+    &["current", "newer", "newer-no-summary", "installing", "build", "both", "fork", "fork-bad", "fork-empty", "fork-long", "source", "source-only"]
 }
 
 /// Where Olo is installed (its programs' folder's parent: `~/.local`).
@@ -548,6 +552,7 @@ fn demo_update(kind: &str) -> (Update, bool, String) {
     ];
     let mut u = Update {
         installed,
+        takes_releases: true,
         heard: serde_json::json!({
             "at": now.saturating_sub(120),
             "title": "Olo 2026.12.10",
@@ -667,6 +672,16 @@ fn demo_update(kind: &str) -> (Update, bool, String) {
         }
         "first" => {
             u.heard = serde_json::json!({});
+        }
+        // Installed from a build tree (no version file), a release on offer.
+        "source" => {
+            u.installed = olo_release::Installed { at: Some(now.saturating_sub(86_400)), ..Default::default() };
+        }
+        // A session that doesn't ask GitHub, with a build ready.
+        "source-only" => {
+            u.installed = olo_release::Installed { at: Some(now.saturating_sub(86_400)), ..Default::default() };
+            u.takes_releases = false;
+            u.available = serde_json::json!({ "programs": ["olo-deskbar", "olo-terminal"], "build_made": now.saturating_sub(180) });
         }
         _ => {}
     }
@@ -1074,7 +1089,7 @@ fn software_update(ui: &mut Ui, st: &mut State) {
     let pid = session_pid();
     let releases = u.releases.as_ref().and_then(|r| r.as_ref().ok());
     let can_act = pid.is_some() || st.demo;
-    let can = can_act && u.installed.version.is_some();
+    let can = can_act && u.takes_releases;
     let busy = u.available["installing"].is_object();
     let column = update_button();
     let h24 = ui.s.clock.twenty_four_hour;
@@ -1121,13 +1136,15 @@ fn software_update(ui: &mut Ui, st: &mut State) {
                     .child(Button::new("Upgrade Build").min_width(column).enabled(can_act && !build_waiting && !busy).on_click(tell_build)),
             );
             ui.add(div().mt(px(m::TIGHT - m::STACK)).child(StringView::new(build_detail).dim(true).wrap(true)));
-            if u.installed.version.is_some() {
+            if u.takes_releases {
                 ui.add(div().py(px(2.0)).child(separator()));
             }
         }
 
-        // (A build from source: its session doesn't look for releases.)
-        if u.installed.version.is_none() {
+        // (A session that doesn't ask GitHub: one run from its build tree,
+        // a test's, or one with `OLO_UPGRADE_RELEASES=0`. One installed from
+        // a build tree has no version file and still asks.)
+        if !u.takes_releases {
             ui.add(StringView::new(olo_kit::words::tr("This Olo upgrades from the build it came from, not from releases.")).dim(!build_programs.is_empty() || build_waiting).wrap(true));
             return;
         }

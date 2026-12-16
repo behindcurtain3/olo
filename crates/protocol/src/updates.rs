@@ -217,9 +217,75 @@ impl UpdateSettings {
     }
 }
 
+/// Where the session running Olo's programs from `bin` takes upgrades
+/// from. olo-session's upgrade watcher follows it, and About Olo reports
+/// it, so the two always agree.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sources {
+    /// The build tree it installs newer programs from: `OLO_UPGRADE_FROM`,
+    /// else what `<prefix>/share/olo/build-dir` names.
+    pub build: Option<PathBuf>,
+    /// Whether it asks GitHub for newer releases. A session installed from a
+    /// build tree asks too. `OLO_UPGRADE_RELEASES=0` turns this off, for an
+    /// install whose programs can't be replaced (a read-only Nix store).
+    pub releases: bool,
+}
+
+/// The upgrade sources of the session running from `bin`. `real` is true for
+/// the person's own session (`OLO_REAL_SESSION`), never for a test's. A
+/// development session, run from its build tree, upgrades from neither.
+pub fn sources(bin: &Path, real: bool) -> Sources {
+    sources_with(bin, real, std::env::var_os("OLO_UPGRADE_FROM"), std::env::var_os("OLO_UPGRADE_RELEASES"))
+}
+
+fn sources_with(bin: &Path, real: bool, from: Option<std::ffi::OsString>, releases: Option<std::ffi::OsString>) -> Sources {
+    let prefix = bin.parent();
+    let build = from.map(PathBuf::from).or_else(|| {
+        let file = prefix?.join("share/olo/build-dir");
+        Some(PathBuf::from(std::fs::read_to_string(file).ok()?.trim()))
+    });
+    // A development session runs from the build tree itself (or from a copy
+    // the tree's own tools put in a folder without Olo's data).
+    let same_dir = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    };
+    if build.as_deref().is_some_and(|f| same_dir(f, bin)) || (build.is_none() && !prefix.is_some_and(|p| p.join("share/olo").is_dir())) {
+        return Sources::default();
+    }
+    Sources { build, releases: real && releases.is_none_or(|v| v != "0") }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An install made from a build tree (`tools/install-session.sh`,
+    /// NixOS's `olo-dev-install`) has no `share/olo/version`, and its
+    /// session still asks GitHub for releases. About Olo once read the
+    /// missing version file as "upgrades from the build only" and turned
+    /// its release controls off while Deskbar offered the release.
+    #[test]
+    fn a_build_tree_install_takes_upgrades_from_its_tree_and_from_releases() {
+        let scratch = crate::test_dir::new("sources-");
+        let (tree, prefix) = (scratch.path().join("tree/target/release"), scratch.path().join("prefix"));
+        let bin = prefix.join("bin");
+        for dir in [&tree, &bin, &prefix.join("share/olo")] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(prefix.join("share/olo/build-dir"), format!("{}\n", tree.display())).unwrap();
+        let off = Some(std::ffi::OsString::from("0"));
+
+        assert_eq!(sources_with(&bin, true, None, None), Sources { build: Some(tree.clone()), releases: true });
+        assert_eq!(sources_with(&bin, true, None, off.clone()), Sources { build: Some(tree.clone()), releases: false }, "OLO_UPGRADE_RELEASES=0");
+        assert_eq!(sources_with(&bin, false, None, None), Sources { build: Some(tree.clone()), releases: false }, "a test's session");
+        assert_eq!(sources_with(&tree, true, Some(tree.clone().into()), None), Sources::default(), "run from the tree itself");
+
+        // A release's install: no tree, releases only, unless they're off.
+        std::fs::remove_file(prefix.join("share/olo/build-dir")).unwrap();
+        assert_eq!(sources_with(&bin, true, None, None), Sources { build: None, releases: true });
+        assert_eq!(sources_with(&bin, true, None, off), Sources::default());
+    }
 
     #[test]
     fn repo_field_parses_each_valid_form_and_refuses_others() {

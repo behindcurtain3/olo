@@ -243,16 +243,8 @@ impl Watcher {
     /// (`releases`), Olo's releases. None for a development session (run
     /// from the build tree itself), or with nothing to watch.
     pub fn new(to: &Path, display: &str, releases: bool) -> Option<Watcher> {
-        let from = std::env::var_os("OLO_UPGRADE_FROM").map(PathBuf::from).or_else(|| {
-            let file = to.parent()?.join("share/olo/build-dir");
-            Some(PathBuf::from(std::fs::read_to_string(file).ok()?.trim()))
-        });
-        // A development session runs from the build tree itself (or one
-        // the tree's own tools put in a folder of their own: no releases).
-        if from.as_deref().is_some_and(|f| same_dir(f, to)) || (from.is_none() && !to.parent().is_some_and(|p| p.join("share/olo").is_dir())) {
-            return None;
-        }
-        let releases = releases && std::env::var("OLO_UPGRADE_RELEASES").map_or(true, |v| v != "0");
+        // (About Olo says the same of this session: one rule for both.)
+        let olo_protocol::updates::Sources { build: from, releases } = olo_protocol::updates::sources(to, releases);
         if from.is_none() && !releases {
             return None;
         }

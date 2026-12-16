@@ -31,6 +31,11 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 *21:36* — In Providers, choose Account Pool for Codex, Claude Code or Antigravity. At 5% quota remaining, Armada asks each agent using that program to write a handoff and pause. After two minutes, you can choose “Stop Now…” or keep waiting. At 1%, Armada stops the remaining runs.
 
 ![Account Pool in Olo Agent Armada](2026-12-15/213624-account-pool-in-olo-agent-armada.png)
+### About Olo offers releases to an install built from source
+
+*18:37* — An install made from a build tree has no version file, and its session still asks GitHub for releases. About Olo now asks the same rule as the session (olo_protocol::updates::sources), so it shows the release rows and the fork option where it used to say the install upgrades from its build only.
+
+![About Olo offers releases to an install built from source](2026-12-15/183710-about-olo-offers-releases-to-an-install-built-fr.png)
 
 ### SSH approval after an in-place update
 

@@ -7068,7 +7068,12 @@ place.
 should look at github releases as well as the local build directory
 when offering an upgrade and if more than one option is found when
 clicking upgrade ask the user which one they want to upgrade to"). The
-person's own session (not a screen's, not one run from the tree)
+person's own session asks for releases (a screen's doesn't, nor one run
+from its build tree). A session installed from a build tree asks too,
+so it has two sources. `OLO_UPGRADE_RELEASES=0` turns releases off for an
+install whose programs can't be replaced, such as a release in a
+read-only Nix store. The rule is `olo_protocol::updates::sources`, and
+About Olo reads the same rule, so the two never disagree. The session
 asks `olo-release latest --prefix ~/.local` two minutes after it
 starts and every hour (half an hour after a failed question; it was
 every six hours, long once releases came after each feature):
@@ -7191,9 +7196,20 @@ Software Update box shows:
   fails), then returns to `benmyles/olo` at once and asks the session to
   check again.
 
-A build from source shows any ready local build and explains why it
-does not check GitHub releases. Pictured and linted across all Software
-Update states via `OLO_PREFS_DEMO_UPDATE` and `ui_lint_about_states`.
+About Olo shows the release rows whenever the session asks GitHub
+(`olo_protocol::updates::sources`), and not by whether
+`share/olo/version` exists. An install from a build tree has no version
+file (its header reads "Built from source") and still shows them under
+any ready build; until 2026-12-15 it said "This Olo upgrades from the
+build it came from, not from releases." while Deskbar offered a release.
+A session that doesn't ask (one run from its tree, a test's, or one
+with `OLO_UPGRADE_RELEASES=0`) shows any ready build and that line.
+Pictured and linted across all Software Update states via
+`OLO_PREFS_DEMO_UPDATE` and `ui_lint_about_states` (`source` and
+`source-only` are the build-tree install with and without releases);
+`olo_protocol`'s
+`a_build_tree_install_takes_upgrades_from_its_tree_and_from_releases`
+tests the rule.
 
 **Agent Screens follow the person's upgrade.** A screen is a headless
 olo-session of the installed programs; it installs nothing (that's the
