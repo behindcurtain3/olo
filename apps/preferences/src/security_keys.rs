@@ -318,8 +318,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     drop(sh);
     let link = st.link;
 
-    ui.bbox("Security Keys", |ui| {
-        ui.note("A touch of a security key (a YubiKey) can stand for your password once you’re signed in: sudo in Terminal, Passwords and administrator requests. Not to unlock the computer or sign in: someone who found it with the key plugged in could.");
+    ui.ruled_section("Security Keys", |ui| {
         // The keys set up: each with whether it's plugged in, and Remove.
         for key in &set_up {
             let here = plugged.as_ref().is_some_and(|p| p.iter().any(|p| p.set_up && p.device.name == key.name));
@@ -328,7 +327,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
             let credential = key.credential.clone();
             let idle = doing.is_none() && st.setting_up.is_none();
             ui.add(div().flex().flex_row().items_center().gap(px(m::SPACING)).child(div().flex_1().min_w_0().child(StringView::new(line).wrap(true))).child(
-                // (An id of its own: Face Unlock's box beside has a Remove,
+                // (An id of its own: Face Unlock also has a Remove,
                 // and buttons with one id lose their clicks.)
                 Button::new("Remove").id(format!("key-remove-{}", key.credential)).enabled(idle).on_click(move |_, _| {
                     let _ = link.tx.send(Request::Remove(credential.clone()));
@@ -337,7 +336,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         }
         match &plugged {
             None => ui.note("Looking for security keys…"),
-            Some(p) if p.is_empty() && set_up.is_empty() => ui.note("Plug in a security key to set it up."),
+            Some(p) if p.is_empty() && set_up.is_empty() => ui.add(StringView::new("Plug in a security key to set it up.").wrap(true)),
             Some(p) => {
                 for key in p.iter().filter(|p| !p.set_up) {
                     match &key.about {
@@ -402,8 +401,12 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         } else if let Some(n) = note {
             ui.note(n);
         }
+        ui.note("Keys work for apps and administrator prompts after sign-in. They can’t sign you in or unlock the screen.");
         ui.check("Three touches type a code", k.three_touches_type, |s, v| s.security.keys.three_touches_type = v);
-        ui.note("A touch types nothing unless something is waiting for the key; three in a row type its one-time code where you are, for a web form Olo doesn’t know.");
+        ui.note("Three touches type the key’s one-time code into the active app.");
+        if k != olo_protocol::SecurityKeySettings::default() {
+            ui.section_reset("Security Keys", |s| s.security.keys.three_touches_type = olo_protocol::SecurityKeySettings::default().three_touches_type);
+        }
     });
 }
 

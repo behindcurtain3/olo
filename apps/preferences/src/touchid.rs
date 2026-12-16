@@ -1,8 +1,6 @@
-//! Touch ID, Security ▸ Sign In's box: the fingers enrolled with
-//! fprintd, adding one (touch after touch, with a progress bar) and
-//! removing one. fprintd calls run on
-//! worker threads (`olo_system::fingerprint`); enrolling blocks on the
-//! sensor, so it has its own thread and can be cancelled.
+//! Security ▸ Sign In lists fingerprints and lets you add or remove one.
+//! A worker talks to fprintd. Enrollment waits for touches on a
+//! separate thread so you can cancel while the sensor is waiting.
 
 use olo_sync::Mutex;
 use std::{
@@ -108,7 +106,7 @@ fn link(proxy: olo_kit::Proxy) -> &'static Link {
                                 tracing::warn!("fprintd: {e}");
                                 olo_kit::words::tr("The fingerprint couldn’t be removed.").to_owned()
                             });
-                            s.note = s.error.is_none().then(|| olo_kit::tr!("{} was removed.", fp::finger_name(&finger)));
+                            s.note = s.error.is_none().then(|| olo_kit::tr!("{} was removed.", finger_name(&finger)));
                         }
                     }
                     proxy.send(Msg::Redraw);
@@ -152,7 +150,7 @@ fn enroll(sh: &Arc<Mutex<Shared>>, proxy: &olo_kit::Proxy, me: &str, finger: Str
     let mut s = sh.lock().unwrap();
     let cancelled = s.enrolling.take().is_some_and(|e| e.stop.is_stopped());
     match r {
-        Ok(true) => s.note = Some(olo_kit::tr!("{} was added.", fp::finger_name(&finger))),
+        Ok(true) => s.note = Some(olo_kit::tr!("{} was added.", finger_name(&finger))),
         Ok(false) if cancelled => {}
         Ok(false) => {
             s.error.get_or_insert_with(|| olo_kit::words::tr("Enrolling didn’t finish.").to_owned());
@@ -187,7 +185,7 @@ fn fake_worker(sh: &Arc<Mutex<Shared>>, proxy: &olo_kit::Proxy, rx: &std::sync::
         match req {
             Request::Delete(f) => {
                 fingers.retain(|x| *x != f);
-                sh.lock().unwrap().note = Some(olo_kit::tr!("{} was removed.", fp::finger_name(&f)));
+                sh.lock().unwrap().note = Some(olo_kit::tr!("{} was removed.", finger_name(&f)));
             }
             Request::Enroll(f) => {
                 let stop = Stop::default();
@@ -208,7 +206,7 @@ fn fake_worker(sh: &Arc<Mutex<Shared>>, proxy: &olo_kit::Proxy, rx: &std::sync::
                 s.enrolling = None;
                 if !stop.is_stopped() {
                     fingers.push(f.clone());
-                    s.note = Some(olo_kit::tr!("{} was added.", fp::finger_name(&f)));
+                    s.note = Some(olo_kit::tr!("{} was added.", finger_name(&f)));
                 }
             }
         }
@@ -238,10 +236,13 @@ fn state_of(v: &mut PanelView) -> Option<&mut State> {
 }
 
 pub fn ui(ui: &mut Ui, st: &mut State) {
-    ui.bbox("Touch ID", |ui| fingers(ui, st));
+    ui.ruled_section("Fingerprints", |ui| fingers(ui, st));
 }
 
-/// Touch ID's box: the fingers, and adding or removing one.
+fn finger_name(finger: &str) -> SharedString {
+    olo_kit::words::of_text(&fp::finger_name(finger))
+}
+
 fn fingers(ui: &mut Ui, st: &mut State) {
     let link = st.link;
     let sh = link.shared.lock().unwrap();
@@ -263,7 +264,6 @@ fn fingers(ui: &mut Ui, st: &mut State) {
     let enrolling = sh.enrolling.as_ref().map(|e| (e.finger.clone(), e.stages, e.passed, e.message.clone(), e.stop.clone()));
     drop(sh);
 
-    ui.note(olo_kit::tr!("A finger on the fingerprint sensor can stand for your password. Fingers enrolled for {}:", user()));
     let selected = st.list.state().single().and_then(|i| fingers.get(i)).cloned();
     let free: Vec<&'static str> = FINGERS.iter().copied().filter(|f| !fingers.iter().any(|e| e == f)).collect();
     // The usual choices first.
@@ -273,7 +273,7 @@ fn fingers(ui: &mut Ui, st: &mut State) {
     }
     let add = st.add.as_ref().and_then(|a| free.iter().position(|f| f == a)).unwrap_or(0);
     let idle = enrolling.is_none() && !busy;
-    let names: Vec<SharedString> = free.iter().map(|f| fp::finger_name(f).into()).collect();
+    let names: Vec<SharedString> = free.iter().map(|f| finger_name(f)).collect();
     let (pick_free, add_free) = (free.clone(), free.clone());
     let pick = ui.on_view(move |v, i: &usize, cx| {
         if let Some(st) = state_of(v) {
@@ -290,29 +290,41 @@ fn fingers(ui: &mut Ui, st: &mut State) {
             cx.notify();
         })
     };
-    let rows = fingers.clone();
-    let list = ColumnListView::new(ui.cx, "fingers", &st.list, vec![Column::new("Finger", 300.0)], fingers.len(), move |_: &PanelView, cell, g| cell.text(g, fp::finger_name(&rows[cell.row])))
-        .on_select(ui.cx.listener(|_: &mut PanelView, _: &(), cx| cx.notify()));
-    ui.add(div().h(px(104.0)).child(list));
+    let rows = fingers.len();
+    let use_for = olo_kit::words::of("Sign-in, screen lock and password prompts");
+    let columns = vec![Column::new("Enrolled finger", 208.0).no_sort().fits_title(), Column::new("Use for", 312.0).no_sort().fits_title()];
+    let list = ColumnListView::new(ui.cx, "fingers", &st.list, columns, rows, move |_: &PanelView, cell, g| {
+        if cell.column == 0 {
+            let weight = if cell.selected { olo_kit::FontWeight::BOLD } else { olo_kit::FontWeight::NORMAL };
+            cell.text_with(g, finger_name(&fingers[cell.row]), olo_kit::style::ui_font(weight), cell.text_color);
+        } else {
+            let ink = if cell.selected { cell.text_color } else { olo_kit::style::secondary_text(&olo_kit::theme::palette()) };
+            cell.text_with(g, use_for.clone(), olo_kit::style::ui_font(olo_kit::FontWeight::NORMAL), ink);
+        }
+    })
+    .row_height(m::CONTROL_HEIGHT)
+    .empty_text("No fingerprints enrolled.")
+    .on_select(ui.cx.listener(|_: &mut PanelView, _: &(), cx| cx.notify()));
+    ui.add(div().h(px(olo_kit::widgets::list_height(rows.clamp(1, 3), m::CONTROL_HEIGHT, true))).child(list));
     ui.add(
         div()
             .flex()
             .flex_row()
             .gap(px(m::SPACING))
-            .child(MenuField::new("add-finger", names, add).width(150.0).enabled(idle && !free.is_empty()).on_change(pick))
+            .child(MenuField::new("add-finger", names, add).width(212.0).enabled(idle && !free.is_empty()).on_change(pick))
             .child(Button::new("Add Fingerprint").enabled(idle && !free.is_empty()).on_click(move |_, _| {
                 if let Some(f) = add_free.get(add) {
                     let _ = link.tx.send(Request::Enroll((*f).to_owned()));
                 }
             }))
-            // (An id of its own: the Security Keys box beside has a Remove,
+            // (An id of its own: Security Keys also has a Remove,
             // and buttons with one id lose their clicks.)
             .child(Button::new("Remove").id("finger-remove").enabled(idle && selected.is_some()).on_click(remove)),
     );
 
     if let Some((finger, stages, passed, message, stop)) = enrolling {
         let fraction = if stages == 0 { 0.0 } else { passed as f32 / stages as f32 };
-        ui.add(StatusBar::new(fraction).label(olo_kit::tr!("Enrolling your {}", fp::finger_name(&finger).to_lowercase())).trailing(format!("{passed} of {stages}")));
+        ui.add(StatusBar::new(fraction).label(olo_kit::tr!("Enrolling your {}", finger_name(&finger))).trailing(format!("{passed} of {stages}")));
         ui.label(message);
         ui.add(Button::new("Cancel").id("finger-enroll-cancel").on_click(move |_, _| {
             let stop = stop.clone();
@@ -323,7 +335,7 @@ fn fingers(ui: &mut Ui, st: &mut State) {
             }
         }));
     } else if let Some(finger) = st.confirm.clone() {
-        ui.label(olo_kit::tr!("Remove the {}? It will no longer unlock anything.", fp::finger_name(&finger).to_lowercase()));
+        ui.label(olo_kit::tr!("Remove the {}? It will no longer unlock anything.", finger_name(&finger)));
         let cancel = ui.on_click_view(|v, cx| {
             if let Some(st) = state_of(v) {
                 st.confirm = None;

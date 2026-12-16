@@ -1,20 +1,17 @@
-//! AI: Olo's AI features, each on or off, with its model (OpenAI's,
-//! through the Token Pool's Codex accounts) and effort:
-//! the command palette's /ask, the emoji picker's suggestions and
-//! Weather's, Calendar's and Mail's assistants; and
-//! the model and effort Olo starts Claude Code with for a task.
+//! AI and Token Pool share a feature list. An app opens the same
+//! controls directly, with the data it shares and what needs approval.
 
-use olo_kit::SharedString;
-use olo_protocol::{AI_EFFORTS, AI_MODELS, AiFeature, CLAUDE_MODELS, Settings, shortcuts};
+use olo_kit::{
+    ParentElement as _, SharedString, Styled as _, div, metrics as m, px,
+    widgets::{Button, Column, ColumnListView, ListModel, MenuField, SCROLL_BAR, StringView, divider_for, list_height},
+    words,
+};
+use olo_protocol::{AI_EFFORTS, AI_MODELS, AiFeature, AiSettings, CLAUDE_MODELS, Settings, shortcuts};
 
-use crate::form::Ui;
+use crate::{PanelView, form::Ui};
 
-/// A box of the panel: a feature of Olo's, or of an app, that a model
-/// does. An app's pane shows its own ([`ui_of`]): the same settings, where
-/// the app's others are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    Models,
     Ask,
     Emoji,
     Weather,
@@ -24,120 +21,215 @@ pub enum Part {
     ClaudeCode,
 }
 
-/// What the Token Pool's accounts are spent on, as its pane shows it:
-/// every box of the panel but Agent Screens' history, which spends
-/// nothing (and with it the page was taller than the smallest screen
-/// has room for, however its boxes were put in two columns: 782 and 824
-/// points, the lint's, 2026-12-02).
-pub const SPENT: &[Part] = &[Part::Models, Part::Ask, Part::Emoji, Part::ClaudeCode, Part::Weather, Part::Calendar, Part::Mail];
+/// The Token Pool page leaves screen history alone.
+pub const SPENT: &[Part] = &[Part::Ask, Part::Emoji, Part::Weather, Part::Calendar, Part::Mail, Part::ClaudeCode];
 
-/// How many boxes a page has one under another: more go in two columns.
-const COLUMN: usize = 4;
-
-/// The size of a page of `parts` in an app's pane ([`ui_of`]): one
-/// column, wide enough for a box's note to read in a few lines; or two,
-/// narrower together than the panel's three (1092 points, which a pane's
-/// sidebar beside them takes past the smallest screen's room), and as
-/// tall as the taller of them is with the pool's seven boxes.
 pub fn page_size(parts: &[Part]) -> (u32, u32) {
-    if parts.len() > COLUMN { (900, 688) } else { (520, 240) }
-}
-
-pub fn ui(ui: &mut Ui) {
-    // (Three columns, each a kind: what answers where you type (the
-    // models, /ask, emoji); the apps' assistants (Weather, Calendar, Mail);
-    // agents (their screens, Claude Code).)
-    const COLUMNS: [&[Part]; 3] = [&[Part::Models, Part::Ask, Part::Emoji], &[Part::Weather, Part::Calendar, Part::Mail], &[Part::Screens, Part::ClaudeCode]];
-    let columns = COLUMNS.into_iter().map(|parts| ui.collect(|ui| boxes(ui, parts, false))).collect();
-    ui.add_columns_of(columns);
-}
-
-/// A page of the boxes `parts`, in an app's pane: one under another, or
-/// in two columns where they are more than one holds, what Olo itself
-/// does with a model beside the apps' assistants. One alone is the app's
-/// own, and named for what it is there, not for the app (Mail's pane has
-/// "Assistant", not a box called "Mail").
-pub fn ui_of(ui: &mut Ui, parts: &[Part]) {
-    if parts.len() > COLUMN {
-        let (assistants, olo): (Vec<Part>, Vec<Part>) = parts.iter().partition(|part| matches!(part, Part::Weather | Part::Calendar | Part::Mail));
-        let columns = vec![ui.collect(|ui| boxes(ui, &olo, false)), ui.collect(|ui| boxes(ui, &assistants, false))];
-        ui.add_columns_of(columns);
-    } else {
-        boxes(ui, parts, parts.len() == 1);
+    match parts {
+        [Part::Screens] => (378, 203),
+        [_] => (493, 300),
+        // Token Pool shares its window with Deskbar. At 760 pt the German
+        // Deskbar page wraps and grows 16 pt when the user switches pages.
+        _ => (900, 444),
     }
 }
 
-/// The boxes `parts`, one under another; `alone`, each named for what it
-/// is in its app's own pane.
-fn boxes(ui: &mut Ui, parts: &[Part], alone: bool) {
-    let s = ui.s.clone();
-    let named = |own: &'static str, there: &'static str| if alone { there } else { own };
-    for part in parts {
-        match part {
-            Part::Models => ui.bbox("Models", |ui| {
-                ui.note("AI features use OpenAI’s models through the Token Pool’s Codex accounts, spent in its order.");
-            }),
-            Part::Ask => ui.bbox("Ask", |ui| {
-                feature(ui, "ask", &s.ai.ask, "Answer questions in the command palette", |s| &mut s.ai.ask);
-                ui.note("In the command palette, type /ask and a question: the answer shows there with code to copy (its number, then Return). Space asks a follow-up.");
-            }),
-            Part::Emoji => {
-                let keys = shortcuts::by_id("emoji-picker").map(|i| shortcuts::keys_for(i, &s.keyboard.profile)).unwrap_or_default();
-                let how = match keys.first() {
-                    Some(k) => olo_kit::tr!("In the emoji picker ({}), describe what you want to say and press ⌘↩ for five emoji that say it.", k.label(s.keyboard.profile.platform)),
-                    None => olo_kit::words::tr("In the emoji picker, describe what you want to say and press ⌘↩ for five emoji that say it.").into(),
-                };
-                ui.bbox("Emoji", |ui| {
-                    feature(ui, "emoji", &s.ai.emoji, "Suggest emoji for a description", |s| &mut s.ai.emoji);
-                    ui.note(how);
-                });
-            }
-            Part::Weather => ui.bbox(named("Weather", "Assistant"), |ui| {
-                feature(ui, "weather", &s.ai.weather, "Answer questions about the forecast", |s| &mut s.ai.weather);
-                ui.note("Weather’s assistant is handed the whole forecast for the place you’re looking at, every layer hour by hour, to answer from.");
-            }),
-            Part::Calendar => ui.bbox(named("Calendar", "Assistant"), |ui| {
-                feature(ui, "calendar", &s.ai.calendar, "Answer questions about your calendars", |s| &mut s.ai.calendar);
-                ui.note("Calendar’s assistant is handed the events of the calendars you show. It can propose new events and changes; nothing is written until you approve it.");
-            }),
-            Part::Mail => ui.bbox(named("Mail", "Assistant"), |ui| {
-                feature(ui, "mail", &s.ai.mail, "Answer questions about your mail", |s| &mut s.ai.mail);
-                ui.note(
-                    "Mail’s assistant is handed what’s kept of your accounts and the conversation open. It can draft replies and propose changes; nothing is sent or changed until you approve it.",
-                );
-            }),
-            Part::Screens => ui.bbox(named("Agent Screens", "History"), |ui| {
-                ui.note("Each agent screen keeps what was done on it and the frames it drew, to replay or export as a video. The oldest goes first.");
-                let size = HISTORY_MB.iter().position(|&(mb, _)| mb == s.ai.screen_history_mb).unwrap_or(2);
-                let sizes: Vec<SharedString> = HISTORY_MB.iter().map(|(_, n)| SharedString::from(*n)).collect();
-                ui.menu("screen-history-size", sizes, size, |f| f.label("Keep up to:").divider(94.0), |s, i| s.ai.screen_history_mb = HISTORY_MB[i].0);
-                let age = HISTORY_DAYS.iter().position(|&(d, _)| d == s.ai.screen_history_days).unwrap_or(2);
-                let ages: Vec<SharedString> = HISTORY_DAYS.iter().map(|(_, n)| SharedString::from(*n)).collect();
-                ui.menu("screen-history-age", ages, age, |f| f.label("For:").divider(94.0), |s, i| s.ai.screen_history_days = HISTORY_DAYS[i].0);
-            }),
-            // (Ben, 2026-11-08: "have the claude code model selectable in the
-            // ai prefs, default to opus 5.5 on medium".)
-            Part::ClaudeCode => ui.bbox("Claude Code", |ui| {
-                ui.note("When Olo starts Claude Code for a task (DiskBackup’s Agent Setup), in a Terminal window you can follow, it uses this model.");
-                let c = &s.ai.claude_code;
-                let models: Vec<SharedString> = CLAUDE_MODELS.iter().map(|(_, name)| SharedString::from(*name)).collect();
-                let m = CLAUDE_MODELS.iter().position(|(id, _)| *id == c.model).unwrap_or(0);
-                ui.menu("claude-code-model", models, m, |f| f.label("Model:").divider(70.0), |s, i| s.ai.claude_code.model = CLAUDE_MODELS[i].0.into());
-                let efforts: Vec<SharedString> = AI_EFFORTS.iter().map(|(_, name)| SharedString::from(*name)).collect();
-                let e = AI_EFFORTS.iter().position(|(id, _)| *id == c.effort).unwrap_or(1);
-                ui.menu("claude-code-effort", efforts, e, |f| f.label("Thinking:").divider(70.0), |s, i| s.ai.claude_code.effort = AI_EFFORTS[i].0.into());
-            }),
+pub fn ui(ui: &mut Ui) {
+    inspector(ui, true);
+}
+
+pub fn ui_of(ui: &mut Ui, parts: &[Part]) {
+    ui.small_notes(true);
+    match parts {
+        [Part::Screens] => history(ui),
+        [part] => assistant(ui, *part, true),
+        _ => inspector(ui, false),
+    }
+}
+
+struct Inspector {
+    list: ListModel,
+    show_claude: bool,
+}
+
+impl Default for Inspector {
+    fn default() -> Self {
+        let list = ListModel::new(false);
+        list.select_row(0);
+        Self { list, show_claude: false }
+    }
+}
+
+impl Part {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Ask => "Ask",
+            Self::Emoji => "Emoji",
+            Self::Weather => "Weather",
+            Self::Calendar => "Calendar",
+            Self::Mail => "Mail",
+            Self::Screens => "Agent Screens",
+            Self::ClaudeCode => "Claude Code",
+        }
+    }
+
+    fn feature(self, a: &AiSettings) -> &AiFeature {
+        match self {
+            Self::Ask => &a.ask,
+            Self::Emoji => &a.emoji,
+            Self::Weather => &a.weather,
+            Self::Calendar => &a.calendar,
+            Self::Mail => &a.mail,
+            Self::Screens | Self::ClaudeCode => unreachable!("only assistants have an on switch"),
         }
     }
 }
 
-/// Put what `parts` show back to `from` (`panel::Page::reset`), and no
-/// other feature's.
+fn inspector(ui: &mut Ui, show_history: bool) {
+    ui.small_notes(true);
+    ui.ruled_section("Assistants", |ui| {
+        ui.note("Olo uses the Codex accounts in Token Pool order.");
+        // The order never depends on the current models or enabled flags.
+        let rows = [Part::Ask, Part::Emoji, Part::Weather, Part::Calendar, Part::Mail];
+        let list = ui.cx.window_state::<Inspector>().list.clone();
+        if list.selected_row().is_none() {
+            list.select_row(0);
+        }
+        let selected = rows[list.selected_row().unwrap_or(0)];
+        let names = rows.map(|p| words::of(p.name()));
+        let models = rows.map(|p| SharedString::new(p.feature(&ui.s.ai).model_name()));
+        let features = Column::new("Feature", 124.0).no_sort().fits_title();
+        let model = Column::new("Model", 100.0).no_sort().fits_title();
+        // The list always reserves its vertical scroll bar. Without that
+        // width a horizontal bar covers half of the last row.
+        let width = features.width + model.width + SCROLL_BAR + list_height(0, 0., false);
+        let table = ColumnListView::new(ui.cx, "ai-features", &list, vec![features, model], rows.len(), move |_: &PanelView, cell, g| {
+            let column = if cell.column == 0 { &names } else { &models };
+            cell.text(g, column[cell.row].clone());
+        })
+        .type_select(move |_, i| words::of(rows[i].name()))
+        .row_height(m::CONTROL_HEIGHT + m::TIGHT)
+        .on_select(ui.on_view(|_, _, cx| cx.notify()));
+        let height = list_height(rows.len(), m::CONTROL_HEIGHT + m::TIGHT, true);
+        let details = ui.collect(|ui| assistant(ui, selected, false));
+        ui.add(
+            div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap(px(m::SECTION))
+                .child(div().w(px(width)).h(px(height)).flex_shrink_0().child(table))
+                .child(div().relative().flex_1().min_w_0().flex().flex_col().gap(px(m::STACK)).child(crate::security::section_group(selected.name())).children(details)),
+        );
+    });
+    ui.ruled_section("Other tasks", |ui| {
+        let c = &ui.s.ai.claude_code;
+        let model = CLAUDE_MODELS.iter().position(|(id, _)| *id == c.model).unwrap_or(0);
+        let expanded = ui.cx.window_state::<Inspector>().show_claude;
+        let toggle = ui.on_click_view(|_, cx| {
+            let state = cx.window_state::<Inspector>();
+            state.show_claude = !state.show_claude;
+            cx.notify();
+        });
+        ui.action_row(
+            olo_kit::tr!("DiskBackup agent setup · Claude Code, {}", CLAUDE_MODELS[model].1),
+            Button::new(if expanded { "Done" } else { "Model & Thinking…" }).id("show-claude").on_click(toggle),
+        );
+        if expanded {
+            ui.note("When Olo starts Claude Code for a task (DiskBackup’s Agent Setup), in a Terminal window you can follow, it uses this model.");
+            let models = CLAUDE_MODELS.iter().map(|(_, name)| SharedString::from(*name)).collect();
+            let effort = effort_index(&c.effort);
+            let divider = divider_for(&["Model:", "Thinking:"]);
+            ui.menu("claude-code-model", models, model, |f| field(f, "Model:", divider), |s, i| s.ai.claude_code.model = CLAUDE_MODELS[i].0.into());
+            ui.menu("claude-code-effort", efforts(), effort, |f| field(f, "Thinking:", divider), |s, i| s.ai.claude_code.effort = AI_EFFORTS[i].0.into());
+            reset_if_changed(ui, Part::ClaudeCode);
+        }
+        if show_history {
+            let (size, age) = history_choices(&ui.s.ai);
+            ui.action_row(
+                olo_kit::tr!("Agent Screens · {}, {}", words::tr(HISTORY_MB[size].1), words::tr(HISTORY_DAYS[age].1)),
+                Button::new("History…").on_click(|_, _| crate::prefs().handle_args(&["screens".into(), "--tab".into(), "History".into()])),
+            );
+        }
+    });
+    ui.apart_last(m::SECTION, m::SPACING);
+}
+
+fn assistant(ui: &mut Ui, part: Part, alone: bool) {
+    let controls = |ui: &mut Ui| {
+        let f = part.feature(&ui.s.ai);
+        match part {
+            Part::Ask => feature(ui, "ask", f, "Answer questions in the command palette", |s| &mut s.ai.ask),
+            Part::Emoji => feature(ui, "emoji", f, "Suggest emoji for a description", |s| &mut s.ai.emoji),
+            Part::Weather => feature(ui, "weather", f, "Answer questions about the forecast", |s| &mut s.ai.weather),
+            Part::Calendar => feature(ui, "calendar", f, "Answer questions about your calendars", |s| &mut s.ai.calendar),
+            Part::Mail => feature(ui, "mail", f, "Answer questions about your mail", |s| &mut s.ai.mail),
+            _ => unreachable!(),
+        }
+    };
+    let disclosure = |ui: &mut Ui| match part {
+        Part::Ask => ui.note("In the command palette, type /ask and a question: the answer shows there with code to copy (its number, then Return). Space asks a follow-up."),
+        Part::Emoji => {
+            let profile = &ui.s.keyboard.profile;
+            let keys = shortcuts::by_id("emoji-picker").map(|i| shortcuts::keys_for(i, profile)).unwrap_or_default();
+            if let Some(k) = keys.first() {
+                ui.note(olo_kit::tr!("In the emoji picker ({}), describe what you want to say and press ⌘↩ for five emoji that say it.", k.label(profile.platform)));
+            } else {
+                ui.note("In the emoji picker, describe what you want to say and press ⌘↩ for five emoji that say it.");
+            }
+        }
+        Part::Weather | Part::Mail | Part::Calendar => {
+            let data = match part {
+                Part::Mail => "Mail shares stored account data and the open conversation.",
+                Part::Calendar => "Calendar shares events from the calendars you show.",
+                _ => "Weather shares every layer of the forecast for the selected place, hour by hour.",
+            };
+            if alone {
+                ui.add(StringView::new(data).wrap(true));
+            } else {
+                ui.note(data);
+            }
+            if part == Part::Mail {
+                ui.note("Mail asks before it sends a reply or makes a change.");
+            } else if part == Part::Calendar {
+                ui.note("You approve new events and changes before Calendar saves them.");
+            }
+        }
+        _ => unreachable!(),
+    };
+    if alone {
+        ui.ruled_section("Assistant", |ui| {
+            controls(ui);
+            reset_if_changed(ui, part);
+        });
+        ui.ruled_section("What the assistant sees", disclosure);
+        ui.apart_last(m::SECTION, m::SPACING);
+    } else {
+        controls(ui);
+        disclosure(ui);
+        reset_if_changed(ui, part);
+    }
+}
+
+/// Reset in an inspector belongs to the displayed feature. Defaults and
+/// Revert at the foot of the window still apply to the whole page.
+fn reset_if_changed(ui: &mut Ui, part: Part) {
+    let a = &ui.s.ai;
+    let defaults = AiSettings::default();
+    let changed = match part {
+        Part::Screens => (a.screen_history_mb, a.screen_history_days) != (defaults.screen_history_mb, defaults.screen_history_days),
+        Part::ClaudeCode => a.claude_code != defaults.claude_code,
+        _ => part.feature(a) != part.feature(&defaults),
+    };
+    if changed {
+        ui.section_reset(part.name(), move |s| reset(&[part], s, &Settings::default()));
+    }
+}
+
 pub fn reset(parts: &[Part], settings: &mut Settings, from: &Settings) {
     let (a, f) = (&mut settings.ai, &from.ai);
     for part in parts {
         match part {
-            Part::Models => {}
             Part::Ask => a.ask.clone_from(&f.ask),
             Part::Emoji => a.emoji.clone_from(&f.emoji),
             Part::Weather => a.weather.clone_from(&f.weather),
@@ -149,19 +241,102 @@ pub fn reset(parts: &[Part], settings: &mut Settings, from: &Settings) {
     }
 }
 
-/// How much of each agent screen's history to keep, and for how long.
-const HISTORY_MB: [(u32, &str); 5] = [(128, "128 MB a screen"), (256, "256 MB a screen"), (512, "512 MB a screen"), (1024, "1 GB a screen"), (2048, "2 GB a screen")];
+const HISTORY_MB: [(u32, &str); 5] = [(128, "128 MB"), (256, "256 MB"), (512, "512 MB"), (1024, "1 GB"), (2048, "2 GB")];
 const HISTORY_DAYS: [(u32, &str); 5] = [(1, "A day"), (7, "A week"), (30, "A month"), (90, "Three months"), (0, "For ever")];
 
-/// A feature's switch, model and effort; `of` finds it in the settings.
-fn feature(ui: &mut Ui, id: &str, f: &AiFeature, label: &str, of: fn(&mut Settings) -> &mut AiFeature) {
-    ui.check(olo_kit::words::of_text(label), f.enabled, move |s, v| of(s).enabled = v);
-    ui.enabled_if(f.enabled, |ui| {
-        let models: Vec<SharedString> = AI_MODELS.iter().map(|(_, name)| SharedString::from(*name)).collect();
-        let m = AI_MODELS.iter().position(|(id, _)| *id == f.model_id()).unwrap_or(0);
-        ui.menu(&format!("{id}-model"), models, m, |f| f.label("Model:").divider(70.0), move |s, i| of(s).model = AI_MODELS[i].0.into());
-        let efforts: Vec<SharedString> = AI_EFFORTS.iter().map(|(_, name)| SharedString::from(*name)).collect();
-        let e = AI_EFFORTS.iter().position(|(id, _)| *id == f.effort).unwrap_or(1);
-        ui.menu(&format!("{id}-effort"), efforts, e, |f| f.label("Thinking:").divider(70.0), move |s, i| of(s).effort = AI_EFFORTS[i].0.into());
+fn history_choices(a: &AiSettings) -> (usize, usize) {
+    (HISTORY_MB.iter().position(|&(mb, _)| mb == a.screen_history_mb).unwrap_or(2), HISTORY_DAYS.iter().position(|&(d, _)| d == a.screen_history_days).unwrap_or(2))
+}
+
+fn history(ui: &mut Ui) {
+    ui.ruled_section("Replay and video history", |ui| {
+        let (size, age) = history_choices(&ui.s.ai);
+        let divider = divider_for(&["Per screen:", "Keep for:"]);
+        let sizes = HISTORY_MB.iter().map(|(_, n)| SharedString::from(*n)).collect();
+        ui.menu("screen-history-size", sizes, size, |f| field(f, "Per screen:", divider), |s, i| s.ai.screen_history_mb = HISTORY_MB[i].0);
+        let ages = HISTORY_DAYS.iter().map(|(_, n)| SharedString::from(*n)).collect();
+        ui.menu("screen-history-age", ages, age, |f| field(f, "Keep for:", divider), |s, i| s.ai.screen_history_days = HISTORY_DAYS[i].0);
+        ui.note("Olo removes the oldest frames and actions first.");
+        reset_if_changed(ui, Part::Screens);
     });
+}
+
+fn field(menu: MenuField, title: &'static str, divider: f32) -> MenuField {
+    let menu = menu.label(title).divider(divider);
+    let width = menu.natural_width().max(310.);
+    menu.width(width)
+}
+
+fn effort_index(id: &str) -> usize {
+    AI_EFFORTS.iter().position(|(known, _)| *known == id).unwrap_or(1)
+}
+
+fn efforts() -> Vec<SharedString> {
+    AI_EFFORTS.iter().map(|(_, name)| SharedString::from(*name)).collect()
+}
+
+fn feature(ui: &mut Ui, id: &str, f: &AiFeature, label: &'static str, of: fn(&mut Settings) -> &mut AiFeature) {
+    ui.check_wrapped(label, f.enabled, move |s, v| of(s).enabled = v);
+    ui.enabled_if(f.enabled, |ui| {
+        let divider = divider_for(&["Model:", "Thinking:"]);
+        let models = AI_MODELS.iter().map(|(_, name)| SharedString::from(*name)).collect();
+        let m = AI_MODELS.iter().position(|(id, _)| *id == f.model_id()).unwrap_or(0);
+        ui.menu(&format!("{id}-model"), models, m, |f| field(f, "Model:", divider), move |s, i| of(s).model = AI_MODELS[i].0.into());
+        ui.menu(&format!("{id}-effort"), efforts(), effort_index(&f.effort), |f| field(f, "Thinking:", divider), move |s, i| of(s).effort = AI_EFFORTS[i].0.into());
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::panel::Panel;
+    use olo_kit::{WindowHandle, WindowOptions, lint::Lint, open_window};
+
+    fn click(window: &WindowHandle<PanelView>, role: &'static str, name: &'static str) -> Vec<olo_kit::commands::UiNode> {
+        const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(75);
+        let (tx, rx) = std::sync::mpsc::channel();
+        window.with(move |cx| {
+            cx.refresh();
+            cx.flush_then(move |cx| {
+                let nodes = cx.agent_nodes();
+                let bounds = nodes.iter().find(|n| n.role == role && n.name.as_ref().is_some_and(|text| text.starts_with(words::tr(name)))).unwrap_or_else(|| panic!("missing {role} {name}")).bounds;
+                tx.send([true, false].map(|down| cx.headless_button(bounds.center(), olo_kit::MouseButton::Left, down))).unwrap();
+            });
+        });
+        for queued in rx.recv_timeout(HANG_GUARD).unwrap() {
+            queued.recv_timeout(HANG_GUARD).unwrap();
+        }
+        // The display acknowledges a click when queued. Read after the looper takes it.
+        olo_kit::lint::nodes(window)
+    }
+
+    #[test]
+    fn choosing_mail_changes_nothing_until_edited_and_reset_leaves_the_other_features_alone() {
+        let _lint = Lint::new();
+        for panel in [Panel::Ai, Panel::Pool, Panel::Mail] {
+            let mut settings = Settings::default();
+            settings.ai.ask.enabled = false;
+            settings.ai.screen_history_days = 7;
+            crate::set_for_tests(crate::Prefs { settings: Some(settings.clone()), ..crate::lint::fresh_prefs() });
+            let section = usize::from(panel == Panel::Mail);
+            let opened = settings.clone();
+            let window = open_window(WindowOptions::new(panel.window_title(), 860.0, 600.0), move |cx| PanelView::at(panel, section, opened, cx));
+            if panel != Panel::Mail {
+                let nodes = click(&window, "Row", "Mail");
+                let heights: Vec<_> = nodes.iter().filter(|n| n.role == "Row").map(|n| n.height).collect();
+                assert_eq!(heights.len(), 5);
+                assert!(heights.iter().all(|h| (h - heights[0]).abs() < 0.01), "a partially hidden feature: {heights:?}");
+                assert_eq!(crate::prefs().settings.as_ref().unwrap().ai, settings.ai);
+            }
+            click(&window, "CheckBox", "Answer questions about your mail");
+            let mut edited = settings.ai.clone();
+            edited.mail.enabled = false;
+            assert_eq!(crate::prefs().settings.as_ref().unwrap().ai, edited);
+            click(&window, "Button", "Reset");
+            assert_eq!(crate::prefs().settings.as_ref().unwrap().ai, settings.ai);
+            crate::prefs().undo_redo(false);
+            assert_eq!(crate::prefs().settings.as_ref().unwrap().ai, edited);
+            window.close();
+        }
+    }
 }

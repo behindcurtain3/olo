@@ -31918,9 +31918,6 @@ Beim Teilen oder Aufnehmen des Bildschirms
 With the key held, left drag moves and right drag resizes.
 Halten Sie die Taste und ziehen Sie links zum Verschieben, rechts zum Ändern der Größe.
 
-Workspace {}
-Arbeitsfläche {}
-
 {} pt
 {} pt
 
@@ -31929,3 +31926,156 @@ Banner und Töne unterdrücken
 
 Choose when to require a password.
 Legen Sie fest, wann ein Passwort nötig ist.
+
+1 GB
+1 GB
+
+128 MB
+128 MB
+
+2 GB
+2 GB
+
+256 MB
+256 MB
+
+512 MB
+512 MB
+
+Agent Screens · {}, {}
+Agenten-Bildschirme · {}, {}
+
+Answer questions about your mail
+Fragen zu Ihren E-Mails beantworten
+
+App secrets
+App-Geheimnisse
+
+Assistants
+Assistenten
+
+Calendar shares events from the calendars you show.
+Kalender teilt Termine aus den eingeblendeten Kalendern.
+
+Delivery
+Zustellung
+
+DiskBackup agent setup · Claude Code, {}
+DiskBackup-Agent einrichten · Claude Code, {}
+
+Displays and presence
+Bildschirme und Anwesenheit
+
+Enrolled finger
+Registrierter Finger
+
+Feature
+Funktion
+
+Fingerprints
+Fingerabdrücke
+
+History…
+Verlauf…
+
+Keep for:
+Aufbewahren für:
+
+Keys work for apps and administrator prompts after sign-in. They can’t sign you in or unlock the screen.
+Nach der Anmeldung funktionieren Schlüssel für Apps und Administratoranfragen. Sie können sich damit weder anmelden noch den Bildschirm entsperren.
+
+Look for one-time codes in
+Einmalcodes suchen in
+
+Mail asks before it sends a reply or makes a change.
+Mail fragt Sie vor jeder Antwort und jeder Änderung um Erlaubnis.
+
+Mail shares stored account data and the open conversation.
+Mail teilt gespeicherte Kontodaten und die geöffnete Unterhaltung.
+
+Model & Thinking…
+Modell und Denktiefe…
+
+No fingerprints enrolled.
+Keine Fingerabdrücke registriert.
+
+Olo can’t read the sensor yet. Olo Doctor can install what it needs.
+Olo kann den Sensor noch nicht auslesen. Olo Doctor kann die nötigen Komponenten installieren.
+
+Olo removes the oldest frames and actions first.
+Olo entfernt zuerst die ältesten Bilder und Aktionen.
+
+Olo tells you when it fills a matching code and asks if the match is uncertain.
+Olo benachrichtigt Sie beim Eintragen eines passenden Codes und fragt bei Unklarheiten nach.
+
+Olo uses the Codex accounts in Token Pool order.
+Olo verwendet die Codex-Konten in der Reihenfolge des Token Pools.
+
+Other tasks
+Weitere Aufgaben
+
+Per screen:
+Pro Bildschirm:
+
+Replay and video history
+Wiedergabe und Videoverlauf
+
+Requires an infrared camera.
+Erfordert eine Infrarotkamera.
+
+Sign-in, screen lock and password prompts
+Anmeldung, Bildschirmsperre und Passwortabfragen
+
+Sync, clipboard and the op command
+Synchronisierung, Zwischenablage und der Befehl op
+
+Three touches type the key’s one-time code into the active app.
+Drei Berührungen geben den Einmalcode des Schlüssels in die aktive App ein.
+
+Use for
+Verwendung
+
+Use the infrared camera for sign-in, screen lock and password prompts.
+Verwenden Sie die Infrarotkamera für die Anmeldung, die Bildschirmsperre und Passwortabfragen.
+
+Weather shares every layer of the forecast for the selected place, hour by hour.
+Weather teilt für den gewählten Ort alle Vorhersageebenen für jede Stunde.
+
+What the assistant sees
+Was der Assistent sieht
+
+Without automatic locking, anyone can use the computer while it’s on.
+Ohne automatische Sperre kann jeder den eingeschalteten Computer benutzen.
+
+You approve new events and changes before Calendar saves them.
+Sie bestätigen neue Termine und Änderungen, bevor Kalender sie speichert.
+
+Left index finger
+Linker Zeigefinger
+
+Left little finger
+Linker kleiner Finger
+
+Left middle finger
+Linker Mittelfinger
+
+Left ring finger
+Linker Ringfinger
+
+Left thumb
+Linker Daumen
+
+Right index finger
+Rechter Zeigefinger
+
+Right little finger
+Rechter kleiner Finger
+
+Right middle finger
+Rechter Mittelfinger
+
+Right ring finger
+Rechter Ringfinger
+
+Right thumb
+Rechter Daumen

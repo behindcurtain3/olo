@@ -231,9 +231,11 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
     let (status, looks, busy, error, note) = (sh.status.clone(), sh.looks, sh.busy, sh.error.clone(), sh.note.clone());
     drop(sh);
     let link = st.link;
-    ui.bbox("Face Unlock", |ui| {
-        ui.note("A look at the infrared camera can stand for your password: sudo in Terminal, administrator requests, Passwords and the lock screen. Only infrared counts, so a photo on a screen can’t pass it.");
-        // (Ids of their own: the Security Keys box beside has a Set Up…
+    ui.ruled_section("Face Unlock", |ui| {
+        if status.as_ref().is_some_and(|s| s.installed && s.camera) {
+            ui.note("Use the infrared camera for sign-in, screen lock and password prompts.");
+        }
+        // (Ids of their own: Security Keys also has a Set Up…
         // and a Remove too, and buttons with one id lose their clicks.)
         let ask = |ui: &mut Ui, what: Asking, label: &'static str| {
             Button::new(label)
@@ -248,8 +250,7 @@ pub fn ui(ui: &mut Ui, st: &mut State) {
         match &status {
             None => ui.note("Asking…"),
             Some(s) if !s.installed => {
-                ui.add(StringView::new("Face unlock isn’t installed.").wrap(true));
-                ui.add(buttons(vec![Button::new("Install…").enabled(!busy).on_click(move |_, _| drop(link.tx.send(Request::Install))).into_element()]));
+                ui.action_row("Requires an infrared camera.", Button::new("Install…").enabled(!busy).on_click(move |_, _| drop(link.tx.send(Request::Install))));
             }
             Some(s) if !s.camera => ui.add(StringView::new("There’s no infrared camera.").wrap(true)),
             Some(s) if s.enrolled == 0 => {

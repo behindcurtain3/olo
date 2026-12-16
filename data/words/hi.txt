@@ -31921,9 +31921,6 @@ While sharing or recording the screen
 With the key held, left drag moves and right drag resizes.
 कुंजी दबाकर बाएँ बटन से खींचें तो विंडो खिसकती है, दाएँ से आकार बदलता है।
 
-Workspace {}
-कार्यक्षेत्र {}
-
 {} pt
 {} पॉइंट
 
@@ -31932,3 +31929,156 @@ Silence banners and sounds
 
 Choose when to require a password.
 चुनें कि पासवर्ड कब माँगा जाए।
+
+1 GB
+1 GB
+
+128 MB
+128 MB
+
+2 GB
+2 GB
+
+256 MB
+256 MB
+
+512 MB
+512 MB
+
+Agent Screens · {}, {}
+एजेंट स्क्रीन · {}, {}
+
+Answer questions about your mail
+आपके मेल से जुड़े सवालों के जवाब दें
+
+App secrets
+ऐप के गोपनीय डेटा
+
+Assistants
+सहायक
+
+Calendar shares events from the calendars you show.
+कैलेंडर आपके दिखाए गए कैलेंडर के इवेंट साझा करता है।
+
+Delivery
+कोड भेजना
+
+DiskBackup agent setup · Claude Code, {}
+DiskBackup एजेंट सेटअप · Claude Code, {}
+
+Displays and presence
+डिस्प्ले और मौजूदगी
+
+Enrolled finger
+पंजीकृत उँगली
+
+Feature
+सुविधा
+
+Fingerprints
+फ़िंगरप्रिंट
+
+History…
+इतिहास…
+
+Keep for:
+इतने समय तक रखें:
+
+Keys work for apps and administrator prompts after sign-in. They can’t sign you in or unlock the screen.
+साइन इन के बाद ऐप और व्यवस्थापक के अनुरोधों में कुंजियाँ काम करती हैं। इनसे साइन इन या स्क्रीन अनलॉक नहीं कर सकते।
+
+Look for one-time codes in
+एक बार इस्तेमाल होने वाले कोड यहाँ खोजें
+
+Mail asks before it sends a reply or makes a change.
+Mail जवाब भेजने या बदलाव करने से पहले आपकी अनुमति माँगता है।
+
+Mail shares stored account data and the open conversation.
+Mail सहेजे गए खाते का डेटा और खुली बातचीत साझा करता है।
+
+Model & Thinking…
+मॉडल और सोच…
+
+No fingerprints enrolled.
+कोई फ़िंगरप्रिंट पंजीकृत नहीं है।
+
+Olo can’t read the sensor yet. Olo Doctor can install what it needs.
+Olo अभी सेंसर नहीं पढ़ सकता। Olo Doctor ज़रूरी घटक इंस्टॉल कर सकता है।
+
+Olo removes the oldest frames and actions first.
+Olo सबसे पुराने फ़्रेम और कार्रवाइयाँ पहले हटाता है।
+
+Olo tells you when it fills a matching code and asks if the match is uncertain.
+सही कोड भरने पर Olo आपको बताता है और संदेह होने पर आपसे पूछता है।
+
+Olo uses the Codex accounts in Token Pool order.
+Olo, Token Pool के क्रम में Codex खातों का इस्तेमाल करता है।
+
+Other tasks
+अन्य काम
+
+Per screen:
+हर स्क्रीन पर:
+
+Replay and video history
+रीप्ले और वीडियो का इतिहास
+
+Requires an infrared camera.
+इन्फ़्रारेड कैमरा ज़रूरी है।
+
+Sign-in, screen lock and password prompts
+साइन इन, स्क्रीन लॉक और पासवर्ड के अनुरोध
+
+Sync, clipboard and the op command
+सिंक, क्लिपबोर्ड और op कमांड
+
+Three touches type the key’s one-time code into the active app.
+तीन बार छूने पर कुंजी का एक बार इस्तेमाल होने वाला कोड सक्रिय ऐप में दर्ज होता है।
+
+Use for
+इस्तेमाल
+
+Use the infrared camera for sign-in, screen lock and password prompts.
+साइन इन करने, स्क्रीन खोलने और पासवर्ड के अनुरोधों के लिए इन्फ़्रारेड कैमरा इस्तेमाल करें।
+
+Weather shares every layer of the forecast for the selected place, hour by hour.
+मौसम ऐप चुनी हुई जगह के पूर्वानुमान की हर परत घंटेवार साझा करता है।
+
+What the assistant sees
+सहायक क्या देखता है
+
+Without automatic locking, anyone can use the computer while it’s on.
+अपने आप लॉक न होने पर चालू कंप्यूटर का इस्तेमाल कोई भी कर सकता है।
+
+You approve new events and changes before Calendar saves them.
+कैलेंडर में नए इवेंट और बदलाव आपकी अनुमति के बाद सहेजे जाते हैं।
+
+Left index finger
+बाएँ हाथ की तर्जनी
+
+Left little finger
+बाएँ हाथ की छोटी उँगली
+
+Left middle finger
+बाएँ हाथ की मध्यमा
+
+Left ring finger
+बाएँ हाथ की अनामिका
+
+Left thumb
+बाएँ हाथ का अंगूठा
+
+Right index finger
+दाएँ हाथ की तर्जनी
+
+Right little finger
+दाएँ हाथ की छोटी उँगली
+
+Right middle finger
+दाएँ हाथ की मध्यमा
+
+Right ring finger
+दाएँ हाथ की अनामिका
+
+Right thumb
+दाएँ हाथ का अंगूठा

@@ -31918,9 +31918,6 @@ Tijdens het delen of opnemen van het scherm
 With the key held, left drag moves and right drag resizes.
 Houd de toets ingedrukt en sleep links om te verplaatsen of rechts om de grootte te wijzigen.
 
-Workspace {}
-Werkblad {}
-
 {} pt
 {} pt
 
@@ -31929,3 +31926,156 @@ Banners en geluiden uitschakelen
 
 Choose when to require a password.
 Kies wanneer een wachtwoord nodig is.
+
+1 GB
+1 GB
+
+128 MB
+128 MB
+
+2 GB
+2 GB
+
+256 MB
+256 MB
+
+512 MB
+512 MB
+
+Agent Screens · {}, {}
+Agentschermen · {}, {}
+
+Answer questions about your mail
+Vragen over uw e-mail beantwoorden
+
+App secrets
+Appgeheimen
+
+Assistants
+Assistenten
+
+Calendar shares events from the calendars you show.
+Agenda deelt afspraken uit de zichtbare agenda’s.
+
+Delivery
+Aflevering
+
+DiskBackup agent setup · Claude Code, {}
+DiskBackup-agent instellen · Claude Code, {}
+
+Displays and presence
+Beeldschermen en aanwezigheid
+
+Enrolled finger
+Geregistreerde vinger
+
+Feature
+Functie
+
+Fingerprints
+Vingerafdrukken
+
+History…
+Geschiedenis…
+
+Keep for:
+Bewaren gedurende:
+
+Keys work for apps and administrator prompts after sign-in. They can’t sign you in or unlock the screen.
+Na aanmelding werken sleutels voor apps en beheerdersverzoeken. U kunt er niet mee aanmelden of het scherm ontgrendelen.
+
+Look for one-time codes in
+Eenmalige codes zoeken in
+
+Mail asks before it sends a reply or makes a change.
+Mail vraagt toestemming voordat het een antwoord verstuurt of iets wijzigt.
+
+Mail shares stored account data and the open conversation.
+Mail deelt opgeslagen accountgegevens en het geopende gesprek.
+
+Model & Thinking…
+Model en denkniveau…
+
+No fingerprints enrolled.
+Geen vingerafdrukken geregistreerd.
+
+Olo can’t read the sensor yet. Olo Doctor can install what it needs.
+Olo kan de sensor nog niet lezen. Olo Doctor kan de benodigde onderdelen installeren.
+
+Olo removes the oldest frames and actions first.
+Olo verwijdert eerst de oudste beelden en acties.
+
+Olo tells you when it fills a matching code and asks if the match is uncertain.
+Olo meldt wanneer het een passende code invult en vraagt bij twijfel om bevestiging.
+
+Olo uses the Codex accounts in Token Pool order.
+Olo gebruikt de Codex-accounts in de volgorde van Token Pool.
+
+Other tasks
+Andere taken
+
+Per screen:
+Per scherm:
+
+Replay and video history
+Afspeel- en videogeschiedenis
+
+Requires an infrared camera.
+Vereist een infraroodcamera.
+
+Sign-in, screen lock and password prompts
+Aanmelden, schermslot en wachtwoordvragen
+
+Sync, clipboard and the op command
+Synchronisatie, klembord en de opdracht op
+
+Three touches type the key’s one-time code into the active app.
+Bij drie aanrakingen typt de sleutel de eenmalige code in de actieve app.
+
+Use for
+Gebruik
+
+Use the infrared camera for sign-in, screen lock and password prompts.
+Gebruik de infraroodcamera voor aanmelden, ontgrendelen en wachtwoordvragen.
+
+Weather shares every layer of the forecast for the selected place, hour by hour.
+Weer deelt alle lagen van de voorspelling voor de gekozen plaats, uur voor uur.
+
+What the assistant sees
+Wat de assistent ziet
+
+Without automatic locking, anyone can use the computer while it’s on.
+Zonder automatische vergrendeling kan iedereen de computer gebruiken zolang deze aanstaat.
+
+You approve new events and changes before Calendar saves them.
+U keurt nieuwe afspraken en wijzigingen goed voordat Agenda ze opslaat.
+
+Left index finger
+Linkerwijsvinger
+
+Left little finger
+Linkerpink
+
+Left middle finger
+Linkermiddelvinger
+
+Left ring finger
+Linkerringvinger
+
+Left thumb
+Linkerduim
+
+Right index finger
+Rechterwijsvinger
+
+Right little finger
+Rechterpink
+
+Right middle finger
+Rechtermiddelvinger
+
+Right ring finger
+Rechterringvinger
+
+Right thumb
+Rechterduim

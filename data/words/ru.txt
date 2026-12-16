@@ -32497,9 +32497,6 @@ While sharing or recording the screen
 With the key held, left drag moves and right drag resizes.
 Удерживая клавишу, тяните левой кнопкой для перемещения, правой для изменения размера.
 
-Workspace {}
-Рабочее пространство {}
-
 {} pt
 {} пт
 
@@ -32508,3 +32505,156 @@ Silence banners and sounds
 
 Choose when to require a password.
 Выберите, когда запрашивать пароль.
+
+1 GB
+1 ГБ
+
+128 MB
+128 МБ
+
+2 GB
+2 ГБ
+
+256 MB
+256 МБ
+
+512 MB
+512 МБ
+
+Agent Screens · {}, {}
+Экраны агентов · {}, {}
+
+Answer questions about your mail
+Отвечать на вопросы о почте
+
+App secrets
+Секреты приложений
+
+Assistants
+Помощники
+
+Calendar shares events from the calendars you show.
+Календарь передаёт события из видимых календарей.
+
+Delivery
+Доставка
+
+DiskBackup agent setup · Claude Code, {}
+Настройка агента DiskBackup · Claude Code, {}
+
+Displays and presence
+Экраны и присутствие
+
+Enrolled finger
+Зарегистрированный палец
+
+Feature
+Функция
+
+Fingerprints
+Отпечатки пальцев
+
+History…
+История…
+
+Keep for:
+Срок хранения:
+
+Keys work for apps and administrator prompts after sign-in. They can’t sign you in or unlock the screen.
+После входа ключи работают для приложений и запросов прав администратора. С их помощью нельзя войти или разблокировать экран.
+
+Look for one-time codes in
+Где искать одноразовые коды
+
+Mail asks before it sends a reply or makes a change.
+Почта запрашивает разрешение перед отправкой ответа или внесением изменений.
+
+Mail shares stored account data and the open conversation.
+Почта передаёт сохранённые данные учётных записей и открытую переписку.
+
+Model & Thinking…
+Модель и рассуждение…
+
+No fingerprints enrolled.
+Нет зарегистрированных отпечатков.
+
+Olo can’t read the sensor yet. Olo Doctor can install what it needs.
+Olo пока не может прочитать данные датчика. Olo Doctor может установить нужные компоненты.
+
+Olo removes the oldest frames and actions first.
+Olo сначала удаляет самые старые кадры и действия.
+
+Olo tells you when it fills a matching code and asks if the match is uncertain.
+Olo сообщает о вводе подходящего кода и спрашивает подтверждение при сомнениях.
+
+Olo uses the Codex accounts in Token Pool order.
+Olo использует учётные записи Codex в порядке Token Pool.
+
+Other tasks
+Другие задачи
+
+Per screen:
+На экран:
+
+Replay and video history
+История воспроизведения и видео
+
+Requires an infrared camera.
+Нужна инфракрасная камера.
+
+Sign-in, screen lock and password prompts
+Вход, блокировка экрана и запросы пароля
+
+Sync, clipboard and the op command
+Синхронизация, буфер обмена и команда op
+
+Three touches type the key’s one-time code into the active app.
+Три касания вводят одноразовый код ключа в активное приложение.
+
+Use for
+Назначение
+
+Use the infrared camera for sign-in, screen lock and password prompts.
+Используйте инфракрасную камеру для входа, разблокировки экрана и подтверждения запросов пароля.
+
+Weather shares every layer of the forecast for the selected place, hour by hour.
+Погода передаёт все слои почасового прогноза для выбранного места.
+
+What the assistant sees
+Что видит помощник
+
+Without automatic locking, anyone can use the computer while it’s on.
+Без автоматической блокировки включённым компьютером может пользоваться кто угодно.
+
+You approve new events and changes before Calendar saves them.
+Календарь сохраняет новые события и изменения после вашего подтверждения.
+
+Left index finger
+Указательный палец левой руки
+
+Left little finger
+Мизинец левой руки
+
+Left middle finger
+Средний палец левой руки
+
+Left ring finger
+Безымянный палец левой руки
+
+Left thumb
+Большой палец левой руки
+
+Right index finger
+Указательный палец правой руки
+
+Right little finger
+Мизинец правой руки
+
+Right middle finger
+Средний палец правой руки
+
+Right ring finger
+Безымянный палец правой руки
+
+Right thumb
+Большой палец правой руки

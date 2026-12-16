@@ -31630,9 +31630,6 @@ While sharing or recording the screen
 With the key held, left drag moves and right drag resizes.
 키를 누른 채 왼쪽 버튼으로 드래그하면 이동하고 오른쪽으로 드래그하면 크기를 바꿉니다.
 
-Workspace {}
-작업 공간 {}
-
 {} pt
 {} pt
 
@@ -31641,3 +31638,156 @@ Silence banners and sounds
 
 Choose when to require a password.
 암호를 요구할 시점을 선택하세요.
+
+1 GB
+1 GB
+
+128 MB
+128 MB
+
+2 GB
+2 GB
+
+256 MB
+256 MB
+
+512 MB
+512 MB
+
+Agent Screens · {}, {}
+에이전트 화면 · {}, {}
+
+Answer questions about your mail
+메일에 대한 질문에 답변
+
+App secrets
+앱 비밀 정보
+
+Assistants
+어시스턴트
+
+Calendar shares events from the calendars you show.
+캘린더는 표시 중인 캘린더의 일정을 공유합니다.
+
+Delivery
+코드 전달
+
+DiskBackup agent setup · Claude Code, {}
+DiskBackup 에이전트 설정 · Claude Code, {}
+
+Displays and presence
+디스플레이 및 재실 감지
+
+Enrolled finger
+등록된 손가락
+
+Feature
+기능
+
+Fingerprints
+지문
+
+History…
+기록…
+
+Keep for:
+보관 기간:
+
+Keys work for apps and administrator prompts after sign-in. They can’t sign you in or unlock the screen.
+로그인 후 앱과 관리자 권한 요청에 키를 사용할 수 있습니다. 로그인하거나 화면 잠금을 해제할 수는 없습니다.
+
+Look for one-time codes in
+일회용 코드를 찾을 위치
+
+Mail asks before it sends a reply or makes a change.
+메일은 답장을 보내거나 내용을 변경하기 전에 승인을 요청합니다.
+
+Mail shares stored account data and the open conversation.
+메일은 저장된 계정 데이터와 열려 있는 대화를 공유합니다.
+
+Model & Thinking…
+모델 및 사고…
+
+No fingerprints enrolled.
+등록된 지문이 없습니다.
+
+Olo can’t read the sensor yet. Olo Doctor can install what it needs.
+Olo가 아직 센서를 읽을 수 없습니다. Olo Doctor에서 필요한 구성 요소를 설치할 수 있습니다.
+
+Olo removes the oldest frames and actions first.
+Olo는 가장 오래된 프레임과 작업부터 삭제합니다.
+
+Olo tells you when it fills a matching code and asks if the match is uncertain.
+일치하는 코드를 입력하면 Olo가 알리고 확실하지 않으면 확인을 요청합니다.
+
+Olo uses the Codex accounts in Token Pool order.
+Olo는 Token Pool 순서대로 Codex 계정을 사용합니다.
+
+Other tasks
+기타 작업
+
+Per screen:
+화면당:
+
+Replay and video history
+다시 보기 및 동영상 기록
+
+Requires an infrared camera.
+적외선 카메라가 필요합니다.
+
+Sign-in, screen lock and password prompts
+로그인, 화면 잠금 및 암호 요청
+
+Sync, clipboard and the op command
+동기화, 클립보드 및 op 명령
+
+Three touches type the key’s one-time code into the active app.
+세 번 터치하면 활성 앱에 키의 일회용 코드가 입력됩니다.
+
+Use for
+용도
+
+Use the infrared camera for sign-in, screen lock and password prompts.
+로그인, 화면 잠금 해제 및 암호 요청에 적외선 카메라를 사용합니다.
+
+Weather shares every layer of the forecast for the selected place, hour by hour.
+날씨는 선택한 장소에 대한 시간별 예보의 모든 레이어를 공유합니다.
+
+What the assistant sees
+어시스턴트에 표시되는 정보
+
+Without automatic locking, anyone can use the computer while it’s on.
+자동 잠금을 끄면 컴퓨터가 켜져 있는 동안 누구나 사용할 수 있습니다.
+
+You approve new events and changes before Calendar saves them.
+새 일정과 변경 사항은 사용자가 승인한 후 캘린더에 저장됩니다.
+
+Left index finger
+왼손 검지
+
+Left little finger
+왼손 새끼손가락
+
+Left middle finger
+왼손 중지
+
+Left ring finger
+왼손 약지
+
+Left thumb
+왼손 엄지
+
+Right index finger
+오른손 검지
+
+Right little finger
+오른손 새끼손가락
+
+Right middle finger
+오른손 중지
+
+Right ring finger
+오른손 약지
+
+Right thumb
+오른손 엄지

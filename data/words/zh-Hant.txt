@@ -31630,9 +31630,6 @@ While sharing or recording the screen
 With the key held, left drag moves and right drag resizes.
 按住此鍵，以左鍵拖移可移動視窗，右鍵拖移可調整大小。
 
-Workspace {}
-工作區 {}
-
 {} pt
 {} 點
 
@@ -31641,3 +31638,156 @@ Silence banners and sounds
 
 Choose when to require a password.
 選擇何時需要輸入密碼。
+
+1 GB
+1 GB
+
+128 MB
+128 MB
+
+2 GB
+2 GB
+
+256 MB
+256 MB
+
+512 MB
+512 MB
+
+Agent Screens · {}, {}
+代理程式螢幕 · {}，{}
+
+Answer questions about your mail
+回答有關郵件的問題
+
+App secrets
+App 機密
+
+Assistants
+助理
+
+Calendar shares events from the calendars you show.
+行事曆會分享目前顯示的行事曆中的行程。
+
+Delivery
+驗證碼傳送
+
+DiskBackup agent setup · Claude Code, {}
+DiskBackup 代理程式設定 · Claude Code，{}
+
+Displays and presence
+顯示器與在席偵測
+
+Enrolled finger
+已登錄的手指
+
+Feature
+功能
+
+Fingerprints
+指紋
+
+History…
+記錄…
+
+Keep for:
+保留時間：
+
+Keys work for apps and administrator prompts after sign-in. They can’t sign you in or unlock the screen.
+登入後，金鑰可用於 App 和管理員權限要求。不能用來登入或解鎖螢幕。
+
+Look for one-time codes in
+尋找一次性驗證碼的位置
+
+Mail asks before it sends a reply or makes a change.
+郵件會在傳送回覆或進行更改前徵得你的同意。
+
+Mail shares stored account data and the open conversation.
+郵件會分享已儲存的帳號資料及目前開啟的對話。
+
+Model & Thinking…
+模型與思考…
+
+No fingerprints enrolled.
+尚未登錄指紋。
+
+Olo can’t read the sensor yet. Olo Doctor can install what it needs.
+Olo 暫時無法讀取感測器。Olo Doctor 可以安裝所需元件。
+
+Olo removes the oldest frames and actions first.
+Olo 會先移除最舊的畫面和操作。
+
+Olo tells you when it fills a matching code and asks if the match is uncertain.
+Olo 填入相符的驗證碼後會通知你，不確定時會先詢問。
+
+Olo uses the Codex accounts in Token Pool order.
+Olo 依 Token Pool 中的順序使用 Codex 帳號。
+
+Other tasks
+其他工作
+
+Per screen:
+每個螢幕：
+
+Replay and video history
+重播和影片記錄
+
+Requires an infrared camera.
+需要紅外線攝影機。
+
+Sign-in, screen lock and password prompts
+登入、鎖定螢幕和密碼提示
+
+Sync, clipboard and the op command
+同步、剪貼簿和 op 指令
+
+Three touches type the key’s one-time code into the active app.
+觸碰三次即可在目前的 App 輸入金鑰的一次性驗證碼。
+
+Use for
+用途
+
+Use the infrared camera for sign-in, screen lock and password prompts.
+用紅外線攝影機登入、解鎖螢幕和回應密碼提示。
+
+Weather shares every layer of the forecast for the selected place, hour by hour.
+天氣會分享所選地點逐小時預報的所有圖層。
+
+What the assistant sees
+助理可查看的內容
+
+Without automatic locking, anyone can use the computer while it’s on.
+關閉自動鎖定後，任何人都可以在開機時使用這部電腦。
+
+You approve new events and changes before Calendar saves them.
+行事曆會在你核准後儲存新行程和更改。
+
+Left index finger
+左手食指
+
+Left little finger
+左手小指
+
+Left middle finger
+左手中指
+
+Left ring finger
+左手無名指
+
+Left thumb
+左手拇指
+
+Right index finger
+右手食指
+
+Right little finger
+右手小指
+
+Right middle finger
+右手中指
+
+Right ring finger
+右手無名指
+
+Right thumb
+右手拇指

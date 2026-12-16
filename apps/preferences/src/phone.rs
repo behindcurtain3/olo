@@ -631,8 +631,7 @@ pub fn codes(ui: &mut Ui) {
     let phone = state.paired();
     let watched = |a: &olo_mail::Account| !settings.unwatched_mail.contains(&a.address);
     let any = (phone && settings.codes) || mail.iter().any(watched);
-    let items = ui.collect(|ui| {
-        ui.label("Look for codes in:");
+    ui.named_section("Look for one-time codes in", "One-Time Codes", |ui| {
         if phone {
             ui.add_mark(CheckBox::new(olo_kit::tr!("Text messages to “{}”", state.name), settings.codes).on_toggle(toggle(|s, on| s.codes = on)));
         }
@@ -653,22 +652,23 @@ pub fn codes(ui: &mut Ui) {
             (false, false) => ui.note("Mail is read only while a page waits for a code, for up to a minute. A phone, set up in Phone, is looked in too."),
             (true, false) => ui.note("Mail is read only while a page waits for a code, for up to a minute."),
         }
+    });
+    ui.ruled_section("Delivery", |ui| {
         ui.enabled_if(any, |ui| {
             ui.add_mark(CheckBox::new("Offer a code in the browser tab waiting for it", settings.codes_in_browser).enabled(ui.enabled()).on_toggle(toggle(|s, on| s.codes_in_browser = on)));
             let names: Vec<SharedString> = AgentCodes::ALL.iter().map(|a| SharedString::from(a.label())).collect();
             let at = AgentCodes::ALL.iter().position(|a| *a == settings.agent_screens).unwrap_or(0);
-            ui.add(MenuField::new("phone-agent-codes", names, at).label("In an agent’s tab:").enabled(ui.enabled() && settings.codes_in_browser).on_change(move |i, _| {
+            ui.add(MenuField::new("phone-agent-codes", names, at).label("In an agent’s tab:").divider(olo_kit::widgets::divider_for(&["In an agent’s tab:"])).enabled(ui.enabled() && settings.codes_in_browser).on_change(move |i, _| {
                 let mut s = link.shared.lock().unwrap().settings.clone();
                 s.agent_screens = AgentCodes::ALL[*i];
                 save(s);
             }));
             ui.note(match settings.agent_screens {
-                AgentCodes::Give => "A code that is surely an agent’s tab’s is put in there, and you’re told; one that isn’t sure is asked about.",
+                AgentCodes::Give => "Olo tells you when it fills a matching code and asks if the match is uncertain.",
                 AgentCodes::Ask => "You’re asked each time a tab on an Agent Screen is the one waiting.",
                 AgentCodes::Never => "Tabs on Agent Screens are never given a code.",
             });
             ui.add_mark(CheckBox::new("Copy a code no tab is waiting for", settings.copy_codes).enabled(ui.enabled()).on_toggle(toggle(|s, on| s.copy_codes = on)));
         });
     });
-    ui.add(BBox::new("One-Time Codes").child(div().flex().flex_col().gap(px(m::SPACING)).py(px(m::SPACING * 0.5)).children(items)));
 }
