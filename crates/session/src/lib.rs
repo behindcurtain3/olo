@@ -1004,9 +1004,7 @@ impl Session {
                 _ => {}
             }
             self.reap();
-            if !self.stopping && self.links.lost_server() && self.passwords_agent().is_some() {
-                self.reload();
-            }
+            self.replace_cut_off_server();
             self.links.collect(Instant::now);
             if !self.stopping {
                 self.watchdog.check(self.server.pid);
@@ -1502,6 +1500,14 @@ impl Session {
         let mut agents = self.shell.iter().filter(|c| c.argv.first().is_some_and(|name| name == "olo-passwords"));
         let child = agents.next()?;
         (agents.next().is_none() && child.passwords_agent() && child.pid > 1 && child.held.is_none() && !child.restart_asked).then_some(child.pid)
+    }
+
+    /// An app_server running on without its private control can't be
+    /// given Passwords again: a new one can.
+    fn replace_cut_off_server(&mut self) {
+        if !self.stopping && self.links.lost_server(Instant::now()) && self.passwords_agent().is_some() {
+            self.reload();
+        }
     }
 
     fn passwords_requests(&mut self) {
@@ -2323,7 +2329,7 @@ mod retire_tests {
 mod service_restart_tests {
     use super::*;
 
-    fn with_service(dir: &Path, service: Child) -> Session {
+    pub(super) fn with_service(dir: &Path, service: Child) -> Session {
         let path = |name: &str| dir.join(name);
         let socket = |name: &str| UnixListener::bind(path(name)).unwrap();
         Session {
