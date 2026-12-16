@@ -634,10 +634,11 @@ fn the_keyboard_goes_to_the_lock_on_a_display_that_can_be_seen() {
         assert_eq!(now, box_on(&rig), "the keyboard isn't where the box is");
         rig.state.set_brightness(0.6);
         assert_eq!(typed_on(&rig).as_deref(), Some("DSI-1"));
-        rig.state.settings.display.main = Some(crate::desktop::display_key(&monitor));
-        rig.state.press_physical(&[30]);
+        let mut settings = rig.state.settings.clone();
+        settings.display.main = Some(crate::desktop::display_key(&monitor));
+        rig.state.apply_settings(settings);
         assert_eq!(box_on(&rig).as_deref(), Some("DP-1"), "the box isn't on the main display");
-        assert_eq!(typed_on(&rig).as_deref(), Some("DP-1"), "the keyboard isn't on the main display");
+        assert_eq!(typed_on(&rig).as_deref(), Some("DP-1"), "the keyboard must follow the box before the first key");
         drop(covers);
         lock.unlock_and_destroy();
         Window::roundtrip(&mut rig, &connection, &mut queue, &mut client);

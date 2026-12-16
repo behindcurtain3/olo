@@ -398,6 +398,9 @@ impl<B: Backend + 'static> AnvilState<B> {
                 self.lock_configure(&surface, &output);
             }
         }
+        // Make Main moves the password box even if both displays stay
+        // connected. Give it focus before the first key arrives.
+        self.lock_guard_focus();
     }
 }
 

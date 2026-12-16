@@ -119,8 +119,9 @@ fn stand_in(listener: UnixListener) -> mpsc::Receiver<Heard> {
     heard
 }
 
-/// The width of the greeter's window that shows the password field, as
-/// the greeter tells agents: the width of the display it is on.
+/// The greeter can report the field on its new display before the
+/// compositor gives that window the keyboard. Wait for focus too, or the
+/// first keystrokes can still go to the window the field has left.
 fn panel_width(runtime: &Path, pid: u32, deadline: Instant) -> Option<u64> {
     let mut socket = UnixStream::connect(runtime.join(format!("olo-menus-{pid}.sock"))).ok()?;
     socket.set_read_timeout(Some(deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)))).unwrap();
@@ -129,8 +130,18 @@ fn panel_width(runtime: &Path, pid: u32, deadline: Instant) -> Option<u64> {
     let mut said = String::new();
     socket.read_to_string(&mut said).ok()?;
     let trees: serde_json::Value = serde_json::from_str(said.trim()).ok()?;
-    let field = |t: &&serde_json::Value| t["nodes"].as_array().is_some_and(|nodes| nodes.iter().any(|n| n["role"] == "TextInput" && n["name"] == "Password" && n["enabled"] == true));
-    trees.as_array()?.iter().find(field)?["width"].as_u64()
+    let [a, b] = trees.as_array()?.as_slice() else { return None };
+    let (active, other) = match (a["active"].as_bool()?, b["active"].as_bool()?) {
+        (true, false) => (a, b),
+        (false, true) => (b, a),
+        _ => return None,
+    };
+    let password = |n: &serde_json::Value| n["role"] == "TextInput" && n["name"] == "Password";
+    let mut fields = active["nodes"].as_array()?.iter().filter(|n| password(n));
+    if fields.next()?["enabled"] != true || fields.next().is_some() || other["nodes"].as_array()?.iter().any(password) {
+        return None;
+    }
+    active["width"].as_u64()
 }
 
 /// The greeter, ended and waited for when the test ends.
