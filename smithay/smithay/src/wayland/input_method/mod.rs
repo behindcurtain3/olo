@@ -93,6 +93,8 @@ pub use input_method_popup_surface::{PopupParent, PopupSurface};
 
 /// Adds input method popup to compositor state
 pub trait InputMethodHandler {
+    /// A client took over input for the seat.
+    fn input_method_bound(&mut self) {}
     /// Add a popup surface to compositor state.
     fn new_popup(&mut self, surface: PopupSurface);
 
@@ -188,7 +190,7 @@ where
 {
     fn request(
         &self,
-        _state: &mut D,
+        state: &mut D,
         _client: &Client,
         _: &ZwpInputMethodManagerV2,
         request: zwp_input_method_manager_v2::Request,
@@ -204,9 +206,6 @@ where
                 user_data.insert_if_missing(InputMethodHandle::default);
                 let handle = user_data.get::<InputMethodHandle>().unwrap();
                 let text_input_handle = user_data.get::<TextInputHandle>().unwrap();
-                text_input_handle.with_focused_text_input(|ti, surface| {
-                    ti.enter(surface);
-                });
                 let keyboard_handle = seat.get_keyboard().unwrap();
                 let instance = data_init.init(
                     input_method,
@@ -221,6 +220,14 @@ where
                     },
                 );
                 handle.add_instance(&instance);
+                // (Olo) The focused client's text-inputs hear of it if it is
+                // the seat's input method now (a newcomer after the first is
+                // unavailable): `enter`, or where the compositor served them,
+                // `leave` and `enter`, so their field turns on for it.
+                if handle.is_active_instance(&instance) {
+                    text_input_handle.set_input_method_bound(true);
+                    state.input_method_bound();
+                }
             }
             zwp_input_method_manager_v2::Request::Destroy => {
                 // Nothing to do

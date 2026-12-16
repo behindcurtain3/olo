@@ -824,6 +824,7 @@ impl Panel {
                 let drag_windows = settings.keyboard.drag_windows;
                 settings.keyboard = from.keyboard.clone();
                 settings.keyboard.asus_display_key = Some(from.keyboard.asus_display_key());
+                settings.keyboard.accents = Some(from.keyboard.accents());
                 settings.keyboard.profiles.extend(saved);
                 settings.keyboard.drag_windows = drag_windows;
             }
@@ -1026,6 +1027,7 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
         // Compare the same explicit values the footer sends, even when
         // the settings file predates the display key.
         s.keyboard.asus_display_key = Some(s.keyboard.asus_display_key());
+        s.keyboard.accents = Some(s.keyboard.accents());
     }
     // Power edits are immediate. Per-setting undo is available from Edit.
     let resettable = page.resettable() && !matches!(&v.state, State::Power(_));
@@ -1221,21 +1223,26 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_defaults_and_revert_send_the_display_key() {
+    fn keyboard_defaults_and_revert_send_the_display_key_and_accents() {
         let page = Page::Whole(Panel::Keyboard);
         let mut opened = Settings::default();
         opened.keyboard.asus_display_key = Some(true);
+        // (Accents turned off on the Mac profile, whose default has them.)
+        opened.keyboard.accents = Some(false);
         let mut settings = opened.clone();
-        let wire = |s: &Settings| serde_json::to_value(s).unwrap()["keyboard"]["asus_display_key"].clone();
+        let wire = |s: &Settings| {
+            let k = serde_json::to_value(s).unwrap()["keyboard"].clone();
+            (k["asus_display_key"].clone(), k["accents"].clone())
+        };
         page.reset(&mut settings, &Settings::default(), true);
-        assert_eq!(wire(&settings), false, "omitting the field leaves F7 on");
+        assert_eq!(wire(&settings), (false.into(), true.into()), "omitting a field leaves F7 on, or accents off");
         let off = settings.clone();
         page.reset(&mut settings, &Settings::default(), true);
         assert_eq!(settings, off);
         page.reset(&mut settings, &opened, false);
-        assert_eq!(wire(&settings), true);
+        assert_eq!(wire(&settings), (true.into(), false.into()));
         page.reset(&mut settings, &Settings::default(), false);
-        assert_eq!(wire(&settings), false);
+        assert_eq!(wire(&settings), (false.into(), true.into()));
     }
 
     #[test]

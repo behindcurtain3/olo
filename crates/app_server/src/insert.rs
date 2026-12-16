@@ -83,6 +83,12 @@ impl Inserting {
     pub(crate) fn pending(&self) -> bool {
         self.text.is_some()
     }
+
+    /// Whether app_server offers to be the focused window's input method
+    /// for text waiting to go in.
+    pub(crate) fn offering(&self) -> bool {
+        self.offered
+    }
 }
 
 impl<B: Backend> AnvilState<B> {
@@ -97,11 +103,14 @@ impl<B: Backend> AnvilState<B> {
         }
         self.screen_fill_cancel();
         self.insert_done(Err("Other text came to put in first.".into()));
+        // A held letter's accents put away: the text goes in where the
+        // caret is, not in a letter's place (`accents`).
+        self.accents_reset();
         self.inserting.text = Some(text);
         self.inserting.from = conn.peer_pid();
         self.inserting.conn = Some(conn.clone());
         self.insert_wait(HANDBACK);
-        self.insert_try();
+        self.insert_try(true);
         None
     }
 
@@ -111,8 +120,9 @@ impl<B: Backend> AnvilState<B> {
     }
 
     /// The keyboard went somewhere: the text waiting goes there, unless
-    /// it's still the asker's.
-    pub fn insert_try(&mut self) {
+    /// it's still the asker's. `settled`: the keyboard was already there
+    /// (rather than moved there just now, its field not yet told).
+    pub fn insert_try(&mut self, settled: bool) {
         if self.inserting.text.is_none() || self.inserting.offered {
             return;
         }
@@ -131,9 +141,12 @@ impl<B: Backend> AnvilState<B> {
         if self.commit_text(&input) {
             return;
         }
-        if self.seat.input_method().has_instance() {
-            // A real input method, and the field didn't turn on for it:
-            // not a field that takes text that way.
+        // A real input method, and the field didn't turn on for it; or
+        // app_server the input method already (accents) and the keyboard
+        // there all along, so its field would be on: not a field that
+        // takes text that way. (Just moved there, a field has until
+        // `TURN_ON` to turn on for it.)
+        if self.seat.input_method().has_instance() || (settled && input.compositor_input_method()) {
             self.insert_keys();
             return;
         }
@@ -290,7 +303,8 @@ impl<B: Backend> AnvilState<B> {
 
     fn insert_stop_offering(&mut self) {
         if std::mem::take(&mut self.inserting.offered) {
-            self.seat.text_input().set_compositor_input_method(false);
+            // (Still the input method while accents may show: `accents`.)
+            self.input_method_settle();
         }
     }
 }

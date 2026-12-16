@@ -1714,6 +1714,8 @@ impl View for TerminalView {
             .on_scroll_wheel(cx.listener(Self::wheel))
             .on_key_down(cx.listener(Self::key_down))
             .on_text_input(cx.text_input())
+            // (Keys repeat in a terminal, and no accents show: `TextPurpose`.)
+            .text_purpose(olo_kit::TextPurpose::Terminal)
             .on_drop(cx.listener(|this: &mut Self, paths: &olo_kit::ExternalPaths, cx| {
                 if let Some(files) = this.on_files.clone() {
                     files(Some(paths.paths().to_vec()), cx);

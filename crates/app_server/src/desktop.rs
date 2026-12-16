@@ -866,6 +866,10 @@ fn keep_omitted_rex_settings(settings: &mut Settings, current: &Settings) {
     if settings.keyboard.asus_display_key.is_none() {
         settings.keyboard.asus_display_key = current.keyboard.asus_display_key;
     }
+    // Accents, from a client built before them: kept as chosen.
+    if settings.keyboard.accents.is_none() {
+        settings.keyboard.accents = current.keyboard.accents;
+    }
     // The pointer's theme, from a client built before it could be chosen.
     let pointer = settings.appearance.pointer.as_deref().unwrap_or_else(|| current.appearance.pointer());
     settings.appearance.pointer = Some(pointer_theme_id(pointer).to_owned());
@@ -3042,6 +3046,7 @@ impl<B: Backend + 'static> AnvilState<B> {
 
     fn apply_mirroring_after(&mut self, cleared: Option<&Output>) {
         if self.remap_mirrors(cleared) {
+            self.accents_dismiss();
             self.follow_main_output();
             self.windows_back_home();
             self.lock_outputs_changed();
@@ -3373,6 +3378,7 @@ impl<B: Backend + 'static> AnvilState<B> {
     /// displays placed again, tiled and zoomed windows fitted to its new
     /// size and the rest kept in reach on it, and everyone told.
     pub fn outputs_resized(&mut self) {
+        self.accents_dismiss();
         let pointer = self.pointer.current_location();
         fixup_positions(&mut self.space, &self.settings.display, pointer);
         self.rehome_windows();
@@ -3565,6 +3571,7 @@ impl<B: Backend + 'static> AnvilState<B> {
             self.switch_workspace_on(o, last);
         }
         if scale_changed {
+            self.accents_dismiss();
             for o in self.space.outputs().cloned().collect::<Vec<_>>() {
                 self.apply_output_settings(&o);
             }
@@ -3726,6 +3733,9 @@ impl<B: Backend + 'static> AnvilState<B> {
             keyboard.advertise_modifier_state(self);
             self.backend_data.update_led_state(keyboard.led_state());
         }
+        // The layout's accents, and app_server as the input method while
+        // they may show (`accents`).
+        self.accents_settings_changed();
         self.apply_pointer_settings();
     }
 

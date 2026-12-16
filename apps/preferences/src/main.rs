@@ -412,6 +412,8 @@ impl Prefs {
                 // field, or the server keeps the key the user just chose.
                 s.keyboard.drag_windows.get_or_insert(olo_protocol::DragKey::Off);
                 s.keyboard.asus_display_key.get_or_insert(false);
+                // And accents, as they were in effect (the profile's).
+                s.keyboard.accents = Some(s.keyboard.accents());
                 // And mice's natural scrolling, as it was in effect (the
                 // touchpad's, when the settings didn't have it), and the
                 // swipes' fingers and way.

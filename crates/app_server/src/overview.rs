@@ -722,6 +722,8 @@ impl<B: Backend + 'static> AnvilState<B> {
         if self.hints.active() {
             self.hints.close();
         }
+        // (A held letter's accents go: the field is out of reach.)
+        self.accents_dismiss();
         let focused = self.focused_bundle().or_else(|| self.focused_window()).map(|w| w.id());
         // For another app, start on its most recently used window.
         let focused = match &app {

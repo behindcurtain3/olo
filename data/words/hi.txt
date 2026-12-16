@@ -7549,6 +7549,9 @@ Hits
 Hold Fn (🌐) for F1 to F12.
 F1 से F12 के लिए Fn (🌐) दबाए रखें।
 
+Hold a letter for its accents
+किसी अक्षर को दबाए रखने पर उसके एक्सेंट दिखाएँ
+
 Hold duration:
 दबाए रखने की अवधि:
 

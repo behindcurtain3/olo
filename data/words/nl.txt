@@ -7549,6 +7549,9 @@ Cachetreffers
 Hold Fn (🌐) for F1 to F12.
 Houd Fn (🌐) ingedrukt voor F1 tot en met F12.
 
+Hold a letter for its accents
+Letter ingedrukt houden voor accenten
+
 Hold duration:
 Duur van indrukken:
 

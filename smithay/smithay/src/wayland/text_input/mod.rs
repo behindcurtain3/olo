@@ -59,6 +59,7 @@ use crate::{
     wayland::{Dispatch2, GlobalData, GlobalDispatch2},
 };
 
+pub use text_input_handle::ActiveTextInput;
 pub use text_input_handle::TextInputHandle;
 pub use text_input_handle::TextInputUserData;
 
@@ -72,6 +73,9 @@ mod text_input_handle;
 pub trait TextInputActivation {
     /// Code to run after text input is activated
     fn activated(&mut self, _content_type: Option<(ContentHint, ContentPurpose)>) {}
+
+    /// The active input committed another update without enabling or disabling.
+    fn text_input_updated(&mut self) {}
 
     /// Code to run after text input is deactivated
     fn deactivated(&mut self) {}
@@ -166,10 +170,10 @@ where
                         input_method_handle: input_method_handle.clone(),
                     },
                 );
+                // (Olo: it hears `enter` there if its client has the
+                // keyboard and an input method serves it, the compositor
+                // acting as one too.)
                 handle.add_instance(&instance);
-                if input_method_handle.has_instance() {
-                    handle.enter();
-                }
             }
             zwp_text_input_manager_v3::Request::Destroy => {
                 // Nothing to do

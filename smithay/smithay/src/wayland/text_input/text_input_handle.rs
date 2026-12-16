@@ -19,9 +19,18 @@ pub(crate) struct TextInput {
     focus: Option<WlSurface>,
     active_text_input_id: Option<ObjectId>,
     compositor_input_method: bool,
+    /// (Olo) A client's input method (`zwp_input_method_v2`) is bound.
+    input_method: bool,
 }
 
 impl TextInput {
+    /// (Olo) Whether an input method serves the focused client's
+    /// text-inputs: a client's, or the compositor acting as one. They have
+    /// heard `enter` while one does.
+    fn served(&self) -> bool {
+        self.input_method || self.compositor_input_method
+    }
+
     fn with_focused_client_all_text_inputs<F>(&mut self, mut f: F)
     where
         F: FnMut(&ZwpTextInputV3, &WlSurface, u32),
@@ -75,7 +84,21 @@ impl TextInputHandle {
             instance: instance.clone(),
             serial: 0,
             pending_state: Default::default(),
+            committed: Default::default(),
         });
+        // (Olo) One made by the client with the keyboard (clients bind
+        // text-input lazily) hears `enter` now if an input method serves
+        // the client, the compositor too: itself alone, as the others
+        // heard theirs already.
+        if inner.served() {
+            if let Some(focus) = inner
+                .focus
+                .as_ref()
+                .filter(|focus| focus.is_alive() && focus.id().same_client_as(&instance.id()))
+            {
+                instance.enter(focus);
+            }
+        }
     }
 
     fn increment_serial(&self, text_input: &ZwpTextInputV3) {
@@ -109,6 +132,17 @@ impl TextInputHandle {
         let mut inner = self.inner.lock().unwrap();
         // Leaving clears the active text input.
         inner.active_text_input_id = None;
+        // (Olo) And what its client said of its fields: it says it again
+        // when it next enables one.
+        if let Some(focus) = inner.focus.clone() {
+            for instance in inner
+                .instances
+                .iter_mut()
+                .filter(|instance| instance.instance.id().same_client_as(&focus.id()))
+            {
+                instance.committed = Committed::default();
+            }
+        }
         // NOTE: we implement it in a symmetrical way with `enter`.
         inner.with_focused_client_all_text_inputs(|text_input, focus, _| {
             text_input.leave(focus);
@@ -132,18 +166,48 @@ impl TextInputHandle {
     /// `zwp_input_method_v2` is bound, so the compositor can `commit_string` into it (e.g. for
     /// remote-desktop text injection). Toggling this sends `enter`/`leave` for the current
     /// focus immediately; subsequent focus changes are handled by the keyboard focus logic.
+    ///
+    /// (Olo) While a client's input method is bound, it serves the text-inputs either way:
+    /// toggling this then sends nothing, and a field of the focused client stays on.
     pub fn set_compositor_input_method(&self, active: bool) {
-        {
+        let (was, now) = {
             let mut inner = self.inner.lock().unwrap();
             if inner.compositor_input_method == active {
                 return;
             }
+            let was = inner.served();
             inner.compositor_input_method = active;
+            (was, inner.served())
+        };
+        match (was, now) {
+            (false, true) => self.enter(),
+            (true, false) => self.leave(),
+            _ => {}
         }
-        if active {
-            self.enter();
-        } else {
+    }
+
+    /// (Olo) A client's input method was bound (`true`) or went
+    /// (`false`). The focused client's text-inputs hear `enter` when one
+    /// serves them now and none did, and `leave` when none does now.
+    /// Where the compositor serves them before and after, they hear
+    /// `leave` and then `enter`: they turn their field on afresh for the
+    /// input method that serves it now, which hears what it is
+    /// (`activate`), and what the one before was composing goes.
+    pub(crate) fn set_input_method_bound(&self, bound: bool) {
+        let was = {
+            let mut inner = self.inner.lock().unwrap();
+            if inner.input_method == bound {
+                return;
+            }
+            let was = inner.served();
+            inner.input_method = bound;
+            was
+        };
+        if was {
             self.leave();
+        }
+        if self.inner.lock().unwrap().served() {
+            self.enter();
         }
     }
 
@@ -177,6 +241,32 @@ impl TextInputHandle {
         inner.with_focused_client_all_text_inputs(|ti, surface, _| {
             f(ti, surface);
         });
+    }
+
+    /// (Olo) What the active text-input for the currently focused surface
+    /// last committed since it was enabled: its content type, its cursor
+    /// rectangle (surface-local) and the text around its cursor, as its
+    /// client said them. None while no text-input is active there.
+    pub fn active_state(&self) -> Option<ActiveTextInput> {
+        let inner = self.inner.lock().unwrap();
+        let active = inner.active_text_input_id.clone()?;
+        let surface = inner.focus.clone().filter(|surface| surface.is_alive())?;
+        let mut found = None;
+        if let Some(instance) = inner
+            .instances
+            .iter()
+            .filter(|instance| instance.instance.id().same_client_as(&surface.id()))
+            .find(|instance| instance.instance.id() == active)
+        {
+            found = Some(ActiveTextInput {
+                id: active,
+                surface,
+                content_type: instance.committed.content_type,
+                cursor_rectangle: instance.committed.cursor_rectangle,
+                surrounding_text: instance.committed.surrounding_text.clone(),
+            });
+        }
+        found
     }
 
     /// Access the active text-input instance for the currently focused surface.
@@ -294,12 +384,30 @@ where
             zwp_text_input_v3::Request::Commit => {
                 let mut new_state = mem::take(pending_state);
                 let _ = pending_state;
-                let active_text_input_id = &mut guard.active_text_input_id;
-
-                if active_text_input_id.is_some() && *active_text_input_id != Some(resource.id()) {
+                if guard.active_text_input_id.is_some() && guard.active_text_input_id != Some(resource.id()) {
                     debug!("discarding text_input request since we already have an active one");
                     return;
                 }
+
+                // (Olo) What it says from now on, kept for the compositor to
+                // read (`active_state`): enabling (or disabling) starts it
+                // afresh, as the protocol resets the state then, and a field
+                // turned off keeps nothing.
+                if new_state.enable.is_some() || guard.active_text_input_id == Some(resource.id()) {
+                    if let Some(instance) = guard
+                        .instances
+                        .iter_mut()
+                        .find(|instance| instance.instance == *resource)
+                    {
+                        if new_state.enable.is_some() {
+                            instance.committed = Committed::default();
+                        }
+                        if new_state.enable != Some(false) {
+                            instance.committed.keep(&new_state);
+                        }
+                    }
+                }
+                let active_text_input_id = &mut guard.active_text_input_id;
 
                 match new_state.enable {
                     Some(true) => {
@@ -323,8 +431,9 @@ where
                             return;
                         }
 
-                        // Drop the guard before calling to other subsystems later on.
+                        // Let the compositor read the new state without holding the lock.
                         drop(guard);
+                        state.text_input_updated();
                     }
                 }
 
@@ -394,6 +503,60 @@ struct Instance {
     instance: ZwpTextInputV3,
     serial: u32,
     pending_state: TextInputState,
+    /// (Olo) What it committed since it was last enabled.
+    committed: Committed,
+}
+
+/// (Olo) A text-input's state as committed: what [`TextInputHandle::active_state`]
+/// tells of the active one.
+#[derive(Debug, Default)]
+struct Committed {
+    content_type: Option<(ContentHint, ContentPurpose)>,
+    cursor_rectangle: Option<Rectangle<i32, Logical>>,
+    surrounding_text: Option<(String, u32, u32)>,
+}
+
+impl Committed {
+    /// What a commit says, kept. A field for a password, a PIN or
+    /// anything hidden or sensitive keeps no text round its caret, whatever
+    /// its client sends.
+    fn keep(&mut self, state: &TextInputState) {
+        if let Some(content_type) = state.content_type {
+            self.content_type = Some(content_type);
+        }
+        if let Some(rect) = state.cursor_rectangle {
+            self.cursor_rectangle = Some(rect);
+        }
+        if self.secret() {
+            self.surrounding_text = None;
+        } else if let Some(text) = &state.surrounding_text {
+            self.surrounding_text = Some(text.clone());
+        }
+    }
+
+    fn secret(&self) -> bool {
+        self.content_type.is_some_and(|(hint, purpose)| {
+            hint.intersects(ContentHint::SensitiveData | ContentHint::HiddenText)
+                || matches!(purpose, ContentPurpose::Password | ContentPurpose::Pin)
+        })
+    }
+}
+
+/// (Olo) The active text-input of the focused surface, as its client last
+/// committed it: see [`TextInputHandle::active_state`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActiveTextInput {
+    /// The text input object that owns this state.
+    pub id: ObjectId,
+    /// The surface it types into.
+    pub surface: WlSurface,
+    /// Its content hint and purpose, if it said them.
+    pub content_type: Option<(ContentHint, ContentPurpose)>,
+    /// Its cursor rectangle, surface-local, if it said one.
+    pub cursor_rectangle: Option<Rectangle<i32, Logical>>,
+    /// The text around its cursor (UTF-8), and the cursor's and the
+    /// selection anchor's byte offsets in it, if it said them.
+    pub surrounding_text: Option<(String, u32, u32)>,
 }
 
 #[derive(Debug, Default)]

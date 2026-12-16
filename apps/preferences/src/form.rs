@@ -35,8 +35,10 @@ thread_local! {
         // A reset must send Off. An omitted field leaves the server's
         // setting in place for clients built before this option.
         d.keyboard.drag_windows = Some(olo_protocol::DragKey::Off);
-        // And the ASUS display key's.
+        // And the ASUS display key's, and accents' (as the default
+        // profile has them).
         d.keyboard.asus_display_key = Some(false);
+        d.keyboard.accents = Some(d.keyboard.accents());
         // The same for mice's natural scrolling: Reset turns it off.
         d.touchpad.mouse_natural_scroll = Some(false);
         // And the swipes' fingers and way: Reset sends four and natural,

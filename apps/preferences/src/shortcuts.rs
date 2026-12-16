@@ -316,6 +316,9 @@ pub fn ui(ui: &mut Ui, server: &Server, st: &mut State) {
     }
 
     keyboard::profile(ui, st.saving.as_ref());
+    // (A section of its own under the profile's box, as the list is.)
+    keyboard::hints(ui);
+    ui.apart_last(keyboard::SECTIONS_APART, m::SPACING);
 
     let s = ui.s.clone();
     if st.shown_for.as_ref().is_none_or(|(text, profile)| *text != st.searched || *profile != s.keyboard.profile) {

@@ -39,6 +39,7 @@ pub enum ImeInput {
     SetMarkedText(String),
     UnmarkText,
     DeleteText,
+    ReplaceSurrounding { before: usize, after: usize, text: String },
 }
 
 #[derive(Default)]
