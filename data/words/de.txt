@@ -31161,6 +31161,12 @@ Inhaltsfilter
 Cut off
 Getrennt
 
+{} cut off at logout
+{} weg bei Logout
+
+{} disconnected
+{} getrennt
+
 Decision
 Entscheidung
 
@@ -31451,3 +31457,130 @@ Olo wird in dieser Sitzung neu geladen. Ihre Einstellungen bleiben erhalten.
 
 Install & Reload
 Installieren und neu laden
+
+Active projects only
+Nur aktive Projekte
+
+Exit {}
+Exitcode {}
+
+Find a project or host…
+Projekt oder Host suchen…
+
+Grouped by job and result
+Nach Job und Ergebnis gruppiert
+
+Job History
+Jobverlauf
+
+Job or run
+Job oder Lauf
+
+Latest activity
+Letzte Aktivität
+
+Lead
+Leitung
+
+Lead terminals
+Lead-Terminals
+
+Load earlier runs
+Frühere Läufe laden
+
+Loading runs…
+Läufe werden geladen…
+
+May need input
+Eventuell Eingabe nötig
+
+No matching runs
+Keine passenden Läufe
+
+No runs yet
+Noch keine Läufe
+
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+Ältere Hosts zeigen je Projekt bis zu 200 aktuelle und 200 archivierte Läufe.
+
+Open Project
+Projekt öffnen
+
+Project views
+Projektansichten
+
+Requested
+Angefragt
+
+Requests
+Anfragen
+
+Review Requests
+Anfragen prüfen
+
+Run {}
+Lauf {}
+
+Runs
+Läufe
+
+Show all {} runs…
+Alle {} Läufe zeigen …
+
+Show available runs
+Verfügbare Läufe zeigen
+
+Signal {}
+Signal {}
+
+Some runs are unavailable.
+Einige Läufe sind nicht verfügbar.
+
+Switch project
+Projekt wechseln
+
+Unknown result
+Ergebnis unbekannt
+
+With open requests
+Mit offenen Anfragen
+
+{n} projects
+one: {n} Projekt
+other: {n} Projekte
+
+{n} recent runs
+one: {n} letzter Lauf
+other: {n} letzte Läufe
+
+{n} runs
+one: {n} Lauf
+other: {n} Läufe
+
+{n} runs loaded
+one: {n} Lauf geladen
+other: {n} Läufe geladen
+
+{} failed
+{} fehlgeschlagen
+
+{} on {}
+{} auf {}
+
+{} passed
+{} bestanden
+
+{}+
+{}+
+
+Auto Approve off
+Automatisch genehmigen aus
+
+Auto Approve on
+Automatisch genehmigen ein
+
+Open Manage Hosts… to connect.
+Öffnen Sie „Hosts verwalten …“, um eine Verbindung herzustellen.
+
+Terminal locked
+Terminal gesperrt

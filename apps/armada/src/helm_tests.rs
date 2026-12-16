@@ -39,6 +39,10 @@ impl HostFixture {
     }
 
     fn serving(id: &'static str, lead: &'static str, path: &std::path::Path, version: u8) -> Self {
+        Self::with_jobs(id, lead, path, version, false)
+    }
+
+    fn with_jobs(id: &'static str, lead: &'static str, path: &std::path::Path, version: u8, jobs: bool) -> Self {
         let (preview, previews) = mpsc::channel();
         let listener = UnixListener::bind(path).unwrap();
         let (tx, listings) = mpsc::channel();
@@ -92,6 +96,18 @@ impl HostFixture {
                             Request::TreeList => ResponseData::Trees(vec![tree.clone()]),
                             Request::AgentList { .. } => ResponseData::Agents(vec![working("a", id, 2), working("c", id, 2)]),
                             Request::BoardGet { .. } => ResponseData::Board(Vec::new()),
+                            Request::JobList { .. } if jobs => ResponseData::Jobs(vec![build(292)]),
+                            Request::JobHistory { before, .. } if jobs => {
+                                use olo_armada_proto::helm::{HistoryPage, Run};
+                                let last = before.map_or(291, |(at, _)| at - 1);
+                                let runs = (1..=last).rev().take(96).map(|n| Run::from(build(n))).collect::<Vec<_>>();
+                                let next = runs.last().filter(|r| r.at > 1).map(|r| (r.at, 1));
+                                ResponseData::JobHistory(HistoryPage { runs, before: next })
+                            }
+                            Request::JobShow { job_id } if jobs && job_id == "run-001" => {
+                                record.send("opened oldest").unwrap();
+                                ResponseData::Job(build(1))
+                            }
                             Request::JobList { .. } => ResponseData::Jobs(Vec::new()),
                             Request::PinList { .. } => ResponseData::Pins(Vec::new()),
                             Request::ActivityMark { .. } => {
@@ -134,12 +150,206 @@ impl Drop for HostFixture {
     }
 }
 
+fn build(n: i64) -> JobRecord {
+    serde_json::from_value(serde_json::json!({
+        "job_id":format!("run-{n:03}"), "tree_id":"t", "name":"Build", "command":["private command"],"cwd":"/demo",
+        "requested_by":"a", "status":"failed", "created_at":n, "exit_code":if n==291 {2} else {1}
+    }))
+    .unwrap()
+}
+
+#[test]
+fn helm_opens_the_oldest_of_290_failures_without_merging_another_exit_or_host() {
+    let _lint = olo_kit::lint::Lint::new();
+    let dir = crate::test_dir::TestDir::new("helm");
+    let a = HostFixture::with_jobs("Office", "a", &dir.join("a.sock"), 0, true);
+    let b = HostFixture::with_jobs("Studio", "a", &dir.join("b.sock"), 0, true);
+    let window = window_of(vec![a.entry.clone(), b.entry.clone()]);
+    let mut stream = a.listings.recv_timeout(WAIT).unwrap();
+    let project = Project { tree: "t".into(), name: "Site".into(), history: Some(1), ..Default::default() };
+    send(&mut stream, Frame { epoch: "office".into(), cursor: 0, host: Some(Host::default()), projects: vec![project], removed: vec![] });
+    let _legacy = b.listing("studio", "a", "Testing");
+    assert!(comes_saying(&window, "a", "Office", || ()));
+    ask(&window, |app, cx| {
+        app.command("helm", cx);
+        app.message(Msg::Helm(helm::Message::Page(helm::Page::History)), cx);
+    });
+    assert!(comes_to_show(&window, "289 runs loaded"));
+    assert!(comes_to_show(&window, "Older hosts"));
+    let node = |words: &str| olo_kit::lint::nodes(&window).into_iter().find(|n| (n.role == "Row" || n.role == "Button") && n.name.as_deref().is_some_and(|s| s.contains(words))).unwrap();
+    let click = |words: &str| {
+        let row = node(words);
+        let at = point(px(row.x + 10.), px(row.y + row.height / 2.));
+        ask(&window, move |_, cx| cx.headless_click(at));
+    };
+    click("run-290");
+    assert!(comes_to_show(&window, "Show available runs"));
+    click("run-289");
+    ask(&window, |_, _| ());
+    let y = node("run-289").y;
+    // The selected run keeps its ID when only the project or host name changes.
+    let renamed = Project { tree: "t".into(), name: "Archive".into(), history: Some(1), ..Default::default() };
+    send(&mut stream, Frame { epoch: "office".into(), cursor: 1, host: None, projects: vec![renamed], removed: vec![] });
+    assert!(comes_to_show(&window, "Archive on Office"));
+    ask(&window, |app, cx| {
+        app.config.hosts.iter_mut().find(|h| h.id == "Office").unwrap().label = "Workshop".into();
+        cx.invalidate();
+    });
+    assert!(comes_to_show(&window, "Archive on Workshop"));
+    assert_eq!(node("run-289").selected, Some(true));
+    click("Load earlier runs");
+    assert!(comes_to_show(&window, "292 recent runs"));
+    let chosen = node("run-289");
+    assert_eq!((chosen.selected, chosen.y), (Some(true), y));
+    assert!(comes_to_show(&window, "Show all 290 runs"));
+    click("Show all 290 runs");
+    assert!(comes_to_show(&window, "run-287"));
+    let press = |key: &'static str| {
+        ask(&window, move |_, cx| cx.headless_key(key)).recv_timeout(WAIT).unwrap();
+    };
+    press("end");
+    assert!(comes_to_show(&window, "Run run-001"));
+    assert!(a.marks.try_recv().is_err() && b.marks.try_recv().is_err());
+    press("enter");
+    let guard = std::time::Instant::now() + WAIT;
+    while a.private.recv_timeout(guard.saturating_duration_since(std::time::Instant::now())).expect("Open Job did not ask the original host for the selected ID") != "opened oldest" {}
+    window.close();
+}
+
 fn send(stream: &mut UnixStream, frame: Frame) {
     writeln!(stream, "{}", serde_json::to_string(&frame).unwrap()).unwrap();
 }
 
 #[test]
-fn helm_keeps_the_pin_button_in_its_column_when_tiled_to_a_half() {
+fn helm_keeps_a_disconnected_host_but_releases_a_removed_host() {
+    let _lint = olo_kit::lint::Lint::new();
+    let dir = crate::test_dir::TestDir::new("helm");
+    let studio = HostFixture::new("Studio", "a", &dir.join("a.sock"));
+    let workshop = HostFixture::new("Workshop", "c", &dir.join("b.sock"));
+    let window = window_of(vec![studio.entry.clone(), workshop.entry.clone()]);
+    let _first = studio.listing("studio", "a", "Testing");
+    let _second = workshop.listing("workshop", "c", "Packing");
+    assert!(comes_saying(&window, "a", "Studio", || ()));
+    let click = |name: &str| {
+        let n = olo_kit::lint::nodes(&window).into_iter().find(|n| matches!(n.role.as_str(), "Segment" | "Tab" | "Button") && n.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("missing {name}"));
+        let at = point(px(n.x + 10.), px(n.y + n.height / 2.));
+        ask(&window, move |_, cx| cx.headless_click(at));
+    };
+    assert!(!olo_kit::lint::nodes(&window).iter().any(|n| n.role == "Tab" && n.name.as_deref() == Some("Needs You")));
+    click("Helm");
+    assert!(comes_to_show(&window, "Overview"));
+    assert!(!olo_kit::lint::nodes(&window).iter().any(|n| n.name.as_deref() == Some("Switch project")));
+    click("Needs You");
+    assert!(comes_to_show(&window, "Keep the old build?"));
+    ask(&window, |app, cx| app.message(Msg::Go(-1), cx));
+    assert!(comes_saying(&window, "a", "Studio", || ()));
+    click("Helm");
+    assert!(comes_to_show(&window, "Keep the old build?"));
+    click("Overview");
+    assert!(comes_to_show(&window, "Packing"));
+    ask(&window, |app, cx| {
+        app.helm.search.update(cx, |s, cx| s.set_text("Site", cx));
+        app.message(Msg::Helm(helm::Message::Host(Some("Workshop".into()))), cx);
+    });
+    assert!(comes_to_show(&window, "Workshop · 1 project"));
+    ask(&window, |app, cx| app.message(Msg::HostsUpdated(vec![], Some("Studio".into()), app.config.user.clone(), host_dialog::Change::Disconnect("Workshop".into())), cx));
+    assert!(comes_to_show(&window, "Unavailable"));
+    let rows = olo_kit::lint::nodes(&window);
+    assert!(rows.iter().any(|n| n.role == "ListItem" && n.name.as_deref() == Some("Workshop") && n.selected == Some(true)));
+    assert!(rows.iter().any(|n| n.role == "ListItem" && n.name.as_deref() == Some("All Hosts") && n.value.as_deref() == Some("2 projects")));
+    let remaining = studio.entry.clone();
+    ask(&window, move |app, cx| app.message(Msg::HostsUpdated(vec![remaining], Some("Studio".into()), app.config.user.clone(), host_dialog::Change::Save), cx));
+    assert!(comes_to_show(&window, "All Hosts · 1 project"));
+    assert!(comes_to_show(&window, "Testing"));
+    assert_eq!(ask(&window, |app, cx| app.helm.search.read(cx).text(cx).to_owned()), "Site");
+    click("Open Project");
+    assert!(comes_saying(&window, "a", "Studio", || ()));
+    window.close();
+}
+
+#[test]
+fn helm_filters_old_failures_and_switches_by_host_without_reading_activity() {
+    let _lint = olo_kit::lint::Lint::new();
+    let dir = crate::test_dir::TestDir::new("helm");
+    let home = HostFixture::new("Office", "a", &dir.join("home.sock"));
+    let other = HostFixture::new("Studio", "c", &dir.join("other.sock"));
+    let window = window_of(vec![home.entry.clone(), other.entry.clone()]);
+    let _home = home.listing("office", "a", "First");
+    let mut second = other.listing("studio", "c", "Second");
+    assert!(comes_saying(&window, "a", "Office", || ()));
+    ask(&window, |app, cx| app.command("helm", cx));
+    assert!(comes_to_show(&window, "Second"));
+    let mut requests: Vec<_> = (0..24).map(|i| Need { at: i, by: None, text: "Finished".into(), target: Target::Job { id: i.to_string(), failed: true } }).collect();
+    let mut project = Project { tree: "old".into(), name: "Stopped".into(), stopped: 1, requests: requests.clone(), ..Default::default() };
+    send(&mut second, Frame { epoch: "studio".into(), cursor: 1, host: None, projects: vec![project.clone()], removed: vec![] });
+    assert!(comes_to_show(&window, "Projects (3)"));
+    ask(&window, |app, cx| app.message(Msg::Helm(helm::Message::Needs(true)), cx));
+    assert!(comes_to_show(&window, "Projects (2)"));
+    assert!(comes_to_show(&window, "Needs You (2)"));
+    requests.push(Need { at: 30, by: None, text: "Build".into(), target: Target::Job { id: "live".into(), failed: false } });
+    project.requests = requests;
+    send(&mut second, Frame { epoch: "studio".into(), cursor: 2, host: None, projects: vec![project], removed: vec![] });
+    assert!(comes_to_show(&window, "Needs You (3)"));
+    assert!(comes_to_show(&window, "Job input"));
+
+    // Host scope changes the rows while the current page stays selected.
+    let press = |key: &'static str| ask(&window, move |_, cx| cx.headless_key(key)).recv_timeout(WAIT).unwrap();
+    let host = olo_kit::lint::nodes(&window).into_iter().find(|n| n.role == "ListItem" && n.name.as_deref() == Some("Studio")).unwrap();
+    let at = point(px(host.x + 10.), px(host.y + host.height / 2.));
+    ask(&window, move |_, cx| cx.headless_click(at));
+    assert!(comes_to_show(&window, "Needs You (2)"));
+
+    // The last host stays visible when the list shrinks to two rows.
+    ask(&window, |app, cx| app.message(Msg::Helm(helm::Message::Page(helm::Page::Needs)), cx));
+    let short = olo_kit::size(px(1060.), px(386.));
+    ask(&window, move |_, cx| cx.resize_window(short));
+    let guard = std::time::Instant::now() + WAIT;
+    while !ask(&window, move |_, cx| cx.viewport_size() == short && !cx.resize_pending()) {
+        assert!(std::time::Instant::now() < guard, "Helm never reached its short layout");
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    ask(&window, |app, cx| app.message(Msg::Helm(helm::Message::Page(helm::Page::Overview)), cx));
+    let nodes = olo_kit::lint::nodes(&window);
+    for name in ["Office", "Studio"] {
+        assert!(nodes.iter().any(|n| n.role == "ListItem" && n.name.as_deref() == Some(name) && !n.offscreen && n.height == host.height), "{name}");
+    }
+    press("up");
+    assert!(comes_to_show(&window, "Needs You (1)"));
+    let nodes = olo_kit::lint::nodes(&window);
+    for (role, name) in [("Tab", "Overview"), ("ListItem", "Office")] {
+        assert!(nodes.iter().any(|n| n.role == role && n.name.as_deref() == Some(name) && n.selected == Some(true)), "{name}");
+    }
+    press("up");
+    assert!(comes_to_show(&window, "Needs You (3)"));
+
+    ask(&window, |app, cx| app.command("project", cx));
+    assert!(comes_saying(&window, "a", "Office", || ()));
+    let open = || {
+        let button = olo_kit::lint::nodes(&window).into_iter().find(|n| n.role == "Button" && n.name.as_deref() == Some("Switch project")).unwrap();
+        let at = point(px(button.x + 10.), px(button.y + 10.));
+        ask(&window, move |_, cx| cx.headless_click(at));
+        assert!(comes_to_show(&window, "Find a project or host…"));
+        ask(&window, |app, cx| {
+            app.picker.search.update(cx, |s, cx| s.set_text("Studio", cx));
+            cx.invalidate();
+        });
+    };
+    open();
+    press("escape");
+    assert!(ask(&window, |app, _| !app.picker.open && !app.helm.active));
+    open();
+    press("enter");
+    assert!(comes_saying(&window, "c", "Studio", || ()));
+    ask(&window, |app, cx| app.command("back", cx));
+    assert!(comes_saying(&window, "a", "Office", || ()));
+    ask(&window, |app, cx| app.command("helm", cx));
+    assert!(comes_to_show(&window, "Needs You (3)"));
+    assert!(home.marks.try_recv().is_err() && other.marks.try_recv().is_err());
+    window.close();
+}
+
+#[test]
+fn helm_keeps_the_selected_pin_action_in_the_footer_when_tiled_to_a_half() {
     let _lint = olo_kit::lint::Lint::new();
     let dir = crate::test_dir::TestDir::new("helm");
     let host = HostFixture::new("Office", "a", &dir.join("office.sock"));
@@ -147,7 +357,12 @@ fn helm_keeps_the_pin_button_in_its_column_when_tiled_to_a_half() {
     let _watch = host.listing("office", "a", "Testing");
     assert!(comes_saying(&window, "a", "Office", || ()));
     ask(&window, |app, cx| app.command("helm", cx));
+    assert!(comes_to_show(&window, "Keep the old build?"));
+    let request = olo_kit::lint::nodes(&window).into_iter().find(|n| n.role == "Row" && n.name.as_deref().is_some_and(|s| s.contains("Pin review"))).unwrap();
+    let point = point(px(request.x + 20.), px(request.y + 8.));
+    ask(&window, move |_, cx| cx.headless_click(point));
     assert!(comes_to_show(&window, "Open Pin"));
+    assert!(ask(&window, |app, _| app.helm.active && !app.navigation.waiting_for_test()));
 
     // Read the first layout at the new size. A review would redraw the
     // window and put the button back before we got to see it.
@@ -159,9 +374,9 @@ fn helm_keeps_the_pin_button_in_its_column_when_tiled_to_a_half() {
     }
     let nodes = olo_kit::lint::nodes(&window);
     window.close();
-    let action = nodes.iter().find(|n| n.role == "ColumnHeader" && n.name.as_deref() == Some("Action")).expect("Action column");
+
     let pin = nodes.iter().find(|n| n.role == "Button" && n.name.as_deref() == Some("Open Pin")).expect("Open Pin button");
-    assert!(pin.width > 0. && pin.x >= action.x && pin.x + pin.width <= action.x + action.width, "Open Pin at {} falls outside Action at {} (width {})", pin.x, action.x, action.width);
+    assert!(pin.width > 0. && pin.x + pin.width <= 618. && pin.y > 690. && pin.y + pin.height <= 753., "Open Pin left the footer at {pin:?}");
 }
 
 #[test]
@@ -177,7 +392,7 @@ fn helm_keeps_the_top_host_through_two_reloads_before_its_projects_arrive() {
     };
     let list = |host: &HostFixture, count: usize| {
         let mut stream = host.listings.recv_timeout(WAIT).expect("a passive listing");
-        let projects = (0..count).map(|i| Project { tree: i.to_string(), name: format!("Project {i}"), ..Default::default() }).collect();
+        let projects = (0..count).map(|i| Project { tree: i.to_string(), name: format!("{} Project {i}", host.entry.id), ..Default::default() }).collect();
         send(&mut stream, Frame { epoch: "first".into(), cursor: 0, host: Some(Host::default()), projects, removed: vec![] });
         stream
     };
@@ -200,7 +415,31 @@ fn helm_keeps_the_top_host_through_two_reloads_before_its_projects_arrive() {
     let saved = save(&window);
     window.close();
 
-    // The headings alone fit. A second upgrade here must keep the two
+    // v16 saved host headings in the list and could keep their keys in a visit.
+    // A heading that no longer exists must not discard the rest of the window.
+    let mut old: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    let group = serde_json::json!({"host":"Studio","tree":"","link":"Group"});
+    let nav = &mut old["navigation"];
+    nav.as_object_mut().unwrap().remove("other_mode");
+    let index = nav["at"].as_u64().unwrap() as usize;
+    let visit = &mut nav["places"][index];
+    visit["source"] = group.clone();
+    let helm = visit["helm"].as_object_mut().unwrap();
+    helm.remove("history");
+    helm.remove("page");
+    helm.insert("query".into(), "Studio".into());
+    helm.get_mut("projects").unwrap()["first"] = group.clone();
+    helm.get_mut("projects").unwrap()["selected"] = group;
+    old["message_drafts"] = serde_json::json!({"a":"keep this draft"});
+    let upgraded: SavedWindowState = serde_json::from_str(&old.to_string()).unwrap();
+    assert_eq!(upgraded.message_drafts["a"], "keep this draft");
+    let upgraded = serde_json::to_value(upgraded).unwrap();
+    let visit = &upgraded["navigation"]["places"][index];
+    assert_eq!(visit["helm"]["query"], "Studio");
+    assert_eq!(visit["source"]["link"], "Unavailable");
+    assert_eq!(visit["helm"]["projects"]["first"]["link"], "Unavailable");
+
+    // The empty list fits. A second upgrade here must keep the two
     // points scrolled into Studio even though nothing can scroll yet.
     let window = open(Some(saved));
     let _held = [&a, &b].map(|host| host.listings.recv_timeout(WAIT).expect("the second watch"));
@@ -279,7 +518,6 @@ fn helm_replaces_only_the_interrupted_hosts_rows_and_jumps_once() {
     assert!(a.listings.try_recv().is_err() && b.listings.try_recv().is_err());
     ask(&window, |app, cx| {
         app.message(Msg::Helm(Message::Host(Some("Studio".into()))), cx);
-        app.message(Msg::Helm(Message::Active(true)), cx);
         app.message(Msg::Helm(Message::Fold), cx);
     });
     assert!(comes_to_show(&window, "Needs You (1)"));
@@ -292,7 +530,7 @@ fn helm_replaces_only_the_interrupted_hosts_rows_and_jumps_once() {
     };
     send(&mut reconnected, Frame { epoch: "new".into(), cursor: 1, host: None, projects: vec![stopped], removed: vec![] });
     assert!(comes_to_show(&window, "Needs You (2)"));
-    assert!(comes_to_show(&window, "Archive"), "Active Only hid a stopped project with an open decision");
+    assert!(comes_to_show(&window, "Archive"));
     assert!(!olo_kit::lint::nodes(&window).iter().any(|n| n.name.as_ref().is_some_and(|s| s.contains("Keep this copy?"))), "a new request unfolded the list");
     let saved = ask(&window, |app, cx| app.helm.saved(cx));
     click(Link::Project(Some("c".into())));
@@ -308,10 +546,13 @@ fn helm_replaces_only_the_interrupted_hosts_rows_and_jumps_once() {
     window.close();
 
     assert!(a.marks.try_recv().is_err() && b.marks.try_recv().is_err());
-    // Separate sockets put a boundary between the old window's last RPC
-    // and the new one. Each host sends Helm its listing after the dial.
-    let a = HostFixture::new("Office", "a", &dir.join("office.sock"));
-    let b = HostFixture::new("Studio", "c", &dir.join("studio.sock"));
+    // A fresh listener records only the new window's calls. Keep the
+    // same paths because a saved visit checks the host's address.
+    drop((a, b));
+    std::fs::remove_file(dir.join("a.sock")).unwrap();
+    std::fs::remove_file(dir.join("b.sock")).unwrap();
+    let a = HostFixture::new("Office", "a", &dir.join("a.sock"));
+    let b = HostFixture::new("Studio", "c", &dir.join("b.sock"));
     let mut config = ClientConfig { active_host_id: Some("Studio".into()), hosts: vec![a.entry.clone(), b.entry.clone()], ..Default::default() };
     config.user.handle = "dana".into();
     let window = olo_kit::open_window(WindowOptions::new("Olo Agent Armada", 1060.0, 680.0), move |cx| ArmadaApp::with_config(Some(serde_json::from_str(&state).unwrap()), config, cx));
@@ -322,10 +563,9 @@ fn helm_replaces_only_the_interrupted_hosts_rows_and_jumps_once() {
     assert!(!olo_kit::lint::nodes(&window).iter().any(|n| n.name.as_ref().is_some_and(|s| s.contains("Keep the old build?"))), "reload unfolded the requests");
     assert!(a.marks.try_recv().is_err() && b.marks.try_recv().is_err());
     assert_eq!(a.private.try_iter().chain(b.private.try_iter()).collect::<Vec<_>>(), Vec::<&str>::new(), "restoring Helm loaded a foreground project");
-    ask(&window, |app, cx| {
-        let key = Key { host: "Studio".into(), tree: "t".into(), link: Link::Project(Some("c".into())) };
-        app.message(Msg::Helm(Message::Open(key)), cx);
-    });
+    // Back put Studio ahead of Helm in history. Project must resume
+    // Studio after the reload, even though Office came before Helm.
+    ask(&window, |app, cx| app.command("project", cx));
     assert!(comes_saying(&window, "c", "Studio", || ()));
     assert!(ask(&window, move |app, _| at_studio(app)));
     let opened: Vec<_> = b.private.try_iter().collect();
@@ -343,6 +583,44 @@ fn open_tiles(host: &HostFixture) -> (WindowHandle<ArmadaApp>, UnixStream) {
     ask(&window, |app, cx| app.message(Msg::Helm(helm::Message::Tiles(true)), cx));
     assert!(comes_to_show(&window, "Site · Office · a"));
     (window, listing)
+}
+
+#[test]
+fn active_projects_only_hides_stopped_tiles_but_keeps_their_requests_in_needs_you() {
+    use helm::{Message, Page};
+    let _lint = olo_kit::lint::Lint::new();
+    let dir = crate::test_dir::TestDir::new("helm");
+    let host = HostFixture::new("Office", "a", &dir.join("office.sock"));
+    let (window, mut watch) = open_tiles(&host);
+    let stopped = Project {
+        tree: "archive".into(),
+        name: "Archive".into(),
+        stopped: 2,
+        requests: vec![Need { at: 2, by: None, text: "Keep this copy?".into(), target: Target::Decision { id: "save".into() } }],
+        ..Default::default()
+    };
+    send(&mut watch, Frame { epoch: "office".into(), cursor: 1, host: None, projects: vec![stopped], removed: vec![] });
+    assert!(comes_to_show(&window, "Archive · Office"));
+    let toggle = || {
+        let checkbox = olo_kit::lint::nodes(&window).into_iter().find(|n| n.role == "CheckBox" && n.name.as_deref() == Some("Active projects only")).unwrap();
+        let at = point(px(checkbox.x + 6.), px(checkbox.y + checkbox.height / 2.));
+        ask(&window, move |_, cx| cx.headless_click(at));
+    };
+    toggle();
+    assert!(comes_to_show(&window, "All Hosts · 1 project"));
+    assert!(comes_to_show(&window, "Site · Office · a"));
+    assert!(!olo_kit::lint::nodes(&window).iter().any(|n| n.name.as_deref().is_some_and(|s| s.contains("Archive"))));
+    ask(&window, |app, cx| app.message(Msg::Helm(Message::Page(Page::Needs)), cx));
+    assert!(comes_to_show(&window, "Keep this copy?"));
+    ask(&window, |app, cx| {
+        app.message(Msg::Helm(Message::Page(Page::Overview)), cx);
+        app.message(Msg::Helm(Message::Tiles(false)), cx);
+    });
+    assert!(comes_to_show(&window, "Projects (1)"));
+    toggle();
+    assert!(comes_to_show(&window, "Projects (2)"));
+    assert!(comes_to_show(&window, "Archive"));
+    window.close();
 }
 
 #[test]
@@ -463,6 +741,18 @@ fn helm_tiles_on_a_summary_only_host_still_open_the_lead_and_restore_focus() {
     ask(&window, |app, cx| app.message(Msg::Go(-1), cx));
     assert!(comes_to_show(&window, "Site · Office · a"));
     assert_eq!(tile(site).selected, Some(true));
+    let filter = |query: &'static str| {
+        ask(&window, move |app, cx| {
+            app.helm.search.update(cx, |field, cx| field.set_text(query.to_owned(), cx));
+            app.message(Msg::Helm(helm::Message::Search), cx);
+        });
+        ask(&window, |_, _| ());
+    };
+    filter("no matching project");
+    assert!(!tile("Open Project").enabled, "empty results still offered the previous project");
+    filter("Tools");
+    assert!(tile("Open Project").enabled);
+    assert!(comes_to_show(&window, "Tools on Office"));
     assert!(host.previews.try_recv().is_err());
     window.close();
 }

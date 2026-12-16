@@ -1,4 +1,4 @@
-//! A window lends the grid a viewport below Needs You. Each tile has one
+//! A window lends the grid a viewport below the heading. Each tile has one
 //! focus target. Its terminal is painted from cells and owns no input.
 
 use olo_armada_proto::helm_preview::{Frame, Ink, Tile};
@@ -6,8 +6,8 @@ use olo_kit::{Bounds, ContentMask, FontStyle, FontWeight, Painter, Pixels, TextR
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-const HEADER: f32 = m::CONTROL_HEIGHT;
-const GAP: f32 = m::TIGHT;
+const HEADER: f32 = m::CONTROL_HEIGHT + 2. * m::TIGHT;
+const GAP: f32 = 2. * m::TIGHT;
 const PAD: f32 = m::SELECTION_PAD;
 const MIN_WIDTH: f32 = 420.;
 const MIN_HEIGHT: f32 = 180.;
@@ -118,7 +118,7 @@ pub struct Heading<'a> {
     pub requests: u32,
     pub handle: &'a str,
     pub status: &'a str,
-    pub dot: olo_theme::Rgba,
+    pub dot: crate::StatusMark,
 }
 
 impl Grid {
@@ -264,7 +264,7 @@ impl Heading<'_> {
         let status = style::label_fit(g, right, y, style::Align::Right, self.status.to_owned(), style::DETAIL_SIZE, plain.clone(), ink, header.size.width * 0.32);
         right = status.left() - gap - px(dot / 2.);
         let lamp = style::snap_centred(g, point(right, y), dot, dot);
-        g.paint_quad(fill(lamp, style::c(self.dot)).corner_radii(px(dot / 2.)));
+        crate::paint_status_mark(g, lamp.center(), dot, self.dot, p.panel_background);
         right = lamp.left() - gap;
         let handle = style::text_width(self.handle.to_owned(), style::DETAIL_SIZE, plain.clone());
         if !self.handle.is_empty() && right - left > handle + px(96. + badge_width) {

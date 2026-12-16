@@ -31166,6 +31166,12 @@ Filtro de conteúdo
 Cut off
 Conexão perdida
 
+{} cut off at logout
+{} caem ao sair
+
+{} disconnected
+{} sem conexão
+
 Decision
 Decisão
 
@@ -31456,3 +31462,130 @@ O Olo será recarregado nesta sessão. Suas configurações serão mantidas.
 
 Install & Reload
 Instalar e recarregar
+
+Active projects only
+Só projetos ativos
+
+Exit {}
+Código de saída {}
+
+Find a project or host…
+Buscar projeto ou host…
+
+Grouped by job and result
+Por job e resultado
+
+Job History
+Histórico de jobs
+
+Job or run
+Job ou execução
+
+Latest activity
+Última atividade
+
+Lead
+Líder
+
+Lead terminals
+Terminais dos líderes
+
+Load earlier runs
+Carregar execuções anteriores
+
+Loading runs…
+Carregando execuções…
+
+May need input
+Talvez precise de entrada
+
+No matching runs
+Nenhuma execução correspondente
+
+No runs yet
+Nenhuma execução ainda
+
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+Hosts antigos mostram até 200 execuções recentes e 200 arquivadas por projeto.
+
+Open Project
+Abrir projeto
+
+Project views
+Visões do projeto
+
+Requested
+Solicitado
+
+Requests
+Solicitações
+
+Review Requests
+Revisar solicitações
+
+Run {}
+Execução {}
+
+Runs
+Execuções
+
+Show all {} runs…
+Ver as {} execuções…
+
+Show available runs
+Ver execuções disponíveis
+
+Signal {}
+Sinal {}
+
+Some runs are unavailable.
+Algumas execuções estão indisponíveis.
+
+Switch project
+Trocar de projeto
+
+Unknown result
+Resultado desconhecido
+
+With open requests
+Com solicitações pendentes
+
+{n} projects
+one: {n} projeto
+other: {n} projetos
+
+{n} recent runs
+one: {n} execução recente
+other: {n} execuções recentes
+
+{n} runs
+one: {n} execução
+other: {n} execuções
+
+{n} runs loaded
+one: {n} execução carregada
+other: {n} execuções carregadas
+
+{} failed
+{} com falha
+
+{} on {}
+{} em {}
+
+{} passed
+{} passaram
+
+{}+
+{}+
+
+Auto Approve off
+Aprovação automática desativada
+
+Auto Approve on
+Aprovação automática ativada
+
+Open Manage Hosts… to connect.
+Abra Gerenciar hosts… para se conectar.
+
+Terminal locked
+Terminal bloqueado

@@ -139,6 +139,7 @@ impl ArmadaApp {
         if !self.project_file_managers().any(|f| f.id == id) {
             return;
         }
+        self.reveal_side_selection |= self.selected_files != Some(id);
         self.selected_files = Some(id);
         if self.tab != MainTab::Agent {
             self.handle(Msg::SelectTab(MainTab::Agent.index()), cx);

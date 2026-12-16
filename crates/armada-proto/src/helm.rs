@@ -38,6 +38,9 @@ pub struct Project {
     pub blocked: usize,
     pub stopped: usize,
     pub jobs: usize,
+    /// Present when this host accepts JobHistory. Scoped to this listing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<u64>,
     pub highlight: String,
     pub latest: Option<Milestone>,
     pub requests: Vec<Need>,
@@ -129,4 +132,47 @@ pub enum Reason {
     Exit(i32),
     CutOff,
     Conversation,
+}
+
+/// Only the Jobs list's public fields belong in history. Open a specific
+/// job to request its private details with the current reader's permissions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Run {
+    pub id: String,
+    pub name: String,
+    pub by: Option<String>,
+    pub status: crate::JobStatus,
+    pub code: Option<i32>,
+    pub signal: Option<i32>,
+    pub start_failed: bool,
+    pub unknown: bool,
+    pub archived: bool,
+    pub asking: bool,
+    pub at: i64,
+}
+
+impl From<crate::JobRecord> for Run {
+    fn from(job: crate::JobRecord) -> Self {
+        Self {
+            id: job.job_id,
+            name: job.name.chars().take(512).collect(),
+            by: job.requested_by.map(|s| s.chars().take(128).collect()),
+            status: job.status,
+            code: job.exit_code,
+            signal: job.signal,
+            start_failed: job.start_error.is_some(),
+            unknown: job.end_unknown.is_some(),
+            archived: job.archived_at.is_some(),
+            asking: job.asking,
+            at: job.finished_at.or(job.started_at).unwrap_or(job.created_at),
+        }
+    }
+}
+
+pub const HISTORY_PAGE: usize = 128;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HistoryPage {
+    pub runs: Vec<Run>,
+    pub before: Option<(i64, i64)>,
 }

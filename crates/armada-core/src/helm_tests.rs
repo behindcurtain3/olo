@@ -125,3 +125,51 @@ fn helm_follows_the_readers_marks_without_acknowledging_a_failure() {
     assert!(!kim(), "the other window read the item");
     assert!(watch("ana")(), "someone else's mark hid this job");
 }
+
+#[test]
+fn job_history_reaches_old_runs_across_an_insertion_without_exposing_the_log() {
+    use olo_armada_proto::{AgentManifest, CliKind, JobRecord, helm::HISTORY_PAGE};
+    let (engine, dir) = tests::test_engine();
+    tests::project(&engine, "other");
+    let ask = |tree: &str, caller, before| engine.handle(RpcEnvelope { id: 1, caller, request: Request::JobHistory { tree_id: tree.into(), before } });
+    let agent = AgentManifest::minimal("t", "builder", CliKind::Command, dir.to_str().unwrap());
+    assert!(tests::ask(&engine, &CallerContext::operator(), Request::AgentUpsert { manifest: agent, start_now: false }).ok);
+    let caller = tests::agent_caller(&engine, "t", "builder");
+    assert!(!ask("other", caller, None).ok);
+    let mut job: JobRecord = serde_json::from_value(serde_json::json!({
+        "job_id": "oldest", "tree_id":"t", "name":"Build", "command":["private command"], "cwd":"/private",
+        "output_path":"private path", "summary":"private log", "status":"failed", "created_at":1, "exit_code":3
+    }))
+    .unwrap();
+    engine.db.save_job(&job).unwrap();
+    for n in 1..290 {
+        job.job_id = n.to_string();
+        engine.db.save_job(&job).unwrap();
+    }
+    let mut before = None;
+    let mut ids = std::collections::HashSet::new();
+    loop {
+        let reply = ask("t", CallerContext::operator(), before);
+        let Some(ResponseData::JobHistory(page)) = reply.data else { panic!("missing page") };
+        assert!(page.runs.len() <= HISTORY_PAGE);
+        assert!(!serde_json::to_string(&page).unwrap().contains("private"));
+        for run in page.runs {
+            assert_eq!(run.code, Some(3));
+            if run.id == "oldest" {
+                assert!(run.archived);
+            }
+            assert!(ids.insert(run.id));
+        }
+        if before.is_none() {
+            job.job_id = "new".into();
+            engine.db.save_job(&job).unwrap();
+            engine.db.archive_jobs(&["oldest".to_string()], Some((7, "@sam"))).unwrap().unwrap();
+        }
+        before = page.before;
+        if before.is_none() {
+            break;
+        }
+    }
+    assert!(ids.contains("oldest") && !ids.contains("new"));
+    assert_eq!(ids.len(), 290);
+}

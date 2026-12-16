@@ -45,15 +45,19 @@ pub(crate) fn name(tree: &TreeSummary) -> &str {
 /// How many of a project's agents run, as its row in the picker's menu says it at its right
 /// ("2 of 3 running"), and how many need the person (its agents, and its pins that ask or
 /// wait on them), in the warning's tone.
-pub(crate) fn running(tree: &TreeSummary) -> DetailText {
+pub(crate) fn running(tree: &TreeSummary, current: Option<usize>) -> DetailText {
     let prefix = running_words(tree);
-    let status = match tree.attention_count + tree.pins_wanting {
-        0 => None,
-        1 => Some((olo_kit::words::tr("1 needs you").into(), DetailTone::Warning)),
-        n => Some((olo_kit::tr!("{} need you", n).into(), DetailTone::Warning)),
-    };
+    let status = requests(current.unwrap_or(tree.attention_count + tree.pins_wanting)).map(|s| (s.into(), DetailTone::Warning));
     let prefix = if status.is_some() { format!("{prefix} · ") } else { prefix };
     DetailText { prefix: prefix.into(), status }
+}
+
+pub(crate) fn requests(n: usize) -> Option<String> {
+    match n {
+        0 => None,
+        1 => Some(olo_kit::words::tr("1 needs you").to_owned()),
+        n => Some(olo_kit::tr!("{} need you", n)),
+    }
 }
 
 /// What the closed picker's amber mark says of the projects other than the one shown (`shown`,
@@ -241,17 +245,21 @@ pub(crate) mod test_host {
         }
     }
 
-    /// Compare the same page width just below the point where the short tab names
-    /// fit and again with room for the tab panel's sides.
-    pub(crate) fn folded_and_not(window: &WindowHandle<crate::ArmadaApp>, found: impl Fn(&[olo_kit_base::commands::UiNode]) -> bool + Copy) -> (Vec<olo_kit_base::commands::UiNode>, Vec<olo_kit_base::commands::UiNode>) {
-        let width = ask(window, |app, _| {
-            app.side_pane.set_collapsed(true);
-            let tabs = olo_kit::widgets::TabView::new("armada-tabs", crate::SHORT_TABS.map(olo_kit::SharedString::from).to_vec(), app.tab.index()).badges(app.tab_badges().0);
-            tabs.whole_width() + 2.0 * olo_kit::metrics::SPACING - 1.0
-        });
+    /// The Section menu replaces the sidebar on narrow windows. Compare
+    /// the same page with the sidebar hidden and beside it.
+    pub(crate) fn folded_and_not(
+        window: &WindowHandle<crate::ArmadaApp>,
+        found: impl Fn(&[olo_kit_base::commands::UiNode]) -> bool + Copy,
+    ) -> (Vec<olo_kit_base::commands::UiNode>, Vec<olo_kit_base::commands::UiNode>) {
+        let width = 680.;
+        ask(window, |app, _| app.side_pane.set_collapsed(true));
         let (folded, is) = drawn_at(window, width, found);
-        let (unfolded, isnt) = drawn_at(window, width + 2.0 * olo_kit::metrics::WINDOW_INSET, found);
-        assert!(is && !isnt, "the tabs folded at {width} ({is}) and not {} wider ({isnt})", 2.0 * olo_kit::metrics::WINDOW_INSET);
+        let side = ask(window, |app, _| {
+            app.side_pane.set_collapsed(false);
+            app.side_pane.width()
+        });
+        let (unfolded, isnt) = drawn_at(window, width + side, found);
+        assert!(is && !isnt, "expected Section only at {width} with the sidebar hidden");
         (folded, unfolded)
     }
 
@@ -274,9 +282,8 @@ pub(crate) mod test_host {
         // beside the page, shown or not, and the page is the window's less the list.)
         ask(window, |app, _| app.side_pane.set_collapsed(true));
         for (page, what, shows) in probes {
-            // (Folded, a page is told its tab view's width, the window's less its sides,
-            // with the panel's insets it hasn't given back: as `body` tells it.)
-            let width = page + 2.0 * olo_kit::metrics::WINDOW_INSET + 8.0 - crate::PAGE_INSETS;
+            // Status and Screens have the same gutters with either navigation layout.
+            let width = page + 2.0 * olo_kit::metrics::WINDOW_INSET;
             let (nodes, folded) = drawn_sized(window, width, height, |_| true);
             assert!(folded, "the tabs aren't folded with the page {page} wide: the language's names, and the counts, fold them no wider");
             let alone = ask(window, move |app, _| !matches!(app.side_pane.panes(width, crate::REST_MIN), olo_kit::widgets::Panes::Both(_)));

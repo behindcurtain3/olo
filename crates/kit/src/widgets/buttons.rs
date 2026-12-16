@@ -16,7 +16,11 @@ use crate::{style, theme};
 const RADIO_WIDTH: f32 = 13.0;
 
 fn described(mark: impl IntoElement, width: f32, text: impl Into<SharedString>) -> Element {
-    div().flex().flex_col().child(mark).child(div().pl(px(width + m::MARK_GAP)).child(super::StringView::new(text).dim(true).wrap(true))).into_element()
+    described_at(mark, width + m::MARK_GAP, text)
+}
+
+fn described_at(mark: impl IntoElement, inset: f32, text: impl Into<SharedString>) -> Element {
+    div().flex().flex_col().child(mark).child(div().pl(px(inset)).child(super::StringView::new(text).dim(true).wrap(true))).into_element()
 }
 
 /// As [`described`], in a note's small words: for a window whose notes
@@ -293,11 +297,11 @@ fn measured_width(label: SharedString, small: bool, min: f32, menu: bool) -> f32
 /// up: so does this): for a row of them that gives way where it doesn't
 /// fit, measured as the box is drawn.
 pub fn check_box_width(label: &str) -> f32 {
-    check_box_width_of(crate::words::of_text(label))
+    check_box_width_of(crate::words::of_text(label), m::MARK_GAP)
 }
 
-fn check_box_width_of(label: SharedString) -> f32 {
-    m::MARK_SIZE + m::MARK_GAP + f32::from(style::text_width(label, style::PLAIN_SIZE, style::ui_font(FontWeight::NORMAL))).ceil()
+fn check_box_width_of(label: SharedString, gap: f32) -> f32 {
+    m::MARK_SIZE + gap + f32::from(style::text_width(label, style::PLAIN_SIZE, style::ui_font(FontWeight::NORMAL))).ceil()
 }
 
 impl IntoElement for Button {
@@ -1239,6 +1243,7 @@ pub struct CheckBox {
     mixed: bool,
     enabled: bool,
     mark_only: bool,
+    label_gap: f32,
     /// Its label wrapped to the width it is given (`CheckBox::wrap`).
     wrap: bool,
     height: f32,
@@ -1249,7 +1254,7 @@ pub struct CheckBox {
 impl CheckBox {
     pub fn new(label: impl Into<SharedString>, checked: bool) -> CheckBox {
         let label = crate::words::of(label);
-        CheckBox { id: label.clone(), label, checked, mixed: false, enabled: true, mark_only: false, wrap: false, height: m::MARK_ROW, tip: None, on_toggle: None }
+        CheckBox { id: label.clone(), label, checked, mixed: false, enabled: true, mark_only: false, label_gap: m::MARK_GAP, wrap: false, height: m::MARK_ROW, tip: None, on_toggle: None }
     }
 
     /// A tip saying `text`, once the pointer has rested on it: for a mark
@@ -1283,6 +1288,12 @@ impl CheckBox {
         self
     }
 
+    /// Align the words with a column beside other marks. Defaults to `metrics::MARK_GAP`.
+    pub fn label_gap(mut self, gap: f32) -> Self {
+        self.label_gap = gap.max(0.0);
+        self
+    }
+
     /// Its label wrapped onto as many lines as the width it is given
     /// needs, the mark beside the first: for a label that is a sentence,
     /// or one in a pane a person can make narrow (on one line, Olo Agent
@@ -1310,7 +1321,8 @@ impl CheckBox {
 
     /// Add a wrapped explanation directly beneath this mark's label.
     pub fn description(self, text: impl Into<SharedString>) -> Element {
-        described(self, m::MARK_SIZE, text)
+        let inset = m::MARK_SIZE + self.label_gap;
+        described_at(self, inset, text)
     }
 
     /// Gets the new value when clicked.
@@ -1383,7 +1395,7 @@ impl CheckBox {
             let next = mixed || !checked;
             c = c.on_click(move |_, cx| f(&next, cx));
         }
-        let whole = div().relative().w_full().min_w_0().py(px(pad)).pl(px(m::MARK_SIZE + m::MARK_GAP)).child(words).child(c);
+        let whole = div().relative().w_full().min_w_0().py(px(pad)).pl(px(m::MARK_SIZE + self.label_gap)).child(words).child(c);
         match self.tip {
             Some(text) => crate::tip::on(whole, format!("tip-{}", self.id), text),
             None => whole.into_element(),
@@ -1398,7 +1410,8 @@ impl IntoElement for CheckBox {
         // was lost among them (Preferences ▸ Notifications' apps).
         debug_assert!(!self.id.is_empty(), "a CheckBox without a label needs an id of its own (CheckBox::id)");
         let mark_only = self.mark_only;
-        let w = if mark_only { m::MARK_SIZE } else { check_box_width_of(self.label.clone()) };
+        let gap = self.label_gap;
+        let w = if mark_only { m::MARK_SIZE } else { check_box_width_of(self.label.clone(), self.label_gap) };
         if self.wrap && !mark_only {
             return self.wrapped();
         }
@@ -1415,12 +1428,12 @@ impl IntoElement for CheckBox {
                 return;
             }
             let color = if s.enabled { style::c(p.panel_text) } else { style::disabled_text(&p) };
-            let text = style::label(g, well.right() + px(m::MARK_GAP), r.center().y, style::Align::Left, label.clone(), style::PLAIN_SIZE, style::ui_font(FontWeight::NORMAL), color);
+            let text = style::label(g, well.right() + px(gap), r.center().y, style::Align::Left, label.clone(), style::PLAIN_SIZE, style::ui_font(FontWeight::NORMAL), color);
             if s.focused {
                 focus_underline(g, text, &p);
             }
         })
-        .look((&self.label, checked, mixed, mark_only))
+        .look((&self.label, checked, mixed, mark_only, gap.to_bits()))
         .enabled(self.enabled)
         .focusable()
         .agent("CheckBox", self.label.clone(), Some(checked && !mixed));

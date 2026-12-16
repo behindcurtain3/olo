@@ -88,7 +88,11 @@ impl Batch {
         for tree in frame.removed {
             self.rows.insert(tree, None);
         }
-        for project in frame.projects {
+        for mut project in frame.projects {
+            // Hosts can report every unread failure. Only a job still
+            // asking for input belongs in the queue. Activity stays intact.
+            let mut seen = HashSet::new();
+            project.requests.retain(|n| !matches!(n.target, Target::Job { failed: true, .. }) && seen.insert(n.target.clone()));
             self.rows.insert(project.tree.clone(), Some(Arc::new(project)));
         }
     }

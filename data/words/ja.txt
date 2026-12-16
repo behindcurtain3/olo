@@ -30880,6 +30880,12 @@ Content filter
 Cut off
 接続が切れました
 
+{} cut off at logout
+{} 件がログアウトで切断
+
+{} disconnected
+{} 件切断済み
+
 Decision
 判断待ち
 
@@ -31170,3 +31176,126 @@ Olo will reload in this session. Your settings will stay in place.
 
 Install & Reload
 インストールして再読み込み
+
+Active projects only
+アクティブなプロジェクトのみ
+
+Exit {}
+終了コード {}
+
+Find a project or host…
+プロジェクトかホストを検索…
+
+Grouped by job and result
+ジョブと結果でグループ化
+
+Job History
+ジョブ履歴
+
+Job or run
+ジョブまたは実行
+
+Latest activity
+最近のアクティビティ
+
+Lead
+リード
+
+Lead terminals
+リードの端末
+
+Load earlier runs
+過去の実行を読み込む
+
+Loading runs…
+実行を読み込み中…
+
+May need input
+入力が必要な可能性あり
+
+No matching runs
+該当する実行なし
+
+No runs yet
+実行履歴はありません
+
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+旧バージョンのホストではプロジェクトごとに最近の実行とアーカイブ済みの実行を最大200件ずつ表示します。
+
+Open Project
+プロジェクトを開く
+
+Project views
+プロジェクト表示
+
+Requested
+依頼日時
+
+Requests
+リクエスト
+
+Review Requests
+依頼を確認
+
+Run {}
+実行 {}
+
+Runs
+実行
+
+Show all {} runs…
+全{}件の実行を表示…
+
+Show available runs
+取得済みの実行を表示
+
+Signal {}
+シグナル {}
+
+Some runs are unavailable.
+一部の実行を取得できません。
+
+Switch project
+プロジェクトを切り替え
+
+Unknown result
+結果不明
+
+With open requests
+未対応の依頼あり
+
+{n} projects
+other: {n} プロジェクト
+
+{n} recent runs
+other: 最近の実行{n}件
+
+{n} runs
+other: 実行{n}件
+
+{n} runs loaded
+other: 実行{n}件を読み込み済み
+
+{} failed
+{}件失敗
+
+{} on {}
+{}（{}）
+
+{} passed
+{}件成功
+
+{}+
+{}+
+
+Auto Approve off
+自動承認オフ
+
+Auto Approve on
+自動承認オン
+
+Open Manage Hosts… to connect.
+「ホストを管理…」を開いて接続してください。
+
+Terminal locked
+ターミナルはロック中

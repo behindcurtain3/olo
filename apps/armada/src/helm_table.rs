@@ -1,6 +1,7 @@
 //! Two independent lists. Their keys name the destination the person saw
 //! when pressing a row. Their positions are relative to the top visible ID.
 use super::*;
+use crate::shell;
 use olo_armada_proto::helm::{Need, State};
 use olo_kit::{widgets::PaneSwitch, words::tr};
 use std::time::Duration;
@@ -52,14 +53,13 @@ impl List {
         state.selected.clear();
         state.anchor = None;
         state.cursor = None;
-        // Host headings appear before the projects. The headings may all
-        // fit, so applying the saved offset now would clamp it to zero.
+        // Wait for all hosts before restoring a scroll offset.
         if self.restoring.is_some() && !complete {
             drop(state);
             self.model.scroll().set_offset(cx, point(px(0.), px(0.)));
             return;
         }
-        if let Some(index) = was.selected.as_ref().and_then(find) {
+        if let Some(index) = was.selected.as_ref().and_then(find).or_else(|| rows.iter().position(|r| r.key.link != Link::Unavailable)) {
             state.select(index)
         }
         drop(state);
@@ -103,7 +103,7 @@ impl Table {
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 enum Tone {
     Normal,
-    Good,
+
     Quiet,
     Alert,
     Error,
@@ -125,7 +125,6 @@ struct Row {
     at: i64,
     action: &'static str,
     priority: u8,
-    expanded: bool,
 }
 
 impl Row {
@@ -144,7 +143,6 @@ impl Row {
             at: 0,
             action: "",
             priority: 0,
-            expanded: false,
         }
     }
 
@@ -279,6 +277,7 @@ struct Rows {
     incomplete: bool,
     totals: [usize; 5],
     unfiltered: usize,
+    problems: Vec<Key>,
 }
 
 impl ArmadaApp {
@@ -286,7 +285,6 @@ impl ArmadaApp {
         let view = &self.helm.view;
         let query = view.query.to_lowercase();
         let mut rows = Rows::default();
-        let states = self.connections.states();
         let mut keys = HashSet::new();
         for host in &self.config.hosts {
             let id = &host.id;
@@ -296,7 +294,7 @@ impl ArmadaApp {
             let name = host.shown_label();
             let blank = Book::default();
             let (book, older) = self.connections.helm(id).unwrap_or((&blank, false));
-            let failed = book.failed || matches!(states.get(id), Some(host_dialog::HostState::Disconnected | host_dialog::HostState::Unreachable(_)));
+            let failed = book.failed || self.connections.unreachable(id);
             let held = book.host.hold_until.is_some_and(|until| until > now);
             let issue = if older {
                 Some((Link::Update, "Update required", tr("Update this host to see its projects in Helm.").to_owned(), "Update…"))
@@ -321,42 +319,15 @@ impl ArmadaApp {
                 r.at = book.last;
                 r.tone = Tone::Error;
                 r.priority = 1;
+                rows.problems.push(r.key.clone());
                 rows.requests.push(r);
             }
-            let start = rows.projects.len();
-            let mut group = Row::new(host_key(Link::Group), name.clone());
-            group.main = tr(if older {
-                "Update required"
-            } else if failed {
-                "Disconnected"
-            } else if waiting {
-                "Connecting…"
-            } else {
-                "Connected"
-            })
-            .into();
-            group.tone = if older || failed {
-                Tone::Error
-            } else if waiting {
-                Tone::Quiet
-            } else {
-                Tone::Good
-            };
-            if let Some((using, all)) = book.host.build {
-                group.sub = olo_kit::tr!("Build slots: {} of {} in use", using, all);
-            }
-            if !book.host.pending.is_empty() {
-                group.detail = olo_kit::tr!("Update: {}", book.host.pending.join(", "));
-            }
-            let expanded = !view.groups.contains(id);
-            group.expanded = expanded;
-            let mut matches = 0;
             for p in &book.projects {
                 let asks = book.live && !p.requests.is_empty();
-                if view.needs && !asks {
+                if view.page == Page::Overview && view.needs && !asks {
                     continue;
                 }
-                if view.active_only && !asks && p.working + p.idle + p.blocked + p.jobs == 0 {
+                if view.page == Page::Overview && view.active_only && p.working + p.idle + p.blocked + p.jobs == 0 {
                     continue;
                 }
                 let hit = |s: &str| s.to_lowercase().contains(&query);
@@ -364,23 +335,18 @@ impl ArmadaApp {
                     rows.unfiltered += p.requests.len();
                     continue;
                 }
-                matches += 1;
+
                 rows.shown += 1;
-                let project = Row::project(id, p, book.live);
+                let mut project = Row::project(id, p, book.live);
+                project.agent = std::mem::replace(&mut project.second, name.clone());
                 if let Some([_, a, b, c, d, e]) = project.counts {
                     for (sum, count) in rows.totals.iter_mut().zip([a, b, c, d, e]) {
                         *sum += count;
                     }
                 }
-                if view.tiles {
-                    rows.cards.push(tiles::Card {
-                        key: project.key,
-                        host: name.clone(),
-                        project: p.clone(),
-                        status: project.main,
-                        live: book.live,
-                    });
-                } else if expanded {
+                if self.active_tiles() {
+                    rows.cards.push(tiles::Card { key: project.key, host: name.clone(), project: p.clone(), status: project.main, live: book.live });
+                } else {
                     rows.projects.push(project);
                 }
                 for need in &p.requests {
@@ -389,10 +355,6 @@ impl ArmadaApp {
                         rows.requests.push(row);
                     }
                 }
-            }
-            if !view.tiles && (matches != 0 || (query.is_empty() && !view.needs && !view.active_only)) {
-                group.second = if matches == 0 && book.live { tr("No projects").into() } else { String::new() };
-                rows.projects.insert(start, group);
             }
         }
         rows.requests.sort_by_key(|r| (r.priority, r.at));
@@ -410,7 +372,6 @@ enum Field {
     Reason,
     By,
     Detail,
-    Action,
 }
 
 // Measure each age format in the window's language. Using the ages in
@@ -425,7 +386,7 @@ fn age_width() -> f32 {
     widest.ceil() + 2. * m::CELL_INSET + 1.
 }
 
-fn columns(needs: bool, width: f32) -> (Vec<Field>, Vec<Column>) {
+fn columns(needs: bool, width: f32, dated: bool) -> (Vec<Field>, Vec<Column>) {
     use Field::*;
     let room = width - olo_kit::widgets::SCROLL_BAR - 4.;
     let mut cols = Vec::new();
@@ -443,22 +404,22 @@ fn columns(needs: bool, width: f32) -> (Vec<Field>, Vec<Column>) {
         true
     };
     if needs {
-        add(Reason, "Reason", 164., 0.);
-        add(Name, "Project / Host", 119., 0.);
-        if add(Detail, "Request", 138., 0.) && add(Action, "Action", 124., 0.) {
-            add(Age, "Age", age_width().max(87.), 0.);
+        add(Reason, "Request", 135., 0.);
+        add(Name, "Project", 110., 0.);
+        if add(Detail, "Details", 140., 0.) {
             add(By, "Agent", 106., 0.);
+            add(Age, "Requested", age_width().max(87.), 0.);
         }
     } else {
-        add(Name, "Project / Lead", 112., 0.);
-        add(State, "Lead status and focus", 172., 0.);
-        for (i, title) in ["Needs You", "Working", "Idle", "Blocked", "Stopped", "Jobs"].into_iter().enumerate() {
-            if !add(Count(i), title, 48., 0.) {
+        add(Name, "Project", 112., 0.);
+        add(State, "Lead", 150., 0.);
+        for (i, title) in ["Working", "Idle", "Blocked", "Stopped", "Jobs"].into_iter().enumerate() {
+            if !add(Count(i + 1), title, 64., 0.) {
                 break;
             }
         }
-        if add(Latest, "Latest activity / Status Board", 212., 0.) {
-            add(Age, "Age", age_width().max(86.), 0.);
+        if add(Latest, "Latest activity", 166., 0.) && dated {
+            add(Age, "Updated", age_width().max(86.), 0.);
         }
     }
     let order = |f| match f {
@@ -469,12 +430,11 @@ fn columns(needs: bool, width: f32) -> (Vec<Field>, Vec<Column>) {
         Count(i) => 4 + i,
         Latest => 10,
         Age => 11,
-        Action => 12,
     };
     cols.sort_by_key(|(field, _)| order(*field));
     let weight = |f| match f {
         Name => 1.,
-        State => 2.,
+        State => 1.,
         Latest => 3.,
         Detail => 6.,
         Reason => 0.6,
@@ -501,15 +461,11 @@ fn draw(row: &Row, fields: &[Field], cell: &mut Cell, g: &mut Painter, now: i64,
     let quiet = if cell.selected { cell.text_color } else { style::secondary_text(p) };
     let bold = style::ui_font(FontWeight::BOLD);
     let regular = style::ui_font(FontWeight::NORMAL);
-    let group = row.key.link == Link::Group;
-    if group && !cell.selected {
-        style::fill_rect(g, cell.bounds, style::c(olo_theme::mix(p.document_background, p.panel_background, 0.65)));
-    }
     let field = fields[cell.column];
     let mark = match row.tone {
         Tone::Normal => None,
         Tone::Quiet => Some(StatusMark::Off),
-        Tone::Good => Some(StatusMark::Healthy),
+
         Tone::Work => Some(StatusMark::Doing),
         Tone::Error => Some(StatusMark::Error),
         Tone::Alert => Some(StatusMark::Warning),
@@ -525,9 +481,9 @@ fn draw(row: &Row, fields: &[Field], cell: &mut Cell, g: &mut Painter, now: i64,
             (top, bottom)
         };
         if !bottom.is_empty() {
-            // Both lines share the row evenly, including any pixel
-            // added to centre the action button at a fractional scale.
-            cell.bounds.size.height = bounds.size.height / 2.;
+            let pitch = px(m::LIST_ROW).min(bounds.size.height / 2.);
+            cell.bounds.origin.y = bounds.center().y - pitch;
+            cell.bounds.size.height = pitch;
         }
         if marked && let Some(mark) = mark {
             board::paint_marked(cell, g, mark, top, p);
@@ -546,17 +502,24 @@ fn draw(row: &Row, fields: &[Field], cell: &mut Cell, g: &mut Painter, now: i64,
     };
     match field {
         Name => {
-            let original = cell.bounds;
-            if group {
-                let centre = point(original.origin.x + px(10.), original.center().y);
-                style::latch(g, Bounds::centered_at(centre, size(px(10.), px(10.))), row.expanded, quiet);
-                cell.bounds.origin.x += px(15.);
-                cell.bounds.size.width -= px(15.);
+            if needs && !row.second.is_empty() {
+                let place = olo_kit::tr!("{} on {}", row.title, row.second);
+                if style::text_width(place.clone(), style::PLAIN_SIZE, regular.clone()) + px(2. * m::CELL_INSET) <= cell.bounds.size.width {
+                    cell.text(g, place);
+                } else {
+                    line(cell, g, &row.title, &row.second, false, false);
+                }
+            } else {
+                line(cell, g, &row.title, &row.second, false, !needs);
             }
-            line(cell, g, &row.title, &row.second, false, true);
-            cell.bounds = original;
         }
-        State => line(cell, g, &row.main, &row.sub, true, false),
+        State => {
+            let status = if row.agent.is_empty() { &row.main } else { &row.agent };
+            line(cell, g, status, if row.agent.is_empty() { "" } else { &row.main }, true, false);
+            if !fields.contains(&Latest) {
+                cell.say(row.sub.clone());
+            }
+        }
         Reason => {
             let below = if fields.contains(&Detail) {
                 ""
@@ -569,9 +532,16 @@ fn draw(row: &Row, fields: &[Field], cell: &mut Cell, g: &mut Painter, now: i64,
         }
         By => cell.text(g, row.agent.clone()),
         Detail => line(cell, g, &row.sub, if fields.contains(&By) { "" } else { &row.agent }, false, false),
-        Latest => line(cell, g, &row.detail, &row.highlight, false, false),
+        Latest => {
+            if row.sub.is_empty() {
+                line(cell, g, &row.detail, &row.highlight, false, false)
+            } else {
+                line(cell, g, &row.sub, &row.detail, false, false);
+                cell.say(row.highlight.clone());
+            }
+        }
         Age => cell.text_with(g, age(row.at, now), regular.clone(), quiet),
-        Action => cell.say(tr(row.action)),
+
         Count(i) => {
             if let Some(counts) = row.counts {
                 let n = counts[i];
@@ -591,7 +561,7 @@ fn draw(row: &Row, fields: &[Field], cell: &mut Cell, g: &mut Painter, now: i64,
         if needs && !fields.contains(&Detail) && !row.sub.is_empty() {
             cell.say(row.agent.clone());
         }
-        if needs && !fields.contains(&Action) {
+        if needs {
             cell.say(tr(row.action));
         }
         if !needs && !fields.contains(&Latest) {
@@ -606,10 +576,10 @@ fn draw(row: &Row, fields: &[Field], cell: &mut Cell, g: &mut Painter, now: i64,
 
 impl List {
     fn element(&self, rows: Vec<Row>, room: f32, now: i64, needs: bool, header: bool, cx: &Cx<ArmadaApp>) -> Element {
-        let (fields, cols) = columns(needs, room);
+        let (fields, cols) = columns(needs, room, rows.iter().any(|r| r.at > 0));
         let which = if needs { "helm-needs" } else { "helm-projects" };
         let rows = Rc::new(rows);
-        let action = fields.iter().position(|f| *f == Field::Action);
+
         let paint = rows.clone();
         let hashes = rows.clone();
         let looks = style::key((&fields, self.height.to_bits()));
@@ -623,7 +593,10 @@ impl List {
             style::key((looks, r, age(r.at, now)))
         })
         .row_height(self.height)
-        .on_select(cx.listener(|app, _, _| app.helm.table.cancel_restore()))
+        .on_select(cx.listener(|app, _, cx| {
+            app.helm.table.cancel_restore();
+            cx.invalidate();
+        }))
         .on_press(cx.asks(move |app: &mut ArmadaApp, &(i, _): &(usize, olo_kit::Point<Pixels>), cx| {
             let Some(key) = keys.get(i) else { return true };
             let table = &app.helm.table;
@@ -631,169 +604,382 @@ impl List {
             if key.link != Link::Unavailable && list.keys.get(i) == Some(key) {
                 list.model.state_mut().select(i);
                 list.model.focus(cx);
-                app.helm_message(Message::Open(key.clone()), cx);
+                if needs {
+                    app.helm.table.cancel_restore();
+                    if app.helm.view.page != Page::Needs {
+                        app.helm_message(Message::Page(Page::Needs), cx);
+                    }
+                    cx.invalidate();
+                } else {
+                    app.helm_message(Message::Open(key.clone()), cx);
+                }
             }
             true
         }))
         .on_open(cx.msg_with(move |i: &usize| Msg::Helm(Message::Open(open[*i].clone()))))
-        .empty_text(tr("No matching projects"));
+        .empty_text(tr(if needs { "No matching requests" } else { "No matching projects" }));
         if !header {
             list = list.no_header();
-        }
-        if let Some(column) = action {
-            for (i, row) in rows.iter().enumerate() {
-                // Two buttons can say the same thing. A new arrival between
-                // press and release must not inherit the pressed button.
-                let button = Button::new(row.action).id(format!("helm-request-{}", style::key(&row.key))).min_width(104.).on_click(cx.msg(Msg::Helm(Message::Open(row.key.clone()))));
-                list = list.over_cell(i, column, div().size_full().flex().items_center().justify_center().child(button));
-            }
         }
         list.into_element()
     }
 }
 
 impl ArmadaApp {
-    fn helm_controls(&self, width: f32, cx: &mut Cx<Self>) -> Element {
-        let view = &self.helm.view;
-        let labels = std::iter::once(tr("All Hosts").into()).chain(self.config.hosts.iter().map(|h| SharedString::from(h.shown_label()))).collect();
-        let ids: Vec<_> = self.config.hosts.iter().map(|h| h.id.clone()).collect();
-        let selected = ids.iter().position(|h| Some(h) == view.host.as_ref()).map_or(0, |i| i + 1);
-        let navigation = 2. * m::CONTROL_HEIGHT + switch_width();
-        let picker = MenuField::new("helm-hosts", labels, selected).name("Host");
-        let picker_width = if width < 520. { picker.natural_width().clamp(100., 148.).min((width - navigation - m::TIGHT).max(0.)) } else { 148. };
-        let picker = picker.width(picker_width).on_change(cx.msg_with(move |i: &usize| Msg::Helm(Message::Host(i.checked_sub(1).and_then(|n| ids.get(n)).cloned()))));
-        let hosts = Button::new("Hosts…").on_click(cx.msg(Msg::OpenManageHosts));
-        let needs = CheckBox::new("Needs You Only", view.needs).height(m::CONTROL_HEIGHT).on_toggle(cx.msg_with(|v: &bool| Msg::Helm(Message::Needs(*v))));
-        let active = CheckBox::new("Active Only", view.active_only).height(m::CONTROL_HEIGHT).on_toggle(cx.msg_with(|v: &bool| Msg::Helm(Message::Active(*v))));
-        let field = div().flex_1().min_w_0().child(&self.helm.search);
-        // Round the whole row's gaps up to device pixels so the checkboxes
-        // keep their spacing when the labels snap to different edges.
-        let scale = olo_kit::scale_factor();
-        let gap = (m::TIGHT * scale).ceil() / scale;
-        let bar = || div().flex().flex_row().items_center().flex_shrink_0().w_full().gap(px(gap)).h(px(m::CONTROL_HEIGHT));
-        let mut first = bar().child(self.arrows(cx)).child(picker);
-        let controls = olo_kit::widgets::check_box_width("Needs You Only") + olo_kit::widgets::check_box_width("Active Only");
-        let buttons = navigation + 148. + hosts.natural_width() + 6. * gap;
-        if width > buttons {
-            first = first.child(hosts);
-        }
-        let one_line = width > buttons + controls + 142.;
-        let combined = width < controls + 205.;
-        let search_room = if one_line { 220f32.min(width - buttons - controls) } else { width - if combined { 152. } else { controls + 2. * gap } };
-        let hint = "Filter projects or agents…";
-        let full = f32::from(style::text_width(tr(hint), style::PLAIN_SIZE, style::ui_font(FontWeight::NORMAL))) + 40.;
-        self.helm.search.update(cx, |search, cx| {
-            search.field().update(cx, |f, cx| f.set_hint(if search_room < full { "Filter…" } else { hint }, cx));
-        });
-        if one_line {
-            return first.child(div().flex_1()).child(needs).child(active).child(div().w(px(search_room)).child(&self.helm.search)).into_element();
-        }
-        let second = if combined {
-            let choices = vec![tr("All projects").into(), tr("Needs You Only").into(), tr("Active Only").into()];
-            let mode = if view.needs {
-                1
-            } else if view.active_only {
-                2
-            } else {
-                0
-            };
-            let filter = MenuField::new("helm-filter", choices, mode).name("Filter").width(146.).on_change(cx.listener(|app, i: &usize, cx| {
-                app.navigation.cancel_visit();
-                app.helm.table.cancel_restore();
-                app.helm.view.needs = *i == 1;
-                app.helm.view.active_only = *i == 2;
-                cx.invalidate();
-            }));
-            bar().child(filter).child(field)
-        } else {
-            bar().child(needs).child(active).child(field)
-        };
-        div().w_full().flex().flex_col().gap(px(m::TIGHT)).flex_shrink_0().child(first).child(second).into_element()
+    fn request_count(&self) -> usize {
+        let now = olo_armada_proto::now_ms();
+        self.config
+            .hosts
+            .iter()
+            .filter_map(|h| {
+                let (book, older) = self.connections.helm(&h.id)?;
+                let issue = older || book.failed || self.connections.unreachable(&h.id) || book.host.hold_until.is_some_and(|until| until > now) || !book.host.blocked.is_empty();
+                Some(usize::from(issue) + book.projects.iter().map(|p| p.requests.len()).sum::<usize>())
+            })
+            .sum()
     }
 
-    pub(crate) fn helm_body(&mut self, cx: &mut Cx<Self>) -> Element {
-        let now = olo_armada_proto::now_ms();
-        let rows = self.helm_rows(now);
-        let tall = f32::from(cx.viewport_size().height) - if self.standalone_csd { CSD_BAR_HEIGHT } else { 0. } - olo_kit::menu::BAR_HEIGHT;
-        let width = f32::from(cx.viewport_size().width);
-        let edge = m::WINDOW_INSET;
-        let room = width - 2. * edge;
-        let short = tall < 345.;
-        let gap = m::TIGHT;
-        // In a horizontal third keep the count headings and put the
-        // lead's note beside the state so a project fits below its host.
-        let compact = tall <= 265.;
-        let slot = if compact { m::CONTROL_HEIGHT + 4. } else { 2. * m::LABEL_ROW + 4. };
-        let project_height = if compact { m::LABEL_ROW + m::TIGHT } else { slot };
-        // Keep the action button and its neighbours on the same baseline.
-        // At 1.25x a 36 pt row leaves 7.5 pixels on each side of the button.
-        let scale = olo_kit::scale_factor();
-        let inset = ((slot - m::CONTROL_HEIGHT) * scale / 2.).round();
-        let slot = m::CONTROL_HEIGHT + 2. * inset / scale;
-        let tiles = self.helm.view.tiles;
-        let folded = self.helm.view.folded || (tiles && compact);
-        let count = rows.requests.len();
-        self.helm.table.projects.arrange(&rows.projects, project_height, !rows.waiting, cx);
-        self.helm.table.requests.arrange(&rows.requests, slot, !rows.waiting, cx);
-        let header = |title: Element, note: String| {
-            div()
-                .flex()
-                .flex_row()
-                .gap(px(m::SPACING))
-                .items_center()
-                .flex_shrink_0()
-                .h(px(20.))
-                .w_full()
-                .child(title)
-                .child(div().flex_1().min_w_0().child(StringView::new(note).dim(true).cut_words(true).right(true).height(m::LABEL_ROW)))
+    fn helm_sections(&self, w: f32, compact: bool, cx: &Cx<Self>) -> Element {
+        let pages = [("Overview", "helm", Page::Overview), ("Needs You", "requests", Page::Needs), ("Job History", "history", Page::History)];
+        let page = self.helm.view.page;
+        let requests = self.request_count();
+        if compact {
+            let selected = pages.iter().position(|(_, _, p)| *p == page).unwrap_or(0);
+            let labels = pages.iter().map(|(t, _, p)| {
+                if *p == Page::Needs && requests != 0 { olo_kit::tr!("Needs You ({})", requests).into() } else { tr(t).into() }
+            }).collect();
+            let mut menu = MenuField::new("helm-sections", labels, selected).width(w).name("Section");
+            if requests != 0 && page != Page::Needs {
+                menu = menu.mark(requests.to_string(), WARNING_AMBER, olo_kit::tr!("Needs You ({})", requests));
+            }
+            return menu.on_change(cx.msg_with(move |i: &usize| Msg::Helm(Message::Page(pages[*i].2)))).into_element();
+        }
+        let mut group = div().flex().flex_col().w_full().flex_shrink_0();
+        for (title, icon, target) in pages {
+            let badge = if target == Page::Needs { shell::amber(requests) } else { None };
+            let row = shell::Destination { title, icon, badge, tip: None, selected: Some(page == target), action: Msg::Helm(Message::Page(target)) };
+            group = group.child(row.row(w, cx));
+        }
+        group.into_element()
+    }
+
+    fn helm_sidebar(&mut self, width: f32, height: f32, alone: bool, cx: &mut Cx<Self>) -> Element {
+        use olo_kit::widgets::{Sidebar, sidebar};
+        let slim = height < 460.;
+        const LIST_MIN: f32 = 360.;
+        let tiny = height < LIST_MIN;
+        let w = width - 2. * m::SPACING;
+        let view = &self.helm.view;
+        let ids: Vec<_> = self.config.hosts.iter().map(|h| h.id.clone()).collect();
+        let chosen = ids.iter().position(|id| Some(id) == view.host.as_ref()).map_or(0, |i| i + 1);
+        let mut total = 0;
+        let mut hosts = vec![sidebar::Row::new("", tr("All Hosts"))];
+        for host in &self.config.hosts {
+            let status = self.connections.helm(&host.id);
+            total += status.map_or(0, |(book, _)| book.projects.len());
+            let (value, dot) = match status {
+                Some((_, true)) => (tr("Update required").to_owned(), olo_theme::Hue::Orange),
+                Some((book, _)) if book.live => {
+                    (olo_kit::words::count(book.projects.len() as u64, "1 project", "{n} projects"), olo_theme::Hue::Green)
+                }
+                Some((book, _)) if book.failed || self.connections.unreachable(&host.id) => (tr("Disconnected").to_owned(), olo_theme::Hue::Red),
+                _ => (tr("Connecting…").to_owned(), olo_theme::Hue::Gray),
+            };
+            hosts.push(sidebar::Row::new("", host.shown_label()).dot(dot).value(value));
+        }
+        if ids.len() > 1 {
+            hosts[0] = hosts[0].clone().value(olo_kit::words::count(total as u64, "1 project", "{n} projects"));
+        }
+        let host_changed = move |i: &usize| Msg::Helm(Message::Host(i.checked_sub(1).and_then(|n| ids.get(n).cloned())));
+        let host_list = if tiny {
+            let labels = hosts.into_iter().map(|r| r.label).collect();
+            MenuField::new("helm-hosts", labels, chosen).width(w).name("Host").on_change(cx.msg_with(host_changed)).into_element()
+        } else {
+            let filters = if view.page == Page::Overview { 2. * shell::ROW } else { 0. };
+            let list = Sidebar::new("helm-hosts", hosts, chosen).bare().checked_scope(px(filters)).on_choose(cx.msg_with(host_changed));
+            div().flex_1().min_h_0().w_full().child(list.build(cx)).into_element()
         };
-        let mut body =
-            div().flex().flex_col().flex_1().min_h_0().pt(px(m::SPACING)).pb(px(if compact { m::TIGHT } else { m::SPACING })).px(px(edge)).w_full().gap(px(gap)).child(self.helm_controls(room, cx));
-        if count == 0 {
-            let all = self.helm.view.host.is_none() && !self.config.hosts.is_empty();
-            let line = if self.config.hosts.is_empty() {
+        let header = shell::header_height(height);
+        let bottom = if tiny { m::WINDOW_INSET } else { (shell::FOOTER - shell::ROW) / 2. };
+        let mut side = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .px(px(m::SPACING))
+            .pb(px(bottom))
+            .w(px(width))
+            .flex_shrink_0()
+            .h_full()
+            .bg(shell::ground())
+            .child(shell::backdrop(header));
+        side = side.child(self.mode_header(width, header, alone, cx));
+        if tiny {
+            side = side.child(div().h(px(shell::picker_gap(header))).flex_shrink_0());
+        }
+        side = side.child(self.helm_sections(w, tiny, cx));
+        // Give the last two host rows their full height before adding space around the rules.
+        let gap = (m::TIGHT + height - LIST_MIN).min(m::SPACING);
+        let pad = ((height - LIST_MIN - (gap - m::TIGHT)) / 3.).clamp(0., m::TIGHT);
+        let short_rule = || div().w_full().flex_shrink_0().pt(px(pad)).child(shell::separator());
+        let heading = |label| {
+            div()
+                .pt(px(m::SPACING))
+                .w_full()
+                .flex_shrink_0()
+                .child(shell::separator())
+                .child(div().pl(px(shell::INSET - m::SPACING)).pt(px(m::TIGHT)).child(StringView::new(label).bold(true).height(shell::ROW)))
+        };
+        if !slim {
+            side = side.child(heading("Filter"));
+        } else if !tiny {
+            side = side.child(short_rule());
+        }
+        let hint = if view.page == Page::History { "Job or run" } else { "Filter projects or agents…" };
+        let room = f32::from(style::text_width(tr(hint), style::PLAIN_SIZE, style::ui_font(FontWeight::NORMAL))) + 40.;
+        self.helm.search.update(cx, |s, cx| s.field().update(cx, |f, cx| f.set_hint(if w < room { "Filter…" } else { hint }, cx)));
+        // The search field includes a 27 point inset for its magnifier.
+        side = side.child(div().w_full().px(px(1.)).py(px(m::TIGHT)).child(&self.helm.search));
+        if view.page == Page::Overview {
+            let mark = if tiny { m::SPACING } else { m::WINDOW_INSET };
+            // Leave the bottom inset below New Project and Hosts even at the minimum height.
+            let fields = header + shell::picker_gap(header) + 3. * (m::CONTROL_HEIGHT + m::TIGHT) + m::SMALL_BUTTON_HEIGHT;
+            let pitch = if tiny && height < fields + 2. * shell::ROW + bottom { m::MARK_ROW } else { shell::ROW };
+            let toggle = |label, checked, message: fn(bool) -> Message| {
+                CheckBox::new(label, checked).height(pitch).label_gap(shell::LABEL_X - mark - m::MARK_SIZE).on_toggle(cx.msg_with(move |v: &bool| Msg::Helm(message(*v))))
+            };
+            side = side.child(
+                div()
+                    .flex().flex_col().flex_shrink_0()
+                    .pl(px(mark - m::SPACING))
+                    .child(toggle("Active projects only", view.active_only, Message::Active))
+                    .child(toggle("With open requests", view.needs, Message::Needs)),
+            );
+        }
+        if !slim {
+            side = side.child(heading("Hosts"));
+        } else if !tiny {
+            side = side.child(short_rule().pb(px(pad)));
+        }
+        side = side.child(host_list);
+        if tiny {
+            side = side.child(
+                div()
+                    .flex()
+                    .w_full()
+                    .justify_between()
+                    .pt(px(m::TIGHT))
+                    .child(Button::new("New Project…").small().on_click(cx.listener(|app: &mut Self, _, cx| app.new_project_here(cx))))
+                    .child(Button::new("Hosts…").small().on_click(cx.msg(Msg::OpenManageHosts))),
+            );
+        } else {
+            // Leave two whole host rows when the list first replaces the menu.
+            side = side
+                .child(shell::separator())
+                .child(div().h(px(gap)).flex_shrink_0())
+                .child(shell::Destination { title: "New Project…", icon: "new-project", badge: None, tip: None, selected: None, action: Msg::Helm(Message::NewProject) }.row(w, cx))
+                .child(shell::Destination { title: "Manage Hosts…", icon: "hosts", badge: None, tip: None, selected: None, action: Msg::OpenManageHosts }.row(w, cx));
+        }
+        side.into_element()
+    }
+
+    fn helm_content(&mut self, mut rows: Rows, width: f32, height: f32, now: i64, cx: &mut Cx<Self>) -> Element {
+        let edge = if width < 400. { m::SPACING } else { m::WINDOW_INSET };
+        let room = width - 2. * edge;
+        let short = height < 430.;
+        let compact = height < 255.;
+        let footer = shell::FOOTER;
+        let gap = if short { m::TIGHT } else { m::SPACING };
+        let queue = self.helm.view.page == Page::Needs;
+        let tiles = self.active_tiles();
+        let count = rows.requests.len();
+        let folded = self.helm.view.folded || short;
+        let slot = if short {
+            32.
+        } else if queue {
+            46.
+        } else {
+            40.
+        };
+        let show = if queue {
+            count
+        } else if folded || tiles {
+            0
+        } else {
+            count.min(3).min(((height - 275.) / slot).floor().max(1.) as usize)
+        };
+        let projects = if short { 40. } else { 52. };
+        let table = &mut self.helm.table;
+        if !queue && !tiles {
+            table.projects.arrange(&rows.projects, projects, !rows.waiting, cx);
+        }
+        if show > 0 || queue {
+            table.requests.arrange(&rows.requests[..show], slot, !rows.waiting, cx);
+            if !queue && !table.requests.model.is_focused(cx) {
+                table.requests.model.state_mut().selected.clear();
+            } else if queue && table.requests.model.selected_row().is_none() && show > 0 {
+                table.requests.model.state_mut().select(0);
+            }
+        }
+        let title = |s| StringView::new(s).bold(true).height(m::LABEL_ROW);
+        let heading = || div().flex().items_center().gap(px(m::SPACING)).h(px(m::CONTROL_HEIGHT)).w_full().flex_shrink_0();
+        let quiet = |s: String| div().flex_1().min_w_0().child(StringView::new(s).dim(true).right(true).cut_words(true));
+        let mut body = div().flex().flex_col().h_full().w_full().px(px(edge)).pt(px(gap)).gap(px(gap));
+        let mut selected = None;
+        let mut label = String::new();
+        let mut note = String::new();
+        let mut action = "Open Project";
+        if count == 0 && (queue || self.config.hosts.is_empty() || (rows.incomplete && rows.shown == 0)) {
+            let empty = if self.config.hosts.is_empty() {
                 "Add a host to see its projects in Helm."
             } else if rows.incomplete {
                 "Checking hosts…"
-            } else if !all || rows.unfiltered != 0 {
+            } else if rows.unfiltered > 0 || self.helm.view.host.is_some() {
                 "No matching requests"
             } else {
                 "Nothing needs you"
             };
-            body = body.child(StringView::new(line).dim(true).height(m::LABEL_ROW));
-        } else {
-            let toggle = PaneSwitch::new(olo_kit::tr!("Needs You ({})", count), !folded).id("helm-fold").bold(true).on_toggle(cx.msg_with(|_: &bool| Msg::Helm(Message::Fold)));
-            body = body.child(header(toggle.into_element(), tr("Most urgent first").to_owned()));
-            if !folded {
-                let head = !short && (!tiles || tall > 420.);
-                // Keep complete rows on screen, including the buttons.
-                let frame = olo_kit::widgets::list_height(0, slot, head);
-                let visible = ((tall * 0.4 - 48. - frame) / slot).floor().max(1.) as usize;
-                let visible = if tiles {
-                    if tall < 420. { 2 } else if width < 800. { 3 } else { visible.min(5) }
-                } else { visible };
-                let height = olo_kit::widgets::list_height(count.min(visible), slot, head);
-                body = body.child(div().w_full().flex_shrink_0().h(px(height)).child(self.helm.table.requests.element(rows.requests, room, now, true, head, cx)));
-            }
+            body = body.child(StringView::new(empty).dim(true).height(m::LABEL_ROW));
+        } else if count > 0 && !tiles && !queue {
+            let toggle = PaneSwitch::new(olo_kit::tr!("Needs You ({})", count), !folded)
+                .id("helm-fold")
+                .bold(true)
+                .on_toggle(cx.msg_with(move |_: &bool| Msg::Helm(if short { Message::Page(Page::Needs) } else { Message::Fold })));
+            body = body.child(heading().child(toggle).child(div().flex_1()).child(olo_kit::widgets::LinkButton::new("Review Requests").on_click(cx.msg(Msg::Helm(Message::Page(Page::Needs))))));
         }
-        let title = StringView::new(olo_kit::tr!("Projects ({})", rows.shown)).bold(true).height(m::LABEL_ROW);
-        let switch = SegmentedControl::new("helm-layout", ["Table", "Tiles"], usize::from(tiles)).on_choose(cx.msg_with(|i: &usize| Msg::Helm(Message::Tiles(*i == 1))));
-        let mut heading = div().flex().w_full().h(px(m::CONTROL_HEIGHT)).flex_shrink_0().items_center().gap(px(m::SPACING)).child(title);
-        let projects = if tiles {
-            let metrics = olo_rex_term::terminal_pane::Metrics::from_settings(scale, &self.config.terminal);
-            let (element, range) = self.helm.deck.body(rows.cards, &self.connections, !rows.waiting, metrics, cx);
-            heading = heading.child(switch).child(div().flex_1().min_w_0().child(StringView::new(range).dim(true).right(true).cut_words(true)));
-            element
+        if show > 0 {
+            let details = queue && height > 300.;
+            let head = !compact;
+            let h = olo_kit::widgets::list_height(show, slot, head);
+            if queue {
+                if !short {
+                    body = body.child(
+                        heading()
+                            .child(title("Requests"))
+                            .child(quiet(self.config.hosts.iter().find(|h| Some(&h.id) == self.helm.view.host.as_ref()).map(|h| h.shown_label()).unwrap_or_else(|| tr("All Hosts").to_owned()))),
+                    );
+                }
+                let row = table.requests.model.selected_row().and_then(|i| rows.requests.get(i));
+                if let Some(r) = row {
+                    selected = Some(r.key.clone());
+                    action = r.action;
+                    label = r.title.clone();
+                    note = if r.second.is_empty() { r.main.clone() } else { format!("{} · {}", r.second, r.main) };
+                }
+            }
+            let list_h = if queue { h.min(if details { height * 0.48 } else { height - footer - 3. * gap }) } else { h };
+            let info = if details {
+                table.requests.model.selected_row().and_then(|i| rows.requests.get(i)).map(|r| {
+                    let by = [r.agent.clone(), age(r.at, now)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(gap))
+                        .w_full()
+                        .child(heading().child(StringView::new(r.main.clone()).bold(true)).child(quiet(by)))
+                        .child(shell::rule())
+                        .child(StringView::new(r.sub.clone()).wrap(true).lines(if short { 2 } else { 4 }))
+                })
+            } else {
+                None
+            };
+            rows.requests.truncate(show);
+            body = body.child(div().flex_shrink_0().h(px(list_h)).w_full().child(table.requests.element(rows.requests, room, now, true, head, cx))).children(info);
+        }
+        if queue {
+            body = body.child(div().flex_1().min_h_0());
         } else {
+            let (panel, key) = if tiles {
+                let metrics = olo_rex_term::terminal_pane::Metrics::from_settings(olo_kit::scale_factor(), &self.config.terminal);
+                let (grid, range, key) = self.helm.deck.body(rows.cards, &self.connections, !rows.waiting, metrics, cx);
+                let mut h = heading().child(title("Lead terminals")).child(StringView::new("Read only").dim(true));
+                if count > 0 && width > 520. {
+                    h = h.child(olo_kit::widgets::LinkButton::new(olo_kit::tr!("Needs You ({})", count)).on_click(cx.msg(Msg::Helm(Message::Page(Page::Needs)))));
+                }
+                body = body.child(h.child(quiet(range)));
+                (grid, key)
+            } else {
+                let [work, idle, blocked, stopped, jobs] = rows.totals;
+                let summary = olo_kit::tr!("{} working · {} idle · {} blocked · {} stopped · {} jobs running", work, idle, blocked, stopped, jobs);
+                body = body.child(heading().child(StringView::new(olo_kit::tr!("Projects ({})", rows.shown)).bold(true)).child(quiet(summary)));
+                let key = table.projects.model.selected_row().and_then(|i| table.projects.keys.get(i)).cloned();
+                (table.projects.element(rows.projects, room, now, false, !compact, cx), key)
+            };
+            if let Some(k) = key
+                && let Link::Project(_) = &k.link
+                && let Some((book, _)) = self.connections.helm(&k.host)
+                && let Some(p) = book.projects.iter().find(|p| p.tree == k.tree && book.live)
+            {
+                let host = self.config.hosts.iter().find(|h| h.id == k.host).map(|h| h.shown_label()).unwrap_or_default();
+                label = olo_kit::tr!("{} on {}", p.name, host);
+                let agents = olo_kit::words::count(p.handles.len() as u64, "1 agent", "{n} agents");
+                note = if let Some(lead) = &p.lead { format!("{} · {} {}", agents, tr("Lead"), lead.handle) } else { format!("{} · {}", agents, tr("No lead")) };
+                selected = Some(k);
+            }
+            body = body.child(div().flex_1().min_h_0().w_full().child(panel));
+        }
+        let mut button = Button::new(action).min_width(116.).enabled(selected.is_some());
+        if let Some(key) = selected {
+            button = button.id(format!("helm-open-{}", style::key(&key))).on_click(cx.msg(Msg::Helm(Message::Open(key))));
+        }
+        let mut end = div().flex().items_center().gap(px(m::SPACING)).h(px(footer)).flex_shrink_0().w_full();
+        if room > 500. {
+            let w = f32::from(style::text_width(label.clone(), style::PLAIN_SIZE, style::ui_font(FontWeight::BOLD))).ceil().min(room * 0.45);
+            end = end.child(div().w(px(w)).child(StringView::new(label.clone()).bold(true).cut(true)));
+        } else {
+            note = label;
+        }
+        body.child(end.child(div().flex_1().min_w_0().child(StringView::new(note).dim(true).cut_words(true))).child(button)).into_element()
+    }
+    pub(crate) fn helm_body(&mut self, cx: &mut Cx<Self>) -> Element {
+        let now = olo_armada_proto::now_ms();
+        let width = f32::from(cx.viewport_size().width);
+        let tall = f32::from(cx.viewport_size().height) - if self.standalone_csd { CSD_BAR_HEIGHT } else { 0. } - olo_kit::menu::BAR_HEIGHT;
+        let narrow = width < 850.;
+        let side_only = narrow && self.helm.sidebar;
+        let sidebar = if narrow { 0. } else { SIDEBAR_DEFAULT };
+        let pane = width - sidebar;
+        let head_h = shell::header_height(tall);
+        let mut body = div().flex().w_full().flex_1().min_h_0();
+        if side_only {
             self.helm.deck.hide(cx);
-            heading = heading.child(switch).child(div().flex_1().min_w_0().child(StringView::new("Open a row to go to its lead").dim(true).right(true).cut_words(true)));
-            self.helm.table.projects.element(rows.projects, room, now, false, true, cx)
-        };
-        body = body.child(heading).child(div().min_h_0().w_full().flex_1().child(projects));
-        if !short && width >= 640. {
-            let [work, idle, blocked, stopped, jobs] = rows.totals;
-            let line = olo_kit::tr!("{} working · {} idle · {} blocked · {} stopped · {} jobs running", work, idle, blocked, stopped, jobs);
-            body = body.child(StringView::new(line).small(true).dim(true).height(m::LABEL_ROW).cut_words(true));
+            body = body.child(self.helm_sidebar(width, tall, true, cx));
+        } else {
+            if !narrow {
+                body = body.child(self.helm_sidebar(sidebar, tall, false, cx));
+            }
+            let page = self.helm.view.page;
+            let heading = match page {
+                Page::Overview => "Helm",
+                Page::Needs => "Needs You",
+                Page::History => "Job History",
+            };
+            let mut head = div().flex().items_center().w_full().h(px(head_h)).px(px(if pane < 400. { m::SPACING } else { m::WINDOW_INSET })).gap(px(m::SPACING)).flex_shrink_0();
+            if narrow {
+                head = head.child(ArrowButton::back("Show Sidebar").on_click(cx.msg(Msg::Helm(Message::Sidebar(true)))));
+            }
+            head = head.child(StringView::new(heading).bold(true));
+            let rows = self.helm_rows(now);
+            let hint = match page {
+                Page::Overview => olo_kit::words::count(rows.shown as u64, "1 project", "{n} projects"),
+                Page::Needs => olo_kit::words::count(rows.requests.len() as u64, "1 request", "{n} requests"),
+                Page::History => String::new(),
+            };
+            let scope = self.config.hosts.iter().find(|h| Some(&h.id) == self.helm.scoped_host()).map(|h| h.shown_label()).unwrap_or_else(|| tr("All Hosts").to_owned());
+            let hint = if hint.is_empty() { scope } else { format!("{scope} · {hint}") };
+            head = head.child(div().flex_1().min_w_0().child(StringView::new(hint).dim(true).cut_words(true)));
+            if page == Page::Overview {
+                if let Some(k) = rows.problems.first().filter(|_| pane > 565.) {
+                    let label = if k.link == Link::Update { "Update…" } else { "Reconnect" };
+                    head = head.child(Button::new(label).on_click(cx.msg(Msg::Helm(Message::Open(k.clone())))));
+                }
+                head = head.child(SegmentedControl::new("helm-layout", ["Table", "Tiles"], usize::from(self.helm.view.tiles)).on_choose(cx.msg_with(|i: &usize| Msg::Helm(Message::Tiles(*i == 1)))));
+            }
+            let height = tall - head_h - 1.;
+            if !self.active_tiles() {
+                self.helm.deck.hide(cx);
+            }
+            let content = if page == Page::History { self.history_page(pane, height, cx) } else { self.helm_content(rows, pane, height, now, cx) };
+            body = body.child(div().flex_1().min_w_0().h_full().flex().flex_col().child(head).child(shell::rule()).child(div().flex_1().w_full().min_h_0().child(content)));
         }
         let mut root = div().relative().flex().flex_col().size_full();
         // If the person scrolls a partial listing, keep that place when

@@ -31164,6 +31164,12 @@ Content filter
 Cut off
 संपर्क टूटा
 
+{} cut off at logout
+{} लॉग आउट पर कटेंगे
+
+{} disconnected
+{} संपर्क टूटे
+
 Decision
 निर्णय
 
@@ -31454,3 +31460,130 @@ Olo इसी सत्र में फिर से लोड होगा। 
 
 Install & Reload
 इंस्टॉल करके फिर से लोड करें
+
+Active projects only
+सिर्फ़ सक्रिय प्रोजेक्ट
+
+Exit {}
+निकास कोड {}
+
+Find a project or host…
+प्रोजेक्ट या होस्ट खोजें…
+
+Grouped by job and result
+जॉब और नतीजे के अनुसार
+
+Job History
+जॉब का इतिहास
+
+Job or run
+जॉब या रन
+
+Latest activity
+हाल की गतिविधि
+
+Lead
+प्रमुख
+
+Lead terminals
+प्रमुखों के टर्मिनल
+
+Load earlier runs
+पिछले रन लोड करें
+
+Loading runs…
+रन लोड हो रहे हैं…
+
+May need input
+जवाब चाहिए हो सकता है
+
+No matching runs
+कोई मेल खाता रन नहीं
+
+No runs yet
+अभी कोई रन नहीं
+
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+पुराने होस्ट हर प्रोजेक्ट के लिए 200 हाल के और 200 संग्रहित रन तक दिखाते हैं।
+
+Open Project
+प्रोजेक्ट खोलें
+
+Project views
+प्रोजेक्ट दृश्य
+
+Requested
+अनुरोध का समय
+
+Requests
+अनुरोध
+
+Review Requests
+अनुरोध जाँचें
+
+Run {}
+रन {}
+
+Runs
+रन
+
+Show all {} runs…
+सभी {} रन दिखाएँ…
+
+Show available runs
+उपलब्ध रन दिखाएँ
+
+Signal {}
+सिग्नल {}
+
+Some runs are unavailable.
+कुछ रन उपलब्ध नहीं हैं।
+
+Switch project
+प्रोजेक्ट बदलें
+
+Unknown result
+अज्ञात नतीजा
+
+With open requests
+खुले अनुरोध वाले
+
+{n} projects
+one: {n} प्रोजेक्ट
+other: {n} प्रोजेक्ट
+
+{n} recent runs
+one: {n} हाल का रन
+other: {n} हाल के रन
+
+{n} runs
+one: {n} रन
+other: {n} रन
+
+{n} runs loaded
+one: {n} रन लोड हुआ
+other: {n} रन लोड हुए
+
+{} failed
+{} असफल
+
+{} on {}
+{} ({})
+
+{} passed
+{} सफल
+
+{}+
+{}+
+
+Auto Approve off
+स्वचालित स्वीकृति बंद
+
+Auto Approve on
+स्वचालित स्वीकृति चालू
+
+Open Manage Hosts… to connect.
+कनेक्ट करने के लिए होस्ट प्रबंधित करें… खोलें।
+
+Terminal locked
+टर्मिनल लॉक है

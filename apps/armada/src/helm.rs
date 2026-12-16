@@ -2,7 +2,7 @@
 //! input, Activity marks and the foreground visit.
 use super::*;
 use olo_armada_proto::helm::{Project, Reason, Target};
-use olo_kit::widgets::{Segment, SegmentedControl, segmented_width};
+use olo_kit::widgets::SegmentedControl;
 
 #[path = "helm_watch.rs"]
 mod watch;
@@ -16,8 +16,23 @@ mod stream;
 #[path = "helm_tiles.rs"]
 mod tiles;
 
+#[path = "helm_history.rs"]
+mod history;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum Page {
+    #[default]
+    Overview,
+    Needs,
+    History,
+}
+
 #[derive(Clone)]
 pub(super) enum Message {
+    Page(Page),
+    Sidebar(bool),
+    NewProject,
+    History(history::Message),
     Switch(bool),
     Tiles(bool),
     Frames(u64),
@@ -42,9 +57,11 @@ pub(super) struct Key {
 pub(super) enum Link {
     Project(Option<String>),
     Request(Target),
-    Group,
+    Run(String),
     Reconnect,
     Update,
+    // v16 could save a host heading as a table position or navigation source.
+    #[serde(alias = "Group")]
     Unavailable,
 }
 
@@ -55,7 +72,10 @@ pub(super) struct ViewState {
     needs: bool,
     active_only: bool,
     folded: bool,
-    groups: BTreeSet<String>,
+    #[serde(default)]
+    page: Page,
+    #[serde(default)]
+    history: history::Position,
     projects: table::Position,
     requests: table::Position,
     search_focus: bool,
@@ -70,6 +90,8 @@ pub(super) struct Helm {
     pub search: Child<olo_kit::search::SearchField>,
     view: ViewState,
     table: table::Table,
+    pub(super) sidebar: bool,
+    history: history::History,
     pub(super) deck: tiles::Deck,
 }
 
@@ -79,22 +101,36 @@ impl Helm {
         cx.subscribe(&search, |app, ev: &olo_kit::search::SearchEvent, cx| {
             if let olo_kit::search::SearchEvent::Changed = ev {
                 app.helm_message(Message::Search, cx);
+            } else if matches!(ev, olo_kit::search::SearchEvent::Entered) {
+                app.helm_message(Message::Sidebar(false), cx);
             }
         });
-        Self { active: false, search, table: Default::default(), deck: Default::default(), view: ViewState { tiles, ..Default::default() } }
+        Self { active: false, search, history: Default::default(), sidebar: false, table: Default::default(), deck: Default::default(), view: ViewState { tiles, ..Default::default() } }
+    }
+
+    pub fn check_host(&mut self, hosts: &[HostEntry]) {
+        self.view.host = self.view.host.take().filter(|id| hosts.iter().any(|h| h.id == *id));
+    }
+
+    pub fn scoped_host(&self) -> Option<&String> {
+        self.view.host.as_ref().filter(|_| self.active)
+    }
+
+    pub fn prune(&mut self, connections: &connections::Connections) {
+        self.history.prune(connections);
     }
 
     pub fn saved(&self, cx: &Cx<ArmadaApp>) -> ViewState {
         let mut state = self.view.clone();
         self.table.save(&mut state, cx);
+        state.history = self.history.save(cx);
         state.position = self.deck.position(cx);
         state.search_focus = self.search.read(cx).is_focused(cx);
         state
     }
 
-    pub fn restore(&mut self, mut state: ViewState, hosts: &[HostEntry], cx: &mut Cx<ArmadaApp>) {
+    pub fn restore(&mut self, state: ViewState, hosts: &[HostEntry], cx: &mut Cx<ArmadaApp>) {
         self.active = true;
-        state.host = state.host.filter(|id| hosts.iter().any(|h| h.id == *id));
         self.search.update(cx, |f, cx| {
             f.set_text(state.query.clone(), cx);
             if state.search_focus {
@@ -102,23 +138,16 @@ impl Helm {
             }
         });
         self.table.restore(&state, cx);
+        self.sidebar = false;
+        self.history.restore(state.history.clone(), cx);
         self.deck.restore(state.position.clone());
         self.view = state;
+        self.check_host(hosts);
         cx.invalidate();
     }
 }
 
-const MODES: [&str; 2] = ["Helm", "Project"];
-
-pub(super) fn switch_width() -> f32 {
-    m::SPACING + segmented_width(&MODES.map(Segment::new))
-}
-
 impl ArmadaApp {
-    pub(super) fn helm_switch(&self, cx: &Cx<Self>) -> Element {
-        SegmentedControl::new("armada-view", MODES, usize::from(!self.helm.active)).on_choose(cx.msg_with(|i: &usize| Msg::Helm(Message::Switch(*i == 0)))).into_element()
-    }
-
     pub(super) fn helm_message(&mut self, msg: Message, cx: &mut Cx<Self>) {
         if let Message::Frames(id) = msg {
             if self.active_tiles() && self.helm.deck.received(id) {
@@ -126,12 +155,14 @@ impl ArmadaApp {
             }
             return;
         }
-        if !matches!(msg, Message::Received(..) | Message::Switch(_)) {
+        if !matches!(msg, Message::Received(..) | Message::Switch(_) | Message::History(_)) {
             self.helm.table.cancel_restore();
         }
         match msg {
+            Message::History(message) => return self.history_message(message, cx),
             Message::Received(id, generation) => {
-                if self.connections.take_helm(&id, generation) && self.helm.active {
+                if self.connections.take_helm(&id, generation) {
+                    self.helm.prune(&self.connections);
                     cx.invalidate();
                 }
                 return;
@@ -139,6 +170,15 @@ impl ArmadaApp {
             Message::Switch(on) => return self.switch_helm(on, cx),
             _ if !self.helm.active => return,
             Message::Frames(_) => return,
+            Message::Sidebar(on) => self.helm.sidebar = on,
+            Message::NewProject => return self.new_project_here(cx),
+            Message::Page(page) => {
+                self.helm.sidebar = false;
+                self.helm.view.page = page;
+                if !self.active_tiles() {
+                    self.helm.deck.hide(cx);
+                }
+            }
             Message::Tiles(tiles) => {
                 self.helm.view.tiles = tiles;
                 self.config.helm_tiles = tiles;
@@ -151,15 +191,14 @@ impl ArmadaApp {
             Message::Search => self.helm.view.query = self.helm.search.read(cx).text(cx).to_owned(),
             Message::Needs(on) => self.helm.view.needs = on,
             Message::Active(on) => self.helm.view.active_only = on,
-            Message::Host(id) => self.helm.view.host = id,
+            Message::Host(id) => {
+                self.helm.view.host = id;
+                self.helm.check_host(&self.config.hosts);
+                self.helm.sidebar = false;
+            }
             Message::Open(key) => {
                 self.navigation.cancel_visit();
                 match &key.link {
-                    Link::Group => {
-                        if !self.helm.view.groups.remove(&key.host) {
-                            self.helm.view.groups.insert(key.host);
-                        }
-                    }
                     Link::Reconnect => self.retry_helm(&key.host, cx),
                     Link::Update => {
                         let Some(host) = self.config.hosts.iter().find(|h| h.id == key.host).cloned() else { return };
@@ -183,7 +222,7 @@ impl ArmadaApp {
     }
 
     fn active_tiles(&self) -> bool {
-        self.helm.active && self.helm.view.tiles
+        self.helm.active && self.helm.view.page == Page::Overview && self.helm.view.tiles
     }
 
     pub(super) fn still_in_helm(&self, key: &Key) -> bool {
@@ -191,6 +230,7 @@ impl ArmadaApp {
         let Some(row) = book.projects.iter().find(|p| p.tree == key.tree && book.live) else { return false };
         match &key.link {
             Link::Project(lead) => row.lead.as_ref().map(|l| &l.id) == lead.as_ref(),
+            Link::Run(_) => true,
             Link::Request(target) => row.requests.iter().any(|r| &r.target == target),
             _ => false,
         }

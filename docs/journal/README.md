@@ -6,6 +6,24 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Helm across two hosts
+
+*19:25* — All Hosts lists four projects on Studio and three on Workshop. Each Atlas row names its host. Active projects only hides stopped projects while their open requests remain in Needs You.
+
+![Helm across two hosts](2026-12-16/192545-helm-across-two-hosts.png)
+
+### Helm with one host selected
+
+*19:25* — Workshop has three projects and two requests. The badge beside Needs You counts all six requests across both hosts. Open Project takes you to the selected Atlas on Workshop.
+
+![Helm with one host selected](2026-12-16/192544-helm-with-one-host-selected.png)
+
+### Atlas on Workshop in Project mode
+
+*19:25* — The picker names the project and its host. Project keeps lea selected when you visit Helm and come back.
+
+![Atlas on Workshop in Project mode](2026-12-16/192544-atlas-on-workshop-in-project-mode.png)
+
 ### Choose a release source in About Olo
 
 *19:12* — About Olo shows where the installed copy came from and where Deskbar checks for updates. Here the selected fork offers a release. Review & Install names both repositories before you decide.

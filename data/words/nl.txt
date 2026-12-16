@@ -31161,6 +31161,12 @@ Inhoudsfilter
 Cut off
 Verbinding verbroken
 
+{} cut off at logout
+{} weg bij afmelden
+
+{} disconnected
+{} verbroken
+
 Decision
 Beslissing
 
@@ -31451,3 +31457,130 @@ Olo wordt in deze sessie opnieuw geladen. Je instellingen blijven bewaard.
 
 Install & Reload
 Installeren en herladen
+
+Active projects only
+Alleen actieve projecten
+
+Exit {}
+Afsluitcode {}
+
+Find a project or host…
+Zoek een project of host…
+
+Grouped by job and result
+Per job en resultaat
+
+Job History
+Jobgeschiedenis
+
+Job or run
+Job of uitvoering
+
+Latest activity
+Laatste activiteit
+
+Lead
+Leider
+
+Lead terminals
+Terminals van leiders
+
+Load earlier runs
+Eerdere uitvoeringen laden
+
+Loading runs…
+Uitvoeringen laden…
+
+May need input
+Mogelijk invoer nodig
+
+No matching runs
+Geen overeenkomende uitvoeringen
+
+No runs yet
+Nog geen uitvoeringen
+
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+Oudere hosts tonen per project tot 200 recente en 200 gearchiveerde uitvoeringen.
+
+Open Project
+Project openen
+
+Project views
+Projectweergaven
+
+Requested
+Aangevraagd
+
+Requests
+Verzoeken
+
+Review Requests
+Verzoeken bekijken
+
+Run {}
+Uitvoering {}
+
+Runs
+Uitvoeringen
+
+Show all {} runs…
+Alle {} uitvoeringen tonen…
+
+Show available runs
+Beschikbare uitvoeringen tonen
+
+Signal {}
+Signaal {}
+
+Some runs are unavailable.
+Sommige uitvoeringen zijn niet beschikbaar.
+
+Switch project
+Ander project kiezen
+
+Unknown result
+Onbekend resultaat
+
+With open requests
+Met open verzoeken
+
+{n} projects
+one: {n} project
+other: {n} projecten
+
+{n} recent runs
+one: {n} recente uitvoering
+other: {n} recente uitvoeringen
+
+{n} runs
+one: {n} uitvoering
+other: {n} uitvoeringen
+
+{n} runs loaded
+one: {n} uitvoering geladen
+other: {n} uitvoeringen geladen
+
+{} failed
+{} mislukt
+
+{} on {}
+{} op {}
+
+{} passed
+{} geslaagd
+
+{}+
+{}+
+
+Auto Approve off
+Automatisch goedkeuren uit
+
+Auto Approve on
+Automatisch goedkeuren aan
+
+Open Manage Hosts… to connect.
+Open Hosts beheren… om verbinding te maken.
+
+Terminal locked
+Terminal vergrendeld

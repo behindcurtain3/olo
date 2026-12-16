@@ -5787,6 +5787,14 @@ it.
   the same dot elsewhere). A heading after other rows has
   `HEADING_OVER` more over it, so its group stands apart from the one
   before (`tall_at`), and headings and values are in `secondary_text`.
+  For a flat list of filters below the pages, `Sidebar::checked_scope(controls)`
+  marks the current filter with a check and keeps the page selection
+  visible. Pass the height of controls that appear above the list
+  so the checked row stays in view when the page changes. Its rows
+  are 28 points tall. Headings and drag reordering
+  use the standard layout. Use `CheckBox::label_gap` to line up a
+  checkbox label with the text in the next row. Its default is
+  `metrics::MARK_GAP`, including when the label wraps.
   `Row::heading("")` is a
   short gap setting what follows apart, said to no one; `.bare()` drops
   its ground and edge, over what's behind it (a list's sunken well:
@@ -43961,6 +43969,36 @@ words a person reads say project; commands, the environment
 (`OLO_ARMADA_TREE`) and error codes keep tree. Every agent is told so
 once, in the rules it gets as it starts (`hooks::agent_rules`), and the
 skill says it once.
+
+**Helm and Project.** Back, Forward and the Helm / Project switch
+stay above both sidebars. The switch resumes the last view in each
+mode. Helm lists projects across hosts. Its sidebar has Overview,
+Needs You, Job History and filters. In Project, the picker searches
+project and host names.
+The picker also opens New Project and Manage Hosts. A project row
+opens the lead, or Status when the project has no lead. Back returns
+to the same Helm filter and selection. The window saves row keys and
+the offset within the first visible row so a refresh can insert or
+remove rows above it.
+
+Active projects only shows projects with a working, idle or blocked
+agent or a running job. Needs You still lists requests from stopped
+projects. Its sidebar count covers all hosts. The overview shows
+up to three matching requests. Review Requests opens the full list.
+Selecting a request shows its details. The action below the list opens
+the destination, where the usual permission and confirmation checks
+still apply. Filtering never marks Activity read. A running job that
+may need input belongs here. A finished failure alone belongs in Job
+History. The client applies this rule to older hosts too.
+
+Job History reads summaries on demand. Hosts that send a project
+history revision support `JobHistory` with a cursor. Each page holds
+up to 128 runs. Earlier pages load on request. Older hosts use
+`JobList` for up to 200 recent and 200 archived runs per project.
+The list labels partial counts. Expand a group to see individual
+runs. Open Job fetches the selected ID with `JobShow`, even if that
+run has left the recent list. The list never fetches logs to group
+runs.
 
 **Helm ▸ Tiles.** The grid shows up to two columns and two full rows.
 Narrow windows have one column. Scroll down for the other projects or

@@ -30880,6 +30880,12 @@ Content filter
 Cut off
 連線已中斷
 
+{} cut off at logout
+{} 個登出時中斷
+
+{} disconnected
+{} 個已中斷
+
 Decision
 待決定
 
@@ -31170,3 +31176,126 @@ Olo 會在目前的工作階段重新載入。會保留設定。
 
 Install & Reload
 安裝並重新載入
+
+Active projects only
+只顯示使用中的專案
+
+Exit {}
+結束代碼 {}
+
+Find a project or host…
+尋找專案或主機…
+
+Grouped by job and result
+依工作和結果分組
+
+Job History
+工作記錄
+
+Job or run
+工作或執行記錄
+
+Latest activity
+最近活動
+
+Lead
+負責人
+
+Lead terminals
+負責人終端機
+
+Load earlier runs
+載入更早的執行記錄
+
+Loading runs…
+正在載入執行記錄…
+
+May need input
+可能需要輸入
+
+No matching runs
+沒有相符的執行記錄
+
+No runs yet
+尚無執行記錄
+
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+舊版主機每個專案最多顯示 200 筆近期記錄和 200 筆封存記錄。
+
+Open Project
+開啟專案
+
+Project views
+專案檢視
+
+Requested
+要求時間
+
+Requests
+要求
+
+Review Requests
+檢視要求
+
+Run {}
+執行 {}
+
+Runs
+執行次數
+
+Show all {} runs…
+顯示全部 {} 筆記錄…
+
+Show available runs
+顯示可用記錄
+
+Signal {}
+訊號 {}
+
+Some runs are unavailable.
+部分執行記錄無法使用。
+
+Switch project
+切換專案
+
+Unknown result
+結果未知
+
+With open requests
+有未處理要求
+
+{n} projects
+other: {n} 個專案
+
+{n} recent runs
+other: 最近 {n} 次執行
+
+{n} runs
+other: {n} 次執行
+
+{n} runs loaded
+other: 已載入 {n} 筆執行記錄
+
+{} failed
+{} 次失敗
+
+{} on {}
+{}（{}）
+
+{} passed
+{} 次通過
+
+{}+
+{}+
+
+Auto Approve off
+自動核准已關閉
+
+Auto Approve on
+自動核准已開啟
+
+Open Manage Hosts… to connect.
+開啟「管理主機…」以連線。
+
+Terminal locked
+終端機已鎖定

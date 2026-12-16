@@ -31726,6 +31726,12 @@ Content filter
 Cut off
 Связь потеряна
 
+{} cut off at logout
+{} уйдут при выходе
+
+{} disconnected
+{} без связи
+
 Decision
 Решение
 
@@ -32016,3 +32022,138 @@ Olo перезагрузится в этом сеансе. Настройки с
 
 Install & Reload
 Установить и перезагрузить
+
+Active projects only
+Только активные проекты
+
+Exit {}
+Код выхода {}
+
+Find a project or host…
+Найти проект или хост…
+
+Grouped by job and result
+По заданию и результату
+
+Job History
+История заданий
+
+Job or run
+Задание или запуск
+
+Latest activity
+Последнее действие
+
+Lead
+Руководитель
+
+Lead terminals
+Терминалы руководителей
+
+Load earlier runs
+Загрузить старые запуски
+
+Loading runs…
+Загрузка запусков…
+
+May need input
+Возможно, нужен ввод
+
+No matching runs
+Нет подходящих запусков
+
+No runs yet
+Запусков пока нет
+
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+Старые хосты показывают до 200 недавних и 200 архивных запусков на проект.
+
+Open Project
+Открыть проект
+
+Project views
+Виды проекта
+
+Requested
+Запрошено
+
+Requests
+Запросы
+
+Review Requests
+Просмотреть запросы
+
+Run {}
+Запуск {}
+
+Runs
+Запуски
+
+Show all {} runs…
+Показать все запуски ({})…
+
+Show available runs
+Показать доступные запуски
+
+Signal {}
+Сигнал {}
+
+Some runs are unavailable.
+Некоторые запуски недоступны.
+
+Switch project
+Сменить проект
+
+Unknown result
+Неизвестный результат
+
+With open requests
+С открытыми запросами
+
+{n} projects
+one: {n} проект
+few: {n} проекта
+many: {n} проектов
+other: {n} проекта
+
+{n} recent runs
+one: {n} недавний запуск
+few: {n} недавних запуска
+many: {n} недавних запусков
+other: {n} недавнего запуска
+
+{n} runs
+one: {n} запуск
+few: {n} запуска
+many: {n} запусков
+other: {n} запуска
+
+{n} runs loaded
+one: Загружен {n} запуск
+few: Загружено {n} запуска
+many: Загружено {n} запусков
+other: Загружено {n} запуска
+
+{} failed
+С ошибкой: {}
+
+{} on {}
+{} на {}
+
+{} passed
+Успешно: {}
+
+{}+
+{}+
+
+Auto Approve off
+Автоодобрение выключено
+
+Auto Approve on
+Автоодобрение включено
+
+Open Manage Hosts… to connect.
+Для подключения откройте «Управление хостами…».
+
+Terminal locked
+Терминал заблокирован

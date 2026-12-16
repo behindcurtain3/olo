@@ -31166,6 +31166,12 @@ Filtro de contenido
 Cut off
 Sin conexión
 
+{} cut off at logout
+{} caen al salir
+
+{} disconnected
+{} sin conexión
+
 Decision
 Decisión
 
@@ -31456,3 +31462,130 @@ Olo se volverá a cargar en esta sesión. Se conservarán tus ajustes.
 
 Install & Reload
 Instalar y recargar
+
+Active projects only
+Solo proyectos activos
+
+Exit {}
+Salida {}
+
+Find a project or host…
+Buscar proyecto o servidor…
+
+Grouped by job and result
+Por trabajo y resultado
+
+Job History
+Historial de trabajos
+
+Job or run
+Trabajo o ejecución
+
+Latest activity
+Última actividad
+
+Lead
+Responsable
+
+Lead terminals
+Terminales de responsables
+
+Load earlier runs
+Cargar ejecuciones anteriores
+
+Loading runs…
+Cargando ejecuciones…
+
+May need input
+Puede requerir intervención
+
+No matching runs
+No hay ejecuciones coincidentes
+
+No runs yet
+Aún no hay ejecuciones
+
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+Los hosts antiguos muestran hasta 200 ejecuciones recientes y 200 archivadas por proyecto.
+
+Open Project
+Abrir proyecto
+
+Project views
+Vistas del proyecto
+
+Requested
+Solicitado
+
+Requests
+Solicitudes
+
+Review Requests
+Revisar solicitudes
+
+Run {}
+Ejecución {}
+
+Runs
+Ejecuciones
+
+Show all {} runs…
+Ver las {} ejecuciones…
+
+Show available runs
+Ver ejecuciones disponibles
+
+Signal {}
+Señal {}
+
+Some runs are unavailable.
+Algunas ejecuciones no están disponibles.
+
+Switch project
+Cambiar de proyecto
+
+Unknown result
+Resultado desconocido
+
+With open requests
+Con solicitudes pendientes
+
+{n} projects
+one: {n} proyecto
+other: {n} proyectos
+
+{n} recent runs
+one: {n} ejecución reciente
+other: {n} ejecuciones recientes
+
+{n} runs
+one: {n} ejecución
+other: {n} ejecuciones
+
+{n} runs loaded
+one: {n} ejecución cargada
+other: {n} ejecuciones cargadas
+
+{} failed
+{} con errores
+
+{} on {}
+{} en {}
+
+{} passed
+{} correctas
+
+{}+
+{}+
+
+Auto Approve off
+Aprobación automática desactivada
+
+Auto Approve on
+Aprobación automática activada
+
+Open Manage Hosts… to connect.
+Abre Gestionar hosts… para conectarte.
+
+Terminal locked
+Terminal bloqueado

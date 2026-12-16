@@ -30880,6 +30880,12 @@ Content filter
 Cut off
 连接已断开
 
+{} cut off at logout
+{} 个注销时断开
+
+{} disconnected
+{} 个已断开
+
 Decision
 待决定
 
@@ -31170,3 +31176,126 @@ Olo 将在当前会话中重新加载。设置将保留。
 
 Install & Reload
 安装并重新加载
+
+Active projects only
+仅活跃项目
+
+Exit {}
+退出码 {}
+
+Find a project or host…
+查找项目或主机…
+
+Grouped by job and result
+按作业和结果分组
+
+Job History
+作业历史
+
+Job or run
+作业或运行记录
+
+Latest activity
+最近活动
+
+Lead
+负责人
+
+Lead terminals
+负责人终端
+
+Load earlier runs
+加载更早的运行记录
+
+Loading runs…
+正在加载运行记录…
+
+May need input
+可能需要输入
+
+No matching runs
+没有匹配的运行记录
+
+No runs yet
+暂无运行记录
+
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+旧版主机每个项目最多显示 200 条近期记录和 200 条归档记录。
+
+Open Project
+打开项目
+
+Project views
+项目视图
+
+Requested
+请求时间
+
+Requests
+请求
+
+Review Requests
+查看请求
+
+Run {}
+运行 {}
+
+Runs
+运行次数
+
+Show all {} runs…
+显示全部 {} 条记录…
+
+Show available runs
+显示可用记录
+
+Signal {}
+信号 {}
+
+Some runs are unavailable.
+部分运行记录不可用。
+
+Switch project
+切换项目
+
+Unknown result
+结果未知
+
+With open requests
+有待处理请求
+
+{n} projects
+other: {n} 个项目
+
+{n} recent runs
+other: 最近 {n} 次运行
+
+{n} runs
+other: {n} 次运行
+
+{n} runs loaded
+other: 已加载 {n} 条运行记录
+
+{} failed
+{} 次失败
+
+{} on {}
+{}（{}）
+
+{} passed
+{} 次通过
+
+{}+
+{}+
+
+Auto Approve off
+自动批准已关闭
+
+Auto Approve on
+自动批准已开启
+
+Open Manage Hosts… to connect.
+打开“管理主机…”以连接。
+
+Terminal locked
+终端已锁定

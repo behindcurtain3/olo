@@ -1069,26 +1069,16 @@ mod tests {
             .collect()
     }
 
-    /// The narrowest width, to the even point, at which Armada's tabs are tabs (not the
-    /// pop-up over the page) at its least height with `shown`, where the agents' list is
-    /// away (narrower than its least and the rest's, `SIDEBAR_MIN` and `REST_MIN`), where a
-    /// wider window never folds them again.
-    fn tabs_unfold_at(lint: &mut olo_kit::lint::Lint, shown: &Shown) -> f32 {
-        let mut tabs = |w: f32| {
+    /// At this width the sidebar first fits beside Providers. Check the page on
+    /// both sides of the change, including its least width beside the sidebar.
+    fn beside_sidebar(lint: &mut olo_kit::lint::Lint, shown: &Shown) -> f32 {
+        let width = crate::SIDEBAR_MIN + crate::REST_MIN;
+        let mut beside = |w| {
             let one = shown.clone();
-            lint.trees(&WindowOptions::new("Olo Agent Armada", w, crate::MIN_HEIGHT), move |cx| on_providers(one.clone(), cx))[0].1.iter().any(|n| n.role == "Tab")
+            lint.trees(&WindowOptions::new("Olo Agent Armada", w, crate::MIN_HEIGHT), move |cx| on_providers(one.clone(), cx))[0].1.iter().any(|n| n.role == "Splitter")
         };
-        let (mut folded, mut unfolded) = (crate::MIN_WIDTH, crate::SIDEBAR_MIN + crate::REST_MIN - 2.0);
-        assert!(!tabs(folded) && tabs(unfolded), "Armada's tabs no longer unfold between {folded} and {unfolded} points at its least height: look again at its tile where they do");
-        while unfolded - folded > 2.0 {
-            let mid = ((folded + unfolded) / 4.0).round() * 2.0;
-            if tabs(mid) {
-                unfolded = mid;
-            } else {
-                folded = mid;
-            }
-        }
-        unfolded
+        assert!(!beside(width - 2.) && beside(width));
+        width
     }
 
     #[test]
@@ -1103,7 +1093,7 @@ mod tests {
             app.program_list.select_row(0);
             cx.invalidate();
         });
-        for (height, heading, titles) in [(230.0, false, false), (250.0, false, true), (280.0, true, true)] {
+        for (height, heading, titles) in [(230.0, true, true), (250.0, true, true), (280.0, true, true)] {
             let (nodes, _) = drawn_sized(&window, 1254.0, height, |nodes| nodes.iter().any(|n| n.role == "Button" && n.name.as_deref() == Some("Sign In…")));
             let rows = ask(&window, |app, _| f32::from(app.program_list.rows_bounds().size.height));
             assert!(rows >= 2.0 * m::LIST_ROW, "at {height} pt the programs have {rows} pt for rows");
@@ -1209,8 +1199,8 @@ mod tests {
         let mut found = Vec::new();
         let mut under = Vec::new();
         for (what, shown) in states {
-            let unfolded = (tabs_unfold_at(&mut lint, &shown), crate::MIN_HEIGHT);
-            for &(w, h) in tiles.iter().chain([&unfolded]) {
+            let unfolded = (beside_sidebar(&mut lint, &shown), crate::MIN_HEIGHT);
+            for &(w, h) in tiles.iter().chain([&(unfolded.0 - 2., unfolded.1), &unfolded]) {
                 let options = WindowOptions::new("Olo Agent Armada", w, h);
                 let (one, two) = (shown.clone(), shown.clone());
                 // (The Providers tab's own, as it opens: the window's other tabs, clicked by

@@ -31166,6 +31166,12 @@ Filtro contenuti
 Cut off
 Connessione persa
 
+{} cut off at logout
+{} persi al logout
+
+{} disconnected
+{} disconnessi
+
 Decision
 Decisione
 
@@ -31456,3 +31462,130 @@ Olo si ricaricherà in questa sessione. Le impostazioni verranno mantenute.
 
 Install & Reload
 Installa e ricarica
+
+Active projects only
+Solo progetti attivi
+
+Exit {}
+Uscita {}
+
+Find a project or host…
+Cerca progetto o host…
+
+Grouped by job and result
+Per job ed esito
+
+Job History
+Cronologia job
+
+Job or run
+Job o esecuzione
+
+Latest activity
+Ultima attività
+
+Lead
+Responsabile
+
+Lead terminals
+Terminali dei responsabili
+
+Load earlier runs
+Carica esecuzioni precedenti
+
+Loading runs…
+Caricamento esecuzioni…
+
+May need input
+Potrebbe servire un intervento
+
+No matching runs
+Nessuna esecuzione corrispondente
+
+No runs yet
+Nessuna esecuzione finora
+
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+Gli host meno recenti mostrano fino a 200 esecuzioni recenti e 200 archiviate per progetto.
+
+Open Project
+Apri progetto
+
+Project views
+Viste progetto
+
+Requested
+Richiesta
+
+Requests
+Richieste
+
+Review Requests
+Esamina richieste
+
+Run {}
+Esecuzione {}
+
+Runs
+Esecuzioni
+
+Show all {} runs…
+Mostra tutte le {} esecuzioni…
+
+Show available runs
+Mostra esecuzioni disponibili
+
+Signal {}
+Segnale {}
+
+Some runs are unavailable.
+Alcune esecuzioni non sono disponibili.
+
+Switch project
+Cambia progetto
+
+Unknown result
+Esito sconosciuto
+
+With open requests
+Con richieste aperte
+
+{n} projects
+one: {n} progetto
+other: {n} progetti
+
+{n} recent runs
+one: {n} esecuzione recente
+other: {n} esecuzioni recenti
+
+{n} runs
+one: {n} esecuzione
+other: {n} esecuzioni
+
+{n} runs loaded
+one: {n} esecuzione caricata
+other: {n} esecuzioni caricate
+
+{} failed
+{} non riuscite
+
+{} on {}
+{} su {}
+
+{} passed
+{} riuscite
+
+{}+
+{}+
+
+Auto Approve off
+Approvazione automatica disattivata
+
+Auto Approve on
+Approvazione automatica attivata
+
+Open Manage Hosts… to connect.
+Apri Gestisci host… per connetterti.
+
+Terminal locked
+Terminale bloccato

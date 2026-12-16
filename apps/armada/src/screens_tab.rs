@@ -2963,8 +2963,10 @@ mod tests {
             let middle = |role: &str, name: &str| nodes.iter().find(|n| n.role == role && n.name.as_deref() == Some(name)).map(|n| n.y + n.height / 2.0).unwrap();
             (folded, middle("Button", "Start Screen") - middle("Heading", "web"))
         };
-        let ((open, unfolded), (shut, folded)) = (start_under(640.0), start_under(490.0));
-        assert!(shut && !open, "the tabs folded at 490 ({shut}) and not at 640 ({open})");
+        // Keep the workspace 490 points wide with or without the sidebar.
+        let side = ask(&window, |app, _| app.side_pane.width());
+        let ((open, unfolded), (shut, folded)) = (start_under(490.0 + side), start_under(490.0));
+        assert!(shut && !open, "Section should show at 490 ({shut}) and give way to the sidebar at {} ({open})", 490. + side);
         assert!((folded - unfolded).abs() < 1.0, "Start Screen stands {folded} points under the screen's name folded, {unfolded} unfolded");
         window.close();
     }
@@ -3521,7 +3523,7 @@ mod tests {
                 app.screens_message(ScreensMsg::ShowStopped(true), cx);
                 app.screens_listed(cx);
             });
-            drawn_sized(&window, 734.0, 430.0, |_| true);
+            drawn_sized(&window, 734.0, 374.0, |_| true);
             (window, dir)
         };
         let (window, _dir) = open(None);
@@ -3530,13 +3532,13 @@ mod tests {
         assert!((right("Filter") - right("Fill Password…")).abs() < 1.0);
         screen_tree_click(&window, "web (stopped)", olo_kit::MouseButton::Left, 24.0);
         screen_tree_click(&window, "Vault Passwords", olo_kit::MouseButton::Left, 24.0);
-        let (nodes, _) = drawn_sized(&window, 734.0, 430.0, |_| true);
+        let (nodes, _) = drawn_sized(&window, 734.0, 374.0, |_| true);
         let title = nodes.iter().find(|n| n.name.as_deref() == Some("Passwords Come from the Vault")).unwrap();
         assert!(!title.offscreen && title.height > 0.0, "the tab hid its text: {title:?}");
         assert!(tree_says(&window, "Show Screens"));
         drawn_sized(&window, 734.0, 800.0, |_| true);
         assert!(tree_says(&window, "web (stopped)") && tree_says(&window, "Passwords Come from the Vault") && !tree_says(&window, "Show Screens"));
-        drawn_sized(&window, 734.0, 430.0, |_| true);
+        drawn_sized(&window, 734.0, 374.0, |_| true);
         let saved = screen_tree_ask(&window, |app, cx| serde_json::from_str(&app.save_state(cx).unwrap()).unwrap());
         window.close();
 
@@ -4040,13 +4042,14 @@ mod tests {
         let other = olo_kit::words::count(5, "1 in another project", "{n} in other projects");
         let whole = format!("{} {other}", template.replacen("{}", name, 1));
         for width in [1060.0, 490.0] {
-            let (_, folded) = drawn_at(&window, width, |nodes| nodes.iter().any(|n| n.role == "Row" && n.name.as_deref() == Some(whole.as_str())));
+            let (nodes, folded) = drawn_at(&window, width, |nodes| nodes.iter().any(|n| n.role == "Row" && n.name.as_deref() == Some(whole.as_str())));
             assert_eq!(folded, width < 500.0, "the tabs aren't as meant at {width}");
             // (What the line draws, as the review reads it: each run of words drawn whole
             // inside what holds it, none clipped there.)
+            let row = nodes.into_iter().find(|n| n.role == "Row" && n.name.as_deref() == Some(whole.as_str())).unwrap();
             let (tx, rx) = std::sync::mpsc::channel();
             window.with(move |cx| {
-                let _ = tx.send(olo_kit::review::drawn_lines(cx).into_iter().map(|(words, _, _)| words).collect::<Vec<_>>());
+                let _ = tx.send(olo_kit::review::drawn_lines(cx).into_iter().filter(|(_, y, _)| *y >= row.y && *y < row.y + row.height).map(|(words, _, _)| words).collect::<Vec<_>>());
             });
             let drawn = rx.recv_timeout(WAIT).expect("the window's looper answers");
             for words in [before, after, other.as_str()].into_iter().filter(|w| !w.is_empty()) {

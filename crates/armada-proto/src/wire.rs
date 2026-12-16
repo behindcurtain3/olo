@@ -1624,6 +1624,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keys: Vec<String>,
     },
+    /// One page of public job metadata, including archived jobs. Pass back
+    /// the preceding page's cursor unchanged to read earlier runs.
+    JobHistory {
+        tree_id: String,
+        before: Option<(i64, i64)>,
+    },
     /// A project's jobs (`oa job list`): every one not ended, and the newest 200 ended
     /// besides, of those `listed` asks for (none said: those not archived, which is all an
     /// app or `oa` from before archiving is given). [`JobsListed::Both`]: the newest 200 of
@@ -2455,6 +2461,7 @@ pub enum ResponseData {
     },
     Job(JobRecord),
     Jobs(Vec<JobRecord>),
+    JobHistory(crate::helm::HistoryPage),
     Slots(Vec<SlotInfo>),
     Locks(Vec<LockInfo>),
     SlotHeld {

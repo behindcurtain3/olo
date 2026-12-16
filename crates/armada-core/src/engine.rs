@@ -3849,6 +3849,7 @@ impl ArmadaEngine {
                 | Request::Wait { .. }
                 | Request::Last { .. }
                 | Request::JobList { .. }
+                | Request::JobHistory { .. }
                 | Request::JobWait { .. }
                 | Request::JobShow { .. }
                 | Request::SlotList
@@ -4182,6 +4183,10 @@ impl ArmadaEngine {
                 Ok(ResponseData::Job(rec))
             }
 
+            Request::JobHistory { tree_id, before } => {
+                self.who(caller)?;
+                Ok(ResponseData::JobHistory(self.db.job_history(&tree_id, before).map_err(dbe)?))
+            }
             Request::JobList { tree_id, listed } => {
                 let who = self.who(caller)?;
                 Ok(ResponseData::Jobs(self.db.list_jobs(&tree_id, listed).map_err(dbe)?.into_iter().map(|j| { let may = self.may_read_job(&who, &j); crate::jobs::job_as_seen(j, may) }).collect()))
@@ -5714,6 +5719,7 @@ impl ArmadaEngine {
             // (Their own method, out of this one's frame.)
             req @ (Request::JobRun { .. }
             | Request::JobList { .. }
+            | Request::JobHistory { .. }
             | Request::JobArchive { .. }
             | Request::JobArchiveEnded { .. }
             | Request::JobCancel { .. }

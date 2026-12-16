@@ -1046,7 +1046,7 @@ mod tests {
             app.board = vec![entry("e1", BoardSection::Doing, "sam", "Check the proof", 2), entry("e2", BoardSection::Next, "sam", "Print the proof", 1)];
             cx.invalidate();
         });
-        for (height, heading, titles) in [(230.0, false, false), (250.0, false, true), (280.0, true, true)] {
+        for (height, heading, titles) in [(230.0, false, true), (250.0, true, true), (280.0, true, true)] {
             let (nodes, _) = crate::projects::test_host::drawn_sized(&window, 1254.0, height, |nodes| nodes.iter().any(|n| n.role == "TextInput" && n.name.as_deref() == Some("Message")));
             let rows: Vec<_> = nodes.iter().filter(|n| n.role == "Row" && n.name.as_deref().is_some_and(|s| s.contains("the proof"))).collect();
             assert_eq!(rows.len(), 2);

@@ -63,6 +63,10 @@ impl Connections {
         self.hosts.get(id).map(|h| h.generation)
     }
 
+    pub(super) fn unreachable(&self, id: &str) -> bool {
+        self.hosts.get(id).is_some_and(|h| matches!(h.state, State::Disconnected | State::Waiting(..) | State::Failed(_)))
+    }
+
     pub(super) fn paused(&self, id: &str) -> bool {
         self.hosts.get(id).is_some_and(|h| matches!(h.state, State::Disconnected))
     }
@@ -222,6 +226,7 @@ fn dial(host: HostEntry, user: LocalUserConfig, sign_in: &transport::SignIn, act
 
 impl ArmadaApp {
     pub(super) fn reconcile_hosts(&mut self, cx: &mut Cx<Self>) {
+        self.helm.check_host(&self.config.hosts);
         let changed: Vec<_> =
             self.connections.hosts.iter().filter(|(id, slot)| !self.config.hosts.iter().any(|h| h.id == **id && slot.matches(h, &self.config.user))).map(|(id, _)| id.clone()).collect();
         for id in changed {
@@ -469,6 +474,9 @@ impl ArmadaApp {
             self.reconcile_hosts(cx);
             return;
         }
+        if self.new_project_host.as_deref() != Some(id) {
+            self.new_project_host = None;
+        }
         let switching = self.select_host(id, cx);
         if let Some(slot) = self.connections.hosts.get(id) {
             slot.sign_in.background.store(false, std::sync::atomic::Ordering::Release);
@@ -533,6 +541,7 @@ impl ArmadaApp {
             let key = format!("{}\n{}", id, slot.entry.address);
             self.left_projects.retain(|(h, _), _| h != &key);
         }
+        self.helm.prune(&self.connections);
         self.file_managers_disconnected(id, cx);
         cx.invalidate();
     }
@@ -556,6 +565,7 @@ impl ArmadaApp {
             return;
         }
         self.host_failed(id, String::new(), cx);
+        self.helm.prune(&self.connections);
     }
 
     fn host_failed(&mut self, id: &str, why: String, cx: &mut Cx<Self>) {

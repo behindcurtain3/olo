@@ -31165,6 +31165,12 @@ Filtre de contenu
 Cut off
 Connexion perdue
 
+{} cut off at logout
+{} perdus à la sortie
+
+{} disconnected
+{} hors ligne
+
 Decision
 Décision
 
@@ -31455,3 +31461,130 @@ Olo se rechargera dans cette session. Vos réglages seront conservés.
 
 Install & Reload
 Installer et recharger
+
+Active projects only
+Projets actifs uniquement
+
+Exit {}
+Code de sortie {}
+
+Find a project or host…
+Chercher un projet ou un hôte…
+
+Grouped by job and result
+Par tâche et résultat
+
+Job History
+Historique des tâches
+
+Job or run
+Tâche ou exécution
+
+Latest activity
+Dernière activité
+
+Lead
+Responsable
+
+Lead terminals
+Terminaux des responsables
+
+Load earlier runs
+Charger les exécutions précédentes
+
+Loading runs…
+Chargement des exécutions…
+
+May need input
+Saisie peut-être nécessaire
+
+No matching runs
+Aucune exécution correspondante
+
+No runs yet
+Aucune exécution pour le moment
+
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+Les anciens hôtes affichent jusqu’à 200 exécutions récentes et 200 archivées par projet.
+
+Open Project
+Ouvrir le projet
+
+Project views
+Vues du projet
+
+Requested
+Demandé
+
+Requests
+Demandes
+
+Review Requests
+Examiner les demandes
+
+Run {}
+Exécution {}
+
+Runs
+Exécutions
+
+Show all {} runs…
+Voir les {} exécutions…
+
+Show available runs
+Afficher les exécutions disponibles
+
+Signal {}
+Signal {}
+
+Some runs are unavailable.
+Certaines exécutions sont indisponibles.
+
+Switch project
+Changer de projet
+
+Unknown result
+Résultat inconnu
+
+With open requests
+Avec demandes en attente
+
+{n} projects
+one: {n} projet
+other: {n} projets
+
+{n} recent runs
+one: {n} exécution récente
+other: {n} exécutions récentes
+
+{n} runs
+one: {n} exécution
+other: {n} exécutions
+
+{n} runs loaded
+one: {n} exécution chargée
+other: {n} exécutions chargées
+
+{} failed
+{} en échec
+
+{} on {}
+{} sur {}
+
+{} passed
+{} réussies
+
+{}+
+{}+
+
+Auto Approve off
+Approbation automatique désactivée
+
+Auto Approve on
+Approbation automatique activée
+
+Open Manage Hosts… to connect.
+Ouvrez Gérer les hôtes… pour vous connecter.
+
+Terminal locked
+Terminal verrouillé

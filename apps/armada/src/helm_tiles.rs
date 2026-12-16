@@ -34,8 +34,8 @@ impl Card {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct Position {
-    first: Option<Key>,
-    focused: Option<Key>,
+    pub(super) first: Option<Key>,
+    pub(super) focused: Option<Key>,
 }
 
 #[derive(Default)]
@@ -172,18 +172,24 @@ impl Deck {
         complete: bool,
         metrics: olo_rex_term::terminal_pane::Metrics,
         cx: &mut Cx<ArmadaApp>,
-    ) -> (Element, String) {
+    ) -> (Element, String, Option<Key>) {
         let (width, height) = self.size;
         let grid = Grid::new((width - SCROLL_BAR).max(0.), height, cards.len());
         self.arrange(grid, &cards, complete && height > 0., cx);
         self.watches(&cards, grid, connections, cx);
         let visible = grid.visible(self.top);
+        // Choose from the cards we are about to draw. A saved position can
+        // still refer to a host that the current filter excludes.
+        let mut selected = cards.get(visible.start).or_else(|| cards.first()).map(|c| c.key.clone());
         let range = if visible.is_empty() { String::new() } else { format!("{}…{} / {}", visible.start + 1, visible.end, cards.len()) };
         let mut content = div().relative().w_full().flex_shrink_0().h(px(grid.extent));
         for (i, card) in cards.into_iter().enumerate() {
             let key = card.key.clone();
             let focus = &self.focus[&key];
             let focused = focus.is_focused(cx);
+            if focused {
+                selected = Some(key.clone());
+            }
             let rect = grid.bounds(i);
             let lead = card.project.lead.as_ref();
             let handle = lead.map_or_else(|| tr("No lead"), |l| l.handle.as_str());
@@ -270,12 +276,11 @@ impl Deck {
                 let metrics = metrics.clone();
                 target = target.child(
                     canvas(move |g, b| {
-                        let p = theme::palette();
                         let lead = card.project.lead.as_ref();
                         let dot = match lead.map(|l| l.state) {
-                            Some(State::Blocked) => p.warning,
-                            Some(State::Working | State::Starting | State::Draining) => p.success,
-                            _ => olo_theme::mix(p.panel_text, p.panel_background, 0.55),
+                            Some(State::Blocked) => StatusMark::Warning,
+                            Some(State::Working | State::Starting | State::Draining) => StatusMark::Doing,
+                            _ => StatusMark::Off,
                         };
                         let heading = Heading {
                             project: &card.project.name,
@@ -325,6 +330,6 @@ impl Deck {
             }
         }));
         let element = if self.keys.is_empty() { holder.child(StringView::new("No projects").dim(true)) } else { holder.child(scroll) };
-        (element, range)
+        (element, range, selected)
     }
 }

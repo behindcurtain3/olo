@@ -56,12 +56,13 @@ impl Watch {
             ServerPush::AgentRemoved { tree_id, .. } => self.change(|d| {
                 let p = d.projects.entry(tree_id.clone()).or_default();
                 p.agents = true;
+                p.jobs = true;
                 p.activity = true;
             }),
             ServerPush::BoardUpdated { tree_id, .. } => self.change(|d| d.projects.entry(tree_id.clone()).or_default().board = true),
             ServerPush::PinsUpdated { tree_id, .. } | ServerPush::PinNews { tree_id, .. } => self.change(|d| d.projects.entry(tree_id.clone()).or_default().pins = true),
             ServerPush::Event(e) => {
-                let jobs = matches!(e.kind, EventKind::JobStarted | EventKind::JobFinished | EventKind::JobAsking);
+                let jobs = matches!(e.kind, EventKind::JobStarted | EventKind::JobFinished | EventKind::JobAsking | EventKind::JobArchived);
                 let activity = e.kind == EventKind::JobArchived || activity_of(e.kind, e.handle.as_deref(), &e.payload).is_some();
                 if jobs || activity {
                     self.change(|d| {
@@ -300,6 +301,10 @@ impl Row {
                     .collect();
         }
         if parts.jobs {
+            // A fresh subscription can replace one on the same connection
+            // in a single window update. Even its first page must be new.
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            row.history = Some(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
             let jobs = e.db.list_jobs(tree, olo_armada_proto::JobsListed::NotArchived).map_err(|_| ())?;
             row.jobs = jobs.iter().filter(|j| j.status == JobStatus::Running).count();
             self.jobs = jobs

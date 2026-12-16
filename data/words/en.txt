@@ -10291,6 +10291,8 @@ Choose a conversation
 Choose a response
 Content filter
 Cut off
+{} cut off at logout
+{} disconnected
 Decision
 Draining
 Exited with code {}
@@ -10388,3 +10390,44 @@ This fork will supply your desktop and future updates. Only install it if you tr
 Go back to this release? Your settings will stay in place.
 Olo will reload in this session. Your settings will stay in place.
 Install & Reload
+Active projects only
+Exit {}
+Find a project or host…
+Grouped by job and result
+Job History
+Job or run
+Latest activity
+Lead
+Lead terminals
+Load earlier runs
+Loading runs…
+May need input
+No matching runs
+No runs yet
+Older hosts show up to 200 recent runs and 200 archived runs per project.
+Open Project
+Project views
+Requested
+Requests
+Review Requests
+Run {}
+Runs
+Show all {} runs…
+Show available runs
+Signal {}
+Some runs are unavailable.
+Switch project
+Unknown result
+With open requests
+{n} projects
+{n} recent runs
+{n} runs
+{n} runs loaded
+{} failed
+{} on {}
+{} passed
+{}+
+Auto Approve off
+Auto Approve on
+Open Manage Hosts… to connect.
+Terminal locked

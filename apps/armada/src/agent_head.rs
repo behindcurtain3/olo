@@ -60,7 +60,7 @@ fn reported_model(agent: &AgentView) -> Option<&str> {
 }
 
 impl ArmadaApp {
-    fn facts(&self, agent: &AgentView) -> Vec<String> {
+    pub(super) fn facts(&self, agent: &AgentView) -> Vec<String> {
         let mut facts = Vec::new();
         if agent.cli == CliKind::Command {
             facts.push(projects::shown_path(&agent.cwd, self.host_home_ref()).to_string());
@@ -135,7 +135,7 @@ impl ArmadaApp {
         };
         let reopen = self.quick_reopen(cx);
         let lock = self.terminal_button(agent, cx);
-        let mut left = room - button_width("Actions", true) - MENU_MARK_ROOM - m::SPACING;
+        let mut left = room - button_width("Agent", true) - MENU_MARK_ROOM - m::SPACING;
         if reopen.is_some() {
             left -= button_width("Answer…", true) + m::TIGHT;
         }
@@ -155,10 +155,20 @@ impl ArmadaApp {
             }
         }
         let name_w = label_width(&agent.handle, style::PLAIN_SIZE, FontWeight::BOLD);
-        let settings_width = button_width("Settings", true) + MENU_MARK_ROOM + m::TIGHT;
-        let show_settings = settings(agent) && left >= settings_width + name_w.min(100.0) + state_w + m::TIGHT;
+        let show_settings = settings(agent);
+        // Leave room for the approval state and lock before fitting the provider
+        // and a long name. The lock button also shows the state on narrow tiles.
+        let mut labels = Vec::new();
         if show_settings {
-            left -= settings_width;
+            let summary = settings_summary(agent);
+            let locked = lock.is_some() && matches!(*self.term_lock.borrow(), Lock::Locked(_));
+            for text in [(!summary.is_empty()).then_some(summary), locked.then(|| olo_kit::tr!("Terminal locked").to_owned())].into_iter().flatten() {
+                let used = label_width(&text, style::SMALL_SIZE, FontWeight::NORMAL) + m::TIGHT;
+                if used + state_w + m::TIGHT + name_w.min(48.) <= left {
+                    left -= used;
+                    labels.push(text);
+                }
+            }
         }
         let prog_w = label_width(program, style::SMALL_SIZE, FontWeight::NORMAL) + m::TIGHT;
         let show_program = name_w + prog_w + state_w + m::TIGHT <= left;
@@ -195,13 +205,17 @@ impl ArmadaApp {
         }
         let mut menus = div().flex().flex_row().items_center().gap(px(m::TIGHT)).flex_shrink_0();
         if show_settings {
-            let summary = settings_summary(agent);
-            if !summary.is_empty() && label_width(&summary, style::SMALL_SIZE, FontWeight::NORMAL) + m::TIGHT <= spare {
-                menus = menus.child(StringView::new(summary).small(true).dim(true).beside(style::PLAIN_SIZE).height(HEAD_ROW));
+            if agent.start_waits.is_none() && agent.has_pty && agent.state.is_live() && agent.resources.cpu_pct > 0. {
+                let cpu = olo_kit::tr!("{}% CPU", format!("{:.0}", agent.resources.cpu_pct));
+                if label_width(&cpu, style::SMALL_SIZE, FontWeight::NORMAL) + m::SECTION <= spare {
+                    menus = menus.child(div().pr(px(m::SECTION - m::TIGHT)).child(StringView::new(cpu).small(true).dim(true).beside(style::PLAIN_SIZE).height(HEAD_ROW)));
+                }
             }
-            menus = menus.child(menu_button("Settings", "agent-settings", settings_menu(Menu::new("Settings"), Some(agent)), cx));
+            for text in labels {
+                menus = menus.child(StringView::new(text).small(true).dim(true).beside(style::PLAIN_SIZE).height(HEAD_ROW));
+            }
         }
-        menus = menus.children(reopen).children(lock).child(menu_button("Actions", "agent-actions", self.actions_menu(Menu::new("Actions"), Some(agent), true), cx));
+        menus = menus.children(reopen).children(lock).child(menu_button("Agent", "agent-actions", self.agent_menu(), cx));
         // Show Agents is taller than the small buttons. Let it set the row height when present.
         let title = div().flex().flex_row().items_center().gap(px(m::SPACING)).w_full().child(row).child(menus);
         div().flex().flex_col().gap(px(m::TIGHT)).w_full().child(title).children(below.into_iter().map(caution_state)).into_element()
@@ -210,26 +224,14 @@ impl ArmadaApp {
     pub(super) fn agent_head(&self, agent: &AgentView, width: f32, compact: bool, cx: &mut Cx<Self>) -> Element {
         let under_name = 8.0 + m::TIGHT + if self.back_in_page() { m::CONTROL_HEIGHT + m::TIGHT } else { 0.0 };
         // When the tab panel folds away, only the workspace padding remains.
-        let inset = if self.tabs_folded { m::WINDOW_INSET - m::SPACING } else { 0.0 };
+        let inset = m::WINDOW_INSET - m::SPACING;
         let room = width - under_name - inset;
         let head = div().flex().flex_col().gap(px(m::TIGHT)).w_full().pr(px(inset)).child(self.heading(agent, room, compact, cx));
         if compact {
             return head.into_element();
         }
-        let mut facts = Vec::new();
-        let gap = label_width(" · ", style::SMALL_SIZE, FontWeight::NORMAL);
-        let mut left = room;
-        for fact in self.facts(agent) {
-            let w = label_width(&fact, style::SMALL_SIZE, FontWeight::NORMAL);
-            if w <= left {
-                left -= w + gap;
-                facts.push(fact);
-            }
-        }
         let mut under = div().flex().flex_col().w_full().gap(px(m::TIGHT)).pl(px(under_name));
-        if !facts.is_empty() {
-            under = under.child(StringView::new(facts.join(" · ")).small(true).dim(true).height(m::LABEL_ROW));
-        }
+
         let sources = startup(agent);
         if !sources.is_empty() {
             let key = self.agent_key(&agent.tree_id, &agent.handle);
@@ -242,7 +244,7 @@ impl ArmadaApp {
         if let Some(said) = agent.keep_going_rested.filter(|_| agent.keep_going && agent.cli != CliKind::Command) {
             under = under.child(StringView::new(advanced::rested_said(&agent.handle, said)).small(true).cut_words(true).height(m::LABEL_ROW));
         }
-        if facts.is_empty() && sources.is_empty() && agent.keep_going_rested.is_none() {
+        if sources.is_empty() && agent.keep_going_rested.is_none() {
             return head.into_element();
         }
         head.child(under).into_element()
@@ -552,8 +554,8 @@ pub(super) fn settings(a: &AgentView) -> bool {
 
 fn settings_summary(a: &AgentView) -> String {
     let mut on = Vec::new();
-    if a.auto_approve && a.cli.auto_approve_answers() {
-        on.push(olo_kit::words::tr("Auto Approve"));
+    if a.cli.auto_approve_answers() {
+        on.push(if a.auto_approve { olo_kit::tr!("Auto Approve on") } else { olo_kit::tr!("Auto Approve off") });
     }
     if a.keep_going {
         on.push(if a.keep_going_rested.is_some() { olo_kit::words::tr("Keep It Going paused") } else { olo_kit::words::tr("Keep It Going") });
@@ -697,7 +699,7 @@ impl ArmadaApp {
         let mut row = div().flex().flex_row().w_full().items_center().gap(px(m::TIGHT));
         let reopen = self.quick_reopen(cx);
         let lock = self.terminal_button(agent, cx);
-        let mut room = page - button_width("Actions", true) - MENU_MARK_ROOM - m::SPACING;
+        let mut room = page - button_width("Agent", true) - MENU_MARK_ROOM - m::SPACING;
         if reopen.is_some() {
             room -= button_width("Answer…", true) + m::TIGHT;
         }
@@ -733,7 +735,7 @@ impl ArmadaApp {
         } else if agent.lineage.read_only_fork {
             space = space.child(self.fork_banner(agent, room, cx));
         }
-        let row = row.child(space).children(reopen).children(lock).child(menu_button("Actions", "agent-actions", self.actions_menu(Menu::new("Actions"), Some(agent), true), cx));
+        let row = row.child(space).children(reopen).children(lock).child(menu_button("Agent", "agent-actions", self.agent_menu(), cx));
         if below.is_empty() {
             return row.into_element();
         }

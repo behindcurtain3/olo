@@ -181,16 +181,20 @@ pub struct Sidebar {
     on_select_all: Option<AllFn>,
     on_reorder: Option<ReorderFn>,
     bare: bool,
+    checked: Option<Pixels>,
     /// Its rows name pages (`sections`): one cut short is a fault.
     sections: bool,
 }
+
+// A checked list can lose room when controls above it appear.
+type Reveal = (usize, Option<(Pixels, Pixels)>);
 
 /// What a sidebar keeps with its window, by its id.
 struct SidebarState {
     focus: FocusHandle,
     scroll: ScrollHandle,
     /// The row last brought into view (the chosen one moves: it's shown).
-    revealed: Cell<Option<usize>>,
+    revealed: Cell<Option<Reveal>>,
     /// A press on a row (its index, where), and once it's a drag, where
     /// the row would go: the index of the row it would go before (one
     /// past its section's last: after it).
@@ -203,13 +207,22 @@ struct SidebarState {
 impl Sidebar {
     /// `chosen` is a row's index (never a heading's).
     pub fn new(id: impl Into<SharedString>, rows: impl Into<Rc<[Row]>>, chosen: usize) -> Sidebar {
-        Sidebar { id: id.into(), rows: rows.into(), chosen, also: Rc::from([]), on_choose: None, on_pick: None, on_menu: None, on_select_all: None, on_reorder: None, bare: false, sections: false }
+        Sidebar { id: id.into(), rows: rows.into(), chosen, also: Rc::from([]), on_choose: None, on_pick: None, on_menu: None, on_select_all: None, on_reorder: None, bare: false, checked: None, sections: false }
     }
 
     /// Without its ground and edge: over what's behind it (a list's well:
     /// Passwords' sources).
     pub fn bare(mut self) -> Self {
         self.bare = true;
+        self
+    }
+
+    /// Show a flat list of filters below the page list. The current filter gets
+    /// a checkmark so the page keeps the only selection band. Each row has a
+    /// 16 point icon slot and a 28 point pitch, including the keyboard target.
+    /// Pass the height of controls that come and go above the list.
+    pub fn checked_scope(mut self, controls: Pixels) -> Self {
+        self.checked = Some(controls);
         self
     }
 
@@ -312,22 +325,26 @@ impl Sidebar {
             top: Cell::new(px(0.0)),
         });
         let focused = state.focus.contains_focused(cx);
-        let Sidebar { id, rows, chosen, also, on_choose, on_pick, on_menu, on_select_all, on_reorder, bare, sections } = self;
-        // The chosen row brought into view when it changes.
-        if state.revealed.replace(Some(chosen)) != Some(chosen) {
-            let top: f32 = top_of(&rows, chosen);
-            state.scroll.reveal_span(px(top - m::TIGHT), px(top + ROW));
+        let Sidebar { id, rows, chosen, also, on_choose, on_pick, on_menu, on_select_all, on_reorder, bare, checked, sections } = self;
+        let controls = checked.filter(|_| on_reorder.is_none() && !rows.iter().any(|r| r.heading));
+        let checked = controls.is_some();
+        let pitch = if checked { 28.0 } else { ROW };
+        // A resize or extra filters can hide the same checked row.
+        let reveal = Some((chosen, controls.map(|h| (cx.viewport_size().height, h))));
+        if state.revealed.replace(reveal) != reveal {
+            let top = if checked { pitch * chosen as f32 } else { top_of(&rows, chosen) };
+            state.scroll.reveal_span(px((top - m::TIGHT).max(0.0)), px(top + pitch));
         }
         // Up to its edge line, on device pixels.
-        let line = 1.0 / cx.scale_factor();
+        let line = if checked && bare { 0.0 } else { 1.0 / cx.scale_factor() };
         let several = !also.is_empty();
-        let list = div().w_full().flex().flex_col().pt(px(m::TIGHT)).children(rows.iter().enumerate().map(|(i, row)| {
-            let tall = tall_at(&rows, i);
+        let list = div().w_full().flex().flex_col().pt(px(if checked { 0.0 } else { m::TIGHT })).children(rows.iter().enumerate().map(|(i, row)| {
+            let tall = if checked { pitch } else { tall_at(&rows, i) };
             if row.heading && row.label.is_empty() {
                 return div().h(px(tall)).flex_shrink_0();
             }
             let selected = !row.heading && (i == chosen || also.contains(&i));
-            let key = style::key((row, selected, selected && focused));
+            let key = style::key((row, checked, selected, selected && focused));
             let painted = row.clone();
             let el = control_canvas(move |g, r, state| {
                 let p = theme::palette();
@@ -351,29 +368,42 @@ impl Sidebar {
                     g.agent(agent::Node { role: "Heading", name: Some(row.label.clone()), bounds: t, enabled: true, ..Default::default() });
                     return;
                 }
-                if selected {
+                if checked && selected && focused {
+                    style::frame_rect(g, r, style::c(p.navigation_base));
+                } else if selected && !checked {
                     style::fill_rect(g, r, style::c(style::selection_ground(&p, p.panel_background, focused)));
                 } else if state.hovered {
                     style::fill_rect(g, r, style::shade(&p, p.panel_background, 1.1));
                 }
-                let text = style::c(if selected { style::selection_text(&p, p.panel_text, focused) } else { p.panel_text });
-                let icon = Bounds { origin: point(r.left() + px(m::WINDOW_INSET), r.center().y - px(8.0)), size: size(px(16.0), px(16.0)) };
-                if let Some(hue) = row.dot {
+                let text = style::c(if selected && !checked { style::selection_text(&p, p.panel_text, focused) } else { p.panel_text });
+                let inset = if checked { 2.0 } else { m::WINDOW_INSET };
+                let icon = Bounds { origin: point(r.left() + px(inset), r.center().y - px(8.0)), size: size(px(16.0), px(16.0)) };
+                if checked && selected {
+                    let mark = style::snap_centred(g, icon.center(), 11., 8.);
+                    style::check_mark(g, mark, text);
+                } else if !checked && let Some(hue) = row.dot {
                     paint_dot(g, icon, p.hue(hue), &p);
                 } else if !row.icon.is_empty() {
                     icons::paint(g, icon, &row.icon);
                 }
                 let value_w = row.value.as_ref().map_or(0.0, |v| f32::from(style::text_width(v.clone(), style::PLAIN_SIZE, plain.clone())) + m::SPACING);
-                let left = icon.right() + px(6.0);
-                let room = (r.right() - px(m::WINDOW_INSET + value_w) - left).max(px(0.0));
-                let at = style::label_fit(g, left, r.center().y, style::Align::Left, row.label.clone(), style::PLAIN_SIZE, plain.clone(), text, room);
+                let left = icon.right() + px(if checked { m::STACK } else { m::TIGHT });
+                let right = r.right() - px(inset);
+                let show_dot = checked && row.dot.is_some();
+                let reserve = if show_dot { 8.0 + m::TIGHT } else { 0.0 };
+                let room = (right - px(value_w + reserve) - left).max(px(0.0));
+                let at = style::label_fit(g, left, r.center().y, style::Align::Left, row.label.clone(), style::PLAIN_SIZE, if checked && selected { bold } else { plain.clone() }, text, room);
                 if sections && style::text_width(row.label.clone(), style::PLAIN_SIZE, plain.clone()) > room + px(0.5) {
                     crate::review::cut_name(g, at, &row.label);
                 }
                 if let Some(v) = &row.value {
                     // (Read, not disabled: a count, a temperature.)
-                    let quiet = if selected { text } else { style::secondary_text(&p) };
-                    style::label(g, r.right() - px(m::WINDOW_INSET), r.center().y, style::Align::Right, v.clone(), style::PLAIN_SIZE, plain, quiet);
+                    let quiet = if selected && !checked { text } else { style::secondary_text(&p) };
+                    style::label(g, right, r.center().y, style::Align::Right, v.clone(), style::PLAIN_SIZE, plain, quiet);
+                }
+                if checked && let Some(hue) = row.dot {
+                    let gap = if row.value.is_some() { value_w - m::SPACING + m::TIGHT } else { 0.0 };
+                    style::dot(g, point(right - px(gap + 4.0), r.center().y), 8.0, style::c(p.hue(hue)));
                 }
                 g.agent(agent::Node {
                     role: "ListItem",

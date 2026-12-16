@@ -602,7 +602,7 @@ impl ArmadaEngine {
                 lead_only("manage port forwards")
             }
             Request::AppPort { .. } => Err(refuse("Only a connected app can report a local port.")),
-            Request::JobList { tree_id, .. } => own(tree_id),
+            Request::JobList { tree_id, .. } | Request::JobHistory { tree_id, .. } => own(tree_id),
             // (Archived and put back by cancel's rule: its own jobs, those of the agents below
             // it, and, the lead, any of its project's. All or none: one not its own refuses
             // the lot.)

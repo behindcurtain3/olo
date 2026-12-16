@@ -1307,6 +1307,30 @@ mod tests {
         // Search opens folded b-mid to show matching b-work, then clearing restores the fold.
         ask(&window, |app, cx| app.message(Msg::SidebarFiltered("b-work".into()), cx));
         assert_eq!(tree_row_handles(&window), vec!["lead", "b-mid", "b-work"]);
+        let waiting = || olo_kit::lint::nodes(&window).into_iter().find(|n| n.role == "Button" && n.name.as_deref() == Some("Waiting on you"));
+        let shortcut = waiting().expect("the filter hid a pending approval");
+        assert_eq!(shortcut.value.as_deref(), Some("1"));
+        let at = point(px(shortcut.x + 12.), px(shortcut.y + shortcut.height / 2.));
+        let sent = ask(&window, move |_, cx| {
+            cx.headless_click(at);
+            cx.headless_move(at, None, Default::default())
+        });
+        sent.recv_timeout(WAIT).expect("the display thread sent the click");
+        assert_eq!(tree_row_handles(&window), vec!["lead", "b-mid", "b-leaf"]);
+        assert!(waiting().is_none(), "the waiting child already shows");
+        let saved = ask(&window, |app, cx| {
+            let leaf = app.agents.iter_mut().find(|a| a.handle == "b-leaf").unwrap();
+            let old = std::mem::replace(&mut leaf.state, AgentState::Idle);
+            cx.invalidate();
+            old
+        });
+        assert!(tree_row_handles(&window).is_empty());
+        assert!(waiting().is_none());
+        ask(&window, move |app, cx| {
+            app.agents.iter_mut().find(|a| a.handle == "b-leaf").unwrap().state = saved;
+            cx.invalidate();
+        });
+        assert_eq!(tree_row_handles(&window), vec!["lead", "b-mid", "b-leaf"]);
         ask(&window, |app, cx| app.message(Msg::SidebarFiltered(String::new()), cx));
         assert_eq!(tree_row_handles(&window), vec!["lead", "b-mid"], "clearing search restores saved fold");
 

@@ -55,12 +55,16 @@ pub(super) struct Saved {
     version: u8,
     places: Vec<Place>,
     at: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    other_mode: Option<Place>,
 }
 
 #[derive(Default)]
 pub(super) struct Navigation {
     pub(super) fallback: olo_kit::FocusHandle,
-    pub(super) in_sidebar: bool,
+    // Back can leave the last project ahead of us. A new visit drops
+    // forward history, but the mode switch should still resume it.
+    other_mode: Option<Place>,
     visits: Option<History<Place>>,
     restoring: bool,
     installing: Option<Destination>,
@@ -79,8 +83,20 @@ struct Pending {
 
 impl Navigation {
     pub(super) fn new(saved: Option<Saved>) -> Self {
-        let visits = saved.filter(|s| s.version == 1 && s.at < s.places.len() && s.places.len() <= olo_kit::history::MOST).and_then(|s| History::with_places(s.places, s.at));
-        Self { restoring: visits.is_some(), visits, ..Default::default() }
+        let Some(saved) = saved.filter(|s| s.version == 1 && s.at < s.places.len() && s.places.len() <= olo_kit::history::MOST) else { return Self::default() };
+        // Older windows only saved the visit list.
+        let in_helm = saved.places[saved.at].helm.is_some();
+        let other_mode = saved.other_mode.or_else(|| {
+            saved.places[..saved.at].iter().rev().chain(&saved.places[saved.at + 1..]).find(|p| p.helm.is_some() != in_helm).cloned()
+        });
+        let visits = History::with_places(saved.places, saved.at);
+        Self { restoring: visits.is_some(), visits, other_mode, ..Default::default() }
+    }
+
+    pub(super) fn leaving_mode(&mut self, helm: bool) {
+        if let Some(place) = self.visits.as_ref().map(History::here).filter(|p| p.helm.is_some() == helm) {
+            self.other_mode = Some(place.clone());
+        }
     }
 
     #[cfg(test)]
@@ -95,7 +111,7 @@ impl Navigation {
 
     pub(super) fn saved(&self) -> Option<Saved> {
         let (places, at) = self.visits.as_ref()?.places();
-        Some(Saved { version: 1, places: places.to_vec(), at })
+        Some(Saved { version: 1, places: places.to_vec(), at, other_mode: self.other_mode.clone() })
     }
 
     pub(super) fn mark_pin(&mut self, pin: Option<&olo_armada_proto::PinInfo>) {
@@ -130,12 +146,20 @@ impl Destination {
 }
 
 impl ArmadaApp {
-    fn navigation_blocked(&self) -> bool {
+    pub(super) fn navigation_blocked(&self) -> bool {
         self.settings_unread.is_some() || self.asking_in_page() || self.starting_project.is_some() || self.removing.is_some() || self.review.is_some() || self.activity.confirm.is_some()
     }
 
     pub(super) fn capture_navigation(&mut self, event: &olo_kit::KeyDownEvent, cx: &mut Cx<Self>) {
         let k = &event.keystroke;
+        if self.picker_key(k, cx) {
+            return;
+        }
+        if self.helm.active && self.helm.sidebar && k.key == "escape" && !k.is_ime_in_progress() {
+            self.helm_message(helm::Message::Sidebar(false), cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.navigation_blocked() || k.is_ime_in_progress() {
             return;
         }
@@ -313,6 +337,14 @@ impl ArmadaApp {
         !self.navigation_blocked() && self.navigation.visits.as_ref().is_some_and(|v| v.can_step(by, |p| self.available(p)))
     }
 
+    pub(super) fn last_project_label(&self) -> Option<String> {
+        let id = self.config.active_host_id.as_ref()?;
+        let (places, at) = self.navigation.visits.as_ref()?.places();
+        let tree = places[..=at].iter().rev().find(|p| p.helm.is_none() && &p.to.host == id)?.to.tree.as_ref()?;
+        let (book, _) = self.connections.helm(id)?;
+        Some(book.projects.iter().find(|p| &p.tree == tree)?.name.clone())
+    }
+
     pub(super) fn arrows(&self, cx: &Cx<Self>) -> Element {
         let arrow = |by, label: &'static str| {
             let next = self.navigation.visits.as_ref().and_then(|h| {
@@ -332,8 +364,7 @@ impl ArmadaApp {
             let button = if by < 0 { ArrowButton::back(tip) } else { ArrowButton::on(tip) };
             button.enabled(next.is_some() && !self.navigation_blocked()).on_click(cx.msg(Msg::Go(by)))
         };
-        div().flex().flex_row().items_center().flex_shrink_0().child(arrow(-1, "Back")).child(arrow(1, "Forward"))
-            .child(div().pl(px(m::SPACING)).child(self.helm_switch(cx))).into_element()
+        div().flex().flex_row().items_center().flex_shrink_0().child(arrow(-1, "Back")).child(arrow(1, "Forward")).into_element()
     }
 
     pub(super) fn restore_anchor(&mut self, cx: &mut Cx<Self>) {
@@ -524,6 +555,7 @@ impl ArmadaApp {
             return;
         }
         if self.helm.active {
+            self.navigation.leaving_mode(true);
             self.tab = MainTab::Agent;
             self.helm.active = false;
         }

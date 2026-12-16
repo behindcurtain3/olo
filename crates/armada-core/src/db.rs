@@ -2312,6 +2312,31 @@ impl Db {
         Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
     }
 
+    // The index on (tree_id, updated_at) breaks ties by rowid. Unlike a
+    // page offset, this boundary stays put when a new run arrives or a
+    // job changes archive state. A job update also invalidates the listing.
+    pub(crate) fn job_history(&self, tree_id: &str, before: Option<(i64, i64)>) -> Result<olo_armada_proto::helm::HistoryPage, DbError> {
+        use olo_armada_proto::helm::{HISTORY_PAGE, HistoryPage, Run};
+        let (at, id) = before.unwrap_or((i64::MAX, i64::MAX));
+        let c = self.conn.lock().unwrap();
+        let mut stmt = c.prepare_cached(
+            "SELECT record_json, updated_at, rowid FROM jobs WHERE tree_id = ?1 AND (updated_at, rowid) < (?2, ?3)
+             ORDER BY updated_at DESC, rowid DESC LIMIT ?4",
+        )?;
+        let mut rows = stmt.query(params![tree_id, at, id, HISTORY_PAGE as i64 + 1])?;
+        let mut runs = Vec::with_capacity(HISTORY_PAGE);
+        let mut last = None;
+        while let Some(row) = rows.next()? {
+            if runs.len() == HISTORY_PAGE {
+                return Ok(HistoryPage { runs, before: last });
+            }
+            let job: JobRecord = serde_json::from_str(&row.get::<_, String>(0)?)?;
+            runs.push(Run::from(job));
+            last = Some((row.get(1)?, row.get(2)?));
+        }
+        Ok(HistoryPage { runs, before: None })
+    }
+
     /// Tree `tree_id`'s jobs, newest first: every one not ended, and the newest 200 besides
     /// of those `listed` asks for (the newest 200 of each, where both). (Its newest 200 alone
     /// left out a long build under 200 quick ones: running, it was in neither the app's Jobs
