@@ -6,6 +6,30 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Open a folder from the O menu
+
+*11:16* — Choose Home, then Garden, to go straight to that folder in Tracker. Choose Open Home for your home folder. Both work with the widget off.
+
+![Open a folder from the O menu](2026-12-16/111609-open-a-folder-from-the-o-menu.png)
+
+### Background on a horizontal Deskbar
+
+*11:16* — Along the top or bottom of the screen, the same widget opens a menu beside the tray. Removing it leaves Mail and Tracker running.
+
+![Background on a horizontal Deskbar](2026-12-16/111609-background-on-a-horizontal-deskbar.png)
+
+### Find apps that are still running
+
+*11:16* — In Deskbar Preferences, add Background Applications under Widgets. Click Mail to open a window. Close its last window and Mail returns to Background.
+
+![Find apps that are still running](2026-12-16/111608-find-apps-that-are-still-running.png)
+
+### Deskbar shows apps with open windows
+
+*11:16* — StyledEdit has a window. Mail is still running with its window closed, and Tracker is drawing the desktop. Only StyledEdit appears in the workspace. Minimized windows count too.
+
+![Deskbar shows apps with open windows](2026-12-16/111608-deskbar-shows-apps-with-open-windows.png)
+
 ### Tell similar documents apart by their tabs
 
 *09:32* — The open plans are for beds A and B, with two seasons for each. The tabs keep both details. Rest the pointer on a tab to see the full name.

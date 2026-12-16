@@ -23530,6 +23530,13 @@ spaces when another filter changes. Four tests, each failing on main
   - *Whose a trimmed helper is, from Opus's half of that review (`agyrev-cd655524ad`):* "A builder started by a minder M has `owner_window = W_M`. That window is in the lead's `owned_wins` only while M's own entry, live or exited, is still listed. The service trims exited records oldest first … For each builder, the lead is refused" (likely; and the week's tidy refuses it too). "Smallest fix: When a minder starts a helper … copy the minder's own trusted `owner_window` (the lead's window) into the helper's trusted record as, say, `lead_window`. Then accept `lead_window in owned_wins` in the trimmed branch, still requiring `ended`." And to check: "`owner_window` is compared as a bare window id … No session id is recorded or compared … At start, record the service's `session_id` beside `owner_window`".
   - *Refresh saved `settings.json` on native `resume()` (`tools/dev/agents:3663`):* Re-emit a helper's `settings.json` under the lock before native `olo agent resume` so resumed pre-upgrade helpers pick up new `DENY` rules and capability changes.
   - *Check running `jato rust-analyzer` daemon executable vs probed CLI binary (`tools/dev/agents:234`):* On Linux, verify a live daemon's executable matches the probed `jato` binary before advertising CLI semantic queries between a binary upgrade and the lead's one-time `jato rust-analyzer stop`.
+- **Mail’s unread count at 1.25× (P3).** The number 5 and the label
+  “5 unread” sit one pixel apart vertically. Align them in light and
+  dark themes. The same offset appears in German and in v2026.12.16.2.
+- **StyledEdit’s ruler at 1.25× (P3).** The numbers have only 2.4 pt
+  below them in the 12 pt band. Check the space on both sides of the
+  numbers when fixing the one-pixel gap under the ruler at both
+  1.25× and 1.75×.
 - **Kit examples (P3, visual review 266).** After a live switch from
   light to dark, the Tools log still uses the text colours chosen when
   the example started. Check the colour runs against the new paper.
@@ -36143,6 +36150,13 @@ people.
 
 ## Done (most recently finished first)
 
+- ~~**Deskbar and the Home menu (PR #102).**~~ We merged the
+  contributor’s change for Tracker on the top and bottom edges
+  (`04a7a6066`). Deskbar now shows only apps with windows on every
+  edge. A minimized window still counts. Add Background Applications
+  in Preferences to see apps with no open windows. If you had turned
+  on Running, the widget appears automatically. O ▸ Home opens your
+  home folder or a subfolder even with the widget off (`ef1249c0c`).
 - ~~**Doctor’s check for process 1 (DOCTOR-PID1-TEST).**~~ In a
   private process namespace the test account can own process 1.
   The test now checks who owns it and tries to raise the memory
