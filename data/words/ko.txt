@@ -16216,6 +16216,9 @@ Show the phone’s other notifications
 Show the places a window can go
 창을 놓을 수 있는 자리 보이기
 
+Show the time
+시간 표시
+
 Show typing immediately
 입력 즉시 표시
 

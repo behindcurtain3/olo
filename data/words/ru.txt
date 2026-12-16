@@ -16387,6 +16387,9 @@ Show the phone’s other notifications
 Show the places a window can go
 Показывать места, куда можно поставить окно
 
+Show the time
+Показывать время
+
 Show typing immediately
 Показывать ввод сразу
 

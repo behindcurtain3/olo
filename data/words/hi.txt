@@ -16273,6 +16273,9 @@ Show the phone’s other notifications
 Show the places a window can go
 वे जगहें दिखाएँ जहाँ विंडो जा सकती है
 
+Show the time
+समय दिखाएँ
+
 Show typing immediately
 टाइपिंग तुरंत दिखाएँ
 

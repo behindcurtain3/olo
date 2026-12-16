@@ -16273,6 +16273,9 @@ Mostra le altre notifiche del telefono
 Show the places a window can go
 Mostra i posti in cui può andare una finestra
 
+Show the time
+Mostra l'ora
+
 Show typing immediately
 Mostra subito la digitazione
 

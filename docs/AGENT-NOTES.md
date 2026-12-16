@@ -7100,7 +7100,9 @@ this one is, and what differs:
   formatting whole files puts other people's lines in your diff. A `mod` or
   `use` line rustfmt moves is a deletion and an insertion, and you need
   both: taking only the deletion dropped `pub mod offscreen;` from the
-  kit's lib.rs.
+  kit's lib.rs. The kits hold such lines too: `jato cargo fmt -p
+  olo-interface` rewrote nine of its files besides the one changed
+  (2026-12-15), so never format by package.
 - **`perf` counts only under sudo here**: `kernel.perf_event_paranoid`
   is 4 (Ubuntu's), so `perf stat` as the account counts nothing and says
   so; `sudo -n perf stat --no-scale -e instructions:u -p PID -- sleep 10`

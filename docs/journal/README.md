@@ -18,6 +18,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ![Account Pool in Olo Agent Armada](2026-12-15/213624-account-pool-in-olo-agent-armada.png)
 
+### Olo, a screen saver of Olo's own
+
+*16:14* — Preferences ▸ Screen Saver has a new module, Olo. The brand's donut, its face blue and its side yellow, turns slowly in a studio's light over a deep blue ground, two small donuts drift far behind it, and the date and the time stand above it. Its one setting, Show the time, takes the clock away and moves the donut to the middle. Like the other modules, it draws over the lock screen until the first key press or pointer move.
+
+![Olo, a screen saver of Olo's own](2026-12-15/161415-olo-a-screen-saver-of-olo-s-own.png)
+
 ### SSH approval after an in-place update
 
 *10:54* — The gold key and the quiet SSH notice show that Passwords received the approval. If an update broke the connection, enter your account password once in Deskbar to turn approval back on without signing out.
