@@ -5,9 +5,9 @@
 //! first menu's Preferences… opens (⌘,), the one place its settings are
 //! (Ben, 2026-12-01: "everything should be in there organized with a
 //! left sidebar and horizontal tabs … a consistent design pattern and
-//! look/feel across all the olo apps"). It has its [`Section`]s down its
-//! left, in the kit's `Sidebar` (as Haiku's preference apps list theirs),
-//! each a [`Page`]: one of the app's own, or a page the desktop's panel
+//! look/feel across all the olo apps"). A pane lists its [`Section`]s
+//! in the kit's `Sidebar` or, for short lists like Token Pool's, in tabs.
+//! Each [`Page`] is one of the app's own, or a page the desktop's panel
 //! already has (Notifications, Default Apps, an account's tab of
 //! Integrations, an assistant's box of AI), the same settings shown
 //! where the app's others are, so nothing is set in two ways. A page of
@@ -121,6 +121,8 @@ pub enum Page {
     Ai(&'static [ai::Part]),
     /// Each Security tab owns its own Defaults and Revert.
     Security(security::Tab),
+    /// The widget editor in Deskbar and Token Pool.
+    DeskbarWidgets,
     /// The Passwords app's settings.
     Passwords,
 }
@@ -137,6 +139,7 @@ impl Page {
             Page::Rex(_) => Panel::Rex,
             Page::Terminal(_) => Panel::Terminal,
             Page::Tracker => Panel::Tracker,
+            Page::DeskbarWidgets => Panel::Deskbar,
             Page::Chrome => Panel::Chrome,
             Page::Updates => Panel::Updates,
             Page::Camera => Panel::Camera,
@@ -160,6 +163,7 @@ impl Page {
             Page::Tracker => (Panel::DefaultApps.size().0, 222),
             Page::Chrome => (Panel::DefaultApps.size().0, 222),
             Page::Updates => (360, 80),
+            Page::DeskbarWidgets => Panel::Deskbar.size(),
             Page::Camera => (440, 228),
             Page::Accounts(tabs) => integrations::page_size(tabs),
             Page::Ai(parts) => ai::page_size(parts),
@@ -228,6 +232,10 @@ impl Page {
             Page::Whole(panel) => panel.reset(settings, from),
             Page::Rex(page) => rex::reset(page, settings, from, to_defaults),
             Page::Terminal(page) => terminal::reset(page, settings, from),
+            Page::DeskbarWidgets => {
+                settings.deskbar.widgets.clone_from(&from.deskbar.widgets);
+                settings.deskbar.running_group = from.deskbar.running_group;
+            }
             Page::Tracker => settings.tracker = from.tracker.clone(),
             Page::Chrome => settings.chrome = from.chrome.clone(),
             Page::Updates => settings.check_for_system_updates = from.check_for_system_updates,
@@ -317,9 +325,8 @@ impl Panel {
         Panel::ALL.iter().chain(Panel::APPS).copied()
     }
 
-    /// The pane's sections, in its sidebar's order; none for a panel of
-    /// one page (itself: [`Panel::pages`]). The app's own first, then the
-    /// desktop's that bear on it.
+    /// Sections in display order. The app's settings come first,
+    /// followed by the desktop panels it shares.
     pub fn sections(self) -> &'static [Section] {
         use Page::{Accounts, Ai, Whole};
         const REX: &[Section] = &[
@@ -349,9 +356,7 @@ impl Panel {
         const DOCTOR: &[Section] = &[section("Performance", "performance", Whole(Panel::Performance)), section("Power", "power", Whole(Panel::Power))];
         const UPDATES: &[Section] = &[section("General", "software-update", Page::Updates)];
         const PASSWORDS: &[Section] = &[section("Passwords", "passwords", Page::Passwords)];
-        // (AI's boxes in two columns: the panel's own three, 1092 points
-        // across, don't fit the smallest screen beside a sidebar.)
-        const POOL: &[Section] = &[section("AI", "ai", Ai(ai::SPENT)), section("Deskbar", "deskbar", Whole(Panel::Deskbar))];
+        const POOL: &[Section] = &[section("AI", "ai", Ai(ai::SPENT)), section("Deskbar", "deskbar", Page::DeskbarWidgets)];
         const SCREENS: &[Section] = &[
             section("History", "agent-screens", Ai(&[ai::Part::Screens])),
             section("Coding Agents", "terminal", Page::Terminal(terminal::Page::Agents)),
@@ -385,9 +390,13 @@ impl Panel {
         sections.get(at).or(sections.first()).map_or(Page::Whole(self), |s| s.page)
     }
 
-    /// Whether its window has a sidebar: a pane of more than one section.
+    /// Short, fixed sections fit across the top of the window.
+    pub fn has_tabs(self) -> bool {
+        matches!(self, Panel::Pool)
+    }
+
     pub fn has_sidebar(self) -> bool {
-        self.sections().len() > 1
+        self.sections().len() > 1 && !self.has_tabs()
     }
 
     /// Measure the same rows the sidebar draws, whichever page is open.
@@ -400,9 +409,8 @@ impl Panel {
         (rows, width)
     }
 
-    /// Its section called `name` (as its sidebar says it, whatever its
-    /// case; a `-` for a space, as a command line has it:
-    /// `rex --tab remote-access`).
+    /// Match a section by name, ignoring case and accepting hyphens
+    /// for spaces as in `rex --tab remote-access`.
     pub fn section_called(self, name: &str) -> Option<usize> {
         let same = |said: &str| said.len() == name.len() && said.chars().zip(name.chars()).all(|(said, asked)| said.eq_ignore_ascii_case(&asked) || (said == ' ' && asked == '-'));
         self.sections().iter().position(|s| same(s.name))
@@ -663,9 +671,8 @@ impl Panel {
     pub fn least_width(self) -> Option<f32> {
         match self {
             Panel::Display | Panel::Backup => Some(480.0),
-            // Doctor puts a sidebar beside these two pages. Power's
-            // device labels wrap when the page has only its old width.
-            Panel::Power | Panel::Performance => Some(900.0),
+            Panel::Power => Some(532.0),
+            Panel::Performance => Some(900.0),
             // (Its list over the chosen theme, on a screen under the
             // smallest: a fixed 824 points, it scrolled across.)
             Panel::Themes => Some(crate::themes::LEAST_WIDTH),
@@ -675,11 +682,7 @@ impl Panel {
 
     pub fn size(self) -> (u32, u32) {
         match self {
-            // (Three columns, in the room the smallest screen has beside
-            // Deskbar, 1094 points: at 1100 it scrolled across there. As
-            // tall as its middle column, the apps' assistants: it said
-            // 408 from when there were fewer.)
-            Panel::Ai => (1092, 662),
+            Panel::Ai => ai::page_size(ai::SPENT),
             // The receivers (their names, kinds and how each is), pairing's
             // code beneath while a receiver shows one.
             Panel::AirPlay => (500, 360),
@@ -699,34 +702,29 @@ impl Panel {
             // (As tall as its tallest tab, Open With, at every scale: it
             // said 662, and an app's pane grew four points for it.)
             Panel::DefaultApps => (496, 666),
-            // Place, the widgets, and Applications beside the chosen widget's settings.
-            Panel::Deskbar => (760, 684),
+            Panel::Deskbar => (696, 256),
             // With its panel beside it: what it is, how Olo draws for it
             // and why. Leave room for both columns after their translated
             // labels, and let the height follow the display's rows.
             Panel::Display => (1000, 300),
             // GitHub and Mail beside Telegram.
             Panel::Integrations => (900, 480),
-            Panel::Keyboard => (520, 736),
+            Panel::Keyboard => (580, 680),
             Panel::Language => (460, 240),
             // Eight tabs, each name whole in the language shown (the
             // window wider for them, `network::least_width`); Hosts' four
             // columns; Shaping's two ways side by side.
             Panel::Network => (crate::network::least_width().max(640), 420),
-            // Two columns, each as wide as the panel was in one (how they
-            // behave; where they show, the apps' list to the left's foot).
-            Panel::Notifications => (868, 300),
+            Panel::Notifications => (550, 260),
             // Its Watchdog tab's thresholds two by two, each a pair of
             // sliders; as tall as its tallest tab, Disks.
             Panel::Performance => (900, 680),
             // How the phone stands, then what's told of beside where
             // codes go.
             Panel::Phone => (820, 464),
-            // Leave room for translated controls beside the mode descriptions.
-            Panel::Power => (1040, 200),
+            Panel::Power => (532, 200),
             Panel::ScreenSaver => (500, 400),
-            // Sign In and Screen Lock each have two columns.
-            Panel::Security => (880, 440),
+            Panel::Security => (612, 300),
             // The list, as tall as a session's services want, and the
             // chosen one's words and buttons under it.
             Panel::Services => (760, 520),
@@ -832,6 +830,12 @@ impl Panel {
                 if settings.keyboard.drag_key() != from.keyboard.drag_key() {
                     settings.keyboard.drag_windows = Some(from.keyboard.drag_key());
                 }
+                settings.tiling.new_windows = from.tiling.new_windows;
+                settings.tiling.main_place = from.tiling.main_place;
+                settings.tiling.main_count = from.tiling.main_count;
+                settings.tiling.smart_gaps = from.tiling.smart_gaps;
+                settings.tiling.snap = from.tiling.snap;
+                settings.tiling.app_workspaces.clone_from(&from.tiling.app_workspaces);
                 settings.tiling.gap = from.tiling.gap;
                 settings.tiling.margin = from.tiling.margin;
                 settings.tiling.default_mode = from.tiling.default_mode;
@@ -860,7 +864,13 @@ impl Panel {
             }
             Panel::DateTime => settings.clock = from.clock.clone(),
             Panel::Language => settings.language = from.language.clone(),
-            Panel::Deskbar => settings.deskbar = from.deskbar.clone(),
+            Panel::Deskbar => {
+                if settings.deskbar.spot() != from.deskbar.spot() {
+                    settings.deskbar.place = Some(from.deskbar.spot());
+                }
+                settings.deskbar.unread_dots = from.deskbar.unread_dots;
+                settings.deskbar.others_collapsed = from.deskbar.others_collapsed;
+            }
             Panel::Power => {
                 let p = &mut settings.power;
                 *p = olo_protocol::PowerSettings { lock_on_display_off: p.lock_on_display_off, lock_when_away_seconds: p.lock_when_away_seconds, ..from.power.clone() };
@@ -1046,6 +1056,7 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
         match (page, &mut v.state) {
             (Page::Rex(page), State::Rex(st)) => rex::ui(&mut ui, page, st),
             (Page::Terminal(page), _) => terminal::ui(&mut ui, page),
+            (Page::DeskbarWidgets, State::Deskbar(st)) => deskbar::ui(&mut ui, st, v.panel == Panel::Pool),
             (Page::Tracker, _) => tracker::ui(&mut ui),
             (Page::Chrome, _) => crate::chrome::ui(&mut ui),
             (Page::Camera, _) => crate::camera::ui(&mut ui),
@@ -1067,7 +1078,7 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
                 (Panel::Themes, State::Themes(st)) => themes::ui(&mut ui, st),
                 (Panel::DateTime, State::DateTime(st)) => datetime::ui(&mut ui, st),
                 (Panel::DefaultApps, State::DefaultApps(st)) => default_apps::ui(&mut ui, st),
-                (Panel::Deskbar, State::Deskbar(st)) => deskbar::ui(&mut ui, st),
+                (Panel::Deskbar, State::Deskbar(st)) => deskbar::ui(&mut ui, st, false),
                 (Panel::Network, State::Network(st)) => network::ui(&mut ui, st),
                 (Panel::Notifications, State::Notifications(st)) => notifications::ui(&mut ui, st),
                 (Panel::Performance, State::Performance(st)) => performance::ui(&mut ui, st),
@@ -1093,8 +1104,15 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
     // too much for the screen pushes Defaults and Revert down, where the
     // window scrolls and the layout lint sees it. A list in it shrinks and
     // scrolls.)
-    let body = div().flex_1().flex().flex_col().gap(px(m::SPACING)).p(px(m::WINDOW_INSET)).children(items);
-    let root = root.child(body);
+    let root = if panel.has_tabs() {
+        let names = panel.sections().iter().map(|s| olo_kit::SharedString::from(s.name)).collect::<Vec<_>>();
+        let choose = cx.listener(|v: &mut PanelView, at: &usize, cx| v.show_section(*at, cx));
+        let tabs = olo_kit::widgets::TabView::new("app-sections", names, v.section).grows().on_select(choose);
+        let content = div().flex_1().flex().flex_col().gap(px(m::SPACING)).children(items);
+        root.child(div().flex_1().flex().flex_col().p(px(m::WINDOW_INSET)).child(tabs.child(content)))
+    } else {
+        root.child(div().flex_1().flex().flex_col().gap(px(m::SPACING)).p(px(m::WINDOW_INSET)).children(items))
+    };
     if !resettable || page.places_revert() {
         return framed(root);
     }
@@ -1132,6 +1150,48 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resetting_pool_widgets_keeps_deskbar_position_and_layout_keeps_widgets() {
+        use olo_protocol::deskbar::{Measure, Spot, Widget};
+        let mut edited = Settings::default();
+        edited.deskbar.widgets.push(Widget::new(7, Measure::WorkspacePager));
+        edited.deskbar.running_group = true;
+        edited.deskbar.place = Some(Spot::BottomLeft);
+        edited.deskbar.unread_dots = false;
+        let mut now = edited.clone();
+        let defaults = Settings::default();
+        let widgets = Panel::Pool.page(Panel::Pool.section_called("Deskbar").unwrap());
+        widgets.reset(&mut now, &defaults, true);
+        assert!(now.deskbar.widgets.is_empty() && !now.deskbar.running_group);
+        assert_eq!(now.deskbar.spot(), Spot::BottomLeft);
+        assert!(!now.deskbar.unread_dots);
+        widgets.reset(&mut now, &edited, false);
+        assert_eq!(now.deskbar, edited.deskbar);
+        Page::Whole(Panel::Deskbar).reset(&mut now, &defaults, true);
+        assert_eq!(now.deskbar.spot(), defaults.deskbar.spot());
+        assert!(now.deskbar.unread_dots);
+        assert_eq!(now.deskbar.widgets, edited.deskbar.widgets);
+        assert!(now.deskbar.running_group);
+    }
+
+    #[test]
+    fn windows_defaults_and_revert_include_tiling_and_app_destinations() {
+        let mut opened = Settings::default();
+        let t = &mut opened.tiling;
+        t.new_windows = olo_protocol::NewWindows::Last;
+        t.main_place = olo_protocol::Tile::Right;
+        t.main_count = 3;
+        t.smart_gaps = !t.smart_gaps;
+        t.snap = !t.snap;
+        t.app_workspaces.push(olo_protocol::AppWorkspace { app_id: "olo.mail".into(), workspace: 2 });
+        let mut now = opened.clone();
+        let defaults = Settings::default();
+        Page::Whole(Panel::Windows).reset(&mut now, &defaults, true);
+        assert_eq!(now.tiling, defaults.tiling);
+        Page::Whole(Panel::Windows).reset(&mut now, &opened, false);
+        assert_eq!(now.tiling, opened.tiling);
+    }
 
     #[test]
     fn screen_saver_revert_restores_only_the_corner_it_took() {

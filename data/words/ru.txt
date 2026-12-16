@@ -32940,3 +32940,78 @@ one: Обновляется {n} закреп
 few: Обновляются {n} закрепа
 many: Обновляется {n} закрепов
 other: Обновляется {n} закрепа
+
+Collapse apps on other workspaces
+Сворачивать списки приложений на других рабочих столах
+
+Communication
+Общение
+
+Deskbar widgets
+Виджеты Deskbar
+
+Development
+Разработка
+
+Devices
+Устройства
+
+Don't fade when\nmouse is here
+Курсор здесь:\nне затемнять
+
+Fade now when\nmouse is here
+Курсор здесь:\nзатемнить сразу
+
+Files and media
+Файлы и медиа
+
+Find a setting…
+Найти настройку…
+
+Find a widget…
+Найти виджет…
+
+Internet and location
+Интернет и геолокация
+
+Layout…
+Разметка…
+
+Maintenance & security
+Обслуживание и безопасность
+
+No matching settings
+Подходящих настроек нет
+
+No matching widgets
+Подходящих виджетов нет
+
+Open the same settings from an app’s Preferences menu.
+Эти же настройки есть в меню «Настройки» каждого приложения.
+
+Personal
+Личные настройки
+
+Placement
+Размещение
+
+Position
+Положение
+
+Press Return to open the selected setting. Escape clears the search.
+Enter открывает выбранную настройку. Esc очищает поиск.
+
+Remove all widgets from Deskbar?
+Удалить все виджеты с Deskbar?
+
+Reset Widgets…
+Сбросить виджеты…
+
+Settings matching “{}”
+Настройки по запросу «{}»
+
+Show a red dot for unread items
+Отмечать непрочитанное красной точкой
+
+System tools
+Системные инструменты

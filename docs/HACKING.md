@@ -9761,16 +9761,22 @@ Preferences menu does this); with no argument a launcher lists them.
 the desktop's panels (`PREFERENCE_PANELS`, `Panel::ALL`: Sound, Display,
 Network…) and the apps' panes (`APP_PANES`, `Panel::APPS`: Agent
 Screens, Calendar, Camera, Google Chrome, Mail, Olo Doctor, Olo Rex Client,
-Passwords, StyledEdit, Telegram, Terminal, Token Pool, Tracker, Viewer,
-Weather).
-The launcher shows the panels, then the panes under an "Applications"
-heading; Deskbar's Preferences menu the panels, then Applications ▸
-(the panes of the apps that are installed); the palette finds both.
+OS Updates, Passwords, StyledEdit, Telegram, Terminal, Token Pool, Tracker,
+Viewer, Weather).
+The launcher groups panels under System and app panes under Applications.
+“Find a setting” searches both tabs and the palette's settings index. Return
+opens the selected result. Escape clears the search and restores the tab.
+Deskbar's Preferences menu lists the panels and, under Applications, the
+panes of installed apps.
 **An app's pane is the one place for its settings** (Ben, 2026-12-01),
 and what its own Preferences… opens (`Menu::app_items`, ⌘,). No app has
 a settings menu, window or second item of its own.
 
-A pane lists **sections down its left** (`Panel::sections`). The sidebar
+A pane with several sections uses tabs across the top when
+`Panel::has_tabs` is true. Token Pool shares the AI inspector and the
+Deskbar widget editor. Defaults and Revert there leave Deskbar's position
+and application settings alone. Other panes list their sections down the
+left (`Panel::sections`). The sidebar
 starts at 176 points and grows to fit the widest translated row.
 `Panel::sidebar` measures the rows with `sidebar::width`. The window's
 design and minimum widths include that column, and `Ui::beside` reserves
@@ -9810,8 +9816,8 @@ its Preferences… opens that panel (Activity Monitor's Performance,
 To-Do's Notifications, DiskBackup's Backup, Phone's and Notifications'
 own; `Panel::from_arg` reads the app's name as the panel).
 
-**A pane is one size** (`Panel::design`): its sidebar, and beside it
-room for the widest and for the tallest of its sections' pages
+**Panes with sidebars keep one size.** `Panel::design` reserves
+room for the widest and tallest pages
 (`Page::size`, what each needs by itself), whichever shows, so nothing
 moves when another section is chosen, least of all the sidebar under
 the pointer that chose it. (Each page at its own size was tried first:
@@ -9828,15 +9834,15 @@ the 662 it is to keep: open it 666 tall"), which nothing else there
 could see, since a window that grows always fits. No panel
 or pane is wider than the smallest screen has room for beside Deskbar,
 1094 points (`olo_kit::screen_room_across`; a unit test holds every one
-to it), which is why Token Pool's pane has AI's boxes in two columns
-(`Page::Ai(ai::SPENT)`, `ai::ui_of`: what Olo does with a model beside
-the apps' assistants) where the panel has three, and why the panel
-itself is 1092 across (at 1100 it scrolled across there). The pool's
-page has what its accounts are spent on and not Agent Screens' history,
-which spends nothing: with all eight boxes it was taller than that
-screen has room for (736 points), however they were divided. A page of
-one of AI's boxes alone names it for what it is in the app's pane
-("Assistant", "History"), not for the app. A page's button that leads
+to it). Token Pool shows the assistants that spend its tokens
+(`Page::Ai(ai::SPENT)`). Agent Screens keeps its own History page.
+The AI panel and Token Pool share the feature list. When indexing settings,
+`ui_lint_settings_index` selects each feature and opens the Claude Code
+controls. The launcher and the palette pass the English group name with
+`--group`, so AI can show the right Model or Thinking menu before
+highlighting it.
+
+A page's button that leads
 to another panel shows that panel's section where the pane has it
 (`PanelView::show_panel`: Performance's Open Power, in Olo Doctor's
 pane, which has Power beside it), and opens the panel's own window

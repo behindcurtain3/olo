@@ -32359,3 +32359,78 @@ Geen updates voor pins bezig
 {n} pins updating
 one: {n} pin wordt bijgewerkt
 other: {n} pins worden bijgewerkt
+
+Collapse apps on other workspaces
+Apps op andere werkruimten inklappen
+
+Communication
+Communicatie
+
+Deskbar widgets
+Deskbar-widgets
+
+Development
+Ontwikkeling
+
+Devices
+Apparaten
+
+Don't fade when\nmouse is here
+Muis hier:\nniet dimmen
+
+Fade now when\nmouse is here
+Muis hier:\ndirect dimmen
+
+Files and media
+Bestanden en media
+
+Find a setting…
+Instelling zoeken…
+
+Find a widget…
+Widget zoeken…
+
+Internet and location
+Internet en locatie
+
+Layout…
+Indeling…
+
+Maintenance & security
+Onderhoud en beveiliging
+
+No matching settings
+Geen overeenkomende instellingen
+
+No matching widgets
+Geen overeenkomende widgets
+
+Open the same settings from an app’s Preferences menu.
+Je vindt deze instellingen ook in het voorkeurenmenu van elke app.
+
+Personal
+Persoonlijk
+
+Placement
+Plaatsing
+
+Position
+Positie
+
+Press Return to open the selected setting. Escape clears the search.
+Druk op Enter om de geselecteerde instelling te openen. Esc wist de zoekopdracht.
+
+Remove all widgets from Deskbar?
+Alle widgets uit de Deskbar verwijderen?
+
+Reset Widgets…
+Widgets herstellen…
+
+Settings matching “{}”
+Instellingen voor ‘{}’
+
+Show a red dot for unread items
+Een rode stip tonen bij ongelezen items
+
+System tools
+Systeemhulpmiddelen

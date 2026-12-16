@@ -11510,7 +11510,7 @@ No update matches the search.
 Kein Update passt zur Suche.
 
 No widgets: add one below.
-Keine Widgets: Fügen Sie unten eines hinzu.
+Noch keine Widgets.
 
 No {} for this account.
 Kein {} für dieses Konto.
@@ -32359,3 +32359,78 @@ Keine Pin-Aktualisierungen
 {n} pins updating
 one: {n} Pin wird aktualisiert
 other: {n} Pins werden aktualisiert
+
+Collapse apps on other workspaces
+Apps auf anderen Arbeitsflächen einklappen
+
+Communication
+Kommunikation
+
+Deskbar widgets
+Deskbar-Widgets
+
+Development
+Entwicklung
+
+Devices
+Geräte
+
+Don't fade when\nmouse is here
+Hier nicht\nabdunkeln
+
+Fade now when\nmouse is here
+Hier sofort\nabdunkeln
+
+Files and media
+Dateien und Medien
+
+Find a setting…
+Einstellung suchen…
+
+Find a widget…
+Widget suchen…
+
+Internet and location
+Internet und Standort
+
+Layout…
+Anordnung…
+
+Maintenance & security
+Wartung und Sicherheit
+
+No matching settings
+Keine passenden Einstellungen
+
+No matching widgets
+Keine passenden Widgets
+
+Open the same settings from an app’s Preferences menu.
+Diese Einstellungen finden Sie auch im Menü „Einstellungen“ der jeweiligen App.
+
+Personal
+Persönlich
+
+Placement
+Platzierung
+
+Position
+Position
+
+Press Return to open the selected setting. Escape clears the search.
+Die Eingabetaste öffnet die ausgewählte Einstellung. Esc löscht die Suche.
+
+Remove all widgets from Deskbar?
+Alle Widgets aus der Deskbar entfernen?
+
+Reset Widgets…
+Widgets zurücksetzen…
+
+Settings matching “{}”
+Einstellungen für „{}“
+
+Show a red dot for unread items
+Ungelesene Einträge mit einem roten Punkt markieren
+
+System tools
+Systemwerkzeuge

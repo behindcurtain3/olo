@@ -32070,3 +32070,78 @@ No pins updating
 
 {n} pins updating
 other: 핀 {n}개 업데이트 중
+
+Collapse apps on other workspaces
+다른 작업 공간의 앱 접기
+
+Communication
+커뮤니케이션
+
+Deskbar widgets
+Deskbar 위젯
+
+Development
+개발
+
+Devices
+기기
+
+Don't fade when\nmouse is here
+마우스가 여기 있으면\n어둡게 안 함
+
+Fade now when\nmouse is here
+마우스가 여기 있으면\n바로 어둡게
+
+Files and media
+파일 및 미디어
+
+Find a setting…
+설정 찾기…
+
+Find a widget…
+위젯 찾기…
+
+Internet and location
+인터넷 및 위치
+
+Layout…
+레이아웃…
+
+Maintenance & security
+유지 관리 및 보안
+
+No matching settings
+일치하는 설정 없음
+
+No matching widgets
+일치하는 위젯 없음
+
+Open the same settings from an app’s Preferences menu.
+각 앱의 환경설정 메뉴에서도 같은 설정을 열 수 있습니다.
+
+Personal
+개인 설정
+
+Placement
+배치
+
+Position
+위치
+
+Press Return to open the selected setting. Escape clears the search.
+Return 키로 선택한 설정을 엽니다. Esc 키로 검색을 지웁니다.
+
+Remove all widgets from Deskbar?
+Deskbar에서 모든 위젯을 제거할까요?
+
+Reset Widgets…
+위젯 재설정…
+
+Settings matching “{}”
+“{}” 검색 결과
+
+Show a red dot for unread items
+읽지 않은 항목에 빨간 점 표시
+
+System tools
+시스템 도구

@@ -32363,3 +32363,78 @@ Aucune épingle en cours de mise à jour
 {n} pins updating
 one: Mise à jour de {n} épingle
 other: Mise à jour de {n} épingles
+
+Collapse apps on other workspaces
+Replier les apps des autres espaces de travail
+
+Communication
+Communication
+
+Deskbar widgets
+Widgets de Deskbar
+
+Development
+Développement
+
+Devices
+Appareils
+
+Don't fade when\nmouse is here
+Ne pas assombrir\navec la souris ici
+
+Fade now when\nmouse is here
+Assombrir ici\nimmédiatement
+
+Files and media
+Fichiers et médias
+
+Find a setting…
+Rechercher un réglage…
+
+Find a widget…
+Rechercher un widget…
+
+Internet and location
+Internet et localisation
+
+Layout…
+Disposition…
+
+Maintenance & security
+Maintenance et sécurité
+
+No matching settings
+Aucun réglage correspondant
+
+No matching widgets
+Aucun widget correspondant
+
+Open the same settings from an app’s Preferences menu.
+Ces réglages sont aussi accessibles dans le menu Préférences de chaque app.
+
+Personal
+Personnel
+
+Placement
+Emplacement
+
+Position
+Position
+
+Press Return to open the selected setting. Escape clears the search.
+Appuyez sur Entrée pour ouvrir le réglage sélectionné. Échap efface la recherche.
+
+Remove all widgets from Deskbar?
+Supprimer tous les widgets de Deskbar ?
+
+Reset Widgets…
+Réinitialiser les widgets…
+
+Settings matching “{}”
+Réglages correspondant à « {} »
+
+Show a red dot for unread items
+Afficher un point rouge pour les éléments non lus
+
+System tools
+Outils système

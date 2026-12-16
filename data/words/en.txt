@@ -10688,3 +10688,28 @@ Free 512 MB of memory on this host before installing Claude Code.
 Update status unavailable
 No pins updating
 {n} pins updating
+Collapse apps on other workspaces
+Communication
+Deskbar widgets
+Development
+Devices
+Don't fade when\nmouse is here
+Fade now when\nmouse is here
+Files and media
+Find a setting…
+Find a widget…
+Internet and location
+Layout…
+Maintenance & security
+No matching settings
+No matching widgets
+Open the same settings from an app’s Preferences menu.
+Personal
+Placement
+Position
+Press Return to open the selected setting. Escape clears the search.
+Remove all widgets from Deskbar?
+Reset Widgets…
+Settings matching “{}”
+Show a red dot for unread items
+System tools

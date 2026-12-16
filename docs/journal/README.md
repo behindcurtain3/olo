@@ -6,6 +6,18 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Edit Deskbar widgets
+
+*23:08* — Pick a widget on the left to change its options on the right. Token Pool opens the same editor. Reset Widgets leaves the Deskbar layout alone.
+
+![Edit Deskbar widgets](2026-12-16/230811-edit-deskbar-widgets.png)
+
+### Find settings in Preferences
+
+*23:08* — The System and Applications tabs group related panels. Search both tabs by setting or app name, then press Return to open the selected result.
+
+![Find settings in Preferences](2026-12-16/230811-find-settings-in-preferences.png)
+
 ### Updates on Agent Pins
 
 *22:58* — The list above the board shows who is updating each pin. You can keep typing while that pin’s buttons are disabled and answer the other pins.

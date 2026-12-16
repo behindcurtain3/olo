@@ -32364,3 +32364,78 @@ Nessun pin in aggiornamento
 {n} pins updating
 one: Aggiornamento di {n} pin
 other: Aggiornamento di {n} pin
+
+Collapse apps on other workspaces
+Comprimi le app degli altri spazi di lavoro
+
+Communication
+Comunicazione
+
+Deskbar widgets
+Widget di Deskbar
+
+Development
+Sviluppo
+
+Devices
+Dispositivi
+
+Don't fade when\nmouse is here
+Non oscurare\ncon il mouse qui
+
+Fade now when\nmouse is here
+Oscura subito\ncon il mouse qui
+
+Files and media
+File e contenuti multimediali
+
+Find a setting…
+Cerca un’impostazione…
+
+Find a widget…
+Cerca un widget…
+
+Internet and location
+Internet e posizione
+
+Layout…
+Disposizione…
+
+Maintenance & security
+Manutenzione e sicurezza
+
+No matching settings
+Nessuna impostazione corrispondente
+
+No matching widgets
+Nessun widget corrispondente
+
+Open the same settings from an app’s Preferences menu.
+Le stesse impostazioni sono nel menu Preferenze di ogni app.
+
+Personal
+Personali
+
+Placement
+Disposizione
+
+Position
+Posizione
+
+Press Return to open the selected setting. Escape clears the search.
+Premi Invio per aprire l’impostazione selezionata. Esc cancella la ricerca.
+
+Remove all widgets from Deskbar?
+Rimuovere tutti i widget da Deskbar?
+
+Reset Widgets…
+Reimposta widget…
+
+Settings matching “{}”
+Impostazioni per “{}”
+
+Show a red dot for unread items
+Mostra un punto rosso per gli elementi non letti
+
+System tools
+Strumenti di sistema

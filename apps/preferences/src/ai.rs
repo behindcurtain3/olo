@@ -28,9 +28,7 @@ pub fn page_size(parts: &[Part]) -> (u32, u32) {
     match parts {
         [Part::Screens] => (378, 203),
         [_] => (493, 300),
-        // Token Pool shares its window with Deskbar. At 760 pt the German
-        // Deskbar page wraps and grows 16 pt when the user switches pages.
-        _ => (900, 444),
+        _ => (673, 320),
     }
 }
 
@@ -61,7 +59,7 @@ impl Default for Inspector {
 }
 
 impl Part {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Ask => "Ask",
             Self::Emoji => "Emoji",
@@ -85,12 +83,24 @@ impl Part {
     }
 }
 
+pub(super) const FEATURES: [Part; 5] = [Part::Ask, Part::Emoji, Part::Weather, Part::Calendar, Part::Mail];
+
+/// The palette and Preferences both pass the English group, even when
+/// the row and its controls have translated labels.
+pub(super) fn show_group(cx: &mut olo_kit::WindowCx, group: &str) {
+    let state = cx.window_state::<Inspector>();
+    state.show_claude = group == Part::ClaudeCode.name();
+    if let Some(i) = FEATURES.iter().position(|part| part.name() == group) {
+        state.list.select_row(i);
+    }
+}
+
 fn inspector(ui: &mut Ui, show_history: bool) {
     ui.small_notes(true);
     ui.ruled_section("Assistants", |ui| {
         ui.note("Olo uses the Codex accounts in Token Pool order.");
         // The order never depends on the current models or enabled flags.
-        let rows = [Part::Ask, Part::Emoji, Part::Weather, Part::Calendar, Part::Mail];
+        let rows = FEATURES;
         let list = ui.cx.window_state::<Inspector>().list.clone();
         if list.selected_row().is_none() {
             list.select_row(0);
@@ -133,16 +143,19 @@ fn inspector(ui: &mut Ui, show_history: bool) {
         });
         ui.action_row(
             olo_kit::tr!("DiskBackup agent setup · Claude Code, {}", CLAUDE_MODELS[model].1),
-            Button::new(if expanded { "Done" } else { "Model & Thinking…" }).id("show-claude").on_click(toggle),
+            Button::new(if expanded { "Collapse" } else { "Model & Thinking…" }).id("show-claude").on_click(toggle),
         );
         if expanded {
-            ui.note("When Olo starts Claude Code for a task (DiskBackup’s Agent Setup), in a Terminal window you can follow, it uses this model.");
-            let models = CLAUDE_MODELS.iter().map(|(_, name)| SharedString::from(*name)).collect();
-            let effort = effort_index(&c.effort);
-            let divider = divider_for(&["Model:", "Thinking:"]);
-            ui.menu("claude-code-model", models, model, |f| field(f, "Model:", divider), |s, i| s.ai.claude_code.model = CLAUDE_MODELS[i].0.into());
-            ui.menu("claude-code-effort", efforts(), effort, |f| field(f, "Thinking:", divider), |s, i| s.ai.claude_code.effort = AI_EFFORTS[i].0.into());
-            reset_if_changed(ui, Part::ClaudeCode);
+            let details = ui.collect(|ui| {
+                ui.note("When Olo starts Claude Code for a task (DiskBackup’s Agent Setup), in a Terminal window you can follow, it uses this model.");
+                let models = CLAUDE_MODELS.iter().map(|(_, name)| SharedString::from(*name)).collect();
+                let effort = effort_index(&c.effort);
+                let divider = divider_for(&["Model:", "Thinking:"]);
+                ui.menu("claude-code-model", models, model, |f| field(f, "Model:", divider), |s, i| s.ai.claude_code.model = CLAUDE_MODELS[i].0.into());
+                ui.menu("claude-code-effort", efforts(), effort, |f| field(f, "Thinking:", divider), |s, i| s.ai.claude_code.effort = AI_EFFORTS[i].0.into());
+                reset_if_changed(ui, Part::ClaudeCode);
+            });
+            ui.add(div().relative().flex().flex_col().gap(px(m::STACK)).child(crate::security::section_group(Part::ClaudeCode.name())).children(details));
         }
         if show_history {
             let (size, age) = history_choices(&ui.s.ai);

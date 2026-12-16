@@ -348,14 +348,14 @@ fn ui_lint_screen_lock_shows_when_the_screen_locks_and_the_displays_turn_off() {
     }
 }
 
-/// Click the only Reset in the window, then let its looper finish the click.
-fn click_reset(window: &olo_kit::WindowHandle<PanelView>) {
+/// Wait for the looper to take both halves of the click.
+fn click_button(window: &olo_kit::WindowHandle<PanelView>, label: &'static str) {
     const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(75);
     let (tx, rx) = std::sync::mpsc::channel();
     window.with(move |cx| {
         cx.flush_then(move |cx| {
-            let reset = cx.agent_nodes().into_iter().find(|n| n.role == "Button" && n.name.as_ref().is_some_and(|name| name.as_ref() == olo_kit::words::tr("Reset"))).expect("box Reset").bounds;
-            let point = olo_kit::point(reset.origin.x + reset.size.width / 2.0, reset.origin.y + reset.size.height / 2.0);
+            let button = cx.agent_nodes().into_iter().find(|n| n.role == "Button" && n.name.as_ref().is_some_and(|name| name.as_ref() == olo_kit::words::tr(label))).expect(label).bounds;
+            let point = olo_kit::point(button.origin.x + button.size.width / 2.0, button.origin.y + button.size.height / 2.0);
             tx.send([true, false].map(|down| cx.headless_button(point, olo_kit::MouseButton::Left, down))).unwrap();
         });
     });
@@ -363,6 +363,64 @@ fn click_reset(window: &olo_kit::WindowHandle<PanelView>) {
         queued.recv_timeout(HANG_GUARD).unwrap();
     }
     let _ = olo_kit::lint::nodes(window);
+}
+
+#[test]
+fn preferences_home_lists_every_panel_and_finds_settings_in_both_tabs() {
+    let mut lint = Lint::new();
+    fresh();
+    let options = WindowOptions::new("Preferences", 746., 200.).fits_content();
+    let tabs = lint.trees(&options, crate::Launcher::new);
+    assert_eq!(tabs.len(), 2);
+    for ((_, nodes), panels) in tabs.iter().zip([Panel::ALL, Panel::APPS]) {
+        let buttons: Vec<_> = nodes.iter().filter(|n| n.role == "Button" && !n.offscreen).filter_map(|n| n.name.as_deref()).collect();
+        for &panel in panels {
+            let name = olo_kit::words::tr(panel.title());
+            assert_eq!(buttons.iter().filter(|s| **s == name).count(), 1, "{panel:?}: {buttons:?}");
+        }
+    }
+    for (query, panel) in [("hot corners", Panel::HotCorners), ("trackpad", Panel::Touchpad), ("mail model", Panel::Mail)] {
+        let nodes = lint.tree_after(&options, crate::Launcher::new, move |v, cx| v.search.update(cx, |s, cx| s.choose(query, cx)));
+        assert!(nodes.iter().any(|n| n.role == "Row" && n.name.as_deref().is_some_and(|name| name.contains(olo_kit::words::tr(panel.title())))), "{query}: {nodes:?}");
+    }
+}
+
+#[ignore = "live: rendering, headless windows"]
+#[test]
+fn ui_lint_preferences_home() {
+    let mut lint = Lint::new();
+    fresh();
+    let options = WindowOptions::new("Preferences", 746., 200.).fits_content();
+    assert_clean("Preferences", &lint.window(&options, crate::Launcher::new));
+}
+
+/// Filtering makes the second widget the first visible row. Removing
+/// that row must leave the first widget and the workspace pager alone.
+#[test]
+fn removing_a_filtered_widget_and_undoing_it_keeps_the_other_widgets() {
+    use olo_protocol::deskbar::{Measure, Widget};
+    let _lint = Lint::new();
+    let mut settings = Settings::default();
+    settings.deskbar.widgets = vec![Widget::new(11, Measure::Memory { swap: false }), Widget::new(29, Measure::Cpu { cores: false }), Widget::new(38, Measure::WorkspacePager)];
+    crate::set_for_tests(Prefs { settings: Some(settings.clone()), ..fresh_prefs() });
+    let panel = Panel::Deskbar;
+    let (w, h) = panel.design();
+    let opened = settings.clone();
+    let window = olo_kit::open_window(WindowOptions::new(panel.title(), w, h).fits_content(), move |cx| {
+        let mut v = PanelView::new(panel, opened, cx);
+        let crate::panel::State::Deskbar(st) = &mut v.state else { unreachable!() };
+        st.show_tab("Widgets");
+        st.search.update(cx, |s, cx| s.choose(olo_kit::words::tr("CPU"), cx));
+        v
+    });
+
+    click_button(&window, "Remove");
+    window.close();
+    let mut prefs = crate::prefs();
+    let widgets = &prefs.settings.as_ref().unwrap().deskbar.widgets;
+    assert_eq!(widgets.iter().map(|w| w.id).collect::<Vec<_>>(), [11, 38]);
+    prefs.undo_redo(false);
+    assert_eq!(prefs.settings.as_ref().unwrap().deskbar.widgets, settings.deskbar.widgets);
 }
 
 /// Opening Modules must show the selection, even for a saved module
@@ -418,7 +476,7 @@ fn ui_lint_screen_lock_reset_follows_the_saved_lock_time() {
                 crate::security::show_tab(st, "Screen Lock");
                 view
             });
-            click_reset(&window);
+            click_button(&window, "Reset");
             window.close();
         }
         let saved = crate::prefs().settings.as_ref().unwrap().screen_saver.clone();
@@ -555,10 +613,11 @@ fn ui_lint_deskbar_widgets() {
         let label = widgets.get(i).map_or_else(|| "Background Applications".to_owned(), |w| format!("{} ({:?})", w.measure.kind_name(), w.look));
         crate::set_for_tests(Prefs { settings: Some(settings.clone()), ..fresh_prefs() });
         let (s, sources) = (settings.clone(), sources.clone());
+        let chosen = widgets.get(i).map(|w| w.id);
         for f in lint.window(&options, move |cx| {
             let mut view = PanelView::new(Panel::Deskbar, s.clone(), cx);
             if let crate::panel::State::Deskbar(st) = &mut view.state {
-                crate::deskbar::for_lint(st, sources.clone(), i);
+                crate::deskbar::for_lint(st, sources.clone(), chosen);
             }
             view
         }) {
@@ -1017,6 +1076,20 @@ fn ui_lint_settings_index() {
             // (As Preferences opens it: following what it shows; Keyboard
             // also on an ASUS laptop, for the box only its keyboard has.)
             let options = WindowOptions::new(panel.title(), w, h).fits_content();
+            if panel == Panel::Ai {
+                for feature in crate::ai::FEATURES.into_iter().chain([crate::ai::Part::ClaudeCode]) {
+                    let nodes = lint.tree_after(
+                        &options,
+                        move |cx| PanelView::new(panel, Settings::default(), cx),
+                        move |v, cx| {
+                            olo_kit::View::message(v, crate::PanelMsg::Show { tab: None, group: Some(feature.name().into()), name: None }, cx);
+                        },
+                    );
+                    assert!(nodes.iter().any(|n| n.role == "Group" && n.name.as_deref() == Some(feature.name())), "missing {feature:?} inspector");
+                    trees.push((None, nodes));
+                }
+                continue;
+            }
             for asus in [false, true].into_iter().take(if panel == Panel::Keyboard { 2 } else { 1 }) {
                 crate::keyboard::ASUS_DEMO.store(asus, std::sync::atomic::Ordering::Relaxed);
                 for (tab, nodes) in lint.trees(&options, move |cx| PanelView::at(panel, at, Settings::default(), cx)) {
@@ -1049,6 +1122,8 @@ fn ui_lint_settings_index() {
                 // on the GPUI kit it lay under a module's row scrolled out of
                 // sight.)
                 if (n.role == "Button" && (name.starts_with("Scroll ") || matches!(name.as_str(), "Defaults" | "Revert" | "Use Default" | "Searching…" | "Fix in Olo Doctor…" | "Test")))
+                    || (panel == Panel::Ai && name == "Collapse")
+                    || (panel == Panel::Deskbar && name == "Find a widget…")
                     || this_machines(&name)
                 {
                     continue;
@@ -1183,7 +1258,7 @@ fn opening_language_leaves_other_programs_alone() {
 
     let settings = crate::prefs().settings.clone().unwrap();
     let window = olo_kit::open_window(options, move |cx| PanelView::new(panel, settings, cx));
-    click_reset(&window);
+    click_button(&window, "Reset");
     window.close();
     assert_eq!(crate::prefs().settings.as_ref().unwrap().language, Settings::default().language);
     assert_eq!(fs::read_to_string(&path).unwrap(), "LANG=it_IT.UTF-8\nLANGUAGE=\"en_US:en\"\n");

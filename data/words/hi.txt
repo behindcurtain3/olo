@@ -32362,3 +32362,78 @@ No pins updating
 {n} pins updating
 one: {n} पिन अपडेट हो रहा है
 other: {n} पिन अपडेट हो रहे हैं
+
+Collapse apps on other workspaces
+दूसरे कार्यस्थानों के ऐप समेटें
+
+Communication
+संचार
+
+Deskbar widgets
+Deskbar के विजेट
+
+Development
+डेवलपमेंट
+
+Devices
+डिवाइस
+
+Don't fade when\nmouse is here
+माउस यहाँ हो तो\nमंद न करें
+
+Fade now when\nmouse is here
+माउस यहाँ हो तो\nअभी मंद करें
+
+Files and media
+फ़ाइलें और मीडिया
+
+Find a setting…
+सेटिंग खोजें…
+
+Find a widget…
+विजेट खोजें…
+
+Internet and location
+इंटरनेट और स्थान
+
+Layout…
+लेआउट…
+
+Maintenance & security
+रखरखाव और सुरक्षा
+
+No matching settings
+कोई मेल खाती सेटिंग नहीं
+
+No matching widgets
+कोई मेल खाता विजेट नहीं
+
+Open the same settings from an app’s Preferences menu.
+ये सेटिंग ऐप के प्राथमिकताएँ मेन्यू में भी मिलती हैं।
+
+Personal
+व्यक्तिगत
+
+Placement
+स्थान
+
+Position
+स्थिति
+
+Press Return to open the selected setting. Escape clears the search.
+चुनी हुई सेटिंग खोलने के लिए Enter दबाएँ। Esc से खोज साफ़ होती है।
+
+Remove all widgets from Deskbar?
+Deskbar से सभी विजेट हटाएँ?
+
+Reset Widgets…
+विजेट रीसेट करें…
+
+Settings matching “{}”
+“{}” से मिलती सेटिंग
+
+Show a red dot for unread items
+बिना पढ़े आइटम पर लाल बिंदु दिखाएँ
+
+System tools
+सिस्टम टूल

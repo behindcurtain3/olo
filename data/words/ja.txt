@@ -32070,3 +32070,78 @@ No pins updating
 
 {n} pins updating
 other: {n} 件のピンを更新中
+
+Collapse apps on other workspaces
+ほかのワークスペースのアプリを折りたたむ
+
+Communication
+コミュニケーション
+
+Deskbar widgets
+Deskbar のウィジェット
+
+Development
+開発
+
+Devices
+デバイス
+
+Don't fade when\nmouse is here
+ここにマウスで\n暗くしない
+
+Fade now when\nmouse is here
+ここにマウスで\nすぐ暗くする
+
+Files and media
+ファイルとメディア
+
+Find a setting…
+設定を検索…
+
+Find a widget…
+ウィジェットを検索…
+
+Internet and location
+インターネットと位置情報
+
+Layout…
+レイアウト…
+
+Maintenance & security
+メンテナンスとセキュリティ
+
+No matching settings
+一致する設定はありません
+
+No matching widgets
+一致するウィジェットはありません
+
+Open the same settings from an app’s Preferences menu.
+各アプリの「環境設定」メニューからも同じ設定を開けます。
+
+Personal
+個人設定
+
+Placement
+配置
+
+Position
+位置
+
+Press Return to open the selected setting. Escape clears the search.
+Return キーで選択した設定を開きます。Esc キーで検索をクリアします。
+
+Remove all widgets from Deskbar?
+Deskbar からすべてのウィジェットを削除しますか？
+
+Reset Widgets…
+ウィジェットをリセット…
+
+Settings matching “{}”
+「{}」に一致する設定
+
+Show a red dot for unread items
+未読項目に赤い点を表示
+
+System tools
+システムツール

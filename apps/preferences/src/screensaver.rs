@@ -138,7 +138,7 @@ fn fade(ui: &mut Ui, battery: bool) {
 /// A small monitor, its screen in the desktop's colour: click a corner of
 /// its screen to choose it, the middle for none (shown, as on R5, by a
 /// "no" sign); its label beside it.
-fn corner_monitor(ui: &mut Ui, corner: Option<Corner>, label: &str, desktop: [u8; 3], set: impl Fn(&mut Settings, Option<Corner>) + 'static) -> Element {
+fn corner_monitor(ui: &mut Ui, corner: Option<Corner>, label: &'static str, desktop: [u8; 3], set: impl Fn(&mut Settings, Option<Corner>) + 'static) -> Element {
     let enabled = ui.enabled();
     let pick = ui.on_view(move |v, k: &Option<Corner>, _| {
         let Some(st) = state_of(v) else { return };
@@ -235,7 +235,7 @@ fn corner_monitor(ui: &mut Ui, corner: Option<Corner>, label: &str, desktop: [u8
     });
     let p = theme::palette();
     let ink = if enabled { c(p.panel_text) } else { style::disabled_text(&p) };
-    let text = div().flex().flex_col().justify_center().line_height(olo_kit::relative(style::LINE_HEIGHT)).text_color(ink).children(label.lines().map(|l| l.to_owned()));
+    let text = div().flex().flex_col().justify_center().line_height(olo_kit::relative(style::LINE_HEIGHT)).text_color(ink).children(olo_kit::words::tr(label).lines().map(|l| l.to_owned()));
     div().flex().flex_row().items_center().gap(px(m::SPACING)).child(monitor).child(text)
 }
 

@@ -32070,3 +32070,78 @@ No pins updating
 
 {n} pins updating
 other: 正在更新 {n} 個釘選項目
+
+Collapse apps on other workspaces
+收合其他工作區的 App
+
+Communication
+通訊
+
+Deskbar widgets
+Deskbar 小工具
+
+Development
+開發
+
+Devices
+裝置
+
+Don't fade when\nmouse is here
+滑鼠移到這裡時\n不要變暗
+
+Fade now when\nmouse is here
+滑鼠移到這裡時\n立即變暗
+
+Files and media
+檔案與媒體
+
+Find a setting…
+尋找設定…
+
+Find a widget…
+尋找小工具…
+
+Internet and location
+網際網路與位置
+
+Layout…
+佈局…
+
+Maintenance & security
+維護與安全
+
+No matching settings
+沒有符合的設定
+
+No matching widgets
+沒有符合的小工具
+
+Open the same settings from an app’s Preferences menu.
+也可以從各 App 的偏好設定選單開啟這些設定。
+
+Personal
+個人
+
+Placement
+放置方式
+
+Position
+位置
+
+Press Return to open the selected setting. Escape clears the search.
+按 Return 鍵開啟選取的設定。按 Esc 清除搜尋。
+
+Remove all widgets from Deskbar?
+要從 Deskbar 移除所有小工具嗎？
+
+Reset Widgets…
+重置小工具…
+
+Settings matching “{}”
+符合「{}」的設定
+
+Show a red dot for unread items
+用紅點標示未讀項目
+
+System tools
+系統工具

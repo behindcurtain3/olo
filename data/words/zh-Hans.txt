@@ -32070,3 +32070,78 @@ No pins updating
 
 {n} pins updating
 other: 正在更新 {n} 个置顶项
+
+Collapse apps on other workspaces
+折叠其他工作区的应用
+
+Communication
+通信
+
+Deskbar widgets
+Deskbar 小组件
+
+Development
+开发
+
+Devices
+设备
+
+Don't fade when\nmouse is here
+鼠标移到这里时\n不要变暗
+
+Fade now when\nmouse is here
+鼠标移到这里时\n立即变暗
+
+Files and media
+文件和媒体
+
+Find a setting…
+查找设置…
+
+Find a widget…
+查找小组件…
+
+Internet and location
+互联网和位置
+
+Layout…
+布局…
+
+Maintenance & security
+维护与安全
+
+No matching settings
+没有匹配的设置
+
+No matching widgets
+没有匹配的小组件
+
+Open the same settings from an app’s Preferences menu.
+也可以从各应用的偏好设置菜单打开这些设置。
+
+Personal
+个人
+
+Placement
+放置方式
+
+Position
+位置
+
+Press Return to open the selected setting. Escape clears the search.
+按回车键打开选中的设置。按 Esc 清空搜索。
+
+Remove all widgets from Deskbar?
+从 Deskbar 移除所有小组件？
+
+Reset Widgets…
+重置小组件…
+
+Settings matching “{}”
+与“{}”匹配的设置
+
+Show a red dot for unread items
+用红点标记未读项目
+
+System tools
+系统工具
