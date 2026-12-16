@@ -557,6 +557,12 @@ are universal and non-negotiable:
     its harness won't, never another account's files, the shared
     screens folder, or a branch holding commits `main` lacks, and tells
     Ben what went and its size.
+  - *Stopped Agent Screens.* Ben, 2026-12-15, asked us to delete
+    Olo project agents' stopped screens after an hour if they will
+    not be used again. Check ownership, last use and stopped state
+    again before deleting each one with the screen command. Keep
+    screens still needed for a test or a comparison. Leave other
+    projects' and people's screens alone.
   - *Worktrees stay, and stay cheap.* Ben, 2026-12-12, asked whether
     one folder for all the agents (GitButler's branches) would be
     quicker than "so many worktrees and independent instances of the
