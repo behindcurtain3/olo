@@ -35,10 +35,32 @@ pub enum Anchor {
     LeftCenter,
 }
 
+/// The passes of a scene. Opaque triangles write depth, and every
+/// pass tests it. Colours in an alpha pass are straight sRGB.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShadeBlend {
+    Opaque,
+    Alpha,
+    Additive,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ShadeDraw {
+    pub vertex: &'static str,
+    pub fragment: &'static str,
+    pub count: u32,
+    pub blend: ShadeBlend,
+}
+
 /// What a module draws with: a toolkit's painter, clipped to the frame.
 /// Methods take `&self` (an implementation keeps what it paints with in
 /// a cell) so a module's frame can be shared while it draws.
 pub trait Canvas {
+    /// Draw a scene in the device pixels of `r` with the supplied WGSL
+    /// program. The caller draws a simpler version on a canvas without it.
+    fn shade(&self, _r: Rect, _shader: &'static str, _data: &[[f32; 4]], _draws: &[ShadeDraw]) -> bool {
+        false
+    }
     fn rect_filled(&self, r: Rect, radius: f32, color: Color32);
     fn line_segment(&self, a: Pos2, b: Pos2, width: f32, color: Color32);
     /// Joined lines through `points`.

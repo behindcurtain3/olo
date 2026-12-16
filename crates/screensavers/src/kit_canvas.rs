@@ -39,6 +39,7 @@ enum Cmd {
     DesktopTriangles(Vec<[(kit::Point<Pixels>, kit::Point<f32>); 3]>, Hsla),
     Picture(Bounds<Pixels>, Arc<RenderImage>),
     Mesh(Arc<RenderImage>, Vec<Tinted>),
+    Shade(Bounds<Pixels>, Arc<kit::ShadePicture>),
 }
 
 /// A triangle of a picture (each corner where it goes and where in the
@@ -56,6 +57,7 @@ impl Cmd {
             Cmd::Word(..) | Cmd::Line(..) | Cmd::Text(..) => 4,
             Cmd::Icon(..) | Cmd::Desktop(..) | Cmd::Picture(..) => 5,
             Cmd::DesktopTriangles(..) | Cmd::Mesh(..) => 6,
+            Cmd::Shade(..) => 7,
         }
     }
 }
@@ -113,6 +115,7 @@ impl<'a, 'p> KitCanvas<'a, 'p> {
 
 fn paint(cmd: &Cmd, g: &mut Painter, desktop: Option<&Arc<RenderImage>>) {
     match cmd {
+        Cmd::Shade(bounds, picture) => g.paint_shaded(*bounds, picture.clone()),
         Cmd::Quad(r, radius, color) => g.paint_quad(kit::fill(*r, *color).corner_radii(*radius)),
         Cmd::Segment(a, b, width, round, color) => g.paint_segment(*a, *b, *width, *round, *color),
         Cmd::Polyline(pieces, width, color) => g.paint_segments(pieces, *width, true, *color),
@@ -245,6 +248,24 @@ impl Canvas for KitCanvas<'_, '_> {
         let triangles = triangles.iter().map(|t| t.map(|(at, uv)| (p(at), point(uv.x, uv.y)))).collect();
         let light = light.clamp(0.0, 1.0);
         self.push(Cmd::DesktopTriangles(triangles, kit::Rgba { r: light, g: light, b: light, a: 1.0 }.into()));
+    }
+
+    fn shade(&self, rect: Rect, shader: &'static str, data: &[[f32; 4]], draws: &[crate::ShadeDraw]) -> bool {
+        let draws = draws
+            .iter()
+            .map(|d| kit::ShadeDraw {
+                vertex: d.vertex,
+                fragment: d.fragment,
+                count: d.count,
+                blend: match d.blend {
+                    crate::ShadeBlend::Opaque => kit::ShadeBlend::Opaque,
+                    crate::ShadeBlend::Alpha => kit::ShadeBlend::Alpha,
+                    crate::ShadeBlend::Additive => kit::ShadeBlend::Additive,
+                },
+            })
+            .collect();
+        self.push(Cmd::Shade(b(rect), Arc::new(kit::ShadePicture { shader, data: data.into(), draws })));
+        true
     }
 
     fn pixel(&self) -> f32 {

@@ -1100,6 +1100,22 @@ impl<'a> Painter<'a> {
         Ok(())
     }
 
+    /// Draw a picture at device resolution. Its WGSL entry points use
+    /// vertex_index and one read-only storage array of vec4f named b_scene.
+    /// The top left of the picture is fragment position (0, 0). Depth
+    /// runs from 0 (near) to 1. The opaque result uses sRGB colours.
+    pub fn paint_shaded(&mut self, bounds: Bounds<Pixels>, picture: std::sync::Arc<crate::ShadePicture>) {
+        let scale = self.scale_factor();
+        let mut bounds = bounds.scale(scale);
+        bounds.origin = bounds.origin.map(|v| v.round());
+        bounds.size = crate::size(bounds.size.width.round(), bounds.size.height.round());
+        if bounds.is_empty() || !bounds.size.width.0.is_finite() || !bounds.size.height.0.is_finite() || picture.data.is_empty() || picture.draws.is_empty() {
+            return;
+        }
+        let content_mask = self.content_mask().scale(scale);
+        self.scene.insert_primitive(crate::PaintSurface { order: 0, bounds, content_mask, frame: crate::SurfaceFrame::Paint(picture, self.element_opacity()) });
+    }
+
     /// paint a video's picture as decoded (Y'CbCr planes: `frame`)
     /// into `bounds`, turned into RGB by the GPU. A stream's frames keep
     /// its textures (`YuvFrame::stream`), filled again for each new one.
@@ -1109,7 +1125,7 @@ impl<'a> Painter<'a> {
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
         let content_mask = self.content_mask().scale(scale_factor);
-        self.scene.insert_primitive(PaintSurface { order: 0, bounds, content_mask, frame });
+        self.scene.insert_primitive(PaintSurface { order: 0, bounds, content_mask, frame: crate::SurfaceFrame::Video(frame) });
     }
 }
 

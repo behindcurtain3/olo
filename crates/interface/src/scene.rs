@@ -107,7 +107,7 @@ impl Scene {
     /// (what each shows: its bounds in its clip). Into `out`, in the
     /// coordinates they were painted in; false (and `out` as it was) when
     /// it can't tell where: among the things it only compares whole
-    /// (pictures' triangles, videos, shadows) something isn't as it was.
+    /// (pictures' triangles, shadows) something isn't as it was.
     /// Where those are all the same, as in a drawing made again of what it
     /// already showed (a view whose body ran and painted the same chart,
     /// the same shadowed card), the rest is compared and `out` is left as
@@ -121,7 +121,7 @@ impl Scene {
     /// changed: a menu's hover cost llvmpipe 74 % more a frame, Neon's
     /// and Astra's reviews of the measurements, 2026-11-29.)
     pub(crate) fn changed_since(&self, was: &Scene, out: &mut Vec<Bounds<ScaledPixels>>) -> bool {
-        if self.shadows != was.shadows || self.image_triangles != was.image_triangles || !same_surfaces(&self.surfaces, &was.surfaces) {
+        if self.shadows != was.shadows || self.image_triangles != was.image_triangles {
             return false;
         }
         // (`same`: whether two stretches as long as each other are; the
@@ -163,6 +163,8 @@ impl Scene {
         kind(&was.underlines, &self.underlines, equal, |u| u.bounds.intersect(&u.content_mask.bounds), out);
         kind(&was.segments, &self.segments, same_sprites, |g| g.bounds.intersect(&g.content_mask.bounds), out);
         self.glyphs_changed_since(was, out);
+        // A new frame in a small preview changes only its clipped rectangle.
+        kind(&was.surfaces, &self.surfaces, same_surfaces, |s| s.bounds.intersect(&s.content_mask.bounds), out);
         kind(&was.polychrome_sprites, &self.polychrome_sprites, equal, |p| p.bounds.intersect(&p.content_mask.bounds), out);
         // (A picture let go and another in its tile: not the same.)
         if was.images.len() != self.images.len() || was.images.iter().zip(&self.images).any(|(a, b)| !std::sync::Arc::ptr_eq(a, b)) {
@@ -1930,12 +1932,16 @@ fn same_path(a: &Path<ScaledPixels>, b: &Path<ScaledPixels>) -> bool {
     a.order == b.order && a.bounds == b.bounds && a.content_mask == b.content_mask && a.color == b.color && a.vertices == b.vertices && same_outline(&a.outline, &b.outline)
 }
 
-/// Olo: whether two drawings show the same videos' pictures in the same
-/// places: the very same decoded frame, not one that looks like it.
+/// Are these the same pictures in the same places? A recorded drawing
+/// keeps a reference to the exact frame it showed.
 fn same_surfaces(a: &[PaintSurface], b: &[PaintSurface]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(a, b)| {
-            let picture = Arc::ptr_eq(&a.frame, &b.frame);
+            let picture = match (&a.frame, &b.frame) {
+                (SurfaceFrame::Video(a), SurfaceFrame::Video(b)) => Arc::ptr_eq(a, b),
+                (SurfaceFrame::Paint(a, a_opacity), SurfaceFrame::Paint(b, b_opacity)) => a_opacity == b_opacity && Arc::ptr_eq(a, b),
+                _ => false,
+            };
             picture && a.order == b.order && a.bounds == b.bounds && a.content_mask == b.content_mask
         })
 }
@@ -1999,13 +2005,45 @@ impl From<ImageTriangle> for Primitive {
     }
 }
 
+/// How a triangle contributes to the picture. All three test depth.
+/// Opaque triangles also write it. Alpha takes straight colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShadeBlend {
+    Opaque,
+    Alpha,
+    Additive,
+}
+
+/// One triangle list in a picture. Both entry points belong to its shader.
+#[derive(Clone, Copy, Debug)]
+pub struct ShadeDraw {
+    pub vertex: &'static str,
+    pub fragment: &'static str,
+    pub count: u32,
+    pub blend: ShadeBlend,
+}
+
+/// A frame made on the GPU from a program built into the application.
+/// A scene owns the small input array until the renderer has copied it.
+#[derive(Debug)]
+pub struct ShadePicture {
+    pub shader: &'static str,
+    pub data: Box<[[f32; 4]]>,
+    pub draws: Box<[ShadeDraw]>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum SurfaceFrame {
+    Video(Arc<crate::YuvFrame>),
+    Paint(Arc<ShadePicture>, f32),
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct PaintSurface {
     pub order: DrawOrder,
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
-    /// Olo: a video's picture, its planes as decoded (`Window::paint_yuv`).
-    pub frame: std::sync::Arc<crate::YuvFrame>,
+    pub frame: SurfaceFrame,
 }
 
 impl From<PaintSurface> for Primitive {
