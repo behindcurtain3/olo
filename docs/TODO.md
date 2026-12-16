@@ -16,11 +16,11 @@ something nobody here has is in "Blocked", with what it waits for.
 - **Browser (issue #56).** Finish the approved Ladybird design as one
   contribution. Check long calls with an older peer and count the actual
   film frames presented at 60 and 120 Hz. This goes in a later release.
-- **Screen savers (pull request #100).** Integrate darkcodi's rings as
-  Orrery alongside Slipstream and Night Shift. Make Night Shift the
-  default for fresh settings. Keep saved choices. Check the shared
-  clock at preview and screen sizes, then show the contributor the
-  pictures on the pull request.
+- **Screen savers (pull request #100).** The three rings from the pull
+  request turn in Orrery. Night Shift is the default for fresh settings.
+  Slipstream draws the sand and dunes at screen size. Check the clock
+  on each saver, the cost while locked and existing choices across
+  upgrades. Post the high resolution pictures on the pull request.
 
 ### 20:44 UTC, 2026-12-13: Armada's message bar takes typing again after a bundle panel (ARMADA-BAR-TYPING, P1); Armada's Screens tabs in a quarter tile (P3); dates and times stage five, Armada; Account Pool's private quota check (stage three, part c); pull request #73, a window icon that loses its buffer early
 
@@ -36137,6 +36137,8 @@ people.
   Fedora 44 and 45. Verified all 22 files on GitHub and both checksum
   sets. The archive includes the source patches for PipeWire and passt.
   Setup leaves both system packages alone.
+  The four changelog pictures are on main (`7e81d882d`). The 19 pull
+  requests and six issues now link to the release.
 
 ### 2026-12-13 to 2026-12-16
 
