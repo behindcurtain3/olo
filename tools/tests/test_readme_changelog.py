@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -76,15 +77,22 @@ def seed_readme_repo(root: Path, tags: list[str]) -> tuple[str, str]:
 
 class ReadmeChangelogTests(unittest.TestCase):
     def test_real_repo_readme_passes_check(self) -> None:
+        # Publishing rotates the five entries. Compare the tool's parsed
+        # releases with the closing markers and check their numeric order.
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        tags = re.findall(r"^<!-- release:end (v[0-9.]+) -->$", readme, re.MULTILINE)
+        self.assertEqual(len(tags), 5)
+        ordered = sorted(set(tags), key=lambda tag: tuple(map(int, tag[1:].split("."))), reverse=True)
+        self.assertEqual(tags, ordered)
         res = run_tool(
             "check",
             "--readme", str(REPO_ROOT / "README.md"),
             "--repo-root", str(REPO_ROOT),
-            "--require-tag", "v2026.12.14.2",
+            "--require-tag", tags[0],
         )
         self.assertEqual(res.returncode, 0, f"check failed:\n{res.stderr}\n{res.stdout}")
         self.assertIn("5/5 releases", res.stdout)
-        self.assertIn("v2026.12.14.2, v2026.12.14, v2026.12.13, v2026.12.12.3, v2026.12.12.2", res.stdout)
+        self.assertIn(", ".join(tags), res.stdout)
 
     def test_prepend_drops_sixth_oldest_demotes_third_prunes_images_and_preserves_surrounding(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
