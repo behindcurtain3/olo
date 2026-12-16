@@ -24,10 +24,20 @@ something nobody here has is in "Blocked", with what it waits for.
   tiled-terminal view at slightly smaller font size, full visible height,
   horizontal scrolling, adaptive column width by selection count, and a
   lead-picker dropdown with checkboxes and Select All.
-- **Armada login-shell PATH for Pi and Node harnesses.** Resolve and cache
-  the account's login-shell PATH and runtime-manager bin folders in
-  `olo-armadad` so harnesses using `#!/usr/bin/env node` launch reliably
-  even under systemd's minimal PATH.
+- **Armada native goal command for leads (request 271).** Add `oa goal`
+  (`set`, `update`, `clear`, `show`) and the Agent menu Goal dialog using
+  typed RPC with lead-only authorization, dedicated queue delivery, and
+  per-harness fail-before-send support.
+- **PR #96 (Hold a letter for accents, issue #95).** Integrating with
+  same-window focus-change and IM-takeover cancellation plus release
+  archive `data/words` packaging and isolated tests.
+- **PR #71 (Deskbar workspace pager).** Integrating with a separate
+  versioned companion settings record for old-reader compatibility,
+  column-only protection for #102, change-driven caching, and isolated
+  headless tests.
+- **PR #113 (Hot Corners, issue #103).** Integrating with preserved
+  screen saver corner behavior across multi-display joins, tighter
+  input/grab/latch checks, Revert preservation, and refined copy.
 
 ### 20:44 UTC, 2026-12-13: Armada's message bar takes typing again after a bundle panel (ARMADA-BAR-TYPING, P1); Armada's Screens tabs in a quarter tile (P3); dates and times stage five, Armada; Account Pool's private quota check (stage three, part c); pull request #73, a window icon that loses its buffer early
 
@@ -19575,22 +19585,21 @@ spaces when another filter changes. Four tests, each failing on main
 
 ## Not started (highest priority first)
 
-- **Armada native goal command for leads (request 271).** Add Armada and
-  `oa` support for harnesses' native goal commands so project leads can
-  set, update, and clear goals for their agents.
-- **Armada one-click harness install (request 272).** Add an Install
-  button on the Providers tab for each agent program that is not installed
-  yet (Claude Code, Codex, Antigravity, Pi), and let users pick which
-  harnesses to install during Host Setup and provisioning. Design in
-  progress on `harnesses-setup-design`.
-- **Armada per-harness Advanced settings (request 273).** Add a right-click
-  Advanced settings option (with keyboard access) for each harness on the
-  Providers tab to customize its start command, default flags and
-  environment variables, and per-harness tweaks. Design in progress on
-  `harnesses-setup-design`.
-- **After the unsigned release.** Integrate the accepted changes for
-  holding a letter to type accents (#96, issue #95) and scaling a display
-  on first connection (#97). Recheck each head before merging.
+- **Armada one-click harness install and Customize settings (requests 272, 273).**
+  Single `Install…` button on the Providers tab that installs the harness
+  and Olo's skills together, changes to `Customize…` once installed, lets
+  users pick harnesses during Host Setup, and refreshes Olo's skills
+  automatically whenever Armada updates. Round 2 design ready for review
+  on `harnesses-setup-design`.
+- **Olo Preferences and app settings UX overhaul (request 274).** Full
+  audit of Preferences Home, all 27 system routes, 16 app routes, and
+  standalone app settings. 131 real 2× Before/After comparison plates,
+  bookmarked PDF, offline gallery, and Olo Settings Design Grammar ready
+  for review on `settings-audit-design`.
+- **Armada built-in Agent Pins activity banner (request 275).** Add a
+  built-in component at the very top of the Agent Pins tab across all
+  projects showing which pins are currently updating with a progress
+  meter (or All up to date when settled).
 - **Signing in Vault (request 168).** Ben chose Choose per Key. Separate
   SSH and signing in Key Use, find keys by their ordinary tags and
   migrate existing keys in place. Enable Ask Before Signing by default
@@ -36164,6 +36173,39 @@ people.
 
 ## Done (most recently finished first)
 
+- ~~**Armada login-shell PATH discovery for Pi and Node harnesses.**~~
+  Probe the account's login shell (including Olo's default `brush` shell)
+  with a bounded deadline, resolve `mise` shims and direct npm symlinks,
+  and reuse the resolved PATH across agent starts, jobs, sign-in, and
+  quota checks (`755e1191d`).
+- ~~**Armada auto-skip Antigravity surveys after ruled user messages.**~~
+  Stopped `agy_input_box` from swallowing prior ruled messages and live
+  surveys as fake drafts, sending `0` without Enter reliably across
+  repeated survey prompts (`179e82172`).
+- ~~**OS Updates CachyOS rebuilds and interrupted downloads (PR #105).**~~
+  Merged the contributor's rebuild review and conflict grouping
+  (`11f9fe71a`) and added `db.lck` cache cleanup locking, strict explicit
+  replacement and `HoldPkg`/`IgnorePkg` guards, second-prepare
+  verification, translated conflict summaries, and refreshed 2× journal
+  captures (`abfc9db97`).
+- ~~**Rex pane colours on attach and theme changes (PR #110).**~~ Merged
+  the contributor's OSC 10/11 palette forwarding (`2105e1e60`) and added
+  ordered per-stream colour queues that coalesce changes during held
+  replies and reapply on reconnect (`b8d968d4c`).
+- ~~**Client pointer and drag icon frame callbacks (PR #109).**~~ Merged
+  the contributor's frame callback delivery (`b7184a3ec`) and added a
+  headless display fallback so cursor and drag icon surfaces animate at
+  full frame rate instead of 1 Hz (`91c055094`).
+- ~~**Hide external program picture with its view (PR #108).**~~ Merged
+  the visibility filter for detached views and hidden ancestors so live
+  external pictures leave with their tab (`09f905b7e`).
+- ~~**Automatic initial display scale on first connection (PR #97).**~~
+  Merged EDID-fitted initial display scale for newly seen DRM displays
+  and the boot splash while preserving existing displays on upgrade
+  (`bf54cf6cb`).
+- ~~**Active Python interpreter portability for UI tools (PR #114).**~~
+  Merged forwarding of the active Python interpreter in `tools/dev/ui-lint`
+  and `tools/dev/fixture-home` (`254ffc548`).
 - ~~**Armada Helm and Project modes (261, 267) and Active projects only.**~~
   Kept Helm and Project as separate modes with Back, Forward, and the mode
   switch above both sidebars (`d93d1eaf9`). Added Job History, Project
