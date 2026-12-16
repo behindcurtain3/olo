@@ -37,7 +37,8 @@ pub(super) struct Links {
     replacing: bool,
     offer: Option<Offer>,
     damaged: bool,
-    lost_server: bool,
+    /// When the running server's control closed.
+    lost_server: Option<Instant>,
     upgrade: Option<u64>,
     retry: bool,
 }
@@ -45,6 +46,9 @@ pub(super) struct Links {
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
+
+/// How long a server whose control closed has to exit, as in a reload.
+const SERVER_EXIT: Duration = Duration::from_secs(5);
 
 pub(super) type Reader = Result<Option<Link>, ()>;
 
@@ -92,8 +96,15 @@ impl Links {
         !self.damaged && self.server.is_none()
     }
 
-    pub fn lost_server(&mut self) -> bool {
-        std::mem::take(&mut self.lost_server) && self.needs_server()
+    /// Whether the server closed its control and runs on without it. One
+    /// that is exiting (Log Out, a crash) closes it too, a moment before
+    /// it can be reaped: how it exited says what comes next, so it gets
+    /// `SERVER_EXIT` first.
+    pub fn lost_server(&mut self, now: Instant) -> bool {
+        if !self.needs_server() {
+            self.lost_server = None;
+        }
+        self.lost_server.take_if(|at| now.saturating_duration_since(*at) >= SERVER_EXIT).is_some()
     }
 
     pub fn repair(&mut self, child: i32) {
@@ -238,7 +249,9 @@ impl Links {
                     Ok(Control::Change(x, Phase::Prepared | Phase::Joined | Phase::Abort, _)) if x.login == self.login && x.serial == self.serial && x.new < self.connection => (),
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     _ => {
-                        self.lost_server |= role == Role::Server && *ready;
+                        if role == Role::Server && *ready {
+                            self.lost_server = Some(Instant::now());
+                        }
                         *ready = false;
                         *slot = None;
                         break;
@@ -459,6 +472,63 @@ mod tests {
         passwords.request_upgrade(4).unwrap();
         assert!(links.requests());
         (links, server, passwords)
+    }
+
+    #[test]
+    fn a_server_that_runs_on_without_its_control_is_replaced_once() {
+        let (mut links, server, _passwords) = pair();
+        drop(server);
+        links.requests();
+        let closed = Instant::now();
+        assert!(!links.lost_server(closed), "no time to exit");
+        assert!(links.lost_server(closed + SERVER_EXIT));
+        assert!(!links.lost_server(closed + SERVER_EXIT * 2));
+    }
+
+    // Log Out: app_server's control closes before its process can be
+    // reaped. Ending the session ends the process, so a copy of this
+    // program is the session.
+    #[test]
+    fn log_out_ends_the_session_when_the_control_closes_first() {
+        const CASE: &str = "OLO_TEST_LOG_OUT";
+        if std::env::var_os(CASE).is_none() {
+            let dir = crate::test_dir::with_limit("out-", 80);
+            let output = Command::new(std::env::current_exe().unwrap())
+                .env_clear()
+                .env(CASE, "1")
+                .env("HOME", dir.path())
+                .env("TMPDIR", dir.path())
+                .env("XDG_RUNTIME_DIR", dir.path())
+                .current_dir(dir.path())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success() && said.contains("app_server exited; ending the session") && !said.contains("reloading"), "{said}");
+            return;
+        }
+        // Each stand-in runs until its input closes.
+        let stand_in = || Command::new("/bin/cat").stdin(std::process::Stdio::piped()).spawn().unwrap();
+        let (mut app_server, agent) = (stand_in(), stand_in());
+        let mut session = crate::service_restart_tests::with_service(std::path::Path::new("."), crate::Child::started(vec!["olo-passwords".into(), "--agent".into()], agent.id() as i32));
+        session.server.pid = app_server.id() as i32;
+        session.real = true;
+        let (links, server, _passwords) = pair();
+        session.links = links;
+        drop(server);
+        session.passwords_requests();
+        assert!(session.links.needs_server() && session.passwords_agent().is_some());
+        session.replace_cut_off_server();
+        // From here a real session would also give back the keyboard and
+        // the desktop's services, which are the person's.
+        session.real = false;
+        drop(app_server.stdin.take());
+        let hang_guard = Instant::now() + Duration::from_secs(75);
+        while Instant::now() < hang_guard {
+            session.reap();
+            std::thread::yield_now();
+        }
+        panic!("the session never ended");
     }
 
     #[test]
