@@ -14163,7 +14163,9 @@ desktop that app_server takes as the saver starts.
 in a studio's light over a deep blue ground, two small ones drifting
 far behind it, and the time and the date above it as on a phone's lock
 screen (its one setting, "Show the time"; without the clock the donut
-floats in the middle). The pictures it needs are made once, away from
+floats in the middle). It is the default module
+(`ScreenSaverSettings::default`) since 2026-12-15, when it replaced
+SuperString; settings that name a module keep it. The pictures it needs are made once, away from
 the frames: the ground, a gradient with a pool of blue light behind
 the donut, is drawn on a thread for the screen's size in device pixels, dithered so
 it doesn't band, and shown a texel to a device pixel; black shows until

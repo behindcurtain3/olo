@@ -12,3 +12,7 @@ kit = ["dep:olo-kit", "dep:image"]
 [dependencies]
 olo-kit = { workspace = true, optional = true }
 image = { version = "0.25", default-features = false, optional = true }
+
+[dev-dependencies]
+# (The settings' default module, to check it is one of these.)
+olo-protocol.workspace = true

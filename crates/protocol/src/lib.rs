@@ -3498,7 +3498,7 @@ pub enum Corner {
 #[serde(default)]
 pub struct ScreenSaverSettings {
     pub enabled: bool,
-    /// A module from olo-screensavers ("SuperString", …).
+    /// A module from olo-screensavers ("Olo", the default; "SuperString", …).
     pub module: String,
     /// Minutes of idleness before it starts.
     pub run_minutes: u32,
@@ -3515,7 +3515,7 @@ pub struct ScreenSaverSettings {
 
 impl Default for ScreenSaverSettings {
     fn default() -> Self {
-        ScreenSaverSettings { enabled: true, module: "SuperString".into(), run_minutes: 5, lock: false, lock_minutes: 5, fade_now: None, never_fade: None, options: Default::default() }
+        ScreenSaverSettings { enabled: true, module: "Olo".into(), run_minutes: 5, lock: false, lock_minutes: 5, fade_now: None, never_fade: None, options: Default::default() }
     }
 }
 

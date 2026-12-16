@@ -269,6 +269,14 @@ impl Clock {
 mod tests {
     use super::*;
 
+    /// A new install's saver is a module there is: the saver shows an
+    /// unknown name as Blackness, a black screen.
+    #[test]
+    fn the_default_module_is_there() {
+        let default = olo_protocol::ScreenSaverSettings::default().module;
+        assert!(find(&default).is_some(), "no module {default:?}");
+    }
+
     #[test]
     fn modules_are_r5s() {
         let names: Vec<&str> = MODULES.iter().map(|m| m.name).collect();
