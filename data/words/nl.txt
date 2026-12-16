@@ -2978,6 +2978,24 @@ Camera kan het beeld van {} niet lezen.
 Camera couldn’t open {}.
 Camera kon {} niet openen.
 
+Camera key failed
+Cameratoets mislukt
+
+Camera not found
+Camera niet gevonden
+
+Camera off
+Camera uit
+
+Camera on
+Camera aan
+
+Camera still off
+Camera nog uit
+
+Camera still on
+Camera nog aan
+
 Can't make {}: {}
 {} maken mislukt: {}
 
@@ -8069,6 +8087,9 @@ Hulpprogramma installeren…
 Install the Rule
 Regel installeren
 
+Install the Service
+Dienst installeren
+
 Install the Vault service again if it doesn’t start.
 Installeer de kluisdienst opnieuw als deze niet start.
 
@@ -8447,8 +8468,23 @@ Volgende camera
 No Camera
 Geen camera
 
+No app can use it
+Geen app kan hem gebruiken
+
+No built-in camera
+Geen ingebouwde camera
+
+Olo Doctor sets up this key
+Olo Doctor stelt deze toets in
+
 Olo can’t verify the fan record
 Olo kan de ventilatorgegevens niet controleren
+
+Olo couldn’t confirm it’s the same camera
+Niet bevestigd als dezelfde
+
+Olo couldn’t read the cameras
+Olo kon de camera’s niet lezen
 
 Olo couldn’t save your Chrome choice. Try again or choose Download Olo’s Own.
 Olo kon uw Chrome-keuze niet opslaan. Probeer het opnieuw of kies ‘Olo’s eigen downloaden’.
@@ -8459,8 +8495,20 @@ Olo heeft op deze computer geen camera gevonden.
 Olo isn’t allowed to open {}.
 Olo mag {} niet openen.
 
+Olo couldn’t turn off {}
+Olo kon {} niet uitzetten
+
+Olo couldn’t turn on {}
+Olo kon {} niet aanzetten
+
 Olo saved your choice but couldn’t start the installed Chrome.
 Olo heeft uw keuze opgeslagen, maar kon de geïnstalleerde Chrome niet starten.
+
+Olo's camera key service is out of date
+De dienst voor de cameratoets van Olo is verouderd
+
+Olo's camera service runs (olo-camera.service). Only a press of the key turns the camera back on.
+De cameradienst van Olo draait (olo-camera.service). Alleen een druk op de toets zet de camera weer aan.
 
 Olo’s fan curve
 Olo’s ventilatorcurve
@@ -8527,6 +8575,15 @@ De camera stopte toen de video begon.
 
 The photo couldn’t be saved: {}
 De foto kon niet worden bewaard: {}
+
+The camera key can turn the camera off
+De cameratoets kan de camera uitzetten
+
+The camera key can't turn the camera off
+De cameratoets kan de camera niet uitzetten
+
+The keyboard's camera key can turn the built-in camera off for every program at once, its infrared camera too, so Face unlock waits. Only another press of the key turns it back on. No program can, even by sending the key. The kernel does the switching, which only the administrator can allow. The fix installs olo-camera.service, which runs olo-camera-key as root. It reads the key from the keyboard itself.
+De cameratoets van het toetsenbord kan de ingebouwde camera voor alle programma’s tegelijk uitzetten, ook de infraroodcamera, zodat ontgrendelen met je gezicht wacht. Alleen nog een druk op de toets zet hem weer aan. Geen programma kan dat, ook niet door de toets te sturen. De kernel doet het omschakelen, en alleen de beheerder kan dat toestaan. De reparatie installeert olo-camera.service, dat olo-camera-key als root uitvoert. Het leest de toets rechtstreeks van het toetsenbord.
 
 The power modes can't set the fans
 De energiemodi kunnen de ventilatoren niet instellen
@@ -8626,6 +8683,9 @@ de geluidsserver is gestopt
 
 there was no microphone
 er was geen microfoon
+
+Update the Service
+Dienst bijwerken
 
 {} from {} replaces {}, which is removed.
 {} uit {} vervangt {}, dat wordt verwijderd.
@@ -25065,6 +25125,9 @@ meestal {}, {} op het 99e percentiel, langste {} ({} metingen in de afgelopen mi
 
 {} wasn’t stopped: {}.
 {} is niet gestopt: {}.
+
+{} went while it was off
+{} is verdwenen
 
 {} were not imported. “{}”: {}
 {} zijn niet geïmporteerd. ‘{}’: {}

@@ -3004,6 +3004,24 @@ Camera can’t read the picture {} sends.
 Camera couldn’t open {}.
 Камере не удалось открыть {}.
 
+Camera key failed
+Клавиша камеры не сработала
+
+Camera not found
+Камера не найдена
+
+Camera off
+Камера выключена
+
+Camera on
+Камера включена
+
+Camera still off
+Камера всё ещё выключена
+
+Camera still on
+Камера всё ещё включена
+
 Can't make {}: {}
 Не удалось создать {}: {}
 
@@ -8161,6 +8179,9 @@ Install the Helper…
 Install the Rule
 Установить правило
 
+Install the Service
+Установить службу
+
 Install the Vault service again if it doesn’t start.
 Если служба сейфа не запускается, установите её снова.
 
@@ -8539,8 +8560,23 @@ Next Camera
 No Camera
 Нет камеры
 
+No app can use it
+Недоступна приложениям
+
+No built-in camera
+Нет встроенной камеры
+
+Olo Doctor sets up this key
+Olo Doctor настраивает эту клавишу
+
 Olo can’t verify the fan record
 Olo не может проверить запись о вентиляторах
+
+Olo couldn’t confirm it’s the same camera
+Не подтверждено, что та же
+
+Olo couldn’t read the cameras
+Olo не смог прочитать камеры
 
 Olo couldn’t save your Chrome choice. Try again or choose Download Olo’s Own.
 Olo не удалось сохранить ваш выбор Chrome. Повторите попытку или выберите «Скачать копию Olo».
@@ -8551,8 +8587,20 @@ Olo не нашёл камер на этом компьютере.
 Olo isn’t allowed to open {}.
 У Olo нет разрешения открыть {}.
 
+Olo couldn’t turn off {}
+Olo не смог выключить {}
+
+Olo couldn’t turn on {}
+Olo не смог включить {}
+
 Olo saved your choice but couldn’t start the installed Chrome.
 Olo сохранил ваш выбор, но не смог запустить установленный Chrome.
+
+Olo's camera key service is out of date
+Служба клавиши камеры Olo устарела
+
+Olo's camera service runs (olo-camera.service). Only a press of the key turns the camera back on.
+Служба камеры Olo работает (olo-camera.service). Снова включить камеру можно только нажатием клавиши.
 
 Olo’s fan curve
 Кривая вентиляторов Olo
@@ -8619,6 +8667,15 @@ The camera stopped as the video started.
 
 The photo couldn’t be saved: {}
 Не удалось сохранить фото: {}
+
+The camera key can turn the camera off
+Клавиша камеры может выключить камеру
+
+The camera key can't turn the camera off
+Клавиша камеры не может выключить камеру
+
+The keyboard's camera key can turn the built-in camera off for every program at once, its infrared camera too, so Face unlock waits. Only another press of the key turns it back on. No program can, even by sending the key. The kernel does the switching, which only the administrator can allow. The fix installs olo-camera.service, which runs olo-camera-key as root. It reads the key from the keyboard itself.
+Клавиша камеры на клавиатуре может выключить встроенную камеру сразу для всех программ, вместе с её инфракрасной камерой, поэтому разблокировка по лицу ждёт. Снова включить её можно только повторным нажатием клавиши. Ни одна программа не может этого сделать, даже отправив нажатие клавиши. Переключает ядро, и разрешить это может только администратор. Исправление устанавливает olo-camera.service, которая запускает olo-camera-key от имени root. Она читает клавишу прямо с клавиатуры.
 
 The power modes can't set the fans
 Режимы питания не могут управлять вентиляторами
@@ -8718,6 +8775,9 @@ the sound server stopped
 
 there was no microphone
 микрофона не было
+
+Update the Service
+Обновить службу
 
 {} from {} replaces {}, which is removed.
 {} из {} заменяет {}, который будет удалён.
@@ -25542,6 +25602,9 @@ The histories and pictures of {} will be deleted. Each screen’s Chrome profile
 
 {} wasn’t stopped: {}.
 {} не остановлен: {}.
+
+{} went while it was off
+{} пропала
 
 {} were not imported. “{}”: {}
 Не импортированы: {}. «{}»: {}

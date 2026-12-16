@@ -65,6 +65,33 @@ pub enum Indicator {
     DoNotDisturb {
         on: bool,
     },
+    /// The camera key: what came of it.
+    Camera(CameraKey),
+}
+
+/// What came of a press of the camera key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CameraKey {
+    /// What Olo's camera service did (`olo_system::camera::press`).
+    Did(olo_system::camera::Outcome),
+    /// The service isn't installed (Olo Doctor installs it): the cameras
+    /// as they are, `off` or not.
+    Unserved { off: bool },
+}
+
+impl CameraKey {
+    /// Whether the indicator crosses the camera out: every camera is off,
+    /// as the service read it back from the kernel (`Off`, or the cameras
+    /// as they are where the service isn't installed). Where even one is
+    /// on, or what's off isn't all of them, or it isn't known, the
+    /// camera isn't crossed out: the words say what each camera did.
+    fn off(&self) -> bool {
+        use olo_system::camera::Outcome;
+        match self {
+            CameraKey::Did(outcome) => *outcome == Outcome::Off,
+            CameraKey::Unserved { off } => *off,
+        }
+    }
 }
 
 /// How long the panel stays up after the last change.
@@ -136,6 +163,18 @@ impl Indicator {
             },
             Indicator::DoNotDisturb { on: true } => "Do Not Disturb on",
             Indicator::DoNotDisturb { on: false } => "Do Not Disturb off",
+            Indicator::Camera(key) => {
+                use olo_system::camera::Outcome;
+                match key {
+                    CameraKey::Did(Outcome::Off) => "Camera off",
+                    CameraKey::Did(Outcome::On) => "Camera on",
+                    CameraKey::Did(Outcome::StillOff(_) | Outcome::Unconfirmed(_)) | CameraKey::Unserved { off: true } => "Camera still off",
+                    CameraKey::Did(Outcome::StillOn(_)) | CameraKey::Unserved { off: false } => "Camera still on",
+                    CameraKey::Did(Outcome::Gone(_)) => "Camera not found",
+                    CameraKey::Did(Outcome::Unread) => "Camera key failed",
+                    CameraKey::Did(Outcome::None) => "No built-in camera",
+                }
+            }
         }
     }
 
@@ -146,6 +185,25 @@ impl Indicator {
             Indicator::Mode(m) => Some(Cow::Borrowed(m.detail())),
             Indicator::Pinned(true) => Some(Cow::Borrowed("It keeps its place")),
             Indicator::Pinned(false) => Some(Cow::Borrowed("A new window takes it")),
+            Indicator::Camera(key) => {
+                use olo_system::camera::Outcome;
+                // (Filled here, in the language chosen: the words for a
+                // camera's name aren't in a catalog.)
+                let named = |pattern: &'static str, names: &[String]| {
+                    let pattern = olo_kit_base::words::lookup(pattern).unwrap_or(pattern);
+                    Some(Cow::Owned(olo_kit_base::words::fill(pattern, &[&names.join(", ")])))
+                };
+                match key {
+                    CameraKey::Did(Outcome::Off) => Some(Cow::Borrowed("No app can use it")),
+                    CameraKey::Did(Outcome::StillOn(names)) => named("Olo couldn’t turn off {}", names),
+                    CameraKey::Did(Outcome::StillOff(names)) => named("Olo couldn’t turn on {}", names),
+                    CameraKey::Did(Outcome::Gone(names)) => named("{} went while it was off", names),
+                    CameraKey::Did(Outcome::Unconfirmed(_)) => Some(Cow::Borrowed("Olo couldn’t confirm it’s the same camera")),
+                    CameraKey::Did(Outcome::Unread) => Some(Cow::Borrowed("Olo couldn’t read the cameras")),
+                    CameraKey::Unserved { .. } => Some(Cow::Borrowed("Olo Doctor sets up this key")),
+                    CameraKey::Did(Outcome::On | Outcome::None) => None,
+                }
+            }
             Indicator::SlotLocked { locked, window, .. } => {
                 let tail = if *locked { "Others tile around it" } else { "Back to Auto-Tiling" };
                 match window.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
@@ -170,7 +228,8 @@ impl Indicator {
             | Indicator::SlotLocked { .. }
             | Indicator::Microphone { .. }
             | Indicator::Airplane { .. }
-            | Indicator::DoNotDisturb { .. } => None,
+            | Indicator::DoNotDisturb { .. }
+            | Indicator::Camera(_) => None,
         }
     }
 }
@@ -188,7 +247,12 @@ fn draw(ind: &Indicator, s: f64) -> Pixmap {
     let u = px(1.0).max(1);
     let title_size = TITLE * s as f32;
     let detail_size = (TITLE - 1.0) * s as f32;
-    let detail_owned = ind.detail();
+    // (In the language chosen, where the catalogs have the words.)
+    let title = olo_kit_base::words::lookup(ind.title()).unwrap_or(ind.title());
+    let detail_owned = ind.detail().map(|d| match olo_kit_base::words::lookup(&d) {
+        Some(said) => std::borrow::Cow::Borrowed(said),
+        None => d,
+    });
     let is_slot = matches!(ind, Indicator::SlotLocked { .. });
     let pad = px(if is_slot { 16.0 } else { PAD });
     let gap = px(GAP);
@@ -197,7 +261,7 @@ fn draw(ind: &Indicator, s: f64) -> Pixmap {
     let content_w = if ind.level().is_some() {
         bar_w
     } else {
-        let title_w = text::measure(ind.title(), title_size, true).ceil() as i32;
+        let title_w = text::measure(title, title_size, true).ceil() as i32;
         let detail_w = detail_owned.as_deref().map_or(0, |d| text::measure(d, detail_size, false).ceil() as i32);
         title_w.max(detail_w).max(px(110.0)).min(px(if is_slot { 280.0 } else { 230.0 }))
     };
@@ -222,7 +286,7 @@ fn draw(ind: &Indicator, s: f64) -> Pixmap {
         // with 16 pt padding on all four sides.
         let cy = h as f32 / 2.0;
         let title_y = text::top_for_centre(cy - (7.0 * s) as f32, title_size, true);
-        text::draw(&mut pm, ind.title(), x as f32, title_y, title_size, true, p.panel_text);
+        text::draw(&mut pm, title, x as f32, title_y, title_size, true, p.panel_text);
         if let Some(detail) = detail_owned.as_deref() {
             let detail = text::ellipsize(detail, detail_size, false, content_w as f32);
             let sub_ink = olo_theme::mix(p.panel_text, bg, 0.30);
@@ -233,7 +297,7 @@ fn draw(ind: &Indicator, s: f64) -> Pixmap {
     }
     let line = (title_size * 1.25).ceil() as i32;
     let top = (h - line - px(5.0) - px(BAR)) / 2;
-    text::draw(&mut pm, ind.title(), x as f32, top as f32, title_size, true, p.panel_text);
+    text::draw(&mut pm, title, x as f32, top as f32, title_size, true, p.panel_text);
     let y = top + line + px(5.0);
     match ind.level() {
         Some(level) => {
@@ -432,6 +496,50 @@ fn draw_icon(pm: &mut Pixmap, ind: &Indicator, (x, y, size): (f32, f32, f32), rg
                     let mut gap = paint.clone();
                     let bg = theme::palette().panel_background;
                     gap.set_color_rgba8(bg[0], bg[1], bg[2], bg[3]);
+                    pm.stroke_path(&slash, &gap, &stroke(5.0), id, None);
+                    pm.stroke_path(&slash, &paint, &stroke(2.2), id, None);
+                }
+            }
+        }
+        Indicator::Camera(key) => {
+            let off = key.off();
+            // A camera: its body with the viewfinder's step on top, and
+            // its lens; a slash across while it's off.
+            let bg = theme::palette().panel_background;
+            let mut gap = paint.clone();
+            gap.set_color_rgba8(bg[0], bg[1], bg[2], bg[3]);
+            let mut pb = PathBuilder::new();
+            let r = 3.0;
+            let (l, t, rt, b) = (3.0, 10.0, 29.0, 27.0);
+            let pt = |px: f32, py: f32| at(px, py);
+            let (a, c) = pt(l, t + r);
+            pb.move_to(a, c);
+            let ((q1, q2), (e1, e2)) = (pt(l, t), pt(l + r, t));
+            pb.quad_to(q1, q2, e1, e2);
+            for (px, py) in [(11.0, t), (12.5, 6.5), (19.5, 6.5), (21.0, t), (rt - r, t)] {
+                let (a, c) = pt(px, py);
+                pb.line_to(a, c);
+            }
+            for ((qx, qy), (ex, ey), (lx, ly)) in [((rt, t), (rt, t + r), (rt, b - r)), ((rt, b), (rt - r, b), (l + r, b)), ((l, b), (l, b - r), (l, t + r))] {
+                let ((q1, q2), (e1, e2), (l1, l2)) = (pt(qx, qy), pt(ex, ey), pt(lx, ly));
+                pb.quad_to(q1, q2, e1, e2);
+                pb.line_to(l1, l2);
+            }
+            pb.close();
+            if let Some(body) = pb.finish() {
+                pm.fill_path(&body, &paint, FillRule::Winding, id, None);
+            }
+            let (cx, cy) = at(16.0, 18.5);
+            if let (Some(ring), Some(glass)) = (PathBuilder::from_circle(cx, cy, 6.0 * k), PathBuilder::from_circle(cx, cy, 3.5 * k)) {
+                pm.fill_path(&ring, &gap, FillRule::Winding, id, None);
+                pm.fill_path(&glass, &paint, FillRule::Winding, id, None);
+            }
+            if off {
+                let mut pb = PathBuilder::new();
+                let ((p, q), (r, s)) = (at(5.0, 4.0), at(27.0, 28.0));
+                pb.move_to(p, q);
+                pb.line_to(r, s);
+                if let Some(slash) = pb.finish() {
                     pm.stroke_path(&slash, &gap, &stroke(5.0), id, None);
                     pm.stroke_path(&slash, &paint, &stroke(2.2), id, None);
                 }
@@ -720,6 +828,10 @@ impl<B: Backend> AnvilState<B> {
 }
 
 #[cfg(test)]
+#[path = "../../../tools/dev/test_dir.rs"]
+mod test_dir;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -757,17 +869,82 @@ mod tests {
             Indicator::SlotLocked { tile: olo_protocol::Tile::Left, locked: false, window: Some("Kache".into()) },
             Indicator::DoNotDisturb { on: true },
             Indicator::DoNotDisturb { on: false },
+            Indicator::Camera(CameraKey::Did(olo_system::camera::Outcome::Off)),
+            Indicator::Camera(CameraKey::Did(olo_system::camera::Outcome::On)),
+            Indicator::KeyboardBacklight(olo_system::backlight::to_level(1, 3)),
         ];
-        // A row for each look at each scale, 1× to 2×.
+        sheet(&inds, &[1.0, 1.25, 1.5, 1.75, 2.0], out);
+    }
+
+    /// The camera is crossed out only where every camera is confirmed off:
+    /// never with one still on, one that couldn't be confirmed or went, a
+    /// press that couldn't be read, or no camera at all.
+    #[test]
+    fn the_camera_is_crossed_out_only_when_all_are_off() {
+        use olo_system::camera::Outcome;
+        let names = || vec!["ASUS FHD webcam".to_owned()];
+        for (outcome, crossed) in [
+            (Outcome::Off, true),
+            (Outcome::On, false),
+            (Outcome::StillOn(names()), false),
+            (Outcome::StillOff(names()), false),
+            (Outcome::Unconfirmed(names()), false),
+            (Outcome::Gone(names()), false),
+            (Outcome::Unread, false),
+            (Outcome::None, false),
+        ] {
+            assert_eq!(CameraKey::Did(outcome.clone()).off(), crossed, "{outcome:?}");
+        }
+        assert!(CameraKey::Unserved { off: true }.off() && !CameraKey::Unserved { off: false }.off());
+    }
+
+    /// The camera key's indicator in each of its states, failures too, in
+    /// light, dark and night at 1×, 1.5× and 2×, written to a private test
+    /// folder whose path it prints:
+    /// `OLO_OSD_CAMERA_SHEET=1 [OLO_LANGUAGE=de] jato test -p app_server camera_sheet -- --nocapture`
+    #[test]
+    fn camera_sheet() {
+        use olo_system::camera::Outcome;
+        if std::env::var_os("OLO_OSD_CAMERA_SHEET").is_none() {
+            return;
+        }
+        // (In `$OLO_LANGUAGE`, where it's set.)
+        olo_kit_base::words::start("");
+        let webcam = || vec!["ASUS FHD webcam".to_owned()];
+        let inds = [
+            Indicator::Camera(CameraKey::Did(Outcome::Off)),
+            Indicator::Camera(CameraKey::Did(Outcome::On)),
+            Indicator::Camera(CameraKey::Did(Outcome::StillOn(webcam()))),
+            Indicator::Camera(CameraKey::Did(Outcome::StillOff(webcam()))),
+            Indicator::Camera(CameraKey::Did(Outcome::Gone(webcam()))),
+            Indicator::Camera(CameraKey::Did(Outcome::Unconfirmed(webcam()))),
+            Indicator::Camera(CameraKey::Did(Outcome::Unread)),
+            Indicator::Camera(CameraKey::Did(Outcome::None)),
+            Indicator::Camera(CameraKey::Unserved { off: false }),
+        ];
+        let dir = super::test_dir::new("osd-camera-").keep();
+        let out = dir.join(format!("camera-{}.png", std::env::var("OLO_LANGUAGE").unwrap_or_else(|_| "en".into())));
+        sheet(&inds, &[1.0, 1.5, 2.0], out.clone().into());
+        println!("camera sheet: {}", out.display());
+    }
+
+    /// A row of `inds` for each look (light, dark, and night: BeOS's own
+    /// palette at night) at each scale, written to `out`.
+    fn sheet(inds: &[Indicator], scales: &[f64], out: std::ffi::OsString) {
+        let looks = [
+            olo_theme::looks::palette(olo_theme::looks::DEFAULT, olo_theme::ThemeMode::Light),
+            olo_theme::looks::palette(olo_theme::looks::DEFAULT, olo_theme::ThemeMode::Dark),
+            olo_theme::Palette::dark(),
+        ];
         let mut rows = Vec::new();
-        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
-            for mode in [olo_theme::ThemeMode::Light, olo_theme::ThemeMode::Dark] {
-                theme::set(olo_theme::looks::palette(olo_theme::looks::DEFAULT, mode));
+        for &scale in scales {
+            for look in &looks {
+                theme::set(look.clone());
                 rows.push(inds.iter().map(|i| draw(i, scale)).collect::<Vec<_>>());
             }
         }
         let w = rows.iter().map(|r| r.iter().map(|pm| pm.width() + 16).sum::<u32>()).max().unwrap();
-        let h = rows.iter().map(|r| r[0].height() + 16).sum::<u32>();
+        let h = rows.iter().map(|r| r.iter().map(|pm| pm.height()).max().unwrap() + 16).sum::<u32>();
         let mut sheet = Pixmap::new(w, h).unwrap();
         sheet.fill(tiny_skia::Color::from_rgba8(51, 102, 152, 255));
         let mut y = 8;
@@ -777,7 +954,7 @@ mod tests {
                 sheet.draw_pixmap(x, y, pm.as_ref(), &Default::default(), tiny_skia::Transform::identity(), None);
                 x += pm.width() as i32 + 16;
             }
-            y += row[0].height() as i32 + 16;
+            y += row.iter().map(|pm| pm.height()).max().unwrap() as i32 + 16;
         }
         sheet.save_png(out).unwrap();
     }

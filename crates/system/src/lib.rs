@@ -19,6 +19,7 @@ pub mod battery;
 pub mod bluetooth;
 pub mod bolt;
 pub mod btrfs;
+pub mod camera;
 pub mod caps;
 pub mod cores;
 pub mod cpu_tuning;

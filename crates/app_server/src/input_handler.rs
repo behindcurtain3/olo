@@ -134,7 +134,7 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             }
             return KeyAction::None;
         }
-        // An ASUS laptop's own keyboard: its display and ASUS keys
+        // An ASUS laptop's own keyboard: its display, camera and ASUS keys
         // (asus_keys.rs).
         let pressed = evt.state() == KeyState::Pressed;
         let swap = &self.settings.keyboard.swap_alt_super;
@@ -161,6 +161,10 @@ impl<BackendData: Backend> AnvilState<BackendData> {
                 if !self.lock.locked() {
                     self.spawn_program("olo-preferences", &["power"]);
                 }
+                return KeyAction::None;
+            }
+            crate::asus_keys::Route::Camera => {
+                self.camera_key();
                 return KeyAction::None;
             }
         };
@@ -1946,7 +1950,7 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             && let Some((_, vendor)) = device.usb_id()
             && self.asus_rows.add(device.id(), &device.name(), vendor)
         {
-            info!(name = device.name(), "an ASUS laptop's keyboard: its display and ASUS keys are Olo's");
+            info!(name = device.name(), "an ASUS laptop's keyboard: its display, camera and ASUS keys are Olo's");
         }
         let dh = &self.display_handle;
         if device.has_capability(DeviceCapability::TabletTool) {

@@ -7670,6 +7670,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "olo-camera-key"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "olo-crash",
+ "olo-system",
+ "tempfile",
+]
+
+[[package]]
 name = "olo-capture"
 version = "0.1.0"
 dependencies = [

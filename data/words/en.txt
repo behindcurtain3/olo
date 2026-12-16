@@ -986,6 +986,12 @@ Came from:
 Camera
 Camera can’t read the picture {} sends.
 Camera couldn’t open {}.
+Camera key failed
+Camera not found
+Camera off
+Camera on
+Camera still off
+Camera still on
 Can't make {}: {}
 Can't move it: {}
 Can't remove {}: {}
@@ -2668,6 +2674,7 @@ Install olo-armadad and the “oa” command
 Install the Fan Service
 Install the Helper…
 Install the Rule
+Install the Service
 Install the Vault service again if it doesn’t start.
 Install the program on the host first.
 Install what Agent Screens draw with
@@ -2794,11 +2801,20 @@ Moving the Vault
 New items are shared with this project’s agents.
 Next Camera
 No Camera
+No app can use it
+No built-in camera
+Olo Doctor sets up this key
 Olo can’t verify the fan record
+Olo couldn’t confirm it’s the same camera
+Olo couldn’t read the cameras
 Olo couldn’t save your Chrome choice. Try again or choose Download Olo’s Own.
 Olo found no camera on this computer.
 Olo isn’t allowed to open {}.
+Olo couldn’t turn off {}
+Olo couldn’t turn on {}
 Olo saved your choice but couldn’t start the installed Chrome.
+Olo's camera key service is out of date
+Olo's camera service runs (olo-camera.service). Only a press of the key turns the camera back on.
 Olo’s fan curve
 Open Pictures Folder
 Open Videos Folder
@@ -2821,6 +2837,9 @@ That camera isn’t connected.
 The Vault service and its passwords and keys stay on this host.
 The camera stopped as the video started.
 The photo couldn’t be saved: {}
+The camera key can turn the camera off
+The camera key can't turn the camera off
+The keyboard's camera key can turn the built-in camera off for every program at once, its infrared camera too, so Face unlock waits. Only another press of the key turns it back on. No program can, even by sending the key. The kernel does the switching, which only the administrator can allow. The fix installs olo-camera.service, which runs olo-camera-key as root. It reads the key from the keyboard itself.
 The power modes can't set the fans
 The provider account selection will be cleared.
 Some packages couldn’t be downloaded: the mirrors couldn’t be reached, or are behind. Try again later.
@@ -2854,6 +2873,7 @@ the sound server opened the microphone “{}”, not “{}”
 the sound server didn't say which microphone it opened for “{}”
 the sound server stopped
 there was no microphone
+Update the Service
 {} from {} replaces {}, which is removed.
 Don’t Replace
 Remove {}?
@@ -8275,6 +8295,7 @@ Olo couldn’t restore the previous settings for {}. Check the display settings.
 {} was turned on.
 {} wasn’t deleted: {}.
 {} wasn’t stopped: {}.
+{} went while it was off
 {} were not imported. “{}”: {}
 {} whole{}, and {} a word at a time
 {} will hold:

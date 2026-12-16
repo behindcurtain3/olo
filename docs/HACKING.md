@@ -14042,7 +14042,8 @@ dispatch as a keyboard's, in each of those states; under `cfg(test)`,
 
 **An ASUS laptop's keys** (`asus_keys.rs`; a ProArt PX13, 2026-12-11).
 Its own keyboard ("N-KEY Device", USB 0b05) sends two keys of its row as
-nothing Olo knew. The display key (F7) is Windows' shortcut: Super, then
+nothing Olo knew, and its camera key is the camera service's (below).
+The display key (F7) is Windows' shortcut: Super, then
 P a millisecond later, with Super held until Fn is let go. A quick
 Super+P is the same two keys, and nothing else tells them apart (the
 vendor node and the ASUS interface send nothing for F7; its scancodes
@@ -14076,6 +14077,98 @@ lock screen. The keyboard's name, which that swap needs, is
 read only for Alt and Super, never for each key typed. ASUS's own key
 (KEY_PROG1, F12) opens Preferences ▸ Power. Any keyboard's emoji key
 (KEY_EMOJI_PICKER, 585) opens the emoji picker.
+
+**The camera key** (`olo_system::camera`, `apps/camera-key`) turns the
+built-in cameras off for every program, or back on. A camera is a USB
+device on a fixed port with a video interface. Off, its `authorized` is
+0: the kernel lets its drivers go and its nodes vanish, so nothing can
+open it by any route, and its infrared camera, in the same device, goes
+too. Only a press of the key itself turns the cameras back on. No
+program can, not even by sending the key, so the switching is done by
+a root service that reads the key from the hardware, never by
+app_server. `olo-camera.service` runs `olo-camera-key` as root (Olo
+Doctor installs both, "camera-key", where there's a built-in camera and
+a camera key the service acts on; it offers only a program that is an
+executable ELF file nobody but its owner can change and that says what
+the service says, and it removes an earlier build's files only where they
+hold the words Olo's own had). It reads KEY_CAMERA_ACCESS_TOGGLE
+(589) from every keyboard's input device that has it, and an ASUS
+laptop's own keyboard as below. It never reads a virtual device (one
+under `/sys/devices/virtual`: uinput, uhid), which only root can make.
+The keys programs send (Wayland's virtual keyboard, Olo's agent input)
+reach app_server and go no further. Besides root, only app_server holds
+the keyboards' nodes (logind gives them to the session's compositor),
+and it never writes a key press there. Nothing a session runs can ask
+for the cameras: there is no polkit rule and no unit for it to start. The
+service sleeps in `poll` between presses; devices that come wake it
+through inotify on `/dev` and `/dev/input`, and one that goes is dropped
+when its node hangs up.
+
+An ASUS laptop's camera key reaches the kernel once: each press sends
+ASUS's report `5a 85 XX` (XX the firmware's state, `10` and `01` in
+turn) on the keyboard's ASUS interface, hid-asus makes usage 0x85
+KEY_CAMERA, and with 0x85 in every report the HID layer sees no change
+after the first press and sends no more, while the kernel repeats the
+first 30 times a second until F12, the only other key of ASUS's page,
+comes (a PX13, 2026-12-12: three presses, one KEY_CAMERA, 568
+repeats). So the service reads that interface's hidraw node (root's;
+found by its report descriptor on the same USB device, vendor 0b05)
+and takes a `5a 85 XX` report as a press where XX is `10` or `01` and
+isn't the state of the report before it on that device. A short report,
+another state or a repeat is no press. It writes KEY_CAMERA's release to
+the keyboard's input device, which stops the repeating. That KEY_CAMERA is
+never a press: only the interface says the key was pressed, and an event
+that came as the service's own release (value 0) is nothing. hidraw takes
+no input from a program: what's written to it goes to the keyboard.
+Without the service, nothing lets KEY_CAMERA go, and the kernel repeats
+it until F12 comes, as it does without Olo.
+
+A device that hangs up gives no press: what was read from it in the same
+read is dropped, and a keyboard that comes back is read again, its state
+forgotten. A node that another device takes (the sysfs folder behind it
+changed) is closed and opened again as the new device, so reports queued
+for the old one never count for it.
+
+Presses are taken one at a time, each finished before the next, so two
+quick presses switch twice (`camera::press`). A press turns every
+camera off where any is on, else turns back on each one the service
+turned off. Each camera is switched by itself and checked after, from
+what the kernel says. A camera going off is first marked in
+`/run/olo-camera/marks` with its USB identity (vendor, product,
+release, serial), since the kernel takes its interfaces away, and a
+camera whose identity can't be read isn't turned off, since nothing
+could confirm it later. A mark is written whole (a file of its own,
+synced, then renamed into place), so a reader never sees half of one. A
+camera of the same model with another serial number is another camera:
+it isn't turned on, nor turned off again. (A camera with no serial
+number can't be told from another of its model.) A camera is turned on only where its mark is
+there and the device on its port has the same identity, and its mark
+goes only once the kernel says it's on, so a change that can't be
+confirmed leaves what's needed to finish it at the next press. Where
+the USB devices, a camera's `authorized`, or a mark (a file that can't be
+read, or lacks its identity or name) can't be read whole, what Olo turned
+off isn't known: the outcome is "unread", nothing is switched and every
+mark stays. A marked
+camera that comes back on by itself (found again on USB after a
+suspend) is turned off again. The marks outlive a restart of the
+service (`RuntimeDirectoryPreserve`); off lasts until the key is pressed
+again or the computer starts again. Each press's outcome goes to
+`/run/olo-camera/outcome` (its number, a word, the cameras named),
+which app_server follows through inotify on a thread asleep in `read`
+(`camera::watch`) and shows: "Camera off" or "Camera on"; "Camera
+still on" or "Camera still off" naming a camera that didn't switch;
+"Camera still off" where a camera couldn't be confirmed to be the same
+device; "Camera not found" naming one that went while off; "Camera key
+failed" where the cameras couldn't be read. The camera is crossed out
+only for "Camera off", where the service read every camera back as off
+from the kernel; with even one on, one it couldn't confirm or that went,
+or nothing read, the words name the camera and the picture isn't
+crossed out. app_server takes the key so
+no app gets it; without the service it says "Camera still on" (or off)
+and that Olo Doctor sets up the key. A service installed while Olo runs
+is followed from the next press, that press's outcome included. The
+indicators' words are in the language chosen, where the catalogs have
+them.
 
 **The keyboard's light, as its hardware changes it.** Some keyboards
 change their light themselves: an ASUS laptop's light key sends nothing,
@@ -20380,7 +20473,8 @@ Olo does with each:
   display key, emoji, the microphone, the camera, Print Screen and
   ASUS's own key. The light key sends nothing: the kernel cycles
   `asus::kbd_backlight` (0 to 3) itself, and Olo follows it. The display
-  key, emoji and ASUS's own key are Olo's ("An ASUS laptop's keys"). Folding the screen back sends
+  key, emoji, the camera and ASUS's own key are Olo's ("An ASUS
+  laptop's keys", "The camera key"). Folding the screen back sends
   KEY_PROG2 from "Asus WMI hotkeys".
 - **Touchpad**: "ASCF1A00:00 2808:0220 Touchpad" (I2C HID). It reports
   positions and tool types, with no pressure and no contact size, so
@@ -20408,7 +20502,8 @@ Olo does with each:
 - **Radios**: MediaTek MT7925 (Wi-Fi 7, `mt7925e`), Bluetooth on USB
   0489:e11e.
 - **Camera**: "ASUS FHD webcam" (USB 3277:0059) on a fixed port, with an
-  infrared camera in the same device, which Face unlock can use.
+  infrared camera in the same device, which Face unlock can use. The
+  camera key (F10) turns both off for every program ("The camera key").
 
 ## A ThinkPad T460s (20F9003GUS, 2016)
 

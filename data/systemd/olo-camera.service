@@ -1,0 +1,30 @@
+# Olo: a laptop's camera key turns the computer's own cameras off for
+# every program, and back on at the next press (apps/camera-key). It
+# reads the key from the keyboards' own device nodes, never a virtual
+# one, so only a press of the key itself turns the cameras back on: no
+# program can, and nothing a session runs can start or ask this service.
+# Its marks and the last press's outcome are in /run/olo-camera, which
+# app_server reads for the indicator. Installed by Olo Doctor
+# ("camera-key"), with its program as a root-owned copy.
+# To go back:
+#   sudo systemctl disable --now olo-camera.service
+[Unit]
+Description=Olo: the camera key turns the built-in cameras off and back on
+
+[Service]
+ExecStart=/usr/local/libexec/olo/olo-camera-key
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=olo-camera
+RuntimeDirectoryMode=0755
+# (The marks outlive a restart of the service: a camera it turned off is
+# still known, and turned on at the next press.)
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
