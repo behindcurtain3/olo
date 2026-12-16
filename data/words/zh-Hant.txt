@@ -30987,3 +30987,21 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 「背景」列出正在執行但未開啟視窗的應用程式。按一下應用程式即可開啟視窗。移除小工具後，應用程式仍會繼續執行。
+
+Battery health
+電池健康
+
+Capacity
+容量
+
+Normal
+正常
+
+Service recommended
+建議維修
+
+{}% of original capacity
+{}% 佔初始容量
+
+The battery lasts less time than when new.
+電池續航時間比新電池時短。

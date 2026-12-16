@@ -10327,3 +10327,9 @@ Choose a widget and click Add. Select it in the list to change or remove it.
 Each display’s Deskbar keeps the workspace that display shows open. Use the arrow beside another workspace to show or hide its applications.
 Background lists running apps with no open windows. Choose an app from the menu to open a window. Removing this widget leaves the apps running.
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
+Battery health
+Capacity
+Normal
+Service recommended
+{}% of original capacity
+The battery lasts less time than when new.

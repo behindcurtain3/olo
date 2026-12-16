@@ -30987,3 +30987,21 @@ Background lists running apps with no open windows. Choose an app from the menu 
 
 Background lists running apps with no open windows. Click an app to open a window. Removing this widget leaves the apps running.
 「バックグラウンド」にはウィンドウを開かずに動作中のアプリが並びます。アプリをクリックするとウィンドウが開きます。ウィジェットを削除してもアプリは動作し続けます。
+
+Battery health
+バッテリーの状態
+
+Capacity
+容量
+
+Normal
+正常
+
+Service recommended
+点検をおすすめします
+
+{}% of original capacity
+{}% 初期容量に対する割合
+
+The battery lasts less time than when new.
+バッテリーの持ちが新品時より短くなっています。
