@@ -16471,6 +16471,9 @@ Sleeping
 Sleet
 진눈깨비
 
+Slipstream
+Slipstream
+
 Slot {}
 슬롯 {}
 

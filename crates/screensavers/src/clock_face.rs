@@ -62,17 +62,23 @@ impl Face {
         let width = if show_date { hours.max(days) } else { hours } + 50.0 * k;
         // Independent, slow motions keep the digits from standing still.
         let wave = |period: f64, phase: f32| (std::f64::consts::TAU * self.t / period + phase as f64).sin() as f32;
-        // In landscape the flight crosses the centre. Give the clock
-        // the open sky above the ring. Portrait has room above the flock.
-        let flight = self.name == "Night Shift";
-        let centre = if flight && w > h { f.rect.right() - 54.0 * k - width / 2.0 } else { f.rect.center().x };
+        // Give Night Shift the sky above the ring, and keep Slipstream's
+        // clock down on the dark dunes, clear of all three gusts.
+        let right = f.rect.right() - 54.0 * k - width / 2.0;
+        let centre = f.rect.center().x;
+        let position = match self.name {
+            "Night Shift" => pos2(if w > h { right } else { centre }, f.rect.top() + 143.0 * k),
+            "Slipstream" => pos2(f.rect.left() + 54.0 * k + width / 2.0, f.rect.bottom() - 104.0 * k),
+            _ => pos2(centre, f.rect.top() + 0.2 * h),
+        };
         let drift = vec2(6.0 * wave(613.0, self.phase[0]), 4.0 * wave(457.0, self.phase[1])) * k;
-        let at = pos2(centre, f.rect.top() + if flight { 143.0 * k } else { 0.2 * h }) + drift;
+        let at = position + drift;
         let date_y = at.y - big * 0.66;
         if !plain {
             let y = if show_date { date_y - small * 0.8 } else { at.y - 0.55 * big } - 14.0 * k;
             let r = Rect::from_min_size(pos2(at.x - width / 2.0, y), vec2(width, at.y + 0.55 * big - y + 14.0 * k));
-            canvas.rect_filled(r, 20.0 * k, Color32([4, 9, 24, 172]));
+            let shade = if self.name == "Slipstream" { 100 } else { 172 };
+            canvas.rect_filled(r, 20.0 * k, Color32([4, 9, 24, shade]));
         }
         if show_date {
             canvas.line(&date, small, 500.0, pos2(at.x, date_y), Anchor::Center, Color32([236, 241, 255, 205]));

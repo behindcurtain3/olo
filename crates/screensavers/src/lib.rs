@@ -1,7 +1,7 @@
 //! The screen saver modules of BeOS R5, redrawn for Olo: Blackness,
 //! BuyNow, Flip, Icons, Lens, Lissart, Message, Spiral, Spots, StringTheme
 //! and SuperString (the list in R5's ScreenSaver preferences), and Olo's
-//! own Night Shift and Orrery. Any of them can show the date and time.
+//! own Night Shift, Orrery and Slipstream. Any of them can show the date and time.
 //!
 //! A module draws a whole frame into a rect through a [`Canvas`], so the
 //! same code runs full screen in `olo-screensaver` and in the little
@@ -25,6 +25,7 @@ mod lines;
 mod message;
 mod night_shift;
 mod orrery;
+mod slipstream;
 
 pub use geom::{Color32, Pos2, Rect, Vec2, hsv, pos2, vec2};
 
@@ -242,6 +243,7 @@ pub static MODULES: &[Info] = &[
     message::MESSAGE,
     night_shift::NIGHT_SHIFT,
     orrery::ORRERY,
+    slipstream::SLIPSTREAM,
     lines::SPIRAL,
     basic::SPOTS,
     lines::STRING_THEME,
@@ -328,7 +330,7 @@ mod tests {
     #[test]
     fn modules_are_r5s() {
         let names: Vec<&str> = MODULES.iter().map(|m| m.name).collect();
-        assert_eq!(names, ["Blackness", "BuyNow", "Flip", "Icons", "Lens", "Lissart", "Message", "Night Shift", "Orrery", "Spiral", "Spots", "StringTheme", "SuperString"]);
+        assert_eq!(names, ["Blackness", "BuyNow", "Flip", "Icons", "Lens", "Lissart", "Message", "Night Shift", "Orrery", "Slipstream", "Spiral", "Spots", "StringTheme", "SuperString"]);
         assert!(find("SuperString").is_some_and(|m| m.about == "SuperString, by Jon Watte"));
         assert_eq!(find("Olo").unwrap().name, "Orrery");
     }
@@ -366,6 +368,25 @@ mod tests {
     struct Count(std::cell::Cell<usize>, std::cell::RefCell<Vec<Shaded>>, std::cell::RefCell<Vec<String>>, bool, f32);
 
     impl Canvas for Count {
+        fn shade(&self, _: Rect, source: &'static str, data: &[[f32; 4]], draws: &[ShadeDraw]) -> bool {
+            // A broken shader would take down both Preferences and the
+            // full screen saver. Validate as Blade does before binding.
+            use naga::{
+                ShaderStage,
+                valid::{Capabilities, ValidationFlags, Validator},
+            };
+            assert!(data.iter().flatten().all(|f| f.is_finite()));
+            let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|err| panic!("{}", err.emit_to_string(source)));
+            Validator::new(ValidationFlags::all() - ValidationFlags::BINDINGS, Capabilities::empty()).validate(&module).unwrap();
+            for d in draws {
+                for (name, stage) in [(d.vertex, ShaderStage::Vertex), (d.fragment, ShaderStage::Fragment)] {
+                    assert!(module.entry_points.iter().any(|e| e.name == name && e.stage == stage), "missing {name}");
+                }
+            }
+            // Exercise the unshaded drawing too.
+            false
+        }
+
         fn rect_filled(&self, _: Rect, _: f32, _: Color32) {
             self.0.set(self.0.get() + 1);
         }

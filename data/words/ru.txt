@@ -16642,6 +16642,9 @@ Sleeping
 Sleet
 Мокрый снег
 
+Slipstream
+Slipstream
+
 Slot {}
 Слот {}
 

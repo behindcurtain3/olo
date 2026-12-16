@@ -16471,6 +16471,9 @@ Sleeping
 Sleet
 みぞれ
 
+Slipstream
+Slipstream
+
 Slot {}
 枠{}
 

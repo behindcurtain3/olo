@@ -16528,6 +16528,9 @@ Sleeping
 Sleet
 बर्फ़-मिश्रित बारिश
 
+Slipstream
+Slipstream
+
 Slot {}
 स्लॉट {}
 

@@ -9346,6 +9346,7 @@ name = "olo-screensavers"
 version = "0.1.0"
 dependencies = [
  "image",
+ "naga",
  "olo-kit",
  "olo-protocol",
 ]
