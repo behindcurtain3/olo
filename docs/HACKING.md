@@ -14190,51 +14190,58 @@ USB brightness control on every display (all starting full) and only log
 
 ## The screen saver (crates/screensavers, apps/screensaver, app_server saver.rs)
 
-The modules are R5's own list, in its order (Blackness, BuyNow, Flip,
-Icons, Lens, Lissart, Message, Spiral, Spots, StringTheme, SuperString;
-from period screenshots of R5's ScreenSaver preferences), with Olo's
-own module, Olo, among them by name. Each is a
-`olo_screensavers::Module` that draws a whole frame into a rect on a
-`Canvas` (rectangles, lines, polylines, discs, rings, triangles, text,
-icons and the desktop picture, whole or as textured triangles; a
-module's own `Picture`, whole or as a `mesh` of triangles each with a
-tint; a `line` of text in the interface's font at any weight; and the
-`clock`, the time and the date as the person's clock settings write
-them; points and colours are the crate's own `geom` types), so the
-same code runs full screen and in the preview monitor of
-Preferences ▸ Screen Saver.
-Both draw on the kit (`kit_canvas`, feature `kit`): it keeps
-what a module draws and paints it at the end of the frame, a run of the
-same kind of thing to a `paint_layer`, since hundreds of crossing lines
-each inserted in the scene's bounds tree made Lissart and SuperString
-two to three times egui's CPU. Size things with `Frame::k()`, step motion
-with the fixed 60 Hz `Clock`, and add settings as `Opt`s (stored as strings
-in `settings.screen_saver.options[module]`; Preferences builds their
-controls). Modules with `uses_desktop` (Flip, Lens) get a picture of the
-desktop that app_server takes as the saver starts.
+Preferences ▸ Screen Saver ▸ Modules lists fourteen choices. A new
+desktop starts with **Night Shift**. An upgrade keeps the saved choice,
+including SuperString, and the original name Olo selects Orrery.
+Blackness, BuyNow, Flip, Icons, Lens, Lissart, Message, Spiral, Spots,
+StringTheme and SuperString come from the R5 list.
 
-**Olo** (`olo.rs`) is the brand's donut (docs/BRAND.md) turning slowly
-in a studio's light over a deep blue ground, two small ones drifting
-far behind it, and the time and the date above it as on a phone's lock
-screen (its one setting, "Show the time"; without the clock the donut
-floats in the middle). The pictures it needs are made once, away from
-the frames: the ground, a gradient with a pool of blue light behind
-the donut, is drawn on a thread for the screen's size in device pixels, dithered so
-it doesn't band, and shown a texel to a device pixel; black shows until
-it is ready (a few frames), then the scene fades in over 1.6 s. The
-material map (a matcap: the lit colour for each way the surface can
-face, blue's and yellow's) is made once for the process and shared by
-every screen. `Picture::made` turns a picture into the canvas's image
-once, on its first use. Each frame then builds each donut as a mesh
-(its cross-section a rounded square, rings enough that its outline is
-within a third of a device pixel of the true one), leaves out the
-triangles facing away, sorts the rest back to front (4,096 buckets)
-and hands the lot to one `mesh`. The GPU doesn't smooth a textured
-triangle's edges, so the module does: along each outline, solved from
-the shape rather than read off the mesh, a strip a device pixel wide
-fades out in the colour of the surface there, and where blue meets
-yellow each fades half a pixel into the other. Its time is kept in
-`f64`: in `f32` the motion would step after a few days.
+**Show the time** follows the person across all fourteen modules.
+`ScreenSaverSettings::module_options` passes `show_time` alongside
+the selected module's options to both the preview and the full-screen
+program. `clock_face.rs` draws the time and date in the person's format.
+They move slowly and have a dark backing where the picture can turn
+bright. The little monitor has room for just the time. The clock and
+the picture fade together. The preview reveals the selected row on
+opening, then leaves scrolling to the person. Blackness and a steady
+BuyNow with the clock off can rest between changes.
+
+Each `olo_screensavers::Module` draws into a `Frame` on a `Canvas`.
+Preferences and `olo-screensaver` share `kit_canvas`, which collects
+the drawing commands and paints runs in layers. Step motion with the
+60 Hz `Clock` and scale with `Frame::k()`. Add module controls as
+`Opt`s. Preferences stores their values as strings in
+`settings.screen_saver.options[module]`. Modules with `uses_desktop`
+(Flip and Lens) get a picture taken by app_server at the start.
+
+**Night Shift** sends three winged windows through the Olo ring.
+Their wings fold at the rim and each window trails six lines of
+light. The flight turns upright on tall screens while the tabs stay
+level. **Slipstream** draws six ridges, a changing sky and three gusts
+that briefly curl into rings. The sand lifts from the same curves
+that draw the crests. Both scenes repeat after 36 seconds. They
+generate each frame for the display, including the sky and grain.
+
+`Canvas::shade` takes the module's WGSL program, a buffer of four-float
+rows and a list of draws. Blade keeps the picture's depth buffer
+separate from the window. The picture goes through the usual clip and
+opacity when composited. The renderer reuses the pipelines and targets.
+A canvas without shaders draws the same motion using simpler shapes.
+
+**Orrery**, contributed in pull request #100, lights
+three blue and gold rings over a dark ground. Turn on the clock and
+the nearest ring moves down to give it room. A worker draws the
+dithered pool of light at device resolution. One request can be in
+flight. Resizing keeps the previous picture at native size until a
+stable size wins. The opening fade lasts 1.6 seconds.
+
+The rings have a rounded square cross section. Each frame culls
+back faces and sorts the remaining triangles into 4,096 depth buckets.
+The surface samples a shared map of lit colours by normal. Narrow
+strips follow the silhouettes, including the inner edges. Each strip
+splits where the paint changes, so the highlight on the blue face
+meets the gold without bleeding across it. The animation keeps time
+in `f64` for smooth motion even after several days.
 
 app_server starts `olo-screensaver` after `screen_saver.run_minutes`
 idle, from `Request::StartScreenSaver` (Test) or when the pointer enters
