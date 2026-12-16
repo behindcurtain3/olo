@@ -10463,3 +10463,23 @@ Start Screen Saver
 Don’t Start Screen Saver
 Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
 The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+Leads
+Leads: All ({})
+Leads: {} of {}
+Filtered out
+Space toggles a lead. Esc closes this menu.
+{n} selected leads are hidden by filters.
+No leads
+No leads selected
+Choose the projects you want to follow here.
+Choose Leads…
+Filters hide the selected leads
+Clear Filters
+Fixed grid
+Go Live
+{} is stopped
+Open the project to start its lead.
+{} to {} of {}
+Previous lead
+Next lead
+{} working · {} idle · {} blocked · {} stopped · 1 job running

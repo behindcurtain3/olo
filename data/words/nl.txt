@@ -31682,3 +31682,64 @@ Houd Shift ingedrukt en beweeg de aanwijzer naar een buitenhoek voor een bureaub
 
 The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
 De schermbeveiliging staat uit. ‘Schermbeveiliging niet starten’ kan het scherm nog steeds aanhouden.
+
+Leads
+Leiders
+
+Leads: All ({})
+Alle leiders ({})
+
+Leads: {} of {}
+Leiders: {} van {}
+
+Filtered out
+Weggefilterd
+
+Space toggles a lead. Esc closes this menu.
+Spatie wijzigt de selectie. Esc sluit het menu.
+
+{n} selected leads are hidden by filters.
+one: Filters verbergen {n} gekozen leider.
+other: Filters verbergen {n} gekozen leiders.
+
+No leads
+Geen leiders
+
+No leads selected
+Geen leiders gekozen
+
+Choose the projects you want to follow here.
+Kies de projecten die je hier wilt volgen.
+
+Choose Leads…
+Leiders kiezen…
+
+Filters hide the selected leads
+Filters verbergen de gekozen leiders
+
+Clear Filters
+Filters wissen
+
+Fixed grid
+Vast raster
+
+Go Live
+Live volgen
+
+{} is stopped
+{} is gestopt
+
+Open the project to start its lead.
+Open het project om de leider te starten.
+
+{} to {} of {}
+{} tot {} van {}
+
+Previous lead
+Vorige leider
+
+Next lead
+Volgende leider
+
+{} working · {} idle · {} blocked · {} stopped · 1 job running
+Bezig: {} · Inactief: {} · Geblokkeerd: {} · Gestopt: {} · 1 lopende job

@@ -31395,3 +31395,63 @@ Shift キーを押しながら外側の隅にポインターを移動すると�
 
 The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
 スクリーンセーバーはオフです。「スクリーンセーバーを開始しない」で画面のスリープを防ぐことはできます。
+
+Leads
+リード
+
+Leads: All ({})
+全リード（{}）
+
+Leads: {} of {}
+リード：{} / {}
+
+Filtered out
+フィルタで非表示
+
+Space toggles a lead. Esc closes this menu.
+スペースで選択を切り替え、Escで閉じます。
+
+{n} selected leads are hidden by filters.
+other: 選択したリードのうち{n}件がフィルタで非表示です。
+
+No leads
+リードなし
+
+No leads selected
+リードが選択されていません
+
+Choose the projects you want to follow here.
+ここで確認するプロジェクトを選んでください。
+
+Choose Leads…
+リードを選択…
+
+Filters hide the selected leads
+選択したリードはフィルタで非表示です
+
+Clear Filters
+フィルタを解除
+
+Fixed grid
+固定グリッド
+
+Go Live
+最新を表示
+
+{} is stopped
+{} は停止中です
+
+Open the project to start its lead.
+プロジェクトを開いてリードを起動してください。
+
+{} to {} of {}
+{}～{} / {}
+
+Previous lead
+前のリード
+
+Next lead
+次のリード
+
+{} working · {} idle · {} blocked · {} stopped · 1 job running
+作業中 {} · 待機 {} · ブロック中 {} · 停止中 {} · 実行中のジョブ 1

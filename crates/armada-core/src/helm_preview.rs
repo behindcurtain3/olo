@@ -508,6 +508,17 @@ mod tests {
         let updated = received.unwrap();
         assert!(updated.changed[0].runs[0].text.starts_with("start"));
         assert!(updated.changed[29].runs.last().unwrap().text.ends_with("z!"));
+        receipt(&mut stream, &updated, true);
+        busy.write(&format!("\x1b[1;1H{}", "w".repeat(101)));
+        let normal = frame(&mut stream, now + 2 * INTERVAL);
+        let layout = normal.layout.as_ref().unwrap();
+        assert!(!layout.alternate && layout.wrapped.contains(&(0, 100)));
+        assert_eq!(layout.cursor, Some((2, 1)));
+        receipt(&mut stream, &normal, true);
+        busy.write("\x1b[?1049h");
+        let fixed = frame(&mut stream, now + 3 * INTERVAL);
+        assert!(fixed.layout.as_ref().unwrap().alternate);
+        busy.write("\x1b[?1049l");
         // A v1 viewer still receives a live frame in a single line.
         (busy.tile.max_cols, busy.tile.max_rows) = olo_armada_proto::helm_preview::LEGACY;
         watch(&mut stream, 2, &[&busy]);

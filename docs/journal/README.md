@@ -6,6 +6,18 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Three lead terminals in Helm
+
+*20:41* — Atlas and Harbor run on Studio. Orchard runs on Workshop. When the window gets narrower, scroll sideways to reach the other leads. Page Up pauses one preview. Go Live follows its latest output again.
+
+![Three lead terminals in Helm](2026-12-16/204114-three-lead-terminals-in-helm.png)
+
+### Choose leads in Helm
+
+*20:41* — The Leads menu keeps a check beside each project you follow. Filters can hide a terminal without clearing its check. All includes new leads as they arrive.
+
+![Choose leads in Helm](2026-12-16/204113-choose-leads-in-helm.png)
+
 ### OS Updates counts interrupted downloads
 
 *19:58* — Maintenance shows how much space incomplete downloads use. Clean Package Cache skips downloads that resumed in the last hour and leaves download folders alone.

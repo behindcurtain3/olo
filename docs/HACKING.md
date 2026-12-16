@@ -44357,18 +44357,34 @@ runs. Open Job fetches the selected ID with `JobShow`, even if that
 run has left the recent list. The list never fetches logs to group
 runs.
 
-**Helm ▸ Tiles.** The grid shows up to two columns and two full rows.
-Narrow windows have one column. Scroll down for the other projects or
-use the arrow keys to move between tiles. A click or Return opens the
-lead. The tile fits the current terminal grid about the centre, like
-Ctrl+Up. Resizing the window changes the local drawing scale and leaves
-the lead's PTY alone.
+**Helm ▸ Tiles.** Leads opens a checklist grouped by host. All includes
+future leads. Clearing one check saves an explicit set of project IDs on
+this device. A change under one host leaves the other hosts alone. Search
+and the two filters hide tiles without changing the checks. The range
+counts visible choices. Needs You counts requests before those choices.
+
+The strip fits as many full height terminals as have room for 70 cells
+and two 12 pt margins, with 12 pt between columns. A single terminal
+can be narrower. Type is two points smaller than in Project, at least
+10 pt. Left, Right, Home and End move between columns. Shift and the
+wheel scroll sideways. Click a tile to focus it. Return, Space or Open
+opens the project. Back restores the focused lead.
+
+Page Up or a vertical scroll holds the current screen. Page Down reads
+ahead and Go Live follows output again. Up and Down let an agent read
+one line at a time in the focused tile's value. No terminal text enters
+saved window state. With Fixed grid, Shift+Left and Shift+Right pan
+inside the terminal. Open Project for the full history.
 
 The client reads `DaemonStatus.helm_preview` once per connection. Version 2
 requests the whole grid with limits of 500 columns and 300 rows. A v1
 peer in either direction uses the original single-line frames up to
 160 columns and 60 rows. On a cropped preview, the new client shows
-the size and an update hint. Hosts without previews show status only.
+the size and an update hint in the tile value. Hosts without previews
+show status only. A v2 frame can carry a complete `layout` with soft
+wrap boundaries, cursor position and the active screen. The client
+reflows only the primary screen with known boundaries. Older frames
+and alternate screens keep their grid. Helm never resizes a PTY.
 
 The host sends changes from the last acknowledged screen. For v2 it
 packs large frames with LZ4 and splits them across lines of at most

@@ -31687,3 +31687,64 @@ Mantenga pulsada Mayús y mueva el puntero a una esquina exterior para realizar 
 
 The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
 El salvapantallas está desactivado. «No iniciar el salvapantallas» aún puede mantener la pantalla encendida.
+
+Leads
+Responsables
+
+Leads: All ({})
+Todos ({})
+
+Leads: {} of {}
+Responsables: {} de {}
+
+Filtered out
+Oculto por filtros
+
+Space toggles a lead. Esc closes this menu.
+Espacio cambia la selección. Esc cierra el menú.
+
+{n} selected leads are hidden by filters.
+one: Los filtros ocultan a {n} responsable seleccionado.
+other: Los filtros ocultan a {n} responsables seleccionados.
+
+No leads
+Sin responsables
+
+No leads selected
+No hay responsables seleccionados
+
+Choose the projects you want to follow here.
+Elige los proyectos que quieres seguir aquí.
+
+Choose Leads…
+Elegir responsables…
+
+Filters hide the selected leads
+Los filtros ocultan a los responsables seleccionados
+
+Clear Filters
+Borrar filtros
+
+Fixed grid
+Cuadrícula fija
+
+Go Live
+Ver en vivo
+
+{} is stopped
+{} está detenido
+
+Open the project to start its lead.
+Abre el proyecto para iniciar su agente responsable.
+
+{} to {} of {}
+{} a {} de {}
+
+Previous lead
+Responsable anterior
+
+Next lead
+Responsable siguiente
+
+{} working · {} idle · {} blocked · {} stopped · 1 job running
+En actividad: {} · En reposo: {} · Bloqueados: {} · Detenidos: {} · 1 trabajo en curso

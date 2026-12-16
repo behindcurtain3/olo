@@ -220,6 +220,16 @@ pub struct Row {
     pub runs: Vec<Run>,
 }
 
+/// A complete description of the current screen, even on a delta.
+/// Each pair gives a soft-wrapped row and its used width. A wide
+/// glyph at the right margin can leave the last cell empty.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Layout {
+    pub wrapped: Vec<(u16, u16)>,
+    pub cursor: Option<(u16, u16)>,
+    pub alternate: bool,
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Frame {
     pub watch: u64,
@@ -233,6 +243,8 @@ pub struct Frame {
     pub cols: u16,
     pub rows: u16,
     pub omitted_right: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Layout>,
     pub changed: Vec<Row>,
 }
 
@@ -269,6 +281,12 @@ impl Frame {
             || self.cols > self.source_cols
             || self.omitted_right != (self.cols < self.source_cols)
             || self.top.checked_add(self.rows).is_none_or(|bottom| bottom > self.source_rows)
+            || self.layout.as_ref().is_some_and(|layout| {
+                !self.complete()
+                    || layout.cursor.is_some_and(|(x, y)| x >= self.cols || y >= self.rows)
+                    || layout.wrapped.windows(2).any(|pair| pair[0].0 >= pair[1].0)
+                    || layout.wrapped.iter().any(|&(y, w)| y >= self.rows || w == 0 || !(self.cols.saturating_sub(1)..=self.cols).contains(&w))
+            })
             || self.changed.windows(2).any(|pair| pair[0].y >= pair[1].y)
             || self.changed.iter().any(|row| row.y >= self.rows || !row.fits(self.cols))
         {
@@ -287,6 +305,7 @@ impl Frame {
                 let index = row.y as usize;
                 old.changed[index] = row;
             }
+            old.layout = self.layout;
             old.seq = self.seq;
             old.revision = self.revision;
         } else {
@@ -301,6 +320,7 @@ impl Frame {
     /// For a v1 viewer, keep the latest rows and entire glyphs. Fit the full frame first so
     /// a receiver can request it again without changing the crop.
     pub fn bounded(mut self) -> Option<Self> {
+        self.layout = None;
         if self.frame_base.is_some()
             || self.changed.len() != self.rows as usize
             || self.top.checked_add(self.rows).is_none_or(|bottom| bottom > self.source_rows)
@@ -363,7 +383,7 @@ impl Frame {
         if let Some(old) = old.filter(|old| self.same_bounds(old) && old.watch == self.watch && old.tile == self.tile) {
             next.frame_base = Some(old.revision);
             next.changed.retain(|row| old.changed.get(row.y as usize) != Some(row));
-            if next.changed.is_empty() {
+            if next.changed.is_empty() && self.layout == old.layout {
                 return None;
             }
         }
@@ -390,7 +410,7 @@ mod tests {
                 Row { y, runs: vec![Run { x: 0, width: cols, text, ink: Ink::default() }] }
             })
             .collect();
-        let frame = Frame { watch: 1, tile: 0, revision: 1, frame_base: None, seq: 1, source_cols: cols, source_rows: rows, top: 0, cols, rows, omitted_right: false, changed };
+        let frame = Frame { watch: 1, tile: 0, revision: 1, frame_base: None, seq: 1, source_cols: cols, source_rows: rows, top: 0, cols, rows, omitted_right: false, layout: None, changed };
         let mut decoder = Decoder::default();
         let mut screen = None;
         for bytes in frame.clone().packets().expect("a plain 500 by 300 terminal") {
@@ -425,6 +445,7 @@ mod tests {
             rows: 6,
             top: 0,
             omitted_right: false,
+            layout: None,
             changed: (0..6).map(|y| Row { y, runs: line.clone() }).collect(),
         }
         .bounded()

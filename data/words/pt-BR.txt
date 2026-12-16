@@ -31687,3 +31687,64 @@ Segure Shift e mova o ponteiro para um canto externo para executar uma ação da
 
 The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
 O protetor de tela está desativado. “Não iniciar o protetor de tela” ainda pode manter a tela ligada.
+
+Leads
+Líderes
+
+Leads: All ({})
+Todos os líderes ({})
+
+Leads: {} of {}
+Líderes: {} de {}
+
+Filtered out
+Oculto por filtros
+
+Space toggles a lead. Esc closes this menu.
+Espaço altera a seleção. Esc fecha o menu.
+
+{n} selected leads are hidden by filters.
+one: Os filtros ocultam {n} líder selecionado.
+other: Os filtros ocultam {n} líderes selecionados.
+
+No leads
+Sem líderes
+
+No leads selected
+Nenhum líder selecionado
+
+Choose the projects you want to follow here.
+Escolha os projetos que quer acompanhar aqui.
+
+Choose Leads…
+Escolher líderes…
+
+Filters hide the selected leads
+Os filtros ocultam os líderes selecionados
+
+Clear Filters
+Limpar filtros
+
+Fixed grid
+Grade fixa
+
+Go Live
+Ao vivo
+
+{} is stopped
+{} está parado
+
+Open the project to start its lead.
+Abra o projeto para iniciar o líder.
+
+{} to {} of {}
+{} a {} de {}
+
+Previous lead
+Líder anterior
+
+Next lead
+Próximo líder
+
+{} working · {} idle · {} blocked · {} stopped · 1 job running
+Trabalhando: {} · Ociosos: {} · Bloqueados: {} · Parados: {} · 1 job em execução

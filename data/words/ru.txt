@@ -32259,3 +32259,66 @@ Hold Shift and move to an outer corner for a desktop action. Screen saver corner
 
 The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
 Заставка выключена. Пункт «Не запускать заставку» по-прежнему позволяет не давать экрану гаснуть.
+
+Leads
+Ведущие
+
+Leads: All ({})
+Все ведущие ({})
+
+Leads: {} of {}
+Ведущие: {} из {}
+
+Filtered out
+Скрыт фильтром
+
+Space toggles a lead. Esc closes this menu.
+Пробел меняет выбор. Esc закрывает меню.
+
+{n} selected leads are hidden by filters.
+one: Скрыто фильтрами из выбранных: {n}.
+few: Скрыто фильтрами из выбранных: {n}.
+many: Скрыто фильтрами из выбранных: {n}.
+other: Скрыто фильтрами из выбранных: {n}.
+
+No leads
+Нет ведущих
+
+No leads selected
+Ведущие не выбраны
+
+Choose the projects you want to follow here.
+Выберите проекты, за которыми хотите следить.
+
+Choose Leads…
+Выбрать ведущих…
+
+Filters hide the selected leads
+Фильтры скрывают выбранных ведущих
+
+Clear Filters
+Сбросить фильтры
+
+Fixed grid
+Фиксированная сетка
+
+Go Live
+К концу
+
+{} is stopped
+{} остановлен
+
+Open the project to start its lead.
+Откройте проект, чтобы запустить ведущего.
+
+{} to {} of {}
+С {} по {} из {}
+
+Previous lead
+Предыдущий ведущий
+
+Next lead
+Следующий ведущий
+
+{} working · {} idle · {} blocked · {} stopped · 1 job running
+Работают: {} · Простаивают: {} · Заблокированы: {} · Остановлены: {} · 1 задание в работе

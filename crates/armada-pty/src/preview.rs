@@ -2,7 +2,7 @@
 //! The reader never copies output into preview queues.
 
 use super::PtySession;
-use olo_armada_proto::helm_preview::{Frame, Ink, Row, Run};
+use olo_armada_proto::helm_preview::{Frame, Ink, Layout, Row, Run};
 use olo_rex_vt::GhosttyTerminal;
 use olo_rex_vt::{CellWide, RenderCell, RenderRow, RenderState, UnderlineStyle, VtError};
 use std::sync::{
@@ -116,18 +116,33 @@ impl Preview {
         let cursor = self.state.cursor().viewport_pos.map_or(0, |(_, y)| y + 1);
         let used = screen.rows.iter().rposition(|r| r.cells.iter().any(|c| c.codepoint != 0 || c.bg.is_some())).map_or(0, |i| i as u16 + 1);
         let top = used.max(cursor).min(source_rows).saturating_sub(rows);
+        let layout = (cols == source_cols && rows == source_rows).then(|| {
+            let wrapped = screen
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.wrap)
+                .map(|(y, r)| {
+                    let spacer = r.cells.last().is_some_and(|c| c.wide == CellWide::SpacerHead);
+                    (y as u16, cols - u16::from(spacer && cols > 1))
+                })
+                .collect();
+            let cursor = self.state.cursor();
+            Layout { wrapped, cursor: cursor.viewport_pos.filter(|_| cursor.visible), alternate: screen.alternate }
+        });
         let changed = screen.rows.into_iter().skip(top.into()).take(rows.into()).enumerate().map(|(y, row)| Row { y: y as u16, runs: runs(row.cells, cols) }).collect();
-        Ok(Some(Frame { watch, tile, revision, frame_base: None, seq: screen.seq, source_cols, source_rows, top, cols, rows, omitted_right: cols < source_cols, changed }))
+        Ok(Some(Frame { watch, tile, revision, frame_base: None, seq: screen.seq, source_cols, source_rows, top, cols, rows, omitted_right: cols < source_cols, layout, changed }))
     }
 }
 
 pub(super) struct Capture {
+    alternate: bool,
     pub(super) seq: u64,
     pub(super) rows: Vec<RenderRow>,
 }
 
 pub(super) fn read(session: &PtySession, state: &mut RenderState, dirty: &AtomicBool) -> Result<Option<Capture>, VtError> {
-    let seq = {
+    let (seq, alternate) = {
         // Only the worker waits for a busy lock. It wakes on release, with
         // no retries or timer. Ground includes both VT and UTF-8 boundaries.
         let term = session.term.lock().map_err(|_| VtError::InvalidValue)?;
@@ -144,7 +159,7 @@ pub(super) fn read(session: &PtySession, state: &mut RenderState, dirty: &Atomic
             return Err(VtError::InvalidValue);
         }
         state.begin_update(&term)?;
-        session.seq.load(Ordering::Acquire)
+        (session.seq.load(Ordering::Acquire), term.active_screen() == olo_rex_vt::ScreenKind::Alternate)
     };
     state.end_update()?;
     let mut rows = state.extract_rows(&state.colors().palette, false)?;
@@ -156,7 +171,7 @@ pub(super) fn read(session: &PtySession, state: &mut RenderState, dirty: &Atomic
             }
         }
     }
-    Ok(Some(Capture { seq, rows }))
+    Ok(Some(Capture { seq, rows, alternate }))
 }
 
 fn runs(cells: Vec<RenderCell>, cols: u16) -> Vec<Run> {

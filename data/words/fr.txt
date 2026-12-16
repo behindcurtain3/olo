@@ -31686,3 +31686,64 @@ Maintenez Maj et déplacez le pointeur dans un coin extérieur pour lancer une a
 
 The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
 L’économiseur d’écran est désactivé. « Ne pas lancer l’économiseur d’écran » peut toujours empêcher la mise en veille de l’écran.
+
+Leads
+Responsables
+
+Leads: All ({})
+Tous ({})
+
+Leads: {} of {}
+Responsables : {} sur {}
+
+Filtered out
+Filtré
+
+Space toggles a lead. Esc closes this menu.
+Espace change la sélection. Échap ferme le menu.
+
+{n} selected leads are hidden by filters.
+one: Les filtres masquent {n} responsable sélectionné.
+other: Les filtres masquent {n} responsables sélectionnés.
+
+No leads
+Aucun responsable
+
+No leads selected
+Aucun responsable sélectionné
+
+Choose the projects you want to follow here.
+Choisissez les projets à suivre ici.
+
+Choose Leads…
+Choisir les responsables…
+
+Filters hide the selected leads
+Les filtres masquent les responsables sélectionnés
+
+Clear Filters
+Effacer les filtres
+
+Fixed grid
+Grille fixe
+
+Go Live
+Voir en direct
+
+{} is stopped
+{} est arrêté
+
+Open the project to start its lead.
+Ouvrez le projet pour lancer son responsable.
+
+{} to {} of {}
+{} à {} sur {}
+
+Previous lead
+Responsable précédent
+
+Next lead
+Responsable suivant
+
+{} working · {} idle · {} blocked · {} stopped · 1 job running
+Au travail : {} · Au repos : {} · Bloqués : {} · Arrêtés : {} · 1 tâche en cours

@@ -31395,3 +31395,63 @@ Shift 키를 누른 채 포인터를 바깥쪽 모서리로 옮기면 데스크�
 
 The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
 화면 보호기가 꺼져 있습니다. “화면 보호기 시작 안 함”으로 화면이 꺼지는 것을 막을 수 있습니다.
+
+Leads
+리드
+
+Leads: All ({})
+모든 리드 ({})
+
+Leads: {} of {}
+리드: {} / {}
+
+Filtered out
+필터로 숨김
+
+Space toggles a lead. Esc closes this menu.
+스페이스로 선택을 전환하고 Esc로 닫습니다.
+
+{n} selected leads are hidden by filters.
+other: 필터가 선택한 리드 {n}개를 숨겼습니다.
+
+No leads
+리드 없음
+
+No leads selected
+선택한 리드 없음
+
+Choose the projects you want to follow here.
+여기에서 볼 프로젝트를 선택하세요.
+
+Choose Leads…
+리드 선택…
+
+Filters hide the selected leads
+선택한 리드가 필터로 숨겨졌습니다
+
+Clear Filters
+필터 지우기
+
+Fixed grid
+고정 격자
+
+Go Live
+실시간 보기
+
+{} is stopped
+{} 중지됨
+
+Open the project to start its lead.
+프로젝트를 열어 리드를 시작하세요.
+
+{} to {} of {}
+{}~{} / {}
+
+Previous lead
+이전 리드
+
+Next lead
+다음 리드
+
+{} working · {} idle · {} blocked · {} stopped · 1 job running
+작업 중 {} · 유휴 {} · 막힘 {} · 중지됨 {} · 실행 중인 작업 1개

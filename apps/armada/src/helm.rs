@@ -7,14 +7,17 @@ use olo_kit::widgets::SegmentedControl;
 #[path = "helm_watch.rs"]
 mod watch;
 pub(super) use watch::{Book, Watch};
-#[path = "helm_table.rs"]
-mod table;
 #[path = "helm_tiles_view.rs"]
 mod grid;
+#[path = "helm_leads.rs"]
+mod leads;
 #[path = "helm_stream.rs"]
 mod stream;
+#[path = "helm_table.rs"]
+mod table;
 #[path = "helm_tiles.rs"]
 mod tiles;
+pub(crate) use leads::Picks;
 
 #[path = "helm_history.rs"]
 mod history;
@@ -35,6 +38,8 @@ pub(super) enum Message {
     History(history::Message),
     Switch(bool),
     Tiles(bool),
+    Leads(leads::Choice),
+    ClearFilters,
     Frames(u64),
     Received(String, u64),
     Search,
@@ -93,10 +98,11 @@ pub(super) struct Helm {
     pub(super) sidebar: bool,
     history: history::History,
     pub(super) deck: tiles::Deck,
+    picker: leads::Picker,
 }
 
 impl Helm {
-    pub fn new(tiles: bool, cx: &mut Cx<ArmadaApp>) -> Self {
+    pub fn new(tiles: bool, active_only: bool, cx: &mut Cx<ArmadaApp>) -> Self {
         let search = olo_kit::search::search_field(cx, "Filter projects or agents…");
         cx.subscribe(&search, |app, ev: &olo_kit::search::SearchEvent, cx| {
             if let olo_kit::search::SearchEvent::Changed = ev {
@@ -105,7 +111,16 @@ impl Helm {
                 app.helm_message(Message::Sidebar(false), cx);
             }
         });
-        Self { active: false, search, history: Default::default(), sidebar: false, table: Default::default(), deck: Default::default(), view: ViewState { tiles, ..Default::default() } }
+        Self {
+            active: false,
+            search,
+            history: Default::default(),
+            sidebar: false,
+            table: Default::default(),
+            deck: Default::default(),
+            picker: Default::default(),
+            view: ViewState { tiles, active_only, ..Default::default() },
+        }
     }
 
     pub fn check_host(&mut self, hosts: &[HostEntry]) {
@@ -131,6 +146,7 @@ impl Helm {
 
     pub fn restore(&mut self, state: ViewState, hosts: &[HostEntry], cx: &mut Cx<ArmadaApp>) {
         self.active = true;
+        self.picker.close();
         self.search.update(cx, |f, cx| {
             f.set_text(state.query.clone(), cx);
             if state.search_focus {
@@ -163,6 +179,13 @@ impl ArmadaApp {
             Message::Received(id, generation) => {
                 if self.connections.take_helm(&id, generation) {
                     self.helm.prune(&self.connections);
+                    if let Some((book, _)) = self.connections.helm(&id)
+                        && book.live
+                        && !book.host.reading
+                        && self.config.helm_leads.prune(&id, &book.projects)
+                    {
+                        self.keep_settings(cx);
+                    }
                     cx.invalidate();
                 }
                 return;
@@ -170,6 +193,15 @@ impl ArmadaApp {
             Message::Switch(on) => return self.switch_helm(on, cx),
             _ if !self.helm.active => return,
             Message::Frames(_) => return,
+            Message::Leads(choice) => return self.choose_leads(choice, cx),
+            Message::ClearFilters => {
+                self.helm.search.update(cx, |s, cx| s.set_text(String::new(), cx));
+                self.helm.view.query.clear();
+                self.helm.view.needs = false;
+                self.helm.view.active_only = false;
+                self.config.helm_active_only = false;
+                self.keep_settings(cx);
+            }
             Message::Sidebar(on) => self.helm.sidebar = on,
             Message::NewProject => return self.new_project_here(cx),
             Message::Page(page) => {
@@ -190,7 +222,11 @@ impl ArmadaApp {
             Message::Fold => self.helm.view.folded = !self.helm.view.folded,
             Message::Search => self.helm.view.query = self.helm.search.read(cx).text(cx).to_owned(),
             Message::Needs(on) => self.helm.view.needs = on,
-            Message::Active(on) => self.helm.view.active_only = on,
+            Message::Active(on) => {
+                self.helm.view.active_only = on;
+                self.config.helm_active_only = on;
+                self.keep_settings(cx);
+            }
             Message::Host(id) => {
                 self.helm.view.host = id;
                 self.helm.check_host(&self.config.hosts);

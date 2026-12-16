@@ -268,9 +268,9 @@ fn age(at: i64, now: i64) -> String {
 }
 
 #[derive(Default)]
-struct Rows {
+pub(super) struct Rows {
     requests: Vec<Row>,
-    cards: Vec<tiles::Card>,
+    pub(super) cards: Vec<tiles::Card>,
     projects: Vec<Row>,
     shown: usize,
     waiting: bool,
@@ -281,9 +281,10 @@ struct Rows {
 }
 
 impl ArmadaApp {
-    fn helm_rows(&self, now: i64) -> Rows {
+    pub(super) fn helm_rows(&self, now: i64) -> Rows {
         let view = &self.helm.view;
         let query = view.query.to_lowercase();
+        let tiles = self.active_tiles();
         let mut rows = Rows::default();
         let mut keys = HashSet::new();
         for host in &self.config.hosts {
@@ -323,30 +324,30 @@ impl ArmadaApp {
                 rows.requests.push(r);
             }
             for p in &book.projects {
-                let asks = book.live && !p.requests.is_empty();
-                if view.page == Page::Overview && view.needs && !asks {
-                    continue;
-                }
-                if view.page == Page::Overview && view.active_only && p.working + p.idle + p.blocked + p.jobs == 0 {
-                    continue;
-                }
                 let hit = |s: &str| s.to_lowercase().contains(&query);
-                if !query.is_empty() && !hit(&p.name) && !hit(&name) && !p.handles.iter().any(|h| hit(h)) && !p.requests.iter().any(|r| hit(&r.text) || r.by.as_deref().is_some_and(hit)) {
+                let matches = query.is_empty() || hit(&p.name) || hit(&name) || p.handles.iter().any(|h| hit(h)) || p.requests.iter().any(|r| hit(&r.text) || r.by.as_deref().is_some_and(hit));
+                let excluded = view.page == Page::Overview && ((view.needs && (!book.live || p.requests.is_empty())) || (view.active_only && p.working + p.idle + p.blocked + p.jobs == 0));
+                if tiles && (p.lead.is_some() || !book.live) {
+                    let row = Row::project(id, p, book.live);
+                    rows.cards.push(tiles::Card { key: row.key, host: name.clone(), project: p.clone(), status: row.main, live: book.live, filtered: excluded || !matches });
+                }
+                if excluded {
+                    continue;
+                }
+                if !matches {
                     rows.unfiltered += p.requests.len();
                     continue;
                 }
 
                 rows.shown += 1;
-                let mut project = Row::project(id, p, book.live);
-                project.agent = std::mem::replace(&mut project.second, name.clone());
-                if let Some([_, a, b, c, d, e]) = project.counts {
-                    for (sum, count) in rows.totals.iter_mut().zip([a, b, c, d, e]) {
-                        *sum += count;
+                if !tiles {
+                    let mut project = Row::project(id, p, book.live);
+                    project.agent = std::mem::replace(&mut project.second, name.clone());
+                    if let Some([_, a, b, c, d, e]) = project.counts {
+                        for (sum, count) in rows.totals.iter_mut().zip([a, b, c, d, e]) {
+                            *sum += count;
+                        }
                     }
-                }
-                if self.active_tiles() {
-                    rows.cards.push(tiles::Card { key: project.key, host: name.clone(), project: p.clone(), status: project.main, live: book.live });
-                } else {
                     rows.projects.push(project);
                 }
                 for need in &p.requests {
@@ -357,6 +358,7 @@ impl ArmadaApp {
                 }
             }
         }
+        rows.cards.sort_by(|a, b| (&a.host, &a.key.host, &a.project.name).cmp(&(&b.host, &b.key.host, &b.project.name)));
         rows.requests.sort_by_key(|r| (r.priority, r.at));
         rows
     }
@@ -790,9 +792,30 @@ impl ArmadaApp {
         let footer = shell::FOOTER;
         let gap = if short { m::TIGHT } else { m::SPACING };
         let queue = self.helm.view.page == Page::Needs;
-        let tiles = self.active_tiles();
         let count = rows.requests.len();
         let folded = self.helm.view.folded || short;
+        if self.active_tiles() {
+            let total = rows.cards.len();
+            let chosen = &self.config.helm_leads;
+            rows.cards.retain(|c| chosen.includes(&c.key));
+            let picked = rows.cards.len();
+            rows.cards.retain(|c| !c.filtered);
+            let empty = if rows.waiting {
+                ("Checking hosts…", "", None)
+            } else if let Some(k) = rows.problems.iter().find(|k| k.link == Link::Reconnect) {
+                ("Disconnected", "", Some(("Reconnect", Message::Open(k.clone()))))
+            } else if total == 0 {
+                ("No leads", "", Some(("Table", Message::Tiles(false))))
+            } else if picked == 0 {
+                ("No leads selected", "Choose the projects you want to follow here.", Some(("Choose Leads…", Message::Leads(leads::Choice::Open))))
+            } else {
+                ("Filters hide the selected leads", "", Some(("Clear Filters", Message::ClearFilters)))
+            };
+            let metrics = olo_rex_term::terminal_pane::Metrics::new(olo_kit::scale_factor(), None, (self.config.terminal.font_size - 2.).max(10.), 1., 0.);
+            let strip = tiles::Strip { cards: rows.cards, complete: !rows.waiting, requests: count, empty };
+            let content = self.helm.deck.body(strip, &self.connections, metrics, room, cx);
+            return div().size_full().px(px(edge)).pt(px(gap)).pb(px(edge)).child(content).into_element();
+        }
         let slot = if short {
             32.
         } else if queue {
@@ -802,14 +825,14 @@ impl ArmadaApp {
         };
         let show = if queue {
             count
-        } else if folded || tiles {
+        } else if folded {
             0
         } else {
             count.min(3).min(((height - 275.) / slot).floor().max(1.) as usize)
         };
         let projects = if short { 40. } else { 52. };
         let table = &mut self.helm.table;
-        if !queue && !tiles {
+        if !queue {
             table.projects.arrange(&rows.projects, projects, !rows.waiting, cx);
         }
         if show > 0 || queue {
@@ -839,7 +862,7 @@ impl ArmadaApp {
                 "Nothing needs you"
             };
             body = body.child(StringView::new(empty).dim(true).height(m::LABEL_ROW));
-        } else if count > 0 && !tiles && !queue {
+        } else if count > 0 && !queue {
             let toggle = PaneSwitch::new(olo_kit::tr!("Needs You ({})", count), !folded)
                 .id("helm-fold")
                 .bold(true)
@@ -888,18 +911,13 @@ impl ArmadaApp {
         if queue {
             body = body.child(div().flex_1().min_h_0());
         } else {
-            let (panel, key) = if tiles {
-                let metrics = olo_rex_term::terminal_pane::Metrics::from_settings(olo_kit::scale_factor(), &self.config.terminal);
-                let (grid, range, key) = self.helm.deck.body(rows.cards, &self.connections, !rows.waiting, metrics, cx);
-                let mut h = heading().child(title("Lead terminals")).child(StringView::new("Read only").dim(true));
-                if count > 0 && width > 520. {
-                    h = h.child(olo_kit::widgets::LinkButton::new(olo_kit::tr!("Needs You ({})", count)).on_click(cx.msg(Msg::Helm(Message::Page(Page::Needs)))));
-                }
-                body = body.child(h.child(quiet(range)));
-                (grid, key)
-            } else {
+            let (panel, key) = {
                 let [work, idle, blocked, stopped, jobs] = rows.totals;
-                let summary = olo_kit::tr!("{} working · {} idle · {} blocked · {} stopped · {} jobs running", work, idle, blocked, stopped, jobs);
+                let summary = if jobs == 1 {
+                    olo_kit::tr!("{} working · {} idle · {} blocked · {} stopped · 1 job running", work, idle, blocked, stopped)
+                } else {
+                    olo_kit::tr!("{} working · {} idle · {} blocked · {} stopped · {} jobs running", work, idle, blocked, stopped, jobs)
+                };
                 body = body.child(heading().child(StringView::new(olo_kit::tr!("Projects ({})", rows.shown)).bold(true)).child(quiet(summary)));
                 let key = table.projects.model.selected_row().and_then(|i| table.projects.keys.get(i)).cloned();
                 (table.projects.element(rows.projects, room, now, false, !compact, cx), key)
@@ -940,6 +958,7 @@ impl ArmadaApp {
         let pane = width - sidebar;
         let head_h = shell::header_height(tall);
         let mut body = div().flex().w_full().flex_1().min_h_0();
+        let mut popup = None;
         if side_only {
             self.helm.deck.hide(cx);
             body = body.child(self.helm_sidebar(width, tall, true, cx));
@@ -966,13 +985,24 @@ impl ArmadaApp {
             };
             let scope = self.config.hosts.iter().find(|h| Some(&h.id) == self.helm.scoped_host()).map(|h| h.shown_label()).unwrap_or_else(|| tr("All Hosts").to_owned());
             let hint = if hint.is_empty() { scope } else { format!("{scope} · {hint}") };
-            head = head.child(div().flex_1().min_w_0().child(StringView::new(hint).dim(true).cut_words(true)));
+            if self.active_tiles() && pane < 620. {
+                head = head.child(div().flex_1().min_w_0());
+            } else {
+                head = head.child(div().flex_1().min_w_0().child(StringView::new(hint).dim(true).cut_words(true)));
+            }
             if page == Page::Overview {
-                if let Some(k) = rows.problems.first().filter(|_| pane > 565.) {
+                if let Some(k) = rows.problems.first().filter(|_| pane > if self.active_tiles() { 730. } else { 565. })
+                    && (!self.active_tiles() || k.link != Link::Reconnect || rows.waiting || rows.cards.iter().any(|c| !c.filtered && self.config.helm_leads.includes(&c.key)))
+                {
                     let label = if k.link == Link::Update { "Update…" } else { "Reconnect" };
                     head = head.child(Button::new(label).on_click(cx.msg(Msg::Helm(Message::Open(k.clone())))));
                 }
                 head = head.child(SegmentedControl::new("helm-layout", ["Table", "Tiles"], usize::from(self.helm.view.tiles)).on_choose(cx.msg_with(|i: &usize| Msg::Helm(Message::Tiles(*i == 1)))));
+                if self.active_tiles() {
+                    head = head.child(self.leads_field(&rows.cards, pane, cx));
+                    let top = f32::from(cx.viewport_size().height) - tall + (head_h + m::CONTROL_HEIGHT) / 2.;
+                    popup = self.leads_popup(&rows.cards, top, cx);
+                }
             }
             let height = tall - head_h - 1.;
             if !self.active_tiles() {
@@ -999,11 +1029,19 @@ impl ArmadaApp {
         if self.standalone_csd {
             root = root.child(build_standalone_csd_bar_titled("Olo Agent Armada", cx));
         }
+        if !self.active_tiles() || side_only {
+            self.helm.picker.close();
+        }
         let menus = self.menus(cx);
         root.child(MenuBar::said(cx, menus, Self::menus, olo_kit::menu::on_command, true))
             .child(body)
+            .children(popup)
             .track_focus(&self.navigation.fallback)
-            .capture_key_down(cx.listener(Self::capture_navigation))
+            .capture_key_down(cx.listener(|app: &mut Self, ev: &olo_kit::KeyDownEvent, cx| {
+                if !app.leads_key(&ev.keystroke, cx) {
+                    app.capture_navigation(ev, cx);
+                }
+            }))
             .on_mouse_down(MouseButton::Navigate(olo_kit::NavigationDirection::Back), cx.listener(Self::navigate_mouse))
             .on_mouse_down(MouseButton::Navigate(olo_kit::NavigationDirection::Forward), cx.listener(Self::navigate_mouse))
             .into_element()

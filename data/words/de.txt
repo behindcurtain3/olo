@@ -31682,3 +31682,64 @@ Halten Sie für eine Schreibtischaktion die Umschalttaste gedrückt und bewegen 
 
 The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
 Der Bildschirmschoner ist aus. „Bildschirmschoner nicht starten“ kann den Bildschirm trotzdem wach halten.
+
+Leads
+Leitagenten
+
+Leads: All ({})
+Leitagenten: Alle ({})
+
+Leads: {} of {}
+Leitagenten: {} von {}
+
+Filtered out
+Ausgefiltert
+
+Space toggles a lead. Esc closes this menu.
+Leertaste ändert die Auswahl. Esc schließt das Menü.
+
+{n} selected leads are hidden by filters.
+one: Filter blenden {n} ausgewählten Leitagenten aus.
+other: Filter blenden {n} ausgewählte Leitagenten aus.
+
+No leads
+Keine Leitagenten
+
+No leads selected
+Keine Leitagenten ausgewählt
+
+Choose the projects you want to follow here.
+Wählen Sie die Projekte aus, die Sie hier verfolgen möchten.
+
+Choose Leads…
+Leitagenten wählen …
+
+Filters hide the selected leads
+Filter blenden die ausgewählten Leitagenten aus
+
+Clear Filters
+Filter löschen
+
+Fixed grid
+Festes Raster
+
+Go Live
+Live anzeigen
+
+{} is stopped
+{} ist beendet
+
+Open the project to start its lead.
+Öffnen Sie das Projekt, um den Leitagenten zu starten.
+
+{} to {} of {}
+{} bis {} von {}
+
+Previous lead
+Vorheriger Leitagent
+
+Next lead
+Nächster Leitagent
+
+{} working · {} idle · {} blocked · {} stopped · 1 job running
+{} aktiv · {} bereit · {} blockiert · {} beendet · 1 laufender Auftrag

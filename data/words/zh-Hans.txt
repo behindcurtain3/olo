@@ -31395,3 +31395,63 @@ Hold Shift and move to an outer corner for a desktop action. Screen saver corner
 
 The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
 屏幕保护程序已关闭。“不启动屏幕保护程序”仍可让屏幕保持唤醒。
+
+Leads
+负责人
+
+Leads: All ({})
+全部负责人（{}）
+
+Leads: {} of {}
+负责人：{} / {}
+
+Filtered out
+已过滤
+
+Space toggles a lead. Esc closes this menu.
+按空格键切换选择，按 Esc 关闭菜单。
+
+{n} selected leads are hidden by filters.
+other: 筛选条件隐藏了 {n} 位已选负责人。
+
+No leads
+没有负责人
+
+No leads selected
+未选择负责人
+
+Choose the projects you want to follow here.
+选择要在此关注的项目。
+
+Choose Leads…
+选择负责人…
+
+Filters hide the selected leads
+筛选条件隐藏了已选负责人
+
+Clear Filters
+清除筛选条件
+
+Fixed grid
+固定网格
+
+Go Live
+查看实时输出
+
+{} is stopped
+{} 已停止
+
+Open the project to start its lead.
+打开项目以启动负责人。
+
+{} to {} of {}
+第 {} 至 {} 位，共 {} 位
+
+Previous lead
+上一位负责人
+
+Next lead
+下一位负责人
+
+{} working · {} idle · {} blocked · {} stopped · 1 job running
+工作中 {} · 空闲 {} · 受阻 {} · 已停止 {} · 1 个作业正在运行

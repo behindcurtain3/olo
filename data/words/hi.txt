@@ -31685,3 +31685,64 @@ Hold Shift and move to an outer corner for a desktop action. Screen saver corner
 
 The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
 स्क्रीनसेवर बंद है। “स्क्रीनसेवर शुरू न करें” फिर भी स्क्रीन को चालू रख सकता है।
+
+Leads
+प्रमुख
+
+Leads: All ({})
+सभी प्रमुख ({})
+
+Leads: {} of {}
+प्रमुख: {} / {}
+
+Filtered out
+फ़िल्टर ने छिपाया
+
+Space toggles a lead. Esc closes this menu.
+स्पेस से चयन बदलें। Esc से मेन्यू बंद करें।
+
+{n} selected leads are hidden by filters.
+one: फ़िल्टर ने चुना हुआ {n} प्रमुख छिपाया है।
+other: फ़िल्टर ने चुने हुए {n} प्रमुख छिपाए हैं।
+
+No leads
+कोई प्रमुख नहीं
+
+No leads selected
+कोई प्रमुख नहीं चुना
+
+Choose the projects you want to follow here.
+वे प्रोजेक्ट चुनें जिन्हें आप यहाँ देखना चाहते हैं।
+
+Choose Leads…
+प्रमुख चुनें…
+
+Filters hide the selected leads
+फ़िल्टर ने चुने हुए प्रमुख छिपाए हैं
+
+Clear Filters
+फ़िल्टर हटाएँ
+
+Fixed grid
+स्थिर ग्रिड
+
+Go Live
+लाइव देखें
+
+{} is stopped
+{} बंद है
+
+Open the project to start its lead.
+प्रमुख को शुरू करने के लिए प्रोजेक्ट खोलें।
+
+{} to {} of {}
+{} से {}, कुल {}
+
+Previous lead
+पिछला प्रमुख
+
+Next lead
+अगला प्रमुख
+
+{} working · {} idle · {} blocked · {} stopped · 1 job running
+काम कर रहे: {} · निष्क्रिय: {} · बाधित: {} · बंद: {} · 1 जॉब चल रहा है

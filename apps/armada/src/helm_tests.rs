@@ -592,10 +592,14 @@ fn active_projects_only_hides_stopped_tiles_but_keeps_their_requests_in_needs_yo
     let dir = crate::test_dir::TestDir::new("helm");
     let host = HostFixture::new("Office", "a", &dir.join("office.sock"));
     let (window, mut watch) = open_tiles(&host);
+    // Show both columns before using the filter, so scrolling cannot
+    // account for a missing project.
+    ask(&window, |_, cx| cx.resize_window(olo_kit::size(px(1280.), px(800.))));
     let stopped = Project {
         tree: "archive".into(),
         name: "Archive".into(),
         stopped: 2,
+        lead: Some(Lead { id: "archived".into(), handle: "archived".into(), state: State::Stopped, spawn: None, run: None, note: String::new() }),
         requests: vec![Need { at: 2, by: None, text: "Keep this copy?".into(), target: Target::Decision { id: "save".into() } }],
         ..Default::default()
     };
@@ -641,8 +645,21 @@ fn helm_tiles_share_a_preview_only_while_a_window_shows_it() {
     table(&first);
     assert!(comes_to_show(&first, "Testing"));
     out.write_all(&Reply::Watching { watch }.encode().unwrap()).unwrap();
-    let frame =
-        Frame { watch, tile: 0, revision: 1, seq: 8, frame_base: None, source_cols: 1, source_rows: 1, top: 0, cols: 1, rows: 1, omitted_right: false, changed: vec![Row { y: 0, runs: vec![] }] };
+    let frame = Frame {
+        watch,
+        tile: 0,
+        revision: 1,
+        seq: 8,
+        frame_base: None,
+        source_cols: 1,
+        source_rows: 1,
+        top: 0,
+        cols: 1,
+        rows: 1,
+        omitted_right: false,
+        layout: None,
+        changed: vec![Row { y: 0, runs: vec![] }],
+    };
     out.write_all(&Reply::Frame(frame.clone()).encode().unwrap()).unwrap();
     assert!(matches!(read(), Request::Consumed { watch: w, revision: 1, applied: true, .. } if w == watch));
     // A patch against the wrong base must leave revision 1 intact. The
@@ -697,6 +714,7 @@ fn helm_v1_keeps_a_partial_preview_live_on_one_connection() {
             cols: 80,
             rows: 1,
             omitted_right: true,
+            layout: None,
             changed: vec![Row { y: 0, runs: vec![] }],
         };
         out.write_all(&Reply::Frame(frame).encode().unwrap()).unwrap();
@@ -713,13 +731,30 @@ fn helm_tiles_on_a_summary_only_host_still_open_the_lead_and_restore_focus() {
     let dir = crate::test_dir::TestDir::new("helm");
     let host = HostFixture::new("Office", "a", &dir.join("office.sock"));
     let (window, mut watch) = open_tiles(&host);
-    let other = Project { tree: "z".into(), name: "Tools".into(), ..Default::default() };
+    let other = Project {
+        tree: "z".into(),
+        name: "Tools".into(),
+        stopped: 1,
+        lead: Some(Lead { id: "tools".into(), handle: "tools".into(), state: State::Stopped, spawn: None, run: None, note: String::new() }),
+        ..Default::default()
+    };
     send(&mut watch, Frame { epoch: "office".into(), cursor: 1, host: None, projects: vec![other], removed: vec![] });
-    assert!(comes_to_show(&window, "Tools · Office"));
+    assert!(comes_to_show(&window, "Leads: All (2)"));
     let tile = |name: &str| olo_kit::lint::nodes(&window).into_iter().find(|n| n.name.as_deref().is_some_and(|s| s.starts_with(name))).unwrap();
     let press = |key: &'static str| {
         ask(&window, move |_, cx| cx.headless_key(key)).recv_timeout(WAIT).unwrap();
         ask(&window, |_, _| ());
+    };
+    let selected = |name: &str| {
+        let until = std::time::Instant::now() + WAIT;
+        loop {
+            ask(&window, |_, _| ());
+            if olo_kit::lint::nodes(&window).iter().any(|n| n.name.as_deref().is_some_and(|s| s.starts_with(name)) && n.selected == Some(true) && n.focused) {
+                break;
+            }
+            assert!(std::time::Instant::now() < until, "no keyboard focus on {name}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     };
     let site = "Site · Office · a";
     for _ in 0..32 {
@@ -730,17 +765,19 @@ fn helm_tiles_on_a_summary_only_host_still_open_the_lead_and_restore_focus() {
     }
     assert!(tile(site).focused);
     press("right");
-    assert_eq!(tile("Tools · Office").selected, Some(true));
+    selected("Tools · Office");
     press("left");
-    assert_eq!(tile(site).selected, Some(true));
+    selected(site);
     let button = tile(site);
     let at = point(px(button.x + button.width / 2.), px(button.y + button.height / 2.));
     ask(&window, move |_, cx| cx.headless_click(at));
+    assert!(comes_to_show(&window, site));
+    press("enter");
     assert!(comes_saying(&window, "a", "Office", || ()));
     ask(&window, |_, cx| cx.resize_window(olo_kit::size(px(640.), px(400.))));
     ask(&window, |app, cx| app.message(Msg::Go(-1), cx));
     assert!(comes_to_show(&window, "Site · Office · a"));
-    assert_eq!(tile(site).selected, Some(true));
+    selected(site);
     let filter = |query: &'static str| {
         ask(&window, move |app, cx| {
             app.helm.search.update(cx, |field, cx| field.set_text(query.to_owned(), cx));
@@ -749,10 +786,62 @@ fn helm_tiles_on_a_summary_only_host_still_open_the_lead_and_restore_focus() {
         ask(&window, |_, _| ());
     };
     filter("no matching project");
-    assert!(!tile("Open Project").enabled, "empty results still offered the previous project");
+    assert!(comes_to_show(&window, "Clear Filters"));
+    assert!(!olo_kit::lint::nodes(&window).iter().any(|n| n.name.as_deref() == Some("Open")), "empty results still offered the previous project");
     filter("Tools");
     assert!(tile("Open Project").enabled);
-    assert!(comes_to_show(&window, "Tools on Office"));
+    assert!(comes_to_show(&window, "Tools · Office"));
     assert!(host.previews.try_recv().is_err());
+    window.close();
+}
+
+#[test]
+fn leads_all_tracks_arrivals_until_a_project_is_unchecked() {
+    let _lint = olo_kit::lint::Lint::new();
+    let dir = crate::test_dir::TestDir::new("helm");
+    let host = HostFixture::new("Office", "a", &dir.join("office.sock"));
+    let (window, mut listing) = open_tiles(&host);
+    let key = |key: &str| {
+        // Space without its character signals an unfinished IME composition.
+        let keystroke = olo_kit::Keystroke::parse(key).unwrap().with_simulated_ime();
+        ask(&window, move |_, cx| cx.headless_key_event(olo_kit::KeyDownEvent { keystroke, is_held: false })).recv_timeout(WAIT).unwrap();
+        ask(&window, |_, _| ());
+    };
+    let open = || {
+        let field = olo_kit::lint::nodes(&window).into_iter().find(|n| n.role == "Button" && n.name.as_deref().is_some_and(|s| s.starts_with("Leads"))).unwrap();
+        let at = point(px(field.x + 10.), px(field.y + field.height / 2.));
+        ask(&window, move |_, cx| cx.headless_click(at));
+        assert!(comes_to_show(&window, "Space toggles"));
+    };
+    let arrival = |cursor, tree: &str, id: &str| Project {
+        tree: tree.into(),
+        name: tree.into(),
+        working: 1,
+        lead: Some(Lead { id: id.into(), handle: id.into(), state: State::Working, run: Some("pty-1".into()), spawn: Some(cursor), note: String::new() }),
+        ..Default::default()
+    };
+    open();
+    key("space");
+    assert!(comes_to_show(&window, "0 of 1 selected"));
+    key("escape");
+    assert!(comes_to_show(&window, "No leads selected"));
+    send(&mut listing, Frame { epoch: "office".into(), cursor: 1, host: None, projects: vec![arrival(1, "Tools", "b")], removed: vec![] });
+    assert!(comes_to_show(&window, "Leads: 0 of 2"));
+    open();
+    let mark = olo_kit::lint::nodes(&window).into_iter().find(|n| n.role == "CheckBox" && n.name.as_deref().is_some_and(|s| s.starts_with("Tools · Office"))).unwrap();
+    let at = point(px(mark.x + mark.width / 2.), px(mark.y + mark.height / 2.));
+    ask(&window, move |_, cx| cx.headless_click(at));
+    assert!(comes_to_show(&window, "1 of 2 selected"));
+    key("enter");
+    assert!(comes_to_show(&window, "Tools · Office · b"));
+    send(&mut listing, Frame { epoch: "office".into(), cursor: 2, host: None, projects: vec![arrival(2, "Tools", "new"), arrival(3, "Web", "c")], removed: vec![] });
+    assert!(comes_to_show(&window, "Leads: 1 of 3"));
+    assert!(comes_to_show(&window, "Tools · Office · new"));
+    open();
+    key("home");
+    key("space");
+    key("escape");
+    send(&mut listing, Frame { epoch: "office".into(), cursor: 3, host: None, projects: vec![arrival(4, "Notes", "d")], removed: vec![] });
+    assert!(comes_to_show(&window, "Leads: All (4)"));
     window.close();
 }
