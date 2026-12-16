@@ -204,9 +204,6 @@ where
                 user_data.insert_if_missing(InputMethodHandle::default);
                 let handle = user_data.get::<InputMethodHandle>().unwrap();
                 let text_input_handle = user_data.get::<TextInputHandle>().unwrap();
-                text_input_handle.with_focused_text_input(|ti, surface| {
-                    ti.enter(surface);
-                });
                 let keyboard_handle = seat.get_keyboard().unwrap();
                 let instance = data_init.init(
                     input_method,
@@ -221,6 +218,13 @@ where
                     },
                 );
                 handle.add_instance(&instance);
+                // (Olo) The focused client's text-inputs hear of it if it is
+                // the seat's input method now (a newcomer after the first is
+                // unavailable): `enter`, or where the compositor served them,
+                // `leave` and `enter`, so their field turns on for it.
+                if handle.is_active_instance(&instance) {
+                    text_input_handle.set_input_method_bound(true);
+                }
             }
             zwp_input_method_manager_v2::Request::Destroy => {
                 // Nothing to do

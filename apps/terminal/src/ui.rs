@@ -1210,6 +1210,8 @@ impl Terminal {
             .bg(behind)
             .track_focus(&sh.focus)
             .on_text_input(cx.text_input())
+            // (Keys repeat in a terminal, and no accents show: `TextPurpose`.)
+            .text_purpose(olo_kit::TextPurpose::Terminal)
             .on_key_down(on(move |t, e: &KeyDownEvent, w| t.key_down(id, e, w)))
             .on_key_up(on(move |t, e: &KeyUpEvent, w| t.key_up(id, e, w)))
             .child(div().absolute().inset_0().child(panes));

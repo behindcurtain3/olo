@@ -131,6 +131,13 @@ impl Server {
         server
     }
 
+    /// app_server's IPC socket: for a test's own child process to ask
+    /// from another program.
+    #[allow(dead_code)]
+    pub fn ipc_path(&self) -> &Path {
+        &self.ipc
+    }
+
     pub fn ipc(&self) -> olo_protocol::Client {
         let left = self.deadline.saturating_duration_since(Instant::now());
         assert!(!left.is_zero(), "hit the IPC hang guard");

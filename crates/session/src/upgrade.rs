@@ -1249,13 +1249,15 @@ fn sync_brand(from: &Path, to: &Path) -> std::io::Result<usize> {
     Ok(sync_pngs(&src, to)? + sizes)
 }
 
-/// Copy the build tree's catalogs (`data/words`: Olo's word list and each
-/// language's words, which every program reads at its start:
-/// `olo_kit_base::words`) into `to` where new or newer; how many. Each
-/// written beside and moved into place, so a program starting meanwhile
-/// reads a whole one.
-fn sync_words(from: &Path, to: &Path) -> std::io::Result<usize> {
-    let Some(src) = from.ancestors().skip(1).take(4).map(|d| d.join("data/words")).find(|d| d.is_dir()) else {
+/// Copy the text files of the build tree's `data/FOLDER` into `to` where
+/// new or newer; how many: the catalogs (`words`: Olo's word list and
+/// each language's words, which every program reads at its start:
+/// `olo_kit_base::words`) and the accents (`accents`: each language's,
+/// which app_server reads for the keyboard's layout). Each written beside
+/// and moved into place, so a program starting meanwhile reads a whole
+/// one.
+fn sync_texts(from: &Path, folder: &str, to: &Path) -> std::io::Result<usize> {
+    let Some(src) = from.ancestors().skip(1).take(4).map(|d| d.join("data").join(folder)).find(|d| d.is_dir()) else {
         return Ok(0);
     };
     let mut n = 0;
@@ -1405,13 +1407,18 @@ fn sync_all_data(from: &Path, to: &Path) -> bool {
         }
     }
     // (Before the programs start again in them.)
-    match sync_words(from, &prefix.join("share/olo/words")) {
+    match sync_texts(from, "words", &prefix.join("share/olo/words")) {
         Ok(0) => {}
         Ok(n) => crate::log(format!("installed {n} new or changed catalogs of words")),
         Err(e) => {
             ok = false;
             crate::log(format!("could not install the catalogs of words: {e}"));
         }
+    }
+    match sync_texts(from, "accents", &prefix.join("share/olo/accents")) {
+        Ok(0) => {}
+        Ok(n) => crate::log(format!("installed {n} new or changed lists of accents")),
+        Err(e) => crate::log(format!("could not install the lists of accents: {e}")),
     }
     match sync_brand(from, &prefix.join("share/olo/brand")) {
         Ok(0) => {}
@@ -1858,10 +1865,10 @@ mod tests {
             std::fs::write(base.join("repo/data/words").join(name), name).unwrap();
         }
         let to = base.join("prefix/share/olo/words");
-        assert_eq!(sync_words(&build, &to).unwrap(), 2);
+        assert_eq!(sync_texts(&build, "words", &to).unwrap(), 2);
         assert!(to.join("en.txt").is_file() && to.join("de.txt").is_file() && !to.join("notes.md").exists() && !to.join("de.txt.new").exists());
         // Nothing new: nothing copied.
-        assert_eq!(sync_words(&build, &to).unwrap(), 0);
+        assert_eq!(sync_texts(&build, "words", &to).unwrap(), 0);
         let _ = std::fs::remove_dir_all(&base);
     }
 

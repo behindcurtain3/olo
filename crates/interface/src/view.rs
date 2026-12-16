@@ -126,6 +126,15 @@ pub trait TextInput: View {
 
     /// What was being composed goes.
     fn delete_marked_text(&mut self, cx: &mut Cx<Self>);
+
+    /// `text` takes the place of `before` bytes before the caret and
+    /// `after` after it (an input method replacing what was typed: a
+    /// held letter's accent). A view that can't reach round its caret
+    /// puts `text` in where it is.
+    fn replace_surrounding_text(&mut self, before: usize, after: usize, text: &str, cx: &mut Cx<Self>) {
+        let _ = (before, after);
+        self.insert_text(text, cx);
+    }
 }
 
 /// A view of any type, as the window keeps it.
@@ -600,6 +609,7 @@ impl<'a, 'b, V: View> Cx<'a, 'b, V> {
                 crate::TextInputEvent::Mark(text) => this.set_marked_text(text, cx),
                 crate::TextInputEvent::Unmark => this.unmark_text(cx),
                 crate::TextInputEvent::DeleteMarked => this.delete_marked_text(cx),
+                crate::TextInputEvent::ReplaceSurrounding { before, after, text } => this.replace_surrounding_text(*before, *after, text, cx),
             });
         }
     }

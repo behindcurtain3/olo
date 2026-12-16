@@ -149,6 +149,9 @@ impl<B: Backend + 'static> AnvilState<B> {
         // A group of shortcuts waiting for its second key: let go of, so
         // the first key typed into the password box starts nothing.
         self.chord_let_go();
+        // A held letter's accents put away, and the keys they took let
+        // go of (`accents`).
+        self.accents_reset();
         // Cancel the drag immediately. During the normal Overview fade,
         // releasing the button could still move the window.
         if self.overview.take().is_some() {

@@ -143,7 +143,7 @@ In **Deskbar**’s tray, each workspace chooses Standard, **Focus** (⌃⌥⌘O,
 
 > **Tip:** Reach any button without a mouse
 >
-> Tick Press Control twice for keyboard hints in **Preferences ▸ Keyboard ▸ Typing**, then press ⌃ twice. Yellow key caps appear over every control; type a letter to pick it, or press Esc to clear them.
+> Tick Press Control twice for keyboard hints in **Preferences ▸ Keyboard ▸ Shortcuts**, then press ⌃ twice. Yellow key caps appear over every control; type a letter to pick it, or press Esc to clear them.
 
 ## Chapter 2. Files, Folders and Finding Things
 

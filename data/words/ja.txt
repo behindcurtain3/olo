@@ -7507,6 +7507,9 @@ Hits
 Hold Fn (🌐) for F1 to F12.
 Fn（🌐）を押しながらF1〜F12を使えます。
 
+Hold a letter for its accents
+文字を長押ししてアクセント付き文字を表示
+
 Hold duration:
 長押し時間:
 

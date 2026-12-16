@@ -1,0 +1,15 @@
+# Accents for Italian: what a letter held in a text field shows, in order (app_server's `accents.rs`).
+# The layouts are xkb's names. A capital shows its small letter's in capitals.
+layouts it
+
+a à á â ä æ ã å ā
+c ç ć č
+e è é ê ë ē ė ę
+i ì í î ï ī į
+l ł
+n ñ ń
+o ò ó ô ö œ ø ō õ
+s ß ś š
+u ù ú û ü ū
+y ÿ
+z ž ź ż

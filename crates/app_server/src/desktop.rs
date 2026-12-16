@@ -838,6 +838,10 @@ fn keep_omitted_rex_settings(settings: &mut Settings, current: &Settings) {
     if settings.keyboard.asus_display_key.is_none() {
         settings.keyboard.asus_display_key = current.keyboard.asus_display_key;
     }
+    // Accents, from a client built before them: kept as chosen.
+    if settings.keyboard.accents.is_none() {
+        settings.keyboard.accents = current.keyboard.accents;
+    }
     // The pointer's theme, from a client built before it could be chosen.
     let pointer = settings.appearance.pointer.as_deref().unwrap_or_else(|| current.appearance.pointer());
     settings.appearance.pointer = Some(pointer_theme_id(pointer).to_owned());
@@ -3666,6 +3670,9 @@ impl<B: Backend + 'static> AnvilState<B> {
             keyboard.advertise_modifier_state(self);
             self.backend_data.update_led_state(keyboard.led_state());
         }
+        // The layout's accents, and app_server as the input method while
+        // they may show (`accents`).
+        self.accents_settings_changed();
         self.apply_pointer_settings();
     }
 

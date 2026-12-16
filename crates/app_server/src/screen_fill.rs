@@ -36,6 +36,20 @@ pub(crate) struct State {
     offered: bool,
 }
 
+impl State {
+    /// Whether app_server offers to be the focused window's input method
+    /// for a fill.
+    pub(crate) fn offering(&self) -> bool {
+        self.offered
+    }
+
+    /// Whether a fill holds the keyboard on a window (from its begin to
+    /// its end): no accents show meanwhile.
+    pub(crate) fn pinned(&self) -> bool {
+        self.pin.is_some()
+    }
+}
+
 impl std::fmt::Debug for State {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ScreenFill").field("pinned", &self.pin.is_some()).field("offered", &self.offered).finish()
@@ -88,6 +102,9 @@ impl<B: Backend> AnvilState<B> {
             return Reply::ScreenFillRefused { reason: Refusal::Unsupported };
         }
         self.screen_fill_cancel();
+        // A held letter's accents put away: the fill goes in where the
+        // caret is (`accents`).
+        self.accents_reset();
         let Ok(timer) = self.handle.insert_source(Timer::from_duration(LIFETIME), |_, _, state| {
             state.screen_fill.timer = None;
             state.screen_fill_cancel();
@@ -177,7 +194,8 @@ impl<B: Backend> AnvilState<B> {
             self.handle.remove(timer);
         }
         if std::mem::take(&mut self.screen_fill.offered) {
-            self.seat.text_input().set_compositor_input_method(false);
+            // (Still the input method while accents may show: `accents`.)
+            self.input_method_settle();
         }
     }
 }

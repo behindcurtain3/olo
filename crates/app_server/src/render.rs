@@ -696,6 +696,9 @@ where
     let indicator = crate::osd::element(renderer, output, screen).map(|e| OutputRenderElements::Custom(CustomRenderElements::Overlay(e)));
     // A tab's cut title, whole (`tabtip`), as high.
     let tab_tip = crate::tabtip::element(renderer, output).map(|e| OutputRenderElements::Custom(CustomRenderElements::Overlay(e)));
+    // A held letter's accents (`accents`), over the window typed in, a
+    // full-screen one too.
+    let accents = crate::accents::element(renderer, output).map(|e| OutputRenderElements::Custom(CustomRenderElements::Overlay(e)));
     // Clicks and keys shown (`showing`), as high: in captures too; and
     // under them the places a window being dragged can be let go into
     // (`shell::snap`).
@@ -745,6 +748,7 @@ where
             .collect::<Vec<_>>();
         let mut elements = elements;
         add_indicator(&mut elements, indicator);
+        add_indicator(&mut elements, accents);
         for e in shown {
             add_indicator(&mut elements, Some(e));
         }
@@ -755,6 +759,7 @@ where
         output_render_elements.extend(crate::identify::element(renderer, output).map(|e| OutputRenderElements::Custom(CustomRenderElements::Overlay(e))));
         add_indicator(&mut output_render_elements, indicator);
         add_indicator(&mut output_render_elements, tab_tip);
+        add_indicator(&mut output_render_elements, accents);
         for e in crate::shell::bundles::preview::elements(output) {
             add_indicator(&mut output_render_elements, Some(OutputRenderElements::Window(Wrap::from(WindowRenderElement::Decoration(e)))));
         }

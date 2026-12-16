@@ -7549,6 +7549,9 @@ Aciertos
 Hold Fn (🌐) for F1 to F12.
 Mantén Fn (🌐) para F1 a F12.
 
+Hold a letter for its accents
+Mantener pulsada una letra para sus acentos
+
 Hold duration:
 Duración de la pulsación:
 

@@ -32,6 +32,7 @@ pub mod udev;
 #[cfg(feature = "winit")]
 pub mod winit;
 
+pub mod accents;
 pub mod apple_keys;
 pub mod asus_keys;
 pub mod approve;

@@ -7549,6 +7549,9 @@ Riscontri in cache
 Hold Fn (🌐) for F1 to F12.
 Tieni premuto Fn (🌐) per usare i tasti da F1 a F12.
 
+Hold a letter for its accents
+Tieni premuta una lettera per i suoi accenti
+
 Hold duration:
 Durata della pressione:
 

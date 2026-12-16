@@ -307,6 +307,8 @@ pub struct AnvilState<BackendData: Backend + 'static> {
     pub keymap: crate::keymap::Keymap,
     /// A tab's cut title, whole, under the pointer (`tabtip`).
     pub tab_tip: crate::tabtip::TabTip,
+    /// A letter held in a text field, and its accents showing (`accents`).
+    pub accents: crate::accents::Accents,
     /// The key held down that app_server repeats (`key_repeat`).
     pub key_repeat: crate::key_repeat::KeyRepeat,
     /// Text on its way into the focused field (`insert`).
@@ -632,9 +634,10 @@ impl<BackendData: Backend> SeatHandler for AnvilState<BackendData> {
         if !self.keyboard_free_for_commands(target) {
             self.chord_let_go();
         }
-        let dh = &self.display_handle;
-
         let wl_surface = target.and_then(WaylandFocus::wl_surface);
+        // A letter's accents are its field's alone (`accents`).
+        self.accents_focus(wl_surface.as_deref());
+        let dh = &self.display_handle;
 
         let focus = wl_surface.and_then(|s| dh.get_client(s.id()).ok());
         // The program with the keyboard made realtime (its windows'
@@ -645,7 +648,7 @@ impl<BackendData: Backend> SeatHandler for AnvilState<BackendData> {
         // Text waiting for the keyboard to leave whoever asked (`insert`):
         // once smithay has moved it.
         if self.insert_waiting() {
-            self.handle.insert_idle(|state| state.insert_try());
+            self.handle.insert_idle(|state| state.insert_try(false));
         }
         if self.press_waiting() {
             self.handle.insert_idle(|state| state.press_try());
@@ -806,6 +809,13 @@ impl<BackendData: Backend> PointerConstraintsHandler for AnvilState<BackendData>
 impl<BackendData: Backend> TextInputActivation for AnvilState<BackendData> {
     fn activated(&mut self, _content_type: Option<(ContentHint, ContentPurpose)>) {
         self.text_input_on();
+    }
+
+    /// The field typed into is turned off (it lost the keyboard within its
+    /// window): a letter's accents for it go.
+    fn deactivated(&mut self) {
+        self.accents_cancel();
+        self.accents_close();
     }
 }
 
@@ -1852,6 +1862,7 @@ impl<BackendData: Backend + 'static> AnvilState<BackendData> {
             suppressed_keys: Vec::new(),
             keymap: Default::default(),
             tab_tip: Default::default(),
+            accents: Default::default(),
             key_repeat: Default::default(),
             inserting: Default::default(),
             screen_fill: Default::default(),

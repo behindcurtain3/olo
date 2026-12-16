@@ -7507,6 +7507,9 @@ Hits
 Hold Fn (🌐) for F1 to F12.
 Fn(🌐)을 누른 채 F1~F12를 누르세요.
 
+Hold a letter for its accents
+글자를 길게 눌러 악센트 문자 보기
+
 Hold duration:
 누르는 시간:
 

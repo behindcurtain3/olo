@@ -331,8 +331,18 @@ pub(crate) struct WaylandClientState {
     cursor_shape_device: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
     data_device: Option<wl_data_device::WlDataDevice>,
     text_input: Option<zwp_text_input_v3::ZwpTextInputV3>,
+    /// Olo: the compositor offers an input method to the window with the
+    /// keyboard (text-input's `enter`), and what the text-input is turned
+    /// on for now (None: off): it is on only while a text field there has
+    /// the keyboard (`settle_ime`).
+    ime_entered: bool,
+    ime_on: Option<crate::TextPurpose>,
     pre_edit_text: Option<String>,
     ime_pre_edit: Option<String>,
+    /// Olo: what the input method committed, and the bytes round the
+    /// caret it deleted (before, after), applied together at its `done`.
+    ime_commit: Option<String>,
+    ime_delete: Option<(u32, u32)>,
     composing: bool,
     // Surface to Window mapping
     windows: FxHashMap<ObjectId, WaylandWindowStatePtr>,
@@ -637,45 +647,113 @@ impl WaylandClientStatePtr {
         self.0.upgrade().unwrap().borrow_mut().pending_activation = Some(PendingActivation::Window(window));
     }
 
+    /// The text-input turned on afresh (`settle_ime`).
     pub fn enable_ime(&self) {
+        self.settle_ime(true);
+    }
+
+    /// Olo: turns the text-input on while the compositor offers an input
+    /// method and a text field has the keyboard in the focused window
+    /// (`PlatformWindow::set_text_input`), and off otherwise, so keys
+    /// elsewhere (a list, a game) reach the window unchanged. When on, it
+    /// tells the compositor what the field is for (app_server shows no
+    /// accents in a password or terminal field), where its caret is and
+    /// the text around it. With `again`, it is enabled afresh even when
+    /// already on: for another field, or after an input method's
+    /// composition was given up.
+    pub(crate) fn settle_ime(&self, again: bool) {
         let client = self.get_client();
-        let mut state = client.borrow_mut();
-        let Some(mut text_input) = state.text_input.take() else {
+        let state = client.borrow();
+        let (Some(text_input), window, entered, on) = (state.text_input.clone(), state.keyboard_focused_window.clone(), state.ime_entered, state.ime_on) else {
             return;
         };
-
-        text_input.enable();
-        text_input.set_content_type(ContentHint::None, ContentPurpose::Normal);
-        if let Some(window) = state.keyboard_focused_window.clone() {
-            drop(state);
-            if let Some(area) = window.get_ime_area() {
-                text_input.set_cursor_rectangle(area.origin.x.0 as i32, area.origin.y.0 as i32, area.size.width.0 as i32, area.size.height.0 as i32);
+        drop(state);
+        let (want, area, around) = match window.filter(|_| entered) {
+            Some(w) => (w.text_purpose(), w.get_ime_area(), w.ime_surrounding()),
+            None => (None, None, None),
+        };
+        let Some(purpose) = want else {
+            if on.is_some() {
+                self.disable_ime();
             }
-            state = client.borrow_mut();
+            return;
+        };
+        if on == want && !again {
+            return;
+        }
+        client.borrow_mut().ime_on = want;
+        let (hint, purpose) = match purpose {
+            crate::TextPurpose::Normal => (ContentHint::None, ContentPurpose::Normal),
+            crate::TextPurpose::Password => (ContentHint::SensitiveData | ContentHint::HiddenText, ContentPurpose::Password),
+            crate::TextPurpose::Terminal => (ContentHint::None, ContentPurpose::Terminal),
+        };
+        text_input.enable();
+        text_input.set_content_type(hint, purpose);
+        if let Some(area) = area {
+            text_input.set_cursor_rectangle(area.origin.x.0 as i32, area.origin.y.0 as i32, area.size.width.0 as i32, area.size.height.0 as i32);
+        }
+        if let Some((text, cursor, anchor)) = around {
+            text_input.set_surrounding_text(text, cursor as i32, anchor as i32);
         }
         text_input.commit();
-        state.text_input = Some(text_input);
+    }
+
+    /// Olo: what takes typing in `window` changed (`set_text_input`): if
+    /// it has the keyboard, the text-input settles for it, turned on
+    /// afresh for a `field` (another field's state isn't this one's).
+    /// Another window's field waits for that window to have the keyboard.
+    pub(crate) fn text_field_changed(&self, window: &WaylandWindowStatePtr, field: bool) {
+        if self.has_keyboard(window) {
+            self.settle_ime(field);
+        }
+    }
+
+    /// Olo: whether `window` has the keyboard: only its field's caret and
+    /// text are the input method's to know.
+    fn has_keyboard(&self, window: &WaylandWindowStatePtr) -> bool {
+        self.get_client().borrow().keyboard_focused_window.as_ref().is_some_and(|w| w.ptr_eq(window))
     }
 
     pub fn disable_ime(&self) {
         let client = self.get_client();
         let mut state = client.borrow_mut();
         state.composing = false;
+        state.ime_on = None;
         if let Some(text_input) = &state.text_input {
             text_input.disable();
             text_input.commit();
         }
     }
 
-    pub fn update_ime_position(&self, bounds: Bounds<Pixels>) {
-        let client = self.get_client();
-        let mut state = client.borrow_mut();
-        if state.composing || state.text_input.is_none() || state.pre_edit_text.is_some() {
+    pub fn update_ime_position(&self, window: &WaylandWindowStatePtr, bounds: Bounds<Pixels>) {
+        if !self.has_keyboard(window) {
             return;
         }
-
-        let text_input = state.text_input.as_ref().unwrap();
+        let client = self.get_client();
+        let state = client.borrow_mut();
+        if state.composing || state.ime_on.is_none() || state.pre_edit_text.is_some() {
+            return;
+        }
+        let Some(text_input) = state.text_input.as_ref() else { return };
         text_input.set_cursor_rectangle(bounds.origin.x.0 as i32, bounds.origin.y.0 as i32, bounds.size.width.0 as i32, bounds.size.height.0 as i32);
+        text_input.commit();
+    }
+
+    /// Olo: the text round the caret of the field with the keyboard in
+    /// `window`, and where in it the caret and the selection's other end
+    /// are (bytes): app_server sees a held letter went in, with nothing
+    /// selected, before it shows its accents.
+    pub fn update_ime_surrounding(&self, window: &WaylandWindowStatePtr, text: String, cursor: u32, anchor: u32) {
+        if !self.has_keyboard(window) {
+            return;
+        }
+        let client = self.get_client();
+        let state = client.borrow_mut();
+        if state.composing || state.ime_on.is_none() || state.pre_edit_text.is_some() {
+            return;
+        }
+        let Some(text_input) = state.text_input.as_ref() else { return };
+        text_input.set_surrounding_text(text, cursor as i32, anchor as i32);
         text_input.commit();
     }
 
@@ -912,8 +990,12 @@ impl WaylandClient {
             cursor_shape_device: None,
             data_device,
             text_input: None,
+            ime_entered: false,
+            ime_on: None,
             pre_edit_text: None,
             ime_pre_edit: None,
+            ime_commit: None,
+            ime_delete: None,
             composing: false,
             outputs: FxHashMap::default(),
             wl_outputs: FxHashMap::default(),
@@ -2069,20 +2151,45 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
         let mut state = client.borrow_mut();
         match event {
             zwp_text_input_v3::Event::Enter { .. } => {
+                state.ime_entered = true;
                 drop(state);
                 this.enable_ime();
             }
             zwp_text_input_v3::Event::Leave { .. } => {
+                state.ime_entered = false;
+                state.ime_commit = None;
+                state.ime_delete = None;
                 drop(state);
                 this.disable_ime();
             }
+            // (Olo: what's committed and deleted goes in at `done`, in the
+            // protocol's order: the text round the caret deleted, then
+            // what's committed put in.)
             zwp_text_input_v3::Event::CommitString { text } => {
                 state.composing = false;
+                state.ime_commit = text;
+            }
+            zwp_text_input_v3::Event::DeleteSurroundingText { before_length, after_length } => {
+                state.ime_delete = Some((before_length, after_length));
+            }
+            zwp_text_input_v3::Event::PreeditString { text, .. } => {
+                state.composing = true;
+                state.ime_pre_edit = text;
+            }
+            zwp_text_input_v3::Event::Done { serial } => {
+                let last_serial = state.serial_tracker.get(SerialKind::InputMethod);
+                state.serial_tracker.update(SerialKind::InputMethod, serial);
+                let (commit, delete) = (state.ime_commit.take(), state.ime_delete.take());
                 let Some(window) = state.keyboard_focused_window.clone() else {
                     return;
                 };
-
-                if let Some(commit_text) = text {
+                if let Some((before, after)) = delete {
+                    drop(state);
+                    // (What was being composed goes first.)
+                    window.handle_ime(ImeInput::DeleteText);
+                    window.handle_ime(ImeInput::ReplaceSurrounding { before: before as usize, after: after as usize, text: commit.unwrap_or_default() });
+                    state = client.borrow_mut();
+                } else if let Some(commit_text) = commit {
                     drop(state);
                     // IBus Intercepts keys like `a`, `b`, but those keys are needed for vim mode.
                     // We should only send ASCII characters to Zed, otherwise a user could remap a letter like `か` or `相`.
@@ -2094,18 +2201,8 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
                     } else {
                         window.handle_ime(ImeInput::InsertText(commit_text));
                     }
+                    state = client.borrow_mut();
                 }
-            }
-            zwp_text_input_v3::Event::PreeditString { text, .. } => {
-                state.composing = true;
-                state.ime_pre_edit = text;
-            }
-            zwp_text_input_v3::Event::Done { serial } => {
-                let last_serial = state.serial_tracker.get(SerialKind::InputMethod);
-                state.serial_tracker.update(SerialKind::InputMethod, serial);
-                let Some(window) = state.keyboard_focused_window.clone() else {
-                    return;
-                };
 
                 if let Some(text) = state.ime_pre_edit.take() {
                     drop(state);
