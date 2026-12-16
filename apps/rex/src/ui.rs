@@ -4982,14 +4982,7 @@ impl RexWindow {
                 let st = hub.state.lock().unwrap_or_else(|e| e.into_inner());
                 themes::resolve_theme(&st.settings, &look)
             };
-            let blocks: Vec<_> = {
-                let mut st = hub.state.lock().unwrap_or_else(|e| e.into_inner());
-                st.active_theme = new_theme.clone();
-                st.blocks.values().cloned().collect()
-            };
-            for br in blocks {
-                let _ = br.lock().unwrap_or_else(|e| e.into_inner()).apply_theme(&new_theme);
-            }
+            hub.recolour(new_theme);
             if let Some(pv) = &self.panes_view {
                 pv.update(cx, |_, cx| cx.invalidate());
             }
