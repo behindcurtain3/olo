@@ -723,14 +723,7 @@ mod tests {
     }
 
     fn fixture() -> (Arc<ArmadaEngine>, crate::engine::tests::TestDir) {
-        use crate::engine::tests::TestDir;
-        let dir = match std::env::var_os("TMPDIR") {
-            Some(base) => {
-                let id = new_id();
-                TestDir(PathBuf::from(base).join(format!("up-{}", &id[id.len() - 8..])))
-            }
-            None => crate::engine::tests::short_test_dir("up"),
-        };
+        let dir = crate::engine::tests::short_test_dir("up");
         let run = dir.join("r");
         fs::DirBuilder::new().mode(0o700).recursive(true).create(&run).unwrap();
         fs::create_dir_all(dir.join("home").join(INBOX)).unwrap();

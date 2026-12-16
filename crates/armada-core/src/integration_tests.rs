@@ -128,12 +128,20 @@ test "$reply" = 'http://127.0.0.1:1/callback?state=sample&code=demo'
         assert_eq!(other.join(" ").matches(url).count(), 1);
     }
 
-    #[test]
-    fn host_entries_work_without_a_project_and_use_the_host_home() {
+    // test_engine() registers the whole of /var/tmp as a project. When
+    // scratch is there too, that project would own every checkout below.
+    fn engine_without_projects() -> (Arc<ArmadaEngine>, TestDir) {
         let dir = short_test_dir("host");
         let home = dir.join("home");
         fs::create_dir_all(&home).unwrap();
-        let eng = ArmadaEngine::open_in(dir.join("state"), dir.join("rpc"), home.clone(), "olo-agent-armada".into(), dir.join("run")).unwrap();
+        let eng = ArmadaEngine::open_in(dir.join("state"), dir.join("rpc"), home, "olo-agent-armada".into(), dir.join("run")).unwrap();
+        (eng, dir)
+    }
+
+    #[test]
+    fn host_entries_work_without_a_project_and_use_the_host_home() {
+        let (eng, dir) = engine_without_projects();
+        let home = dir.join("home");
         let who = CallerContext::operator();
         let host = |change| ask(&eng, &who, Request::Mcp { tree_id: String::new(), scope: Scope::Host, change });
         let Some(ResponseData::McpServers(list)) = host(Mcp::List).data else { panic!() };
@@ -148,7 +156,7 @@ test "$reply" = 'http://127.0.0.1:1/callback?state=sample&code=demo'
 
     #[test]
     fn a_shared_parent_and_absent_worktree_leave_only_the_private_checkout() {
-        let (eng, dir) = test_engine();
+        let (eng, dir) = engine_without_projects();
         let src = dir.join("src");
         let work = src.join("checkout");
         let sibling = src.join("sibling");
@@ -177,7 +185,8 @@ test "$reply" = 'http://127.0.0.1:1/callback?state=sample&code=demo'
         let run = |change| ask(&eng, &lead, Request::Skill { tree_id: "web".into(), scope: Scope::Project, change });
         let install = |path: &std::path::Path| run(Skill::Import { name: "demo".into(), source: path.join("source").display().to_string(), harnesses: vec![CliKind::Codex], preview: false });
         assert!(!install(&sibling).ok);
-        assert!(install(std::path::Path::new("checkout")).ok);
+        let result = install(std::path::Path::new("checkout"));
+        assert!(result.ok, "{:?}", result.error);
         assert!(temporary.join(".agents/skills/demo/SKILL.md").is_file());
         fs::rename(&temporary, dir.join("retired")).unwrap();
         eng.db.update_tree("other", |t| t.root_cwd = src.display().to_string()).unwrap();
@@ -198,7 +207,7 @@ test "$reply" = 'http://127.0.0.1:1/callback?state=sample&code=demo'
 
     #[test]
     fn a_skill_keeps_local_edits_in_every_checkout_and_never_types_reload() {
-        let (eng, dir) = test_engine();
+        let (eng, dir) = engine_without_projects();
         let root = dir.join("repo");
         let work = dir.join("checkout");
         let src = root.join("source");
@@ -214,7 +223,8 @@ test "$reply" = 'http://127.0.0.1:1/callback?state=sample&code=demo'
         let run = |change| ask(&eng, &lead, Request::Skill { tree_id: tree.into(), scope: Scope::Project, change });
         let import = |preview| Skill::Import { name: "notes".into(), source: "source".into(), harnesses: vec![CliKind::Codex, CliKind::Claude], preview };
         let out = work.join(".agents/skills/notes/notes.txt");
-        assert!(run(import(true)).ok);
+        let result = run(import(true));
+        assert!(result.ok, "{:?}", result.error);
         assert!(!out.exists());
         let reply = run(import(false));
         assert!(reply.ok, "{:?}", reply.error);

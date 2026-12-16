@@ -296,8 +296,7 @@ impl CodexWaitPty {
     }
 
     fn launch(cli: CliKind, auto_approve: bool, menu: &str, custom_keys: bool, opening: Opening) -> Self {
-        let id = new_id();
-        let dir = TestDir(std::env::temp_dir().join(format!("ow{}", &id[id.len() - 6..])));
+        let dir = short_test_dir("ow");
         let work = dir.join("work");
         let home = dir.join("home");
         let run = dir.join("run");
