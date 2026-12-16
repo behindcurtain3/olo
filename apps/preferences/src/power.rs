@@ -77,9 +77,8 @@ const TOPS: [u8; 6] = [100, 90, 80, 70, 60, 50];
 const PRESET: f32 = 130.0;
 const UP_TO: f32 = 48.0;
 const TOP: f32 = 80.0;
-/// Below this share of its new capacity (0–100), the laptop says its
-/// battery needs service. UPower's `Capacity` documentation names 75 %
-/// as a sign to renew; it exposes no threshold to read.
+/// UPower's Capacity documentation suggests replacing the battery below
+/// 75% of its original capacity. It provides no threshold to query.
 const SERVICE_BELOW: u32 = 75;
 
 pub fn presence_sensor() -> Option<bool> {
@@ -835,7 +834,7 @@ fn idle_ui(ui: &mut Ui, facts: Option<&Facts>, st: &State) {
                 } else {
                     ui.label(summary(b));
                 }
-                if let Some(health) = b.health {
+                if let Some(health) = b.health.filter(|&percent| percent > 0) {
                     let worn = health < SERVICE_BELOW;
                     let label_w = (divider_for(&["Battery health", "Capacity"]) - m::LABEL_GAP).max(76.0);
                     let fact = |label: &'static str, value: Element| {
@@ -1180,14 +1179,16 @@ mod tests {
     #[test]
     #[ignore = "live: rendering, headless windows"]
     fn battery_health_rows_are_hidden_without_a_reading() {
-        let nodes = power_panel_with_health(None);
-        let names: Vec<_> = nodes.iter().filter_map(|n| n.name.as_deref()).collect();
-        assert!(!names.contains(&"Battery health"));
-        assert!(!names.contains(&"Capacity"));
-        assert!(!names.contains(&"Normal"));
-        assert!(!names.contains(&"Service recommended"));
-        let limit = olo_kit::tr!("Limit charging to {}%", 80);
-        assert!(names.contains(&limit.as_str()), "the rest of the battery box still shows");
+        for health in [None, Some(0)] {
+            let nodes = power_panel_with_health(health);
+            let names: Vec<_> = nodes.iter().filter_map(|n| n.name.as_deref()).collect();
+            assert!(!names.contains(&"Battery health"));
+            assert!(!names.contains(&"Capacity"));
+            assert!(!names.contains(&"Normal"));
+            assert!(!names.contains(&"Service recommended"));
+            let limit = olo_kit::tr!("Limit charging to {}%", 80);
+            assert!(names.contains(&limit.as_str()), "the rest of the battery box still shows");
+        }
     }
 
     #[test]

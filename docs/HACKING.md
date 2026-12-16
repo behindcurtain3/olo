@@ -16186,20 +16186,21 @@ their effective values on each supply. The first edit materializes the
 two columns. Lock and presence are under the disclosure and temporary
 Caffeinated mode is available in Deskbar. Screen Saver's display timer
 edits the current supply. The location `olo-preferences gpus` still
-opens Power with the hardware disclosure expanded. Battery health is
-shown in the same box under the charge status, where the battery reports
-its capacity against new (`Battery::health`): its condition (`Normal` at
-75 % or more, `Service recommended` below that) and capacity
-(`24% of original capacity`, the number in primary ink and the qualifier
-in secondary). Below 75 % a dim line adds that the battery lasts less
-time than when new. Without a capacity reading both rows are left out;
-cycles stay in Activity's sensors. `OLO_POWER_DEMO`,
-`OLO_POWER_DEMO_LIMIT=mixed|refused|partial|unread` shows the charge
-limit on for some batteries only, refused by one, left mixed after a
-refusal, or not read back after one, for pictures. Use `gone` to lose the
-sysfs readings too, or `different` for two batteries with different
-charge thresholds. `OLO_POWER_DEMO_HEALTH=24` shows a worn battery and
-`none` hides the health rows; the demo's quiet battery is 82 %.
+opens Power with the hardware disclosure expanded. Under the charge status, Power
+shows how much the battery holds when full compared with when it was new
+(`Battery::health`). The percentage uses primary ink and the words
+`of original capacity` use secondary ink. At 75% or above, the condition
+is `Normal`. Below 75%, Power shows `Service recommended` and explains
+that the battery lasts less time than when new. Power omits both rows if
+the reading is missing or zero. Cycle counts stay in Activity's sensors.
+
+With `OLO_POWER_DEMO=1`, the battery holds 82% of its original capacity.
+Set `OLO_POWER_DEMO_HEALTH=24` for a worn battery or `none` to hide the
+health rows. Set `OLO_POWER_DEMO_LIMIT=mixed|refused|partial|unread` to
+show the charge limit on some batteries only, refused by one, left mixed
+after a refusal, or unread after a change. Use `gone` to lose the sysfs
+readings too, or `different` for two batteries with different charge
+thresholds.
 
 **Hardware ownership.** Olo Doctor installs or updates the privileged
 follower and, on supported ThinkPads, its fan service. The three named
