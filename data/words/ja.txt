@@ -31327,8 +31327,8 @@ Start Screen Saver
 Don’t Start Screen Saver
 スクリーンセーバーを開始しない
 
-Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
-Shiftキーを押したままポインターをコーナーに移動します。スクリーンセーバーのコーナーはShiftなしで動作し、2台のディスプレイが接するコーナーでは何も起こりません。
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Shift キーを押しながら外側の隅にポインターを移動すると、デスクトップの操作を実行できます。スクリーンセーバーの隅は、画面の境目でも Shift キーなしで使えます。
 
-The screen saver is turned off, so its corners do nothing.
-スクリーンセーバーがオフのため、そのコーナーでは何も起こりません。
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+スクリーンセーバーはオフです。「スクリーンセーバーを開始しない」で画面のスリープを防ぐことはできます。

@@ -31615,8 +31615,8 @@ Start Screen Saver
 Don’t Start Screen Saver
 स्क्रीनसेवर शुरू न करें
 
-Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
-पॉइंटर को किसी कोने में ले जाते समय शिफ़्ट दबाए रखें। स्क्रीनसेवर के कोने शिफ़्ट के बिना काम करते हैं, और जिस कोने पर दो डिस्प्ले मिलते हैं वह कुछ नहीं करता।
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+डेस्कटॉप की कार्रवाई के लिए Shift दबाए रखकर पॉइंटर को किसी बाहरी कोने में ले जाएँ। स्क्रीनसेवर के कोने बिना Shift के भी काम करते हैं, वहाँ भी जहाँ दो स्क्रीन मिलती हैं।
 
-The screen saver is turned off, so its corners do nothing.
-स्क्रीनसेवर बंद है, इसलिए उसके कोने कुछ नहीं करते।
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+स्क्रीनसेवर बंद है। “स्क्रीनसेवर शुरू न करें” फिर भी स्क्रीन को चालू रख सकता है।

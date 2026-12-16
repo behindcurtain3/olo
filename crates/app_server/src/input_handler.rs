@@ -1020,6 +1020,18 @@ impl<BackendData: Backend> AnvilState<BackendData> {
         self.felt.pressed(what, client.id(), || app, to_here, now);
     }
 
+    pub(crate) fn absolute_mouse_motion(&mut self, location: Point<f64, Logical>, time: InputTime) {
+        let action = self.entering_hot_corner(location);
+        let pointer = self.pointer.clone();
+        let under = self.surface_under(location);
+        pointer.motion(self, under, &MotionEvent { location, serial: SCOUNTER.next_serial(), time });
+        pointer.frame(self);
+        self.overview_pointer();
+        self.twitch_pointer();
+        self.spring_pointer();
+        self.finish_hot_corner(action);
+    }
+
     fn on_pointer_button<B: InputBackend>(&mut self, evt: B::PointerButtonEvent) {
         self.pointer_button(evt.button_code(), wl_pointer::ButtonState::from(evt.state()), evt.time());
     }
@@ -1028,10 +1040,15 @@ impl<BackendData: Backend> AnvilState<BackendData> {
     /// finger on the touch screen being the pointer.
     fn pointer_button(&mut self, button: u32, state: wl_pointer::ButtonState, time: InputTime) {
         self.stop_glide();
-        // (A group of shortcuts waiting for its second chord is let go
-        // of: the hand went elsewhere.)
+        // Escape can end a grab before the physical release. Overview and
+        // Twitcher can take either event before it reaches the seat.
         if state == wl_pointer::ButtonState::Pressed {
+            if !self.corner_buttons.contains(&button) {
+                self.corner_buttons.push(button);
+            }
             self.chord_let_go();
+        } else {
+            self.corner_buttons.retain(|&held| held != button);
         }
         let serial = SCOUNTER.next_serial();
         // (A workspace sliding or the Overview held by a swipe goes back as
@@ -2074,16 +2091,8 @@ impl<BackendData: Backend> AnvilState<BackendData> {
         let output_geo = self.space.output_geometry(output).unwrap();
 
         let pos = evt.position_transformed(output_geo.size) + output_geo.loc.to_f64();
-        let serial = SCOUNTER.next_serial();
-
-        let pointer = self.pointer.clone();
-        let under = self.surface_under(pos);
         self.pointer_track.note(std::time::Duration::from_micros(evt.time().micros()), pos);
-        pointer.motion(self, under, &MotionEvent { location: pos, serial, time: evt.time() });
-        pointer.frame(self);
-        self.overview_pointer();
-        self.twitch_pointer();
-        self.spring_pointer();
+        self.absolute_mouse_motion(pos, evt.time());
     }
 
     /// Input injected over IPC by UI tests.
@@ -2282,7 +2291,6 @@ impl<BackendData: Backend> AnvilState<BackendData> {
                 self.overview_pointer();
                 self.twitch_pointer();
                 self.spring_pointer();
-                self.hot_corner_followed();
             }
             S::Button { button, pressed } => {
                 let state = if pressed { wl_pointer::ButtonState::Pressed } else { wl_pointer::ButtonState::Released };
@@ -2683,12 +2691,12 @@ impl AnvilState<UdevData> {
         // this motion (a window just entered gets the pointer with this
         // motion, not the next).
         self.pointer_track.note(std::time::Duration::from_micros(evt.time().micros()), pointer_location);
+        let action = self.entering_hot_corner(pointer_location);
         pointer.motion(self, new_under.clone(), &MotionEvent { location: pointer_location, serial, time: evt.time() });
         pointer.frame(self);
         self.overview_pointer();
         self.twitch_pointer();
         self.spring_pointer();
-        self.hot_corner_moved();
 
         // If pointer is now in a constraint region, activate it
         // TODO Anywhere else pointer is moved needs to do this
@@ -2703,12 +2711,12 @@ impl AnvilState<UdevData> {
                 _ => {}
             });
         }
+        self.finish_hot_corner(action);
     }
 
     fn on_pointer_move_absolute<B: InputBackend>(&mut self, _dh: &DisplayHandle, evt: B::PointerMotionAbsoluteEvent) {
         self.touch_hides_pointer = false;
         self.pointer_moved();
-        let serial = SCOUNTER.next_serial();
 
         // An absolute device (a tablet, a VM's pointer) spans every screen.
         let Some(all) = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).reduce(|a, b| a.merge(b)) else {
@@ -2719,15 +2727,7 @@ impl AnvilState<UdevData> {
         // clamp to screen limits
         pointer_location = self.clamp_coords(pointer_location);
 
-        let pointer = self.pointer.clone();
-        let under = self.surface_under(pointer_location);
-
-        pointer.motion(self, under, &MotionEvent { location: pointer_location, serial, time: evt.time() });
-        pointer.frame(self);
-        self.overview_pointer();
-        self.twitch_pointer();
-        self.spring_pointer();
-        self.hot_corner_moved();
+        self.absolute_mouse_motion(pointer_location, evt.time());
     }
 
     fn on_tablet_tool_axis<B: InputBackend>(&mut self, evt: B::TabletToolAxisEvent) {

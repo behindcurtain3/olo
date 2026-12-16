@@ -31617,8 +31617,8 @@ Iniciar el salvapantallas
 Don’t Start Screen Saver
 No iniciar el salvapantallas
 
-Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
-Mantén pulsada Mayús mientras llevas el puntero a una esquina. Las esquinas del salvapantallas funcionan sin Mayús, y una esquina donde se juntan dos pantallas no hace nada.
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Mantenga pulsada Mayús y mueva el puntero a una esquina exterior para realizar una acción del escritorio. Las esquinas del salvapantallas funcionan sin Mayús, incluso donde se unen dos pantallas.
 
-The screen saver is turned off, so its corners do nothing.
-El salvapantallas está desactivado, así que sus esquinas no hacen nada.
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+El salvapantallas está desactivado. «No iniciar el salvapantallas» aún puede mantener la pantalla encendida.

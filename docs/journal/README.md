@@ -26,7 +26,7 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ### Preferences ▸ Hot Corners
 
-*19:24* — A new pane gives each corner of the screen one use: Overview, App Overview or Show Desktop while Shift is held, or the screen saver's two corners, which work without Shift. The monitor marks the corners in use. Only the desktop's outer corners count.
+*19:24* — Hold Shift and move to an outer corner to open Overview, open App Overview or show the desktop. Here the bottom right corner keeps the display awake without Shift, even where displays meet.
 
 ![Preferences ▸ Hot Corners](2026-12-16/192436-preferences-hot-corners.png)
 

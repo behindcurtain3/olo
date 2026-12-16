@@ -11,7 +11,7 @@ use olo_kit::{
     theme,
     widgets::MenuField,
 };
-use olo_protocol::{Corner, CornerUse, Settings};
+use olo_protocol::{Corner, CornerUse};
 
 use crate::form::Ui;
 
@@ -61,7 +61,7 @@ fn name(corner: Corner) -> &'static str {
 }
 
 pub fn ui(ui: &mut Ui) {
-    let s = ui.s.clone();
+    let s = ui.s;
     let choices = choices();
     let menu = |ui: &mut Ui, corner: Corner| {
         ui.collect(|ui| ui.choose(&format!("corner-{}", id(corner)), &choices, &s.corner_use(corner), |f| f.name(name(corner)), move |s, to| s.set_corner_use(corner, to)))
@@ -72,19 +72,20 @@ pub fn ui(ui: &mut Ui) {
     };
     let left = side(menu(ui, Corner::TopLeft), menu(ui, Corner::BottomLeft));
     let right = side(menu(ui, Corner::TopRight), menu(ui, Corner::BottomRight));
-    let shown = s.clone();
-    let monitor = canvas(move |g, b| monitor(g, b, &shown)).w(px(CASE.0)).h(px(CASE.1 + STAND)).flex_shrink_0();
+    let desktop = s.workspace_color(0);
+    let assigned = Corner::ALL.map(|corner| s.corner_use(corner).is_some());
+    let monitor = canvas(move |g, b| monitor(g, b, desktop, assigned)).w(px(CASE.0)).h(px(CASE.1 + STAND)).flex_shrink_0();
     ui.add(div().flex().flex_row().justify_center().gap(px(GAP)).child(left).child(monitor).child(right));
-    ui.note("Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.");
+    ui.note("Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.");
     let saver = &s.screen_saver;
     if !saver.enabled && (saver.fade_now.is_some() || saver.never_fade.is_some()) {
-        ui.note("The screen saver is turned off, so its corners do nothing.");
+        ui.note("The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.");
     }
 }
 
 /// The monitor: its case in the panel's colours, its screen in the
 /// desktop's, a wedge in each corner that does something.
-fn monitor(g: &mut olo_kit::Painter, rect: Bounds<olo_kit::Pixels>, s: &Settings) {
+fn monitor(g: &mut olo_kit::Painter, rect: Bounds<olo_kit::Pixels>, desktop: [u8; 3], assigned: [bool; 4]) {
     let p = theme::palette();
     let body = Bounds { origin: rect.origin, size: size(px(CASE.0), px(CASE.1)) };
     g.paint_quad(olo_kit::fill(body, c(p.control_background)).corner_radii(px(3.0)));
@@ -93,12 +94,15 @@ fn monitor(g: &mut olo_kit::Painter, rect: Bounds<olo_kit::Pixels>, s: &Settings
     style::frame_rect(g, edge, c(p.control_border));
     // (On whole device pixels, so the wedges meet its frame exactly.)
     let screen = style::snap(g, body.dilate(px(-BEZEL)));
-    let [red, green, blue] = s.workspace_color(0);
+    let [red, green, blue] = desktop;
     style::fill_rect(g, screen, rgb((u32::from(red) << 16) | (u32::from(green) << 8) | u32::from(blue)).into());
     let stand = style::snap(g, Bounds::from_corners(point(body.center().x - px(24.0), edge.bottom()), point(body.center().x + px(24.0), edge.bottom() + px(STAND - 1.0))));
     g.paint_quad(olo_kit::fill(stand, style::shade(&p, p.control_background, 1.2)).corner_radii(px(1.0)));
     style::frame_rect(g, stand, c(p.control_border));
-    for corner in Corner::ALL.into_iter().filter(|&k| s.corner_use(k).is_some()) {
+    for (corner, used) in Corner::ALL.into_iter().zip(assigned) {
+        if !used {
+            continue;
+        }
         let (x, y) = match corner {
             Corner::TopLeft => (screen.left(), screen.top()),
             Corner::TopRight => (screen.right(), screen.top()),

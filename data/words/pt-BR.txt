@@ -31617,8 +31617,8 @@ Iniciar o protetor de tela
 Don’t Start Screen Saver
 Não iniciar o protetor de tela
 
-Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
-Segure Shift enquanto leva o ponteiro a um canto. Os cantos do protetor de tela funcionam sem Shift, e um canto onde duas telas se encontram não faz nada.
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Segure Shift e mova o ponteiro para um canto externo para executar uma ação da mesa. Os cantos do protetor de tela funcionam sem Shift, mesmo onde duas telas se encontram.
 
-The screen saver is turned off, so its corners do nothing.
-O protetor de tela está desativado, então seus cantos não fazem nada.
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+O protetor de tela está desativado. “Não iniciar o protetor de tela” ainda pode manter a tela ligada.

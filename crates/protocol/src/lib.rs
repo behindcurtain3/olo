@@ -2913,6 +2913,17 @@ impl Settings {
         self.hot_corners.clone().unwrap_or_default()
     }
 
+    /// Older clients know only the screen saver's two corners. When
+    /// they claim a corner, discard any action it would otherwise hide.
+    pub fn reconcile_saver_corners(&mut self) {
+        let saver = &self.screen_saver;
+        if let Some(hot) = &mut self.hot_corners {
+            for corner in [saver.fade_now, saver.never_fade].into_iter().flatten() {
+                hot.set(corner, None);
+            }
+        }
+    }
+
     /// What `corner` is used for, if anything.
     pub fn corner_use(&self, corner: Corner) -> Option<CornerUse> {
         let saver = &self.screen_saver;
@@ -2921,7 +2932,7 @@ impl Settings {
         } else if saver.never_fade == Some(corner) {
             Some(CornerUse::NoScreenSaver)
         } else {
-            self.hot_corners().get(corner).map(CornerUse::Action)
+            self.hot_corners.as_ref()?.get(corner).map(CornerUse::Action)
         }
     }
 

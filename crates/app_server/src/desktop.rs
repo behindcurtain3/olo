@@ -625,6 +625,7 @@ fn normalize_loaded_settings(settings: &mut Settings) {
     settings.terminal.tint_chosen_tab.get_or_insert(true);
     settings.check_for_system_updates.get_or_insert(true);
     settings.hot_corners.get_or_insert_with(Default::default);
+    settings.reconcile_saver_corners();
     adopt_old_app_ids(settings);
     settings.tiling.upgrade();
     settings.migrate();
@@ -834,6 +835,7 @@ fn keep_omitted_rex_settings(settings: &mut Settings, current: &Settings) {
     if settings.hot_corners.is_none() {
         settings.hot_corners = current.hot_corners.clone();
     }
+    settings.reconcile_saver_corners();
     // The key that drags windows from anywhere, from a client built before it.
     if settings.keyboard.drag_windows.is_none() {
         settings.keyboard.drag_windows = current.keyboard.drag_windows;
@@ -3960,17 +3962,28 @@ mod settings_tests {
                 panic!("expected SetSettings");
             };
             keep_omitted_rex_settings(&mut s, &current);
-            s.corner_use(Corner::BottomLeft)
+            s
         };
         // An older Preferences changing the workspaces sends its settings without them: the corner stays.
         let mut old = serde_json::to_value(&current).unwrap();
         old.as_object_mut().unwrap().remove("hot_corners");
         old["workspace_count"] = serde_json::json!(6);
-        assert_eq!(set(old), Some(CornerUse::Action(CornerAction::AppOverview)));
+        assert_eq!(set(old.clone()).corner_use(Corner::BottomLeft), Some(CornerUse::Action(CornerAction::AppOverview)));
+        // An old Screen Saver pane takes over the corner. Clearing it
+        // must not bring back a hidden action, even after a restart.
+        let mut loaded = current.clone();
+        loaded.screen_saver.fade_now = Some(Corner::BottomLeft);
+        old["screen_saver"] = serde_json::to_value(&loaded.screen_saver).unwrap();
+        normalize_loaded_settings(&mut loaded);
+        for mut settings in [set(old), loaded] {
+            assert_eq!(settings.corner_use(Corner::BottomLeft), Some(CornerUse::StartScreenSaver));
+            settings.screen_saver.fade_now = None;
+            assert_eq!(settings.corner_use(Corner::BottomLeft), None);
+        }
         // A newer one clearing it: cleared.
         let mut cleared = serde_json::to_value(&current).unwrap();
         cleared["hot_corners"] = serde_json::json!({});
-        assert_eq!(set(cleared), None);
+        assert_eq!(set(cleared).corner_use(Corner::BottomLeft), None);
     }
 
     /// An app that saves all its settings can't add,

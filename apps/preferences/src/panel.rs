@@ -867,6 +867,16 @@ impl Panel {
             Panel::ScreenSaver => {
                 let saver = &mut settings.screen_saver;
                 *saver = olo_protocol::ScreenSaverSettings { lock: saver.lock, lock_minutes: saver.lock_minutes, ..from.screen_saver.clone() };
+                settings.reconcile_saver_corners();
+                // Revert supplies only the actions this pane displaced.
+                // Leave any newer use from Hot Corners alone.
+                for corner in olo_protocol::Corner::ALL {
+                    if settings.corner_use(corner).is_none()
+                        && let Some(action) = from.hot_corners.as_ref().and_then(|hot| hot.get(corner))
+                    {
+                        settings.set_corner_use(corner, Some(olo_protocol::CornerUse::Action(action)));
+                    }
+                }
             }
             Panel::Security => {} // Each tab resets its own controls.
             Panel::Services => {}
@@ -1096,8 +1106,16 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
     // (While a shortcut's keys are typed, only Esc is the way out: they'd
     // throw the change away under the hand typing it.)
     let typing = matches!(&v.state, State::Keyboard(k) if k.shortcuts.recording());
-    let (to_defaults, to_opened) = (differs(&defaults, true) && !typing && page.has_defaults(), differs(&v.opened, false) && !typing);
-    let opened = v.opened.clone();
+    let mut opened = v.opened.clone();
+    if let State::ScreenSaver(st) = &mut v.state {
+        for corner in olo_protocol::Corner::ALL {
+            if s.hot_corners.as_ref().is_some_and(|hot| hot.get(corner).is_some()) {
+                st.displaced.set(corner, None);
+            }
+        }
+        opened.hot_corners = Some(st.displaced.clone());
+    }
+    let (to_defaults, to_opened) = (differs(&defaults, true) && !typing && page.has_defaults(), differs(&opened, false) && !typing);
     let footer = div()
         .flex()
         .flex_row()
@@ -1112,6 +1130,28 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screen_saver_revert_restores_only_the_corner_it_took() {
+        use olo_protocol::{Corner::*, CornerAction::*, CornerUse::*};
+        let page = Page::Whole(Panel::ScreenSaver);
+        let mut opened = Settings::default();
+        opened.set_corner_use(TopLeft, Some(Action(Overview)));
+        opened.set_corner_use(BottomRight, Some(NoScreenSaver));
+        let mut s = opened.clone();
+        s.set_corner_use(TopLeft, Some(StartScreenSaver));
+        s.set_corner_use(TopRight, Some(Action(ShowDesktop)));
+        s.set_corner_use(BottomRight, Some(Action(AppOverview)));
+        page.reset(&mut s, &Settings::default(), true);
+        assert_eq!(s.corner_use(TopLeft), None);
+        assert_eq!(s.corner_use(BottomRight), Some(Action(AppOverview)));
+        page.reset(&mut s, &opened, false);
+        assert_eq!(s.corner_use(TopLeft), Some(Action(Overview)));
+        assert_eq!(s.corner_use(TopRight), Some(Action(ShowDesktop)));
+        assert_eq!(s.corner_use(BottomRight), Some(NoScreenSaver));
+        s.screen_saver.never_fade = None;
+        assert_eq!(s.corner_use(BottomRight), None);
+    }
 
     #[test]
     fn mouse_defaults_and_revert_send_the_wheel_direction() {

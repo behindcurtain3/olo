@@ -1602,6 +1602,7 @@ pub fn run_udev(running: std::sync::Arc<std::sync::atomic::AtomicBool>) {
         },
         move |event, &mut (), data| match event {
             SessionEvent::PauseSession => {
+                data.corner_buttons.clear();
                 // (A swipe going on goes back as it began: what libinput
                 // says of its end now is no lift.)
                 data.swipe_interrupted();

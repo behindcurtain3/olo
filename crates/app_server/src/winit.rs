@@ -189,6 +189,7 @@ pub fn run_winit(running: std::sync::Arc<std::sync::atomic::AtomicBool>) {
                 output.set_preferred(mode);
                 crate::shell::fixup_positions(&mut state.space, &state.settings.display, state.pointer.current_location());
             }
+            WinitEvent::Focus(false) => state.corner_buttons.clear(),
             WinitEvent::Input(event) => state.process_input_event_windowed(event, OUTPUT_NAME),
             _ => (),
         });

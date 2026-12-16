@@ -10440,5 +10440,5 @@ App Overview
 Show Desktop
 Start Screen Saver
 Don’t Start Screen Saver
-Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
-The screen saver is turned off, so its corners do nothing.
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.

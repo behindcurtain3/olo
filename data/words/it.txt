@@ -31617,8 +31617,8 @@ Avvia il salvaschermo
 Don’t Start Screen Saver
 Non avviare il salvaschermo
 
-Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
-Tieni premuto Maiusc mentre porti il puntatore in un angolo. Gli angoli del salvaschermo funzionano senza Maiusc, e un angolo dove si incontrano due schermi non fa nulla.
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Tieni premuto Maiusc e sposta il puntatore in un angolo esterno per eseguire un’azione della scrivania. Gli angoli del salvaschermo funzionano senza Maiusc, anche dove si incontrano due schermi.
 
-The screen saver is turned off, so its corners do nothing.
-Il salvaschermo è disattivato, quindi i suoi angoli non fanno nulla.
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+Il salvaschermo è disattivato. “Non avviare il salvaschermo” può comunque tenere acceso lo schermo.

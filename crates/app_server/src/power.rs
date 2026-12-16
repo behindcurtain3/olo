@@ -2048,6 +2048,27 @@ mod tests {
         });
     }
 
+    #[cfg(feature = "udev")]
+    #[test]
+    fn the_dont_fade_corner_keeps_both_displays_awake_at_the_seam() {
+        use crate::test_panels::{Rig, WIDTH, isolated};
+        isolated("power::tests::the_dont_fade_corner_keeps_both_displays_awake_at_the_seam", || {
+            let mut rig = Rig::start();
+            let state = &mut rig.state;
+            state.settings.screen_saver.enabled = false;
+            state.settings.screen_saver.never_fade = Some(olo_protocol::Corner::TopRight);
+            state.settings.power.display_off_minutes = 1;
+            state.settings.power.battery_display_off_minutes = None;
+            state.settings.power.lock_on_display_off = false;
+            for (x, asleep) in [(WIDTH - 1, false), (WIDTH / 2, true)] {
+                state.warp_pointer((f64::from(x), 0.0).into());
+                state.power.last_activity = Instant::now() - Duration::from_secs(180);
+                state.power_tick();
+                assert_eq!(state.power.display_asleep, asleep);
+            }
+        });
+    }
+
     /// The saver keeps drawing after its password lock until Power's time
     /// turns the displays off. Once someone is back on the lock screen, the
     /// lock screen's minute applies.

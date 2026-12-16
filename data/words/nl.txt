@@ -31612,8 +31612,8 @@ Schermbeveiliging starten
 Don’t Start Screen Saver
 Schermbeveiliging niet starten
 
-Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
-Houd Shift ingedrukt terwijl u de aanwijzer naar een hoek beweegt. De hoeken van de schermbeveiliging werken zonder Shift, en een hoek waar twee schermen elkaar raken doet niets.
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Houd Shift ingedrukt en beweeg de aanwijzer naar een buitenhoek voor een bureaubladactie. De hoeken voor de schermbeveiliging werken zonder Shift, ook waar twee schermen elkaar raken.
 
-The screen saver is turned off, so its corners do nothing.
-De schermbeveiliging staat uit, dus de hoeken ervan doen niets.
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+De schermbeveiliging staat uit. ‘Schermbeveiliging niet starten’ kan het scherm nog steeds aanhouden.

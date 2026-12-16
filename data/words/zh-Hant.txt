@@ -31327,8 +31327,8 @@ Start Screen Saver
 Don’t Start Screen Saver
 不啟動螢幕保護程式
 
-Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
-按住 Shift 並將指標移入螢幕角落。螢幕保護程式的角落不需按 Shift，兩台顯示器相接處的角落則不起作用。
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+按住 Shift 並將指標移到外角即可執行桌面動作。螢幕保護程式的角落不必按 Shift，在兩個螢幕的交界處也有效。
 
-The screen saver is turned off, so its corners do nothing.
-螢幕保護程式已關閉，因此它的角落不起作用。
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+螢幕保護程式已關閉。「不啟動螢幕保護程式」仍可讓螢幕保持喚醒。

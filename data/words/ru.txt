@@ -32185,8 +32185,8 @@ Start Screen Saver
 Don’t Start Screen Saver
 Не запускать заставку
 
-Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
-Удерживайте Shift, перемещая указатель в угол. Углы заставки работают без Shift, а угол, где сходятся два дисплея, ничего не делает.
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Удерживая Shift, переместите указатель во внешний угол, чтобы выполнить действие рабочего стола. Углы заставки работают без Shift даже на стыке экранов.
 
-The screen saver is turned off, so its corners do nothing.
-Заставка выключена, поэтому её углы ничего не делают.
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+Заставка выключена. Пункт «Не запускать заставку» по-прежнему позволяет не давать экрану гаснуть.

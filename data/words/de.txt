@@ -31612,8 +31612,8 @@ Bildschirmschoner starten
 Don’t Start Screen Saver
 Bildschirmschoner nicht starten
 
-Hold Shift as you move the pointer into a corner. The screen saver’s corners work without Shift, and a corner where two displays meet does nothing.
-Halten Sie die Umschalttaste gedrückt, während Sie den Zeiger in eine Ecke bewegen. Die Ecken des Bildschirmschoners wirken ohne Umschalttaste, und eine Ecke, an der zwei Bildschirme aneinanderstoßen, bewirkt nichts.
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Halten Sie für eine Schreibtischaktion die Umschalttaste gedrückt und bewegen Sie den Zeiger in eine Außenecke. Die Ecken des Bildschirmschoners funktionieren ohne Umschalttaste, auch zwischen zwei Bildschirmen.
 
-The screen saver is turned off, so its corners do nothing.
-Der Bildschirmschoner ist ausgeschaltet, daher bewirken seine Ecken nichts.
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+Der Bildschirmschoner ist aus. „Bildschirmschoner nicht starten“ kann den Bildschirm trotzdem wach halten.

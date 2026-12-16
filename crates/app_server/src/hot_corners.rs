@@ -1,120 +1,91 @@
-//! Hot corners (Preferences ▸ Hot Corners, `Settings::hot_corners`). When
-//! the person moves the pointer into a corner of the screen with Shift
-//! held, app_server runs that corner's action: the Overview, the App
-//! Overview or Show Desktop. Shift keeps a move to Deskbar's corner, or
-//! across to another display, from running anything. The screen saver's
-//! two corners (`saver.rs`) are found here too, and they work without
-//! Shift.
-//!
-//! Only the desktop's outer corners count, where the pointer stops. Where
-//! two displays meet, the pointer passes through a corner of each, and
-//! neither corner counts. An action runs when the pointer comes into its
-//! corner, and runs again only after the pointer has left. Nothing runs
-//! while the pointer is busy (`pointer_busy`). An agent's synthetic moves
-//! (`synthetic_input`) only record where the pointer is. When no corner
-//! has an action, each move returns at once.
+//! Hold Shift and enter an exposed corner to run a desktop shortcut.
+//! The screen saver still uses every display's own corners without Shift.
 
-use olo_protocol::{Corner, CornerUse};
-use smithay::utils::{Logical, Point, Rectangle};
-use tracing::info;
+use olo_protocol::{Corner, CornerAction, CornerUse};
+use smithay::{
+    output::Output,
+    utils::{Logical, Point},
+};
 
 use crate::state::{AnvilState, Backend};
 
-/// How close to a corner counts, in points.
+/// The screen saver's original reach, in points from the last pixel.
 const CORNER: f64 = 3.0;
 
-#[derive(Debug, Default)]
-pub struct HotCorner {
-    /// The corner the pointer was in after the last move.
-    at: Option<Corner>,
-}
-
-/// The outer corner of `screens` that `p` is in, if any. A corner is
-/// outer when no display lies just beyond it to the side, above or
-/// below, or diagonally across.
-pub fn corner_of(screens: &[Rectangle<i32, Logical>], p: Point<f64, Logical>) -> Option<Corner> {
-    let on_one = |x: f64, y: f64| screens.iter().any(|s| s.to_f64().contains(Point::from((x, y))));
-    let g = screens.iter().map(|s| s.to_f64()).find(|g| g.contains(p))?;
-    let (x0, y0, x1, y1) = (g.loc.x, g.loc.y, g.loc.x + g.size.w, g.loc.y + g.size.h);
-    let (left, top) = (p.x - x0 <= CORNER, p.y - y0 <= CORNER);
-    let (right, bottom) = (x1 - p.x <= CORNER + 1.0, y1 - p.y <= CORNER + 1.0);
-    let (corner, side, end) = match (left, right, top, bottom) {
-        (true, _, true, _) => (Corner::TopLeft, x0 - 0.5, y0 - 0.5),
-        (_, true, true, _) => (Corner::TopRight, x1 + 0.5, y0 - 0.5),
-        (true, _, _, true) => (Corner::BottomLeft, x0 - 0.5, y1 + 0.5),
-        (_, true, _, true) => (Corner::BottomRight, x1 + 0.5, y1 + 0.5),
-        _ => return None,
-    };
-    (!on_one(side, p.y) && !on_one(p.x, end) && !on_one(side, end)).then_some(corner)
-}
-
 impl<B: Backend + 'static> AnvilState<B> {
-    /// The corner the pointer is in, if any (`corner_of`).
+    /// The screen saver also works at the join between displays.
     pub fn pointer_corner(&self) -> Option<Corner> {
-        let screens: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
-        corner_of(&screens, self.pointer.current_location())
+        self.corner_at(self.pointer.current_location(), false).map(|(_, corner)| corner)
     }
 
-    /// Called after each move of the person's pointer. Runs the action of
-    /// the corner the pointer has just come into, if Shift is held alone
-    /// and the pointer isn't busy.
-    pub fn hot_corner_moved(&mut self) {
+    fn corner_at(&self, p: Point<f64, Logical>, outer_only: bool) -> Option<(&Output, Corner)> {
+        let (output, g) = self.space.outputs().find_map(|output| {
+            let g = self.space.output_geometry(output)?.to_f64();
+            g.contains(p).then_some((output, g))
+        })?;
+        let (x0, y0, x1, y1) = (g.loc.x, g.loc.y, g.loc.x + g.size.w, g.loc.y + g.size.h);
+        let (left, top) = (p.x - x0 <= CORNER, p.y - y0 <= CORNER);
+        let (right, bottom) = (x1 - p.x <= CORNER + 1.0, y1 - p.y <= CORNER + 1.0);
+        let (corner, side, end) = match (left, right, top, bottom) {
+            (true, _, true, _) => (Corner::TopLeft, x0 - 0.5, y0 - 0.5),
+            (_, true, true, _) => (Corner::TopRight, x1 + 0.5, y0 - 0.5),
+            (true, _, _, true) => (Corner::BottomLeft, x0 - 0.5, y1 + 0.5),
+            (_, true, _, true) => (Corner::BottomRight, x1 + 0.5, y1 + 0.5),
+            _ => return None,
+        };
+        // A neighbour across either edge or the diagonal leaves a way through.
+        if outer_only && [(side, p.y), (p.x, end), (side, end)].into_iter().any(|probe| self.space.output_under(probe).next().is_some()) {
+            return None;
+        }
+        Some((output, corner))
+    }
+
+    /// Compare both ends of a real move in the current layout. Warps,
+    /// settings changes and synthetic moves need no latch of their own.
+    pub(crate) fn entering_hot_corner(&self, to: Point<f64, Logical>) -> Option<CornerAction> {
         if !self.settings.hot_corners.as_ref().is_some_and(|h| h.any()) {
-            self.hot_corner.at = None;
-            return;
+            return None;
         }
-        let at = self.pointer_corner();
-        let came = at.is_some() && at != self.hot_corner.at;
-        self.hot_corner.at = at;
-        let Some(corner) = at.filter(|_| came) else { return };
-        // (As Preferences shows it: a screen saver corner is the screen
-        // saver's, whatever else the settings say of it.)
-        let Some(CornerUse::Action(action)) = self.settings.corner_use(corner) else { return };
-        if !self.shift_alone() || self.pointer_busy() {
-            return;
-        }
-        info!(?corner, ?action, "hot corner");
-        self.run_shortcut(action.shortcut(), None);
-    }
-
-    /// Called after an agent's synthetic move. Records the corner the
-    /// pointer is in and runs nothing. The person's next move inside that
-    /// corner runs nothing either, because the pointer hasn't come into it.
-    pub fn hot_corner_followed(&mut self) {
-        if self.settings.hot_corners.as_ref().is_some_and(|h| h.any()) {
-            self.hot_corner.at = self.pointer_corner();
-        }
-    }
-
-    /// Whether Shift is held with no other modifier. A chord such as
-    /// Ctrl+Shift belongs to a shortcut, so it runs no corner.
-    fn shift_alone(&self) -> bool {
-        self.seat.get_keyboard().is_some_and(|k| {
-            let m = k.modifier_state();
-            m.shift && !(m.ctrl || m.alt || m.logo)
-        })
-    }
-
-    /// Whether the pointer is busy with something a corner must not
-    /// interrupt: a held button or any drag, a client that has locked or
-    /// confined the pointer (a game), a full-screen window under it, the
-    /// lock screen or Olo Rescue.
-    fn pointer_busy(&self) -> bool {
-        self.pointer.is_grabbed()
+        let (output, corner) = self.corner_at(to, true)?;
+        let Some(CornerUse::Action(action)) = self.settings.corner_use(corner) else { return None };
+        if self.corner_at(self.pointer.current_location(), true) == Some((output, corner))
+            || !self.shift_alone()
+            || !self.corner_buttons.is_empty()
+            || self.pointer.is_grabbed()
             || self.dragging
             || self.bundles.tab_held()
             || self.overview_held()
-            || self.pointer_constrained
             || self.lock.locked()
             || self.rescue.is_some()
-            || self.pointer_held_and_over_fullscreen().1
+            || crate::shell::shown_fullscreen(&self.space, output).is_some()
+            || self.pointer_held_and_over_fullscreen().0
+        {
+            return None;
+        }
+        Some(action)
+    }
+
+    /// A client may have taken the pointer as it entered the surface.
+    pub(crate) fn finish_hot_corner(&mut self, action: Option<CornerAction>) {
+        if let Some(action) = action
+            && self.pointer_held_and_over_fullscreen() == (false, false)
+        {
+            self.run_shortcut(action.shortcut(), None);
+        }
+    }
+
+    fn shift_alone(&self) -> bool {
+        let chord = self.keymap.chord_now(0);
+        self.seat.get_keyboard().is_some_and(|k| {
+            let m = k.modifier_state();
+            m.shift && !(chord.ctrl || chord.alt || chord.cmd || m.ctrl || m.alt || m.logo || m.iso_level3_shift || m.iso_level5_shift)
+        })
     }
 }
 
 #[cfg(all(test, feature = "udev"))]
 mod tests {
     use olo_protocol::{Corner, CornerAction, CornerUse, SyntheticEvent as Input};
-    use smithay::{backend::input::InputTime, input::pointer::MotionEvent, utils::SERIAL_COUNTER};
 
     use crate::{
         input_handler::touch_input_tests::Window,
@@ -128,15 +99,22 @@ mod tests {
     const RIGHT: f64 = 2.0 * WIDTH as f64 - 1.0;
     const BOTTOM: f64 = HEIGHT as f64 - 1.0;
 
-    /// The person's mouse moved the pointer to `(x, y)`: placed, and then
-    /// looked at as `on_pointer_move` does after every motion.
+    // Send an absolute move through the windowed backend on builds that
+    // include it. The device spans the output under the requested point.
     fn mouse_to(rig: &mut Rig, x: f64, y: f64) {
-        let location = (x, y).into();
-        let under = rig.state.surface_under(location);
-        let pointer = rig.state.pointer.clone();
-        pointer.motion(&mut rig.state, under, &MotionEvent { location, serial: SERIAL_COUNTER.next_serial(), time: InputTime::now() });
-        pointer.frame(&mut rig.state);
-        rig.state.hot_corner_moved();
+        #[cfg(feature = "winit")]
+        {
+            use crate::input_thread::{Abs, Absolute, Ev, Threaded, test_touch_device};
+            use smithay::backend::input::InputEvent;
+            let output = rig.state.space.output_under((x, y)).next().unwrap();
+            let name = output.name();
+            let g = rig.state.space.output_geometry(output).unwrap().to_f64();
+            let at = Abs { x, y, fx: (x - g.loc.x) / g.size.w, fy: (y - g.loc.y) / g.size.h };
+            let event = Ev { time: 1, device: test_touch_device(1, "Pointer", &name), data: Absolute { at } };
+            rig.state.process_input_event_windowed::<Threaded>(InputEvent::PointerMotionAbsolute { event }, &name);
+        }
+        #[cfg(not(feature = "winit"))]
+        rig.state.absolute_mouse_motion((x, y).into(), smithay::backend::input::InputTime::now());
     }
 
     fn key(rig: &mut Rig, key: u32, pressed: bool) {
@@ -180,11 +158,14 @@ mod tests {
             mouse_to(&mut rig, RIGHT, 0.0);
             assert!(!overview(&rig), "no Shift");
             mouse_to(&mut rig, 900.0, 200.0);
-            key(&mut rig, CTRL, true);
             key(&mut rig, SHIFT, true);
-            mouse_to(&mut rig, RIGHT, 0.0);
-            assert!(!overview(&rig), "Control and Shift");
-            key(&mut rig, CTRL, false);
+            for extra in [CTRL, 56, 125, 100] {
+                key(&mut rig, extra, true);
+                mouse_to(&mut rig, RIGHT, 0.0);
+                assert!(!overview(&rig), "Shift with key {extra}");
+                key(&mut rig, extra, false);
+                mouse_to(&mut rig, 900.0, 200.0);
+            }
 
             // A held button, as in a drag heading there, runs nothing.
             // This uses Show Desktop's corner at the bottom right, because
@@ -211,22 +192,120 @@ mod tests {
         });
     }
 
-    /// The screen saver's "Fade now" corner is an outer corner too.
-    /// Crossing to the other display along the top no longer starts it.
     #[test]
-    fn the_screen_savers_corner_is_an_outer_corner_too() {
-        isolated("hot_corners::tests::the_screen_savers_corner_is_an_outer_corner_too", || {
+    fn fade_now_still_works_at_a_shared_corner_without_shift() {
+        isolated("hot_corners::tests::fade_now_still_works_at_a_shared_corner_without_shift", || {
             let mut rig = Rig::start();
             rig.state.saver.use_test_launches();
+            rig.state.settings.screen_saver.enabled = true;
             rig.state.settings.set_corner_use(Corner::TopRight, Some(CornerUse::StartScreenSaver));
-            let reach = |rig: &mut Rig, x: f64| {
-                mouse_to(rig, x, 0.0);
-                rig.state.power_activity();
-                rig.step();
-                rig.state.saver.test_launches().len()
-            };
-            assert_eq!(reach(&mut rig, WIDTH as f64 - 1.0), 0, "the first display's top right, where the second begins");
-            assert_eq!(reach(&mut rig, RIGHT), 1, "the second display's top right");
+            mouse_to(&mut rig, WIDTH as f64 - 1.0, 0.0);
+            rig.state.power_activity();
+            rig.step();
+            assert_eq!(rig.state.saver.test_launches().len(), 1);
+        });
+    }
+
+    #[test]
+    fn offset_displays_have_separate_exposed_corners() {
+        isolated("hot_corners::tests::offset_displays_have_separate_exposed_corners", || {
+            let mut rig = Rig::start();
+            rig.state.space.map_output(&rig.panels[1], (WIDTH, 100));
+            rig.state.settings.set_corner_use(Corner::TopRight, Some(CornerUse::Action(CornerAction::Overview)));
+            key(&mut rig, SHIFT, true);
+            rig.state.warp_pointer((WIDTH as f64 - 1.0, 0.0).into());
+            mouse_to(&mut rig, WIDTH as f64 - 2.0, 0.0);
+            assert!(!overview(&rig), "a nudge after a warp");
+            mouse_to(&mut rig, 200.0, 200.0);
+            mouse_to(&mut rig, WIDTH as f64 - 1.0, 0.0);
+            assert!(overview(&rig));
+            mouse_to(&mut rig, RIGHT, 100.0);
+            assert!(!overview(&rig), "the second top right is a new entry");
+        });
+    }
+
+    #[test]
+    fn the_corner_waits_for_release_even_after_escape_or_an_overview_click() {
+        isolated("hot_corners::tests::the_corner_waits_for_release_even_after_escape_or_an_overview_click", || {
+            for drag in [false, true] {
+                let mut rig = Rig::start();
+                let _client = Window::framed(&mut rig, 0);
+                let window = rig.state.space.elements().next().unwrap().clone();
+                rig.state.settings.set_corner_use(Corner::BottomRight, Some(CornerUse::Action(CornerAction::ShowDesktop)));
+                if drag {
+                    window.meta().placed.set(true);
+                    rig.state.settings.keyboard.drag_windows = Some(olo_protocol::DragKey::Alt);
+                    mouse_to(&mut rig, 240.0, 240.0);
+                    key(&mut rig, 56, true);
+                } else {
+                    rig.state.open_overview();
+                    mouse_to(&mut rig, 2.0, 2.0);
+                }
+                let button = |rig: &mut Rig, pressed| assert!(rig.state.synthetic_input(Input::Button { button: LEFT_BUTTON, pressed }));
+                button(&mut rig, true);
+                if drag {
+                    mouse_to(&mut rig, 280.0, 280.0);
+                    assert!(rig.state.pointer.is_grabbed());
+                    key(&mut rig, 1, true);
+                    key(&mut rig, 1, false);
+                    key(&mut rig, 56, false);
+                }
+                assert!(!rig.state.pointer.is_grabbed());
+                key(&mut rig, SHIFT, true);
+                mouse_to(&mut rig, RIGHT, BOTTOM);
+                assert!(!window.meta().minimized.get(), "the button is still down (drag: {drag})");
+                button(&mut rig, false);
+                mouse_to(&mut rig, RIGHT - 1.0, BOTTOM);
+                assert!(!window.meta().minimized.get());
+                mouse_to(&mut rig, 800.0, 100.0);
+                mouse_to(&mut rig, RIGHT, BOTTOM);
+                assert!(window.meta().minimized.get());
+            }
+        });
+    }
+
+    #[test]
+    fn a_corner_on_a_full_screen_display_ignores_the_window_in_front() {
+        isolated("hot_corners::tests::a_corner_on_a_full_screen_display_ignores_the_window_in_front", || {
+            let mut rig = Rig::start();
+            let mut full = Window::framed(&mut rig, 0);
+            let window = rig.state.space.elements().next().unwrap().clone();
+            window.meta().placed.set(true);
+            let _front = Window::framed(&mut rig, 2);
+            let front = rig.state.space.elements().find(|&w| *w != window).unwrap().clone();
+            full.go_fullscreen(&mut rig);
+            rig.state.space.map_element(front, (-80, -80), true);
+            rig.state.space.refresh();
+            rig.state.settings.set_corner_use(Corner::TopLeft, Some(CornerUse::Action(CornerAction::Overview)));
+            rig.state.settings.set_corner_use(Corner::TopRight, Some(CornerUse::Action(CornerAction::Overview)));
+            assert!(crate::shell::shown_fullscreen(&rig.state.space, &rig.panels[0]).is_some());
+            mouse_to(&mut rig, 200.0, 200.0);
+            key(&mut rig, SHIFT, true);
+            mouse_to(&mut rig, 0.0, 0.0);
+            assert!(rig.state.pointer.current_focus().is_some() && !rig.state.pointer_held_and_over_fullscreen().1);
+            assert!(!overview(&rig));
+            mouse_to(&mut rig, RIGHT, 0.0);
+            assert!(overview(&rig));
+        });
+    }
+
+    #[test]
+    fn a_pointer_fence_blocks_the_corner_until_released() {
+        isolated("hot_corners::tests::a_pointer_fence_blocks_the_corner_until_released", || {
+            let mut rig = Rig::start();
+            let mut client = Window::framed(&mut rig, 0);
+            rig.state.settings.set_corner_use(Corner::TopRight, Some(CornerUse::Action(CornerAction::Overview)));
+            mouse_to(&mut rig, 200.0, 200.0);
+            let fence = client.confine(&mut rig);
+            assert!(rig.state.pointer_held_and_over_fullscreen().0);
+            key(&mut rig, SHIFT, true);
+            mouse_to(&mut rig, RIGHT, 0.0);
+            assert!(!overview(&rig));
+            fence.destroy();
+            client.title(&mut rig, "Amber");
+            mouse_to(&mut rig, 200.0, 200.0);
+            mouse_to(&mut rig, RIGHT, 0.0);
+            assert!(overview(&rig));
         });
     }
 }

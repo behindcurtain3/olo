@@ -6,8 +6,8 @@
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use olo_kit::{
-    Bounds, Cx, Element, FontWeight, InteractiveElement as _, MouseButton, MouseDownEvent, ParentElement as _, PathBuilder, Pixels, ScrollHandle, SharedString, Styled as _, WindowCx, canvas, div,
-    metrics as m, point, px, rgb, size,
+    Bounds, Cx, Element, FontWeight, InteractiveElement as _, MouseButton, MouseDownEvent, ParentElement as _, PathBuilder, Pixels, ScrollHandle, SharedString, Styled as _, canvas, div, metrics as m,
+    point, px, rgb, size,
     style::{self, c},
     theme,
     widgets::{BBox, Button, CheckBox, ScrollView, TabView, separator},
@@ -22,6 +22,8 @@ type Preview = Rc<RefCell<Option<(String, Options, Box<dyn Module>, Instant)>>>;
 
 pub struct State {
     tab: usize,
+    /// Actions this pane displaced, even if the corner was cleared later.
+    pub displaced: olo_protocol::HotCorners,
     preview: Preview,
     /// What "Turn off screen" goes back to when ticked again.
     last_display_off: [Option<u32>; 2],
@@ -31,7 +33,7 @@ pub struct State {
 
 impl State {
     pub fn new(_: &mut Cx<PanelView>) -> State {
-        State { tab: 0, preview: Rc::default(), last_display_off: [None; 2], scroll: ScrollHandle::new(), revealed: None }
+        State { tab: 0, displaced: Default::default(), preview: Rc::default(), last_display_off: [None; 2], scroll: ScrollHandle::new(), revealed: None }
     }
 }
 
@@ -138,7 +140,17 @@ fn fade(ui: &mut Ui, battery: bool) {
 /// "no" sign); its label beside it.
 fn corner_monitor(ui: &mut Ui, corner: Option<Corner>, label: &str, desktop: [u8; 3], set: impl Fn(&mut Settings, Option<Corner>) + 'static) -> Element {
     let enabled = ui.enabled();
-    let pick: Rc<dyn Fn(&Option<Corner>, &mut WindowCx)> = Rc::new(ui.bind(corner, move |s, k: Option<Corner>| set(s, k)));
+    let pick = ui.on_view(move |v, k: &Option<Corner>, _| {
+        let Some(st) = state_of(v) else { return };
+        crate::prefs().edit_as("", "Screen Saver", |s| {
+            if let Some(corner) = *k
+                && let Some(CornerUse::Action(action)) = s.corner_use(corner)
+            {
+                st.displaced.set(corner, Some(action));
+            }
+            set(s, *k);
+        });
+    });
     let monitor = canvas(move |g, rect: Bounds<Pixels>| {
         let p = theme::palette();
         let body = Bounds { origin: rect.origin, size: size(px(56.0), px(42.0)) };
