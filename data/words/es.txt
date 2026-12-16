@@ -26531,6 +26531,9 @@ Doctor no pudo restaurar la configuración de OpenSSH. Revise el archivo antes d
 OpenSSH prefers ML-KEM.
 OpenSSH da preferencia a ML-KEM.
 
+This computer’s own OpenSSH settings already prefer ML-KEM.
+La configuración de OpenSSH de este equipo ya da prioridad a ML-KEM.
+
 Choose the system upgrades to apply now.
 Elija las mejoras del sistema que desea aplicar ahora.
 

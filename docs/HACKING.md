@@ -20863,6 +20863,20 @@ root. If Doctor cannot read that folder, it asks an administrator to
 check it. It makes no claim about the file and requests no privileges
 during a scan.
 
+Before offering a new file, Doctor also reads the system client and
+server settings. It follows each Include in place, from /etc/ssh for
+relative names, in lexical order within each pattern. The first
+applicable KexAlgorithms list must start with an ML-KEM hybrid that
+Doctor recognizes and the installed client supports. A single leading
+`^` puts that list first. In client blocks only `Host *` and `Match all`
+count. On the server only global settings count.
+
+Both scans share a budget of 64 files, 512 KiB, 128 Include patterns
+and 4096 directory entries. Each file can contain up to 64 KiB. Doctor
+stops at a cycle, an unreadable file, a ninth level of includes or an
+exhausted budget. If it cannot determine the preference, it leaves the
+usual recommendation in place. It never runs commands from the files.
+
 The helper checks the file again under a lock on its folder. Doctor
 recognizes its two previous templates and the exact file it would write
 now. It leaves even a shortened list for manual review. It stages a new

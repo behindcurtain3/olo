@@ -26530,6 +26530,9 @@ Doctor n’a pas pu rétablir les réglages OpenSSH. Vérifiez le fichier avant 
 OpenSSH prefers ML-KEM.
 OpenSSH privilégie ML-KEM.
 
+This computer’s own OpenSSH settings already prefer ML-KEM.
+Les réglages OpenSSH de cet ordinateur donnent déjà la priorité à ML-KEM.
+
 Choose the system upgrades to apply now.
 Choisissez les améliorations du système à appliquer maintenant.
 

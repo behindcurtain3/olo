@@ -26526,6 +26526,9 @@ Doctor konnte die OpenSSH-Einstellungen nicht wiederherstellen. Prüfen Sie die 
 OpenSSH prefers ML-KEM.
 OpenSSH bevorzugt ML-KEM.
 
+This computer’s own OpenSSH settings already prefer ML-KEM.
+Die OpenSSH-Einstellungen dieses Computers bevorzugen bereits ML-KEM.
+
 Choose the system upgrades to apply now.
 Wählen Sie die Systemänderungen aus, die Sie jetzt anwenden möchten.
 

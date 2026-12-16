@@ -8759,6 +8759,7 @@ Check the OpenSSH settings again before applying this change.
 OpenSSH rejected the settings. Doctor restored the previous configuration.
 Doctor couldn’t restore the OpenSSH settings. Check the file before restarting SSH.
 OpenSSH prefers ML-KEM.
+This computer’s own OpenSSH settings already prefer ML-KEM.
 Choose the system upgrades to apply now.
 Doctor needs administrator rights to read /etc/ssh/sshd_config.d. It can’t tell whether its file is there. Ask an administrator to check the folder.
 • {} (not applied)

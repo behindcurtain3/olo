@@ -26281,6 +26281,9 @@ Doctor 無法還原 OpenSSH 設定。請在重新啟動 SSH 前檢查檔案。
 OpenSSH prefers ML-KEM.
 OpenSSH 優先使用 ML-KEM。
 
+This computer’s own OpenSSH settings already prefer ML-KEM.
+這台電腦的 OpenSSH 已設為優先使用 ML-KEM。
+
 Choose the system upgrades to apply now.
 選取要立即套用的系統改進。
 
