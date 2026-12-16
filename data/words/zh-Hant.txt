@@ -31455,3 +31455,33 @@ Next lead
 
 {} working · {} idle · {} blocked · {} stopped · 1 job running
 工作中 {} · 閒置 {} · 受阻 {} · 已停止 {} · 1 個工作正在執行
+
+Goal…
+目標…
+
+Goal
+目標
+
+Clear Goal
+清除目標
+
+Set asks before replacing a goal. Replace confirms the change for you.
+「設定」會在取代目標前要求確認。「替換」會自動確認變更。
+
+Setting a goal replaces the current one.
+設定新目標會取代目前的目標。
+
+Enter one line of up to 512 bytes. Avoid goal commands.
+請輸入一行不超過 512 位元組的內容。請勿使用目標指令。
+
+Last request
+上次要求
+
+Replacement confirmed
+已確認取代
+
+Check the agent’s terminal.
+請檢查代理程式的終端機。
+
+The terminal shows an active goal.
+終端機顯示有正在執行的目標。

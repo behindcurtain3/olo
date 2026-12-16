@@ -76,6 +76,8 @@ pub mod hooks;
 pub mod deliver;
 #[path = "keep_going.rs"]
 mod keep_going;
+#[path = "native_goal.rs"]
+mod native_goal;
 #[path = "pin_draw.rs"]
 mod pin_draw;
 #[path = "pin_kind.rs"]
@@ -679,6 +681,7 @@ struct RunMarks {
     codex_asked: Option<(PathBuf, String)>,
     /// Antigravity feedback-survey dismissal latch for this run ([`ArmadaEngine::agy_survey_look`]).
     survey: AgySurvey,
+    goal: Option<Box<native_goal::Goal>>,
     /// Consecutive watch-loop delivery tries holding kept messages behind an unrecognized screen.
     unknown_screen_tries: u32,
     /// Whether the current unknown-screen stall has already been raised once.
@@ -737,6 +740,7 @@ impl RunMarks {
             record_news: false,
             codex_asked: None,
             survey: AgySurvey::None,
+            goal: None,
             unknown_screen_tries: 0,
             unknown_screen_told: false,
             unknown_screen_seq: None,
@@ -971,6 +975,7 @@ enum Delivering {
 pub(crate) enum RunWork {
     Drain,
     Effort,
+    Goal,
     Start,
     Stop,
     /// A restart (`spawn_rolling_restart`) or a tree's restore swapping its account: its
@@ -989,6 +994,7 @@ impl RunWork {
     fn said(self) -> &'static str {
         match self {
             RunWork::Drain => "a pause, drain or restore",
+            RunWork::Goal => "a goal request",
             RunWork::Effort => "a change of effort",
             RunWork::Start => "its start",
             RunWork::Stop => "another stop",
@@ -3177,6 +3183,7 @@ impl ArmadaEngine {
                         // terminal (see `deliver_message`).
                         // (Out of quota too: a person's message is given there, and the rest
                         // once its reset passes: `type_kept`.)
+                        let goal_holds = eng.goal_look(&key, &stored, &sess, &next_state, &bottom, survey_holds);
                         let mut codex_clean_end_noted = false;
                         let mut note_codex_clean_end = |next: &AgentState| {
                             if !codex_clean_end_noted
@@ -3219,7 +3226,7 @@ impl ArmadaEngine {
                                 // Record a clean Codex turn end BEFORE `type_kept` can immediately
                                 // start the next turn for a queued follow-up message on this tick.
                                 note_codex_clean_end(&next_state);
-                                if !kept().is_empty() {
+                                if !goal_holds && !kept().is_empty() {
                                     let (screen, unfaint) = now_read();
                                     let why = eng.type_kept(&stored, &next_state, &sess, &screen, &unfaint);
                                     // Sending a message does not prove the account has quota again.
@@ -3262,6 +3269,7 @@ impl ArmadaEngine {
                         // then it rests, told once (`keep_going`).
                         if !survey_holds
                             && stored.manifest.policy.keep_going
+                            && !goal_holds && !native_goal::active(cli, &bottom)
                             && !stored.lineage.read_only_fork
                             && matches!(next_state, AgentState::Idle)
                             && stored.wait_state == WaitState::Working
@@ -5557,6 +5565,7 @@ impl ArmadaEngine {
             }
 
             // --- Honest Unified Verbs ---
+            Request::VerbGoal { tree_id, handle, expected_pty, action } => self.native_goal(caller, tree_id, handle, expected_pty, action),
             Request::VerbCompact { tree_id, handle } => {
                 let ag = self.db.get_agent(&tree_id, &handle).map_err(dbe)?;
                 let Some(cmd) = compact_command(ag.manifest.cli) else {
@@ -8959,6 +8968,7 @@ impl ArmadaEngine {
             message_files: true,
             sent_about: true,
             message_history: true,
+            native_goals: true,
             waits_held: Some(self.waits.held() as u32),
             sockets_in_logins,
             lingers: crate::screens::account_lingers(),
@@ -10177,6 +10187,7 @@ impl ArmadaEngine {
             Request::SendKey { tree_id, handle, .. } | Request::AnswerQuestion { tree_id, handle, .. } | Request::SlowMenuAction { tree_id, handle, .. } | Request::VerbCompact { tree_id, handle } => {
                 self.refuse_agent_at_persons_dialog(caller, tree_id, handle)
             }
+            Request::VerbGoal { tree_id, handle, action, .. } if !matches!(action, olo_armada_proto::GoalAction::Show) => self.refuse_agent_at_persons_dialog(caller, tree_id, handle),
             Request::VerbSetEffort { tree_id, handle, effort } => self
                 .refuse_agent_at_persons_dialog(caller, tree_id, handle)
                 .map_err(|(code, why)| (code, format!("{why} Use `oa assist {tree_id} {handle} --effort {}` for the next start.", effort.as_str()))),
@@ -10402,6 +10413,7 @@ pub(crate) mod tests {
     mod provider_accounts;
     #[path = "codex_wait_tests.rs"]
     mod codex_wait_tests;
+    mod goals;
     #[path = "codex_filter_handover_tests.rs"]
     mod codex_filter_handover_tests;
     #[path = "codex_restart_resume_tests.rs"]

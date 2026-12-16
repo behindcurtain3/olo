@@ -31743,3 +31743,33 @@ Volgende leider
 
 {} working · {} idle · {} blocked · {} stopped · 1 job running
 Bezig: {} · Inactief: {} · Geblokkeerd: {} · Gestopt: {} · 1 lopende job
+
+Goal…
+Doel…
+
+Goal
+Doel
+
+Clear Goal
+Doel wissen
+
+Set asks before replacing a goal. Replace confirms the change for you.
+‘Instellen’ vraagt om bevestiging voordat een doel wordt vervangen. ‘Vervangen’ bevestigt de wijziging voor u.
+
+Setting a goal replaces the current one.
+Een nieuw doel vervangt het huidige doel.
+
+Enter one line of up to 512 bytes. Avoid goal commands.
+Voer één regel van maximaal 512 bytes in. Vermijd opdrachten voor doelbeheer.
+
+Last request
+Laatste verzoek
+
+Replacement confirmed
+Vervanging bevestigd
+
+Check the agent’s terminal.
+Controleer de terminal van de agent.
+
+The terminal shows an active goal.
+De terminal toont een actief doel.

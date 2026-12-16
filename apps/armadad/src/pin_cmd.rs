@@ -877,6 +877,7 @@ mod tests {
                     message_files: false,
                     sent_about: false,
                     message_history: false,
+                    native_goals: false,
                     waits_held: None,
                     sockets_in_logins: 0,
                     lingers: None,

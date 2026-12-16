@@ -46306,6 +46306,24 @@ Seen on Codex 0.174 against `tools/dev/mock-openai` and on Antigravity
   `kept_because: persons_dialog` ("a dialog that is a person's to
   answer stands on its terminal"), which the app's status line says as
   "waits on you at its terminal", not as an approval to give.
+- **Native goals.** Agent > Goal… and `oa goal` use `VerbGoal`. A person
+  or the project's lead can ask a running agent to work toward one goal.
+  A lead cannot target itself. `oa goal set TREE HANDLE "Count pears"`
+  waits for an empty prompt. Claude Code and Antigravity replace the
+  current goal. Codex can ask before replacing it. Only `oa goal update`
+  or Replace in the dialog lets Armada confirm the new objective in
+  Codex. It checks the selected row, objective and footer on a fresh
+  screen, then checks the screen and input revisions at the writer.
+  A clipped objective or a custom keymap needs a person's answer.
+  `oa goal clear` works in Codex and Claude Code. Pi and command
+  terminals have no goal controls.
+  The daemon keeps one pending command on that run, separate from mail.
+  It checks the caller again before typing. A restart drops the request.
+  `oa goal show TREE HANDLE` and Refresh read the last request in this
+  run and look for the CLI's active goal indicator without sending keys.
+  A sent request tells you what reached the terminal. The agent may still
+  decline it. Keep It Going pauses while a request waits or the terminal
+  shows an active goal.
 - **Codex's two-choice slow menu.** Armada holds messages only while
   "Taking longer than expected..." and both numbered choices replace
   the composer. The PTY writer checks their order again before sending

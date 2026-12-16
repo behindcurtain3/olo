@@ -201,6 +201,18 @@ oa prune <TREE_ID> <HANDLE> [--yes]                        # A stopped agent and
                                                            # (asked at a terminal; refused while it or a job of its runs or waits;
                                                            # with --json nothing is asked: the list alone, and only --yes prunes)
 oa read <TREE_ID> <HANDLE> [--lines 80] [--raw]
+# Only people and the project lead can manage goals. A lead can target
+# other running agents in its project. Give one line of up to 512 bytes.
+# Claude Code and Antigravity replace the current goal on set or update.
+# Codex may ask before replacing a goal. Only update lets Armada confirm it.
+oa goal set <TREE_ID> <HANDLE> "Count pears in each basket"
+oa goal update <TREE_ID> <HANDLE> --file PATH
+oa goal clear <TREE_ID> <HANDLE>    # Codex and Claude Code only
+oa goal show <TREE_ID> <HANDLE>     # Reads the last request and visible status without typing
+# A queued request waits for an empty prompt in this run. Sent means the
+# terminal received the command. Check the terminal for the outcome.
+# Keep It Going waits while a request is pending or a goal is visibly active.
+# Pi and plain commands have no native goals. Armada never substitutes a message.
 oa verb <TREE_ID> <HANDLE> compact
 oa verb <TREE_ID> <HANDLE> set-effort <low|medium|high|xhigh|persistent|max|ultra>
 oa verb <TREE_ID> <HANDLE> context --json

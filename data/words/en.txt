@@ -10483,3 +10483,13 @@ Open the project to start its lead.
 Previous lead
 Next lead
 {} working · {} idle · {} blocked · {} stopped · 1 job running
+Goal…
+Goal
+Clear Goal
+Set asks before replacing a goal. Replace confirms the change for you.
+Setting a goal replaces the current one.
+Enter one line of up to 512 bytes. Avoid goal commands.
+Last request
+Replacement confirmed
+Check the agent’s terminal.
+The terminal shows an active goal.

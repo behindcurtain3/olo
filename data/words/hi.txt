@@ -31746,3 +31746,33 @@ Next lead
 
 {} working · {} idle · {} blocked · {} stopped · 1 job running
 काम कर रहे: {} · निष्क्रिय: {} · बाधित: {} · बंद: {} · 1 जॉब चल रहा है
+
+Goal…
+लक्ष्य…
+
+Goal
+लक्ष्य
+
+Clear Goal
+लक्ष्य हटाएँ
+
+Set asks before replacing a goal. Replace confirms the change for you.
+“तय करें” लक्ष्य बदलने से पहले पुष्टि माँगता है। “बदलें” आपकी ओर से पुष्टि करता है।
+
+Setting a goal replaces the current one.
+नया लक्ष्य मौजूदा लक्ष्य की जगह लेता है।
+
+Enter one line of up to 512 bytes. Avoid goal commands.
+512 बाइट तक की एक पंक्ति लिखें। लक्ष्य से जुड़े कमांड का उपयोग न करें।
+
+Last request
+पिछला अनुरोध
+
+Replacement confirmed
+बदलाव की पुष्टि हुई
+
+Check the agent’s terminal.
+एजेंट का टर्मिनल जाँचें।
+
+The terminal shows an active goal.
+टर्मिनल में एक सक्रिय लक्ष्य दिख रहा है।

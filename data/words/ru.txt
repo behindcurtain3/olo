@@ -32322,3 +32322,33 @@ Next lead
 
 {} working · {} idle · {} blocked · {} stopped · 1 job running
 Работают: {} · Простаивают: {} · Заблокированы: {} · Остановлены: {} · 1 задание в работе
+
+Goal…
+Цель…
+
+Goal
+Цель
+
+Clear Goal
+Удалить цель
+
+Set asks before replacing a goal. Replace confirms the change for you.
+«Установить» запрашивает подтверждение перед заменой цели. «Заменить» подтверждает изменение за вас.
+
+Setting a goal replaces the current one.
+Новая цель заменяет текущую.
+
+Enter one line of up to 512 bytes. Avoid goal commands.
+Введите одну строку до 512 байт. Не используйте команды управления целями.
+
+Last request
+Последний запрос
+
+Replacement confirmed
+Замена подтверждена
+
+Check the agent’s terminal.
+Проверьте терминал агента.
+
+The terminal shows an active goal.
+В терминале показана активная цель.

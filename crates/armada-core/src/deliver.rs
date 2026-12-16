@@ -467,6 +467,17 @@ fn quota_prompt(cli: CliKind, screen: &str, unfaint: &str, paste: bool) -> bool 
         && olo_agent_screen::parse_survey(agent, screen).is_none()
 }
 
+fn checked_command(cli: CliKind, sess: &olo_armada_pty::PtySession, text: &str, look: olo_armada_pty::ScreenLook<'_>, human_input: u64) -> std::io::Result<olo_armada_pty::PromptWrite> {
+    use olo_armada_pty::PromptWrite;
+    let checked = |paste: fn(&str, &str) -> bool, submit: fn(&str, &str) -> bool| sess.write_checked_prompt(text, look, human_input, paste, submit);
+    match cli {
+        CliKind::Claude => checked(|s, u| quota_prompt(CliKind::Claude, s, u, true), |s, u| quota_prompt(CliKind::Claude, s, u, false)),
+        CliKind::Antigravity => checked(|s, u| quota_prompt(CliKind::Antigravity, s, u, true), |s, u| quota_prompt(CliKind::Antigravity, s, u, false)),
+        CliKind::Codex => checked(|s, u| quota_prompt(CliKind::Codex, s, u, true), |s, u| quota_prompt(CliKind::Codex, s, u, false)),
+        _ => Ok(PromptWrite::Blocked),
+    }
+}
+
 /// Whether `item`, given, begins a turn for its agent as a prompt does: a message, a reminder
 /// set now (`oa send --pin`: a message kept too), Keep It Going's nudge (given only at rest:
 /// the agent's next turn begins with it). Not a reminder given again, after a compaction or
@@ -1238,16 +1249,22 @@ impl ArmadaEngine {
         // Only the checked prompt can admit a supervisor at a limit.
         // A waiter or a tool hook has no such proof. At the prompt hook
         // check the sender again, even if Claude already shows work.
-        let persons_only = self.out_of_quota(&agent.state) || self.with_run(&(tree.to_owned(), handle.to_owned()), |m| m.limit_met);
+        let (limit, pending_goal) = self.with_run(&(tree.to_owned(), handle.to_owned()), |m| (m.limit_met, m.goal_pending()));
+        let persons_only = self.out_of_quota(&agent.state) || limit;
         let supervisors = only.map(|ids| {
             let kept = self.db.list_inbox_ids(ids).unwrap_or_default();
             self.supervisor_mail(tree, handle, &kept)
         });
         let file_of = |item: &InboxItem| super::files::message_path(self, &agent_id, &item.id);
         let total = std::cell::Cell::new(0);
-        let of = |item: &InboxItem| match only {
-            Some(ids) => ids.contains(&item.id) && (persons_message(item) || supervisors.as_ref().is_some_and(|set| set.contains(&item.id))),
-            None => !persons_only || persons_message(item),
+        let session = self.ptys.get(tree, handle);
+        let hold_nudge = std::cell::LazyCell::new(|| pending_goal || session.is_some_and(|s| super::native_goal::active(agent.manifest.cli, &s.active_bottom_text(u16::MAX))));
+        let of = |item: &InboxItem| {
+            !(item.kind == InboxKind::KeepGoing && *hold_nudge)
+                && match only {
+                    Some(ids) => ids.contains(&item.id) && (persons_message(item) || supervisors.as_ref().is_some_and(|set| set.contains(&item.id))),
+                    None => !persons_only || persons_message(item),
+                }
         };
         let mut items = self.db.take_kept_of(tree, handle, road, of, hook_may(&total, max, file_of)).unwrap_or_default();
         if let Some(at) = items.iter().position(|item| units(&entry_text(item)) > max && super::files::write_message(self, &agent_id, &item.id, &entry_text(item)).inspect_err(|e| tracing::warn!(agent = handle, error = %e, "a long message's text couldn't be put in its agent's folder: it waits")).is_err()) {
@@ -1745,6 +1762,40 @@ impl ArmadaEngine {
         last_key.is_some_and(|at| self.clock_at().saturating_duration_since(at) < PERSON_TYPING)
     }
 
+    /// A native command has no inbox text or hook fallback. Once a paste has
+    /// reached the terminal, never retry it, even if the writer withheld Return.
+    pub(super) fn write_goal(&self, stored: &StoredAgent, sess: &olo_armada_pty::PtySession, action: &olo_armada_proto::GoalAction, human_input: u64) -> Option<olo_armada_proto::GoalStatus> {
+        use olo_armada_proto::GoalStatus;
+        use olo_armada_pty::PromptWrite;
+        let key = (stored.manifest.tree_id.clone(), stored.manifest.handle.clone());
+        let cli = stored.manifest.cli;
+        let agent = crate::harness::screen_agent(cli)?;
+        let (screen, unfaint) = sess.active_bottom_text_unfaint(u16::MAX);
+        if !self.codex_ready(&key, stored, sess)
+            || olo_agent_screen::classify(agent, &screen) != olo_agent_screen::State::Idle
+            || !super::daemon_may_type(cli, &screen, &unfaint, &stored.state)
+            || !quota_prompt(cli, &screen, &unfaint, true)
+            || self.with_run(&key, |m| m.typed.is_some() || m.codex_wait.holds_input())
+        {
+            return None;
+        }
+        {
+            let mut typists = self.typists.lock().unwrap_or_else(|e| e.into_inner());
+            if sess.human_input() == human_input {
+                typists.remove(&key);
+            }
+        }
+        let line = match action {
+            olo_armada_proto::GoalAction::Clear => "/goal clear".to_owned(),
+            _ => format!("/goal {}", action.text()?.trim()),
+        };
+        match checked_command(cli, sess, &line, &|_, _, _| {}, human_input) {
+            Ok(PromptWrite::Blocked) => None,
+            Ok(PromptWrite::Submitted) => Some(GoalStatus::Sent),
+            Ok(PromptWrite::Drafted) | Err(_) => Some(GoalStatus::Refused),
+        }
+    }
+
     /// The typed road, for `stored` on `sess`, whose screen was just read (`screen`, and
     /// `unfaint`: the same rows with what is drawn faint left out): what is kept typed where
     /// nothing else can carry it, its field empty as drawn, no person's key in
@@ -1775,6 +1826,9 @@ impl ArmadaEngine {
             }
             None => None,
         };
+        if self.with_run(&key, |m| m.goal_pending()) {
+            return Some(KeptBecause::BehindKept);
+        }
         let kept = self.db.list_undelivered_inbox(tree, handle).unwrap_or_default();
         let first = kept.first()?;
         let (hooked, typing, person_at, human_input, silent, idle_since, typings) =
@@ -1791,11 +1845,16 @@ impl ArmadaEngine {
         let at_turn_start = stored.lineage.started_with.as_ref().is_some_and(|with| with.codex_hooks)
             && self.run_hooks(&key, |run| run.last_report.is_some()) == Some(true);
         let supervisors = if out_of_quota && crate::harness::screen_agent(stored.manifest.cli).is_some() { self.supervisor_mail(tree, handle, &kept) } else { Default::default() };
+        let active_goal = super::native_goal::active(stored.manifest.cli, screen);
         let of = |item: &InboxItem| {
-            (!out_of_quota || persons_message(item) || supervisors.contains(&item.id))
+            (!active_goal || item.kind != InboxKind::KeepGoing)
+                && (!out_of_quota || persons_message(item) || supervisors.contains(&item.id))
                 && (!content_filtered || persons_message(item))
                 && !(at_turn_start && after_compaction(item))
         };
+        if active_goal && !kept.iter().any(&of) {
+            return Some(KeptBecause::BehindKept);
+        }
         let head = kept.iter().find(|item| of(item)).unwrap_or(first);
         let command = given_as_command(head, stored.manifest.cli);
         if stored.manifest.cli == CliKind::Pi && head.kind == InboxKind::HarnessHandover && !crate::harness::pi_empty_editor(screen) {
@@ -1934,7 +1993,7 @@ impl ArmadaEngine {
         // harness's with nothing given.)
         if seen
             && !self.with_run(&key, |m| {
-                let free = m.typed.is_none() && m.typings == typings;
+                let free = m.typed.is_none() && (ids.is_empty() && !typed.fixed || !m.goal_pending()) && m.typings == typings;
                 if free {
                     m.typings += 1;
                     m.typed = Some(typed.clone());
@@ -1979,13 +2038,7 @@ impl ArmadaEngine {
             }
         }
         let submitted = if supervised {
-            let checked = |paste: fn(&str, &str) -> bool, submit: fn(&str, &str) -> bool| sess.write_checked_prompt(text, &look, human_input, paste, submit);
-            match stored.manifest.cli {
-                CliKind::Claude => checked(|s, u| quota_prompt(CliKind::Claude, s, u, true), |s, u| quota_prompt(CliKind::Claude, s, u, false)),
-                CliKind::Antigravity => checked(|s, u| quota_prompt(CliKind::Antigravity, s, u, true), |s, u| quota_prompt(CliKind::Antigravity, s, u, false)),
-                CliKind::Codex => checked(|s, u| quota_prompt(CliKind::Codex, s, u, true), |s, u| quota_prompt(CliKind::Codex, s, u, false)),
-                _ => Ok(PromptWrite::Blocked),
-            }
+            checked_command(stored.manifest.cli, sess, text, &look, human_input)
         } else if stored.manifest.cli == CliKind::Codex {
             sess.write_checked_prompt(text, &look, human_input, super::codex_wait::may_paste, super::codex_wait::may_submit)
         } else {

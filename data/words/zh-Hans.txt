@@ -31455,3 +31455,33 @@ Next lead
 
 {} working · {} idle · {} blocked · {} stopped · 1 job running
 工作中 {} · 空闲 {} · 受阻 {} · 已停止 {} · 1 个作业正在运行
+
+Goal…
+目标…
+
+Goal
+目标
+
+Clear Goal
+清除目标
+
+Set asks before replacing a goal. Replace confirms the change for you.
+“设置”会在替换目标前要求确认。“替换”会自动确认更改。
+
+Setting a goal replaces the current one.
+设置新目标会替换当前目标。
+
+Enter one line of up to 512 bytes. Avoid goal commands.
+请输入一行不超过 512 字节的内容。请勿使用目标命令。
+
+Last request
+上次请求
+
+Replacement confirmed
+已确认替换
+
+Check the agent’s terminal.
+请检查智能体的终端。
+
+The terminal shows an active goal.
+终端显示有正在执行的目标。

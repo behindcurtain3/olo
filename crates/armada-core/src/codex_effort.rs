@@ -50,7 +50,7 @@ impl ArmadaEngine {
             && let Some(session) = self.ptys.get(tree, handle).filter(|s| s.is_alive())
             && crate::harness::codex_has_default_picker_keys(&saved.manifest, &self.store_of(&saved.manifest).codex, None)
             && self.with_run(&id, |run| {
-                if run.typed.is_some() || run.codex_wait.default_keys == Some(false) || run.codex_wait.holds_input() {
+                if run.typed.is_some() || run.goal_pending() || run.codex_wait.default_keys == Some(false) || run.codex_wait.holds_input() {
                     return false;
                 }
                 run.codex_wait.setting_effort = true;

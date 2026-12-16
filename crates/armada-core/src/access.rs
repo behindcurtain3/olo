@@ -561,6 +561,14 @@ impl ArmadaEngine {
             | Request::AnswerQuestion { tree_id, handle: h, .. }
             | Request::SlowMenuAction { tree_id, handle: h, .. }
             | Request::SendKey { tree_id, handle: h, .. } => own(tree_id).and(on_other(h)).and(no_terminal(tree_id, h)),
+            Request::VerbGoal { tree_id, handle: h, .. } => {
+                own(tree_id)?;
+                lead_only("manage goals")?;
+                if me.lineage.is_fork || h == &handle {
+                    return Err(refuse("Only the project lead can set goals for other agents."));
+                }
+                no_terminal(tree_id, h)
+            }
             Request::VerbCompact { tree_id, handle: h } | Request::VerbSetEffort { tree_id, handle: h, .. } | Request::VerbContext { tree_id, handle: h } => {
                 own(tree_id).and(on(h)).and(no_terminal(tree_id, h))
             }

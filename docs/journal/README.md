@@ -6,6 +6,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### An agent’s goal in Armada
+
+*21:02* — Agent > Goal… lets you set a goal for the running agent. If Codex already has a goal, Set leaves the decision to you in the terminal. Replace lets Armada confirm a matching objective.
+
+![An agent’s goal in Armada](2026-12-16/210239-an-agent-s-goal-in-armada.png)
+
 ### Three lead terminals in Helm
 
 *20:41* — Atlas and Harbor run on Studio. Orchard runs on Workshop. When the window gets narrower, scroll sideways to reach the other leads. Page Up pauses one preview. Go Live follows its latest output again.

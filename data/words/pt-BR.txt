@@ -31748,3 +31748,33 @@ Próximo líder
 
 {} working · {} idle · {} blocked · {} stopped · 1 job running
 Trabalhando: {} · Ociosos: {} · Bloqueados: {} · Parados: {} · 1 job em execução
+
+Goal…
+Meta…
+
+Goal
+Meta
+
+Clear Goal
+Limpar meta
+
+Set asks before replacing a goal. Replace confirms the change for you.
+“Definir” pede confirmação antes de substituir uma meta. “Substituir” confirma a alteração por você.
+
+Setting a goal replaces the current one.
+A nova meta substitui a atual.
+
+Enter one line of up to 512 bytes. Avoid goal commands.
+Digite uma linha de até 512 bytes. Evite comandos de metas.
+
+Last request
+Última solicitação
+
+Replacement confirmed
+Substituição confirmada
+
+Check the agent’s terminal.
+Verifique o terminal do agente.
+
+The terminal shows an active goal.
+O terminal mostra uma meta ativa.

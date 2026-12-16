@@ -14,6 +14,62 @@ use crate::{
     types::{AgentManifest, CliKind, Effort, TreeManifest},
 };
 
+/// A session command. Only the daemon spells the command that reaches the PTY.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum GoalAction {
+    Show,
+    Set { text: String },
+    Update { text: String },
+    Clear,
+}
+
+impl GoalAction {
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Self::Set { text } | Self::Update { text } => Some(text),
+            _ => None,
+        }
+    }
+
+    pub fn supports(cli: CliKind) -> bool {
+        matches!(cli, CliKind::Claude | CliKind::Codex | CliKind::Antigravity)
+    }
+
+    pub fn can_clear(cli: CliKind) -> bool {
+        matches!(cli, CliKind::Claude | CliKind::Codex)
+    }
+
+    /// Keep a goal on one input line. Some CLIs read these exact words as controls.
+    pub fn valid_text(text: &str) -> bool {
+        !text.trim().is_empty()
+            && text.len() <= 512
+            && !text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+            && !matches!(text.trim().to_ascii_lowercase().as_str(), "edit" | "pause" | "resume" | "clear" | "stop" | "off" | "reset" | "none" | "cancel")
+    }
+}
+
+/// The last request in this run. Sent only means the PTY received the command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalStatus {
+    Unknown,
+    Queued,
+    Sent,
+    Confirmed,
+    NeedsConfirmation,
+    Refused,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoalReceipt {
+    pub cli: CliKind,
+    pub request: Option<GoalAction>,
+    pub status: GoalStatus,
+    /// The CLI currently displays its active goal indicator.
+    pub active: bool,
+}
+
 /// Result of a unified cross-CLI verb (`compact`, `set-effort`, `context`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VerbResult {
@@ -327,6 +383,9 @@ pub struct DaemonStatus {
     /// session sends in memory.)
     #[serde(default)]
     pub message_history: bool,
+    /// Accepts native goal requests for a running agent.
+    #[serde(default)]
+    pub native_goals: bool,
     /// How many waits it holds now (`oa wait`); none from a daemon before them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_held: Option<u32>,
@@ -1521,6 +1580,13 @@ pub enum Request {
     },
 
     // --- Unified Verbs ---
+    VerbGoal {
+        tree_id: String,
+        handle: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected_pty: Option<String>,
+        action: GoalAction,
+    },
     VerbCompact {
         tree_id: String,
         handle: String,
@@ -2451,6 +2517,7 @@ pub enum ResponseData {
         item: InboxItem,
         given: Option<SendReceipt>,
     },
+    Goal(GoalReceipt),
     Verb(VerbResult),
     Events {
         cursor: u64,

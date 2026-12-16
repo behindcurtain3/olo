@@ -31455,3 +31455,33 @@ Next lead
 
 {} working · {} idle · {} blocked · {} stopped · 1 job running
 作業中 {} · 待機 {} · ブロック中 {} · 停止中 {} · 実行中のジョブ 1
+
+Goal…
+目標…
+
+Goal
+目標
+
+Clear Goal
+目標を消去
+
+Set asks before replacing a goal. Replace confirms the change for you.
+「設定」では目標を置き換える前に確認を求めます。「置換」では自動的に変更を確定します。
+
+Setting a goal replaces the current one.
+新しい目標を設定すると現在の目標が置き換わります。
+
+Enter one line of up to 512 bytes. Avoid goal commands.
+512 バイト以内の 1 行で入力してください。目標の操作コマンドは使えません。
+
+Last request
+前回のリクエスト
+
+Replacement confirmed
+置き換えを確定しました
+
+Check the agent’s terminal.
+エージェントの端末を確認してください。
+
+The terminal shows an active goal.
+端末に進行中の目標が表示されています。

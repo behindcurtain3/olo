@@ -31743,3 +31743,33 @@ Nächster Leitagent
 
 {} working · {} idle · {} blocked · {} stopped · 1 job running
 {} aktiv · {} bereit · {} blockiert · {} beendet · 1 laufender Auftrag
+
+Goal…
+Ziel …
+
+Goal
+Ziel
+
+Clear Goal
+Ziel löschen
+
+Set asks before replacing a goal. Replace confirms the change for you.
+„Festlegen“ fragt vor dem Ersetzen eines Ziels nach. „Ersetzen“ bestätigt die Änderung für Sie.
+
+Setting a goal replaces the current one.
+Ein neues Ziel ersetzt das bisherige.
+
+Enter one line of up to 512 bytes. Avoid goal commands.
+Geben Sie eine Zeile mit bis zu 512 Byte ein. Vermeiden Sie Zielbefehle.
+
+Last request
+Letzte Anfrage
+
+Replacement confirmed
+Ersetzen bestätigt
+
+Check the agent’s terminal.
+Prüfen Sie das Terminal des Agenten.
+
+The terminal shows an active goal.
+Das Terminal zeigt ein aktives Ziel an.

@@ -37,6 +37,7 @@ mod keyboard;
 mod keys_channel;
 mod launch_lead_dialog;
 mod change_harness_dialog;
+mod goal_dialog;
 mod message_row;
 mod helm;
 mod navigation;
@@ -2898,6 +2899,16 @@ impl ArmadaApp {
         }
     }
 
+    fn can_set_goal(&self, agent: &AgentView) -> bool {
+        self.conn.is_some()
+            && self.status.as_ref().is_some_and(|s| s.native_goals)
+            && agent.state.is_live()
+            && agent.has_pty
+            && agent.pty_id.is_some()
+            && !agent.lineage.read_only_fork
+            && olo_armada_proto::GoalAction::supports(agent.cli)
+    }
+
     /// The Agent menu's items for the agent shown, the menu bar's and an agent's row's own.
     fn agent_menu(&self) -> Menu {
         let cur = self.current_agent();
@@ -2951,6 +2962,8 @@ impl ArmadaApp {
             .separator();
         let menu = agent_head::settings_menu(menu, cur.as_ref())
             .separator()
+            .item("Goal…", "agent.goal")
+            .enabled(cur.as_ref().is_some_and(|agent| self.can_set_goal(agent)))
             .item("Compact Context", "agent.compact")
             .enabled(has_agent)
             .submenu(effort_sub)
@@ -4912,6 +4925,11 @@ impl View for ArmadaApp {
             "agent.start" => self.message(Msg::StartAgent, cx),
             "agent.stop" => self.message(Msg::StopAgent, cx),
             "agent.fork" => self.message(Msg::ForkAgent, cx),
+            "agent.goal" => {
+                if let (Some(agent), Some(conn)) = (self.current_agent().filter(|a| self.can_set_goal(a)), self.conn.clone()) {
+                    goal_dialog::GoalDialog::open(conn, agent);
+                }
+            }
             "agent.compact" => self.message(Msg::CompactAgent, cx),
             "agent.remove_pasted" => self.message(Msg::Files(crate::transfers::FilesMsg::RemovePasted), cx),
             "agent.remove" => self.message(Msg::Remove(crate::remove_agent::RemoveMsg::Asked), cx),
@@ -12815,6 +12833,15 @@ mod tree_rows {
             assert!(app.agent_menu().find_action("agent.harness").unwrap().enabled);
             app.agents[0].cli = CliKind::Command;
             assert!(app.agent_menu().find_action("agent.harness").is_none());
+            app.agents[0].state = AgentState::Idle;
+            app.agents[0].has_pty = true;
+            app.agents[0].pty_id = Some("running".into());
+            app.agents[0].cli = CliKind::Codex;
+            assert!(!app.agent_menu().find_action("agent.goal").unwrap().enabled);
+            app.status.as_mut().unwrap().native_goals = true;
+            assert!(app.agent_menu().find_action("agent.goal").unwrap().enabled);
+            app.agents[0].cli = CliKind::Pi;
+            assert!(!app.agent_menu().find_action("agent.goal").unwrap().enabled);
             cx.invalidate();
         });
         window.close();

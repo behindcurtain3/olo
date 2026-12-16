@@ -31455,3 +31455,33 @@ Next lead
 
 {} working · {} idle · {} blocked · {} stopped · 1 job running
 작업 중 {} · 유휴 {} · 막힘 {} · 중지됨 {} · 실행 중인 작업 1개
+
+Goal…
+목표…
+
+Goal
+목표
+
+Clear Goal
+목표 지우기
+
+Set asks before replacing a goal. Replace confirms the change for you.
+“설정”은 목표를 바꾸기 전에 확인을 요청합니다. “바꾸기”는 변경을 자동으로 확인합니다.
+
+Setting a goal replaces the current one.
+새 목표를 설정하면 기존 목표를 대체합니다.
+
+Enter one line of up to 512 bytes. Avoid goal commands.
+512바이트 이내로 한 줄만 입력하세요. 목표 명령어는 사용하지 마세요.
+
+Last request
+마지막 요청
+
+Replacement confirmed
+교체 확인됨
+
+Check the agent’s terminal.
+에이전트의 터미널을 확인하세요.
+
+The terminal shows an active goal.
+터미널에 진행 중인 목표가 표시됩니다.

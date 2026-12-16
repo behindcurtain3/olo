@@ -31747,3 +31747,33 @@ Responsable suivant
 
 {} working · {} idle · {} blocked · {} stopped · 1 job running
 Au travail : {} · Au repos : {} · Bloqués : {} · Arrêtés : {} · 1 tâche en cours
+
+Goal…
+Objectif…
+
+Goal
+Objectif
+
+Clear Goal
+Effacer l’objectif
+
+Set asks before replacing a goal. Replace confirms the change for you.
+« Régler » demande confirmation avant de remplacer un objectif. « Remplacer » confirme la modification pour vous.
+
+Setting a goal replaces the current one.
+Le nouvel objectif remplace l’objectif actuel.
+
+Enter one line of up to 512 bytes. Avoid goal commands.
+Saisissez une ligne de 512 octets maximum. Évitez les commandes de gestion des objectifs.
+
+Last request
+Dernière demande
+
+Replacement confirmed
+Remplacement confirmé
+
+Check the agent’s terminal.
+Vérifiez le terminal de l’agent.
+
+The terminal shows an active goal.
+Le terminal affiche un objectif actif.

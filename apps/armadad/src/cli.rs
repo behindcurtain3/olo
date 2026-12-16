@@ -250,6 +250,12 @@ INBOX, MESSAGING & APPROVALS:
                                                  its agent is at rest; exits 2 with messages for it, else 0
 
 UNIFIED VERBS:
+  oa goal set TREE HANDLE TEXT|--file PATH      Ask the running agent to pursue a goal
+  oa goal update TREE HANDLE TEXT|--file PATH   Allow replacing an existing goal
+  oa goal clear TREE HANDLE                     Clear a Codex or Claude Code goal
+  oa goal show TREE HANDLE                      Read the last request and visible status without typing
+                                                 Only people and the project lead can use goal commands.
+                                                 Claude Code and Antigravity replace an existing goal on set.
   oa verb TREE HANDLE compact                    Compact conversation (refuses mid-turn/on-box)
   oa verb TREE HANDLE set-effort LEVEL           Save effort and apply it live where supported
                                                  GPT 6.3 Astra takes low, medium, high, xhigh, persistent, max or ultra
@@ -1115,13 +1121,17 @@ fn send_with_files(sock: &Path, env: &RpcEnvelope, put: Vec<String>) -> Result<o
         Request::TreeCreate { manifest } => manifest.agents.iter().any(|a| new_level(a.effort)) || manifest.templates.iter().any(|t| new_level(t.effort)),
         _ => false,
     };
-    if needs_update || matches!(env.request, Request::Port { .. }) {
+    if needs_update || matches!(env.request, Request::Port { .. } | Request::VerbGoal { .. }) {
         let status = unix_rpc(sock, &RpcEnvelope { id: env.id, caller: env.caller.clone(), request: Request::DaemonStatus })?;
         if !status.ok {
             return Ok(status);
         }
         let Some(ResponseData::DaemonStatus(host)) = status.data else { return Err("The host did not send its Armada version.".into()) };
-        if matches!(env.request, Request::Port { .. }) {
+        if matches!(env.request, Request::VerbGoal { .. }) {
+            if !host.native_goals {
+                return Ok(olo_armada_proto::RpcReply::err(env.id, "host_too_old", "Update Olo Agent Armada on the host to use goal commands."));
+            }
+        } else if matches!(env.request, Request::Port { .. }) {
             if host.ports != olo_armada_proto::ports::VERSION {
                 return Ok(olo_armada_proto::RpcReply::err(env.id, "host_too_old", olo_armada_proto::ports::UPDATE));
             }
@@ -2142,6 +2152,37 @@ pub(crate) fn parse_request(args: &[String]) -> Result<Request, String> {
             handle: a(2).ok_or("missing HANDLE")?.into(),
             key: a(3).ok_or("missing KEY (enter|esc|tab|shift-left|y|2|ctrl-c...)")?.into(),
         }),
+        Some("goal") => {
+            use olo_armada_proto::GoalAction;
+            let usage = "usage: oa goal set|update TREE HANDLE TEXT|--file PATH, or oa goal clear|show TREE HANDLE";
+            let [_, op, tree_id, handle, rest @ ..] = args else { return Err(usage.into()) };
+            let action = match op.as_str() {
+                "show" if rest.is_empty() => GoalAction::Show,
+                "clear" if rest.is_empty() => GoalAction::Clear,
+                "set" | "update" => {
+                    let text = match rest {
+                        [line] if !line.starts_with("--") => line.clone(),
+                        [flag, path] if flag == "--file" => {
+                            let mut text = words_of_file(path)?;
+                            if text.ends_with('\n') {
+                                text.pop();
+                                if text.ends_with('\r') {
+                                    text.pop();
+                                }
+                            }
+                            text
+                        }
+                        _ => return Err(usage.into()),
+                    };
+                    if !GoalAction::valid_text(&text) {
+                        return Err("Give one line of up to 512 bytes. A goal cannot be a control command.".into());
+                    }
+                    if op == "set" { GoalAction::Set { text } } else { GoalAction::Update { text } }
+                }
+                _ => return Err(usage.into()),
+            };
+            Ok(Request::VerbGoal { tree_id: tree_id.clone(), handle: handle.clone(), expected_pty: None, action })
+        }
         Some("verb") => {
             let tree_id = a(1).ok_or("missing TREE")?.to_owned();
             let handle = a(2).ok_or("missing HANDLE")?.to_owned();
@@ -3153,6 +3194,21 @@ fn print_human(data: &ResponseData, prefer_toml: bool, show_full: bool, sorted_p
                 println!("given: {:?}", r.status);
             }
         }
+        ResponseData::Goal(receipt) => {
+            let status = match receipt.status {
+                olo_armada_proto::GoalStatus::Unknown => "no request in this run",
+                olo_armada_proto::GoalStatus::Queued => "waiting for an empty prompt",
+                olo_armada_proto::GoalStatus::Sent => "sent, result unknown",
+                olo_armada_proto::GoalStatus::Confirmed => "replacement confirmed",
+                olo_armada_proto::GoalStatus::NeedsConfirmation => "check the agent’s terminal for confirmation",
+                olo_armada_proto::GoalStatus::Refused => "not submitted",
+            };
+            println!("{} goal request: {status}", receipt.cli.as_str());
+            if let Some(request) = &receipt.request {
+                println!("Requested: {}", request.text().unwrap_or("clear"));
+            }
+            println!("Active goal: {}", if receipt.active { "visible" } else { "unknown" });
+        }
         ResponseData::Verb(v) => println!("supported={} applied={} — {}", v.supported, v.applied, v.message),
         ResponseData::Events { cursor, standing_boxes, waiting_for_lead, events } => {
             println!("cursor={cursor} standing_boxes={} waiting_for_lead={} events={}", standing_boxes.len(), waiting_for_lead.len(), events.len());
@@ -3801,6 +3857,17 @@ mod tests {
 
     fn parse(words: &[&str]) -> Result<Request, String> {
         parse_request(&words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn native_goal_keeps_the_objective_out_of_mail() {
+        use olo_armada_proto::GoalAction;
+        assert!(matches!(parse(&["goal", "update", "orchard", "picker", "Count pears"]), Ok(Request::VerbGoal {
+            tree_id, handle, action: GoalAction::Update { text }, ..
+        }) if tree_id == "orchard" && handle == "picker" && text == "Count pears"));
+        assert!(matches!(parse(&["goal", "show", "orchard", "picker"]), Ok(Request::VerbGoal { action: GoalAction::Show, .. })));
+        assert!(parse(&["goal", "clear", "orchard", "picker", "Count pears"]).is_err());
+        assert!(parse(&["goal", "set", "orchard", "picker", "clear"]).is_err());
     }
 
     /// `oa pin answer` takes an answer whose words begin with "--" as the answer, and
