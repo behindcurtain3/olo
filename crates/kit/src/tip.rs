@@ -195,6 +195,7 @@ struct Waiting {
     window: WindowId,
     key: SharedString,
     timer: TimerId,
+    due: bool,
     /// What it will say (a reading that comes while it waits changes it,
     /// `rebody`).
     body: Body,
@@ -208,6 +209,9 @@ struct Waiting {
 struct Tips {
     shown: Option<Shown>,
     waiting: Option<Waiting>,
+    /// At most one surface is being made. While it is, only the
+    /// latest tip the pointer wants is kept in `waiting`.
+    opening: bool,
     hidden_at: Option<Instant>,
     /// Pressed since the pointer came: no tip until it leaves.
     pressed: Option<(WindowId, SharedString)>,
@@ -481,11 +485,56 @@ fn wait(cx: &mut WindowCx, parent: WindowId, key: SharedString, body: Body, anch
         if let Some(w) = waiting {
             olo_interface::with_window_on(looper, parent, |cx| {
                 hide(cx);
-                show(cx, w.key, w.body, w.anchor, w.place);
+                if matches!(w.body, Body::Text(_)) {
+                    open_delayed(cx, w);
+                } else {
+                    show(cx, w.key, w.body, w.anchor, w.place);
+                }
             });
         }
     });
-    tips(cx).waiting = Some(Waiting { window: parent, key, timer, body, anchor, place });
+    tips(cx).waiting = Some(Waiting { window: parent, key, timer, due: false, body, anchor, place });
+}
+
+fn open_delayed(cx: &mut WindowCx, mut w: Waiting) {
+    let parent = w.window;
+    if !cx.is_window_shown() || tips(cx).pressed.as_ref().is_some_and(|(window, key)| *window == parent && *key == w.key) || w.body.is_empty() {
+        return;
+    }
+    w.due = true;
+    if tips(cx).opening {
+        tips(cx).waiting = Some(w);
+        return;
+    }
+    let timer = w.timer;
+    let Body::Text(initial) = &w.body else { return };
+    let initial = initial.clone();
+    let size = w.body.size();
+    let sent = cx.open_text_tip(w.place.at, w.place.side, size, move |looper, tip| {
+        let tips = looper.state_mut::<Tips>()?;
+        tips.opening = false;
+        // Leaving, pressing or hiding took the request away. Another
+        // tip may already have finished its own wait.
+        let wanted = tips.waiting.take_if(|w| w.due)?;
+        if wanted.timer != timer {
+            olo_interface::with_window_on(looper, wanted.window, |cx| open_delayed(cx, wanted));
+            return None;
+        }
+        let tip = tip?;
+        let body = wanted.body;
+        let Body::Text(current) = &body else { return None };
+        if current.is_empty() {
+            return None;
+        }
+        tips.shown = Some(Shown { window: parent, key: wanted.key, tip, card: false, anchor: wanted.anchor, side: wanted.place.side });
+        let size = if *current == initial { size } else { body.size() };
+        Some((TipView { body }, size))
+    });
+    if sent.is_some() {
+        let tips = tips(cx);
+        tips.opening = true;
+        tips.waiting = Some(w);
+    }
 }
 
 /// The card showing goes in `after`, unless the pointer comes onto it
@@ -610,6 +659,7 @@ fn forget_gone(cx: &mut WindowCx) {
 /// Puts the tip showing away.
 pub fn hide(cx: &mut WindowCx) {
     let tips = tips(cx);
+    tips.waiting.take_if(|w| w.due);
     tips.on_card = false;
     let lingering = tips.lingering.take();
     if let Some(shown) = tips.shown.take() {
@@ -762,6 +812,87 @@ fn tip_size(text: &str) -> (f32, f32) {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "lint")]
+    #[test]
+    fn leaving_or_pressing_cancels_a_tip_and_only_its_replacement_can_show() {
+        use super::*;
+        use std::sync::mpsc;
+        const HANG_GUARD: Duration = Duration::from_secs(75);
+        let _lint = crate::lint::Lint::new();
+        const LONGER: &str = "The reading has changed";
+        for action in ["show", "leave", "press", "replace", "other owner", "retext", "suspend", "immediate"] {
+            let host = olo_interface::open_window(WindowSpec::new("Shelf", 200., 100.), |_| TipView { body: Body::text("Shelf".into()) });
+            let (tx, rx) = mpsc::channel();
+            host.with(move |cx| {
+                let id = cx.window_id();
+                let at = Bounds::default();
+                let place = Place { at, side: TipPlace::Below, rests: false };
+                let other = (action == "other owner").then(|| cx.open_window_here(WindowSpec::new("Tools", 200., 100.), |_| TipView { body: Body::text("Tools".into()) }).unwrap());
+                if action == "suspend" {
+                    // Its workspace goes out of sight. The display will
+                    // report this before it replies to the new tip.
+                    cx.headless_suspended(true);
+                }
+                wait(cx, id, "first".into(), Body::text("First".into()), at, place, Duration::ZERO);
+                // Due timers precede replies from the display. Act after
+                // the request but before the looper can take its reply.
+                cx.looper().after(Duration::ZERO, move |looper| {
+                    olo_interface::with_window_on(looper, id, |cx| {
+                        let early = shown(cx);
+                        match action {
+                            "press" => pressed(cx, "first"),
+                            "leave" => hover(cx, "first", "First", at, false),
+                            "replace" => wait(cx, id, "second".into(), Body::text("Second".into()), at, place, Duration::ZERO),
+                            "other owner" => other
+                                .unwrap()
+                                .with(cx, |cx| {
+                                    wait(cx, cx.window_id(), "first".into(), Body::text("Other".into()), at, place, Duration::ZERO);
+                                })
+                                .unwrap(),
+                            "retext" => retext(cx, "first", LONGER),
+                            "immediate" => {
+                                show_now(cx, "now", "Now", at);
+                                assert_eq!(shown(cx).unwrap().as_str(), "now");
+                            }
+                            _ => {}
+                        }
+                        tx.send(early).unwrap();
+                    });
+                });
+            });
+            assert_eq!(rx.recv_timeout(HANG_GUARD).unwrap(), None);
+            // Each input passes through the display queue and back.
+            // The first reply can start the replacement's request.
+            for _ in 0..2 {
+                let (tx, rx) = mpsc::channel();
+                host.with(move |cx| tx.send(cx.headless_move(Default::default(), None, Default::default())).unwrap());
+                rx.recv_timeout(HANG_GUARD).unwrap().recv_timeout(HANG_GUARD).unwrap();
+            }
+            let (tx, rx) = mpsc::channel();
+            host.with(move |cx| {
+                let here = shown(cx).is_some();
+                let visible = tips(cx).shown.as_ref().map(|s| s.tip).and_then(|tip| {
+                    tip.update(cx, |v, cx| {
+                        let Body::Text(text) = &v.body else { panic!("expected text") };
+                        let size = cx.viewport_size();
+                        (here, text.to_string(), (f32::from(size.width), f32::from(size.height)))
+                    })
+                });
+                tx.send(visible).unwrap();
+            });
+            let expected = match action {
+                "show" => Some("First"),
+                "replace" => Some("Second"),
+                "other owner" => Some("Other"),
+                "retext" => Some(LONGER),
+                "immediate" => Some("Now"),
+                _ => None,
+            };
+            assert_eq!(rx.recv_timeout(HANG_GUARD).unwrap(), expected.map(|text| (action != "other owner", text.to_owned(), tip_size(text))), "{action}");
+            host.close();
+        }
+    }
+
     /// A bar's control follows another's tip at once; a row of a list
     /// waits for the pointer to rest on it whatever showed a moment ago.
     #[test]

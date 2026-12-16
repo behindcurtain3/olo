@@ -105,6 +105,20 @@ pub(crate) struct OnDisplay {
 }
 
 impl OnDisplay {
+    pub(crate) fn open_window(&mut self, id: WindowId, params: WindowParams, link: WindowLink) -> Result<crate::stage::Opened> {
+        let fullscreen = params.fullscreen;
+        let window = self.client.open_window(id, params)?;
+        // (Asked for with its first commit: app_server gives it the
+        // whole display as its first size. The spec said so and
+        // nothing asked: Setup opened as a window.)
+        if fullscreen {
+            window.toggle_fullscreen();
+        }
+        let (stage, opened) = Stage::new(id, window, link);
+        self.stages.insert(id, stage);
+        Ok(opened)
+    }
+
     pub(crate) fn stage(&self, id: WindowId) -> Option<Rc<Stage>> {
         self.stages.get(&id).cloned()
     }
@@ -329,7 +343,7 @@ impl Display {
     /// Has the display thread run `f`, after what it was already given.
     /// Never waits. (Dropped if the thread has ended.)
     pub(crate) fn post(&self, f: impl FnOnce(&mut OnDisplay) + Send + 'static) {
-        let _ = self.commands.send(Box::new(f));
+        self.try_post(f);
     }
 
     /// Has the display thread run `f` and waits for what it gives. For
@@ -384,19 +398,11 @@ impl Display {
     /// looper commits. Waits for the display thread (a few milliseconds:
     /// the GPU's side of a window is made here).
     pub(crate) fn open_window(&self, id: WindowId, params: WindowParams, link: WindowLink) -> Result<crate::stage::Opened> {
-        self.ask(move |on| {
-            let fullscreen = params.fullscreen;
-            let window = on.client.open_window(id, params)?;
-            // (Asked for with its first commit: app_server gives it the
-            // whole display as its first size. The spec said so and
-            // nothing asked: Setup opened as a window.)
-            if fullscreen {
-                window.toggle_fullscreen();
-            }
-            let (stage, opened) = Stage::new(id, window, link);
-            on.stages.insert(id, stage);
-            Ok(opened)
-        })
-        .unwrap_or_else(|| Err(anyhow::anyhow!("the display thread has ended")))
+        self.ask(move |on| on.open_window(id, params, link)).unwrap_or_else(|| Err(anyhow::anyhow!("the display thread has ended")))
+    }
+
+    /// Sends a command whose caller needs to know if the display has gone.
+    pub(crate) fn try_post(&self, f: impl FnOnce(&mut OnDisplay) + Send + 'static) -> bool {
+        self.commands.send(Box::new(f)).is_ok()
     }
 }

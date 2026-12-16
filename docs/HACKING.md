@@ -2414,6 +2414,13 @@ released build the next row's tip was there 297 ms after the pointer
 came from its neighbour's, with `on_row` not at 311 ms and there
 after the wait). Rex's hosts, sessions and agents are rows.
 
+For a delayed text tip, the owner's looper asks the display thread to
+make the popup and keeps taking input. When the reply comes, the kit
+shows the latest words at their current size if the owner is still
+shown and the pointer still wants that tip. Leaving or pressing cancels
+it. Only one request per looper can be outstanding. Cards and tips
+shown immediately still open synchronously.
+
 A tip is a popup of its own, never drawn inside the window (in a
 window smaller than what it says, it would be cut at the edge).
 `tip::on(element, key, text)` gives an element one, about the thing

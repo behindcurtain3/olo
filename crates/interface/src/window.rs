@@ -590,6 +590,11 @@ pub(crate) fn open<V: View>(looper: &mut Looper, id: WindowId, params: WindowPar
     let mut core = Box::new(WindowCore::new(id, opened, title));
     core.shell = shell;
     core.offscreen = offscreen;
+    install(looper, core, building, build);
+    Ok(id)
+}
+
+fn install<V: View>(looper: &mut Looper, mut core: Box<WindowCore>, building: Instant, build: impl FnOnce(&mut Cx<V>) -> V) {
     {
         let mut cx = WindowCx { core: &mut core, looper };
         let root = cx.new_view(build);
@@ -608,12 +613,11 @@ pub(crate) fn open<V: View>(looper: &mut Looper, id: WindowId, params: WindowPar
         looper.set_state(Windows::default());
     }
     let windows = looper.state_mut::<Windows>().expect("set above");
-    windows.map.insert(id, core);
+    windows.map.insert(core.id, core);
     if !windows.hooked {
         windows.hooked = true;
         looper.on_idle(flush_all);
     }
-    Ok(id)
 }
 
 /// Does something with every window on a looper; `shown` alone, those
@@ -1423,6 +1427,17 @@ impl Drop for WindowCore {
         close_surface(self.id);
         if self.counted {
             crate::app::window_closed();
+        }
+    }
+}
+
+/// The display has created a tip but its looper has yet to claim it.
+struct PendingTip(Option<WindowId>);
+
+impl Drop for PendingTip {
+    fn drop(&mut self) {
+        if let Some(id) = self.0 {
+            close_surface(id);
         }
     }
 }
@@ -2372,6 +2387,59 @@ impl<'a> WindowCx<'a> {
         let Some(done) = self.window_state::<OffscreenWait>().done.take() else { return };
         done(drawn, self);
         self.close_window();
+    }
+
+    /// Start a text tip without making its owner wait for a surface.
+    /// On this looper, `ready` gets the handle if the tip opened and
+    /// the owner is still shown.
+    /// It can decline the tip or give its current contents and size.
+    /// Returning None means the display is gone and no reply will come.
+    pub fn open_text_tip<V: View>(
+        &mut self,
+        anchor: Bounds<Pixels>,
+        place: crate::TipPlace,
+        initial: (f32, f32),
+        ready: impl FnOnce(&mut Looper, Option<LocalWindow<V>>) -> Option<(V, (f32, f32))> + Send + 'static,
+    ) -> Option<WindowId> {
+        let parent = self.core.id;
+        let id = display().next_window_id();
+        let kind = crate::WindowKind::Tip { parent, anchor, place, takes_pointer: false };
+        let mut params = crate::WindowSpec { kind, focus: false, ..crate::WindowSpec::new("", initial.0, initial.1) }.params();
+        params.opener = Some(parent);
+        let looper = self.looper.handle();
+        display()
+            .try_post(move |on| {
+                let link = WindowLink { looper: looper.clone(), id };
+                let opened = on.open_window(id, params, link).map(|window| (window, PendingTip(Some(id))));
+                // Queue the reply before the display dispatches the new
+                // window's events. A dropped reply must close its surface too.
+                looper.post(move |looper| {
+                    let owner = looper.state::<Windows>().and_then(|w| w.map.get(&parent)).is_some_and(|c| !c.closed && !c.state.hidden);
+                    let (opened, mut pending) = match opened {
+                        Ok(opened) if owner => opened,
+                        other => {
+                            if let Err(e) = other {
+                                tracing::warn!("could not open a tip: {e:#}");
+                            }
+                            ready(looper, None);
+                            return;
+                        }
+                    };
+                    let tip = LocalWindow { id, _view: std::marker::PhantomData };
+                    let Some((view, (w, h))) = ready(looper, Some(tip)) else { return };
+                    let building = Instant::now();
+                    let mut core = Box::new(WindowCore::new(id, opened, "".into()));
+                    pending.0 = None;
+                    core.owner = Some(parent);
+                    install(looper, core, building, |cx| {
+                        if (w, h) != initial {
+                            cx.resize_window(size(px(w), px(h)));
+                        }
+                        view
+                    });
+                });
+            })
+            .then_some(id)
     }
 
     pub fn open_window_here<V: View>(&mut self, spec: crate::WindowSpec, build: impl FnOnce(&mut Cx<V>) -> V) -> Option<LocalWindow<V>> {
@@ -3374,4 +3442,45 @@ fn inset_across(b: Bounds<Pixels>, (left, right): (f32, f32)) -> Bounds<Pixels> 
     }
     let width = (b.size.width - px(left + right)).max(px(0.0));
     Bounds { origin: point(b.origin.x + px(left), b.origin.y), size: size(width, b.size.height) }
+}
+
+#[test]
+fn the_owner_can_close_before_a_tip_opens_even_if_its_looper_ends() {
+    use std::sync::mpsc;
+    const HANG_GUARD: Duration = Duration::from_secs(75);
+    struct Owner;
+    impl View for Owner {
+        type Message = ();
+        fn body(&mut self, _: &mut Cx<Self>) -> crate::Element {
+            crate::div()
+        }
+    }
+    crate::clock_tests::program();
+    for gone in [false, true] {
+        let mut looper = Looper::new("Shelf");
+        let parent = display().next_window_id();
+        open(&mut looper, parent, crate::WindowSpec::new("Shelf", 200., 100.).params(), "Shelf".into(), |_| Owner).unwrap();
+        let (release, wait) = mpsc::channel();
+        display().post(move |_| {
+            wait.recv_timeout(HANG_GUARD).expect("the owner can take input while the display is busy");
+        });
+        let tip = with_window(&mut looper, parent, |cx| {
+            let tip = cx.open_text_tip::<Owner>(Default::default(), crate::TipPlace::Below, (80., 36.), |_, tip| {
+                assert!(tip.is_none(), "a tip opened after its owner closed");
+                None
+            });
+            cx.close_window();
+            tip.unwrap()
+        })
+        .unwrap();
+        let mut owner = (!gone).then_some(looper);
+        release.send(()).unwrap();
+        // Drain creation, its reply (if the owner still has a looper),
+        // and the disposal of any surface the display made.
+        display().ask(|_| ()).unwrap();
+        if let Some(looper) = &mut owner {
+            looper.run_until_dry();
+        }
+        assert_eq!(display().ask(move |on| on.stage(tip).is_none()), Some(true));
+    }
 }
