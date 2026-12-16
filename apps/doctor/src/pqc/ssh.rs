@@ -164,6 +164,77 @@ fn accepts(root: &Path, candidate: &str) -> bool {
     query(&root.join(SERVER), &["-G", "-f", "/dev/stdin"], candidate).is_ok()
 }
 
+/// The key exchange this computer's own OpenSSH configuration sets for
+/// everyone. OpenSSH keeps the first `KexAlgorithms` it reads, so a file
+/// read ahead of Doctor's (`020-…` sorts before `05-…`) decides, and
+/// Doctor's would change nothing (Inferno, 2026-12-13: a site's drop-in led
+/// with ML-KEM and Doctor went on offering its own). Read as OpenSSH reads
+/// it: each `Include` in place, its matches in order; what a `Match` block
+/// or a `Host` other than `*` sets isn't everyone's. `None` where nothing
+/// sets one, or a file can't be read: then nothing is known and the scan
+/// goes on as before.
+fn configured(root: &Path, server: bool) -> Option<String> {
+    first_kex(root, &root.join(if server { "etc/ssh/sshd_config" } else { "etc/ssh/ssh_config" }), server, 0).ok().flatten()
+}
+
+fn first_kex(root: &Path, file: &Path, server: bool, depth: u8) -> Result<Option<String>, ()> {
+    let meta = fs::metadata(file).map_err(drop)?;
+    if depth > 8 || !meta.is_file() || meta.len() > OUTPUT_LIMIT as u64 {
+        return Err(());
+    }
+    let text = fs::read_to_string(file).map_err(drop)?;
+    let mut everyone = true;
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let separator = |c: char| c.is_whitespace() || c == '=';
+        let (key, rest) = line.split_once(separator).unwrap_or((line, ""));
+        let rest = rest.trim_matches(separator);
+        match key.to_ascii_lowercase().as_str() {
+            "host" if !server => everyone = rest == "*",
+            "match" => everyone = rest.eq_ignore_ascii_case("all"),
+            "include" if everyone => {
+                for pattern in rest.split_whitespace() {
+                    for path in included(root, pattern.trim_matches('"'))? {
+                        if let Some(list) = first_kex(root, &path, server, depth + 1)? {
+                            return Ok(Some(list));
+                        }
+                    }
+                }
+            }
+            "kexalgorithms" if everyone => return Ok(Some(rest.trim_matches('"').to_owned())),
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
+/// The files an `Include` names, in OpenSSH's order: a name that isn't
+/// absolute is under /etc/ssh, and `*` and `?` are taken in the last part.
+fn included(root: &Path, pattern: &str) -> Result<Vec<PathBuf>, ()> {
+    let path = pattern.strip_prefix('/').map_or_else(|| root.join("etc/ssh").join(pattern), |p| root.join(p));
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else { return Err(()) };
+    if !name.contains(['*', '?']) {
+        return Ok(if path.exists() { vec![path] } else { Vec::new() });
+    }
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(_) => return Err(()),
+    };
+    let mut found = entries.flatten().map(|e| e.path()).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| wildcard(name.as_bytes(), n.as_bytes()))).collect::<Vec<_>>();
+    found.sort();
+    Ok(found)
+}
+
+fn wildcard(pattern: &[u8], name: &[u8]) -> bool {
+    match (pattern.split_first(), name.split_first()) {
+        (None, None) => true,
+        (Some((b'*', rest)), _) => wildcard(rest, name) || (!name.is_empty() && wildcard(pattern, &name[1..])),
+        (Some((b'?', rest)), Some((_, left))) => wildcard(rest, left),
+        (Some((p, rest)), Some((n, left))) => p == n && wildcard(rest, left),
+        _ => false,
+    }
+}
+
 pub(super) const ADMIN: &str = "Doctor needs administrator rights to read /etc/ssh/sshd_config.d. It can’t tell whether its file is there. Ask an administrator to check the folder.";
 const UNKNOWN: &str = "Doctor couldn’t verify ML-KEM support. Check the OpenSSH settings manually.";
 const EDITED: &str = "Doctor left the file unchanged because it contains local edits.";
@@ -214,6 +285,11 @@ pub(super) fn check(roots: &Roots, out: &mut PqcAudit) {
         let policy = system_openssh_prefers_pq(roots, server);
         if before.as_ref() == Some(&candidate) || (before.is_none() && policy) {
             out.os_protected.push(ProtectedLayer { name: name.into(), detail: "OpenSSH prefers ML-KEM.".into() });
+            continue;
+        }
+        // `^` puts its names ahead of the defaults; `+` and `-` lead with nothing.
+        if before.is_none() && configured(root, server).is_some_and(|list| list.trim_start_matches('^').starts_with("mlkem")) {
+            out.os_protected.push(ProtectedLayer { name: name.into(), detail: "This computer’s own OpenSSH settings already prefer ML-KEM.".into() });
             continue;
         }
         let (suffix, severity, detail, label) = match before.as_deref() {
@@ -393,6 +469,34 @@ esac"#,
         let mut out = PqcAudit::default();
         check(&test_roots(root, running, false), &mut out);
         out
+    }
+
+    #[test]
+    fn settings_already_in_force_are_not_offered_again() {
+        let dir = fixture();
+        let root = dir.path();
+        let offered = || scan(root, true).os_upgrades.iter().map(|u| u.id.clone()).collect::<Vec<_>>();
+        let site = |server: bool, text: &str| fs::write(location(root, server).with_file_name("020-site.conf"), text).unwrap();
+        let pq = "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512\n";
+        fs::write(root.join("etc/ssh/ssh_config"), "Include /etc/ssh/ssh_config.d/*.conf\nHost *\n    SendEnv LANG\n").unwrap();
+        fs::write(root.join("etc/ssh/sshd_config"), "Include sshd_config.d/*.conf\nKexAlgorithms curve25519-sha256\n").unwrap();
+        assert_eq!(offered(), ["pqc:openssh-client", "pqc:openssh-server"]);
+
+        site(false, &format!("Host *\n  {pq}"));
+        site(true, pq);
+        let all = scan(root, true);
+        assert!(all.os_upgrades.is_empty(), "{:?}", all.os_upgrades);
+        assert_eq!(all.os_protected.len(), 2);
+
+        // One host's or one Match block's isn't everyone's, and the first
+        // list read wins: a classical one ahead of it decides.
+        site(false, &format!("Host example.org\n  {pq}"));
+        site(true, &format!("Match User git\n  {pq}"));
+        assert_eq!(offered(), ["pqc:openssh-client", "pqc:openssh-server"]);
+        site(false, &format!("Host *\n  {pq}"));
+        site(true, pq);
+        fs::write(location(root, true).with_file_name("010-first.conf"), "KexAlgorithms curve25519-sha256\n").unwrap();
+        assert_eq!(offered(), ["pqc:openssh-server"]);
     }
 
     #[test]
