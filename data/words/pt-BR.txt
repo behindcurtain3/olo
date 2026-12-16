@@ -31627,3 +31627,36 @@ O pacman não conseguiu gravar o registro completo.
 
 See pacman’s log for details.
 Consulte o registro do pacman para ver os detalhes.
+
+Hot Corners
+Cantos ativos
+
+Top left corner
+Canto superior esquerdo
+
+Top right corner
+Canto superior direito
+
+Bottom left corner
+Canto inferior esquerdo
+
+Bottom right corner
+Canto inferior direito
+
+App Overview
+Visão geral do aplicativo
+
+Show Desktop
+Mostrar a área de trabalho
+
+Start Screen Saver
+Iniciar o protetor de tela
+
+Don’t Start Screen Saver
+Não iniciar o protetor de tela
+
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Segure Shift e mova o ponteiro para um canto externo para executar uma ação da mesa. Os cantos do protetor de tela funcionam sem Shift, mesmo onde duas telas se encontram.
+
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+O protetor de tela está desativado. “Não iniciar o protetor de tela” ainda pode manter a tela ligada.

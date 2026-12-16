@@ -10443,3 +10443,14 @@ File conflicts stopped the update. Nothing changed.
 Only the first few details are shown.
 pacman couldn’t write the full log.
 See pacman’s log for details.
+Hot Corners
+Top left corner
+Top right corner
+Bottom left corner
+Bottom right corner
+App Overview
+Show Desktop
+Start Screen Saver
+Don’t Start Screen Saver
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.

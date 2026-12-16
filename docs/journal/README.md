@@ -42,6 +42,12 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ![Atlas on Workshop in Project mode](2026-12-16/192544-atlas-on-workshop-in-project-mode.png)
 
+### Preferences ▸ Hot Corners
+
+*19:24* — Hold Shift and move to an outer corner to open Overview, open App Overview or show the desktop. Here the bottom right corner keeps the display awake without Shift, even where displays meet.
+
+![Preferences ▸ Hot Corners](2026-12-16/192436-preferences-hot-corners.png)
+
 ### Choose a release source in About Olo
 
 *19:12* — About Olo shows where the installed copy came from and where Deskbar checks for updates. Here the selected fork offers a release. Review & Install names both repositories before you decide.

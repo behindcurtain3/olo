@@ -31335,3 +31335,36 @@ pacman はログの一部を書き込めませんでした。
 
 See pacman’s log for details.
 詳しくは pacman のログをご覧ください。
+
+Hot Corners
+ホットコーナー
+
+Top left corner
+左上のコーナー
+
+Top right corner
+右上のコーナー
+
+Bottom left corner
+左下のコーナー
+
+Bottom right corner
+右下のコーナー
+
+App Overview
+アプリケーションの概要
+
+Show Desktop
+デスクトップを表示
+
+Start Screen Saver
+スクリーンセーバーを開始
+
+Don’t Start Screen Saver
+スクリーンセーバーを開始しない
+
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Shift キーを押しながら外側の隅にポインターを移動すると、デスクトップの操作を実行できます。スクリーンセーバーの隅は、画面の境目でも Shift キーなしで使えます。
+
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+スクリーンセーバーはオフです。「スクリーンセーバーを開始しない」で画面のスリープを防ぐことはできます。

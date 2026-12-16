@@ -31622,3 +31622,36 @@ pacman kon het logboek niet volledig schrijven.
 
 See pacman’s log for details.
 Bekijk het logboek van pacman voor meer informatie.
+
+Hot Corners
+Actieve hoeken
+
+Top left corner
+Hoek linksboven
+
+Top right corner
+Hoek rechtsboven
+
+Bottom left corner
+Hoek linksonder
+
+Bottom right corner
+Hoek rechtsonder
+
+App Overview
+Programma-overzicht
+
+Show Desktop
+Bureaublad tonen
+
+Start Screen Saver
+Schermbeveiliging starten
+
+Don’t Start Screen Saver
+Schermbeveiliging niet starten
+
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Houd Shift ingedrukt en beweeg de aanwijzer naar een buitenhoek voor een bureaubladactie. De hoeken voor de schermbeveiliging werken zonder Shift, ook waar twee schermen elkaar raken.
+
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+De schermbeveiliging staat uit. ‘Schermbeveiliging niet starten’ kan het scherm nog steeds aanhouden.

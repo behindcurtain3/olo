@@ -100,7 +100,7 @@ TARGET = os.environ.get("CARGO_TARGET_DIR", os.path.join(ROOT, "target"))
 
 # Preferences' panels (Bluetooth stays out of test runs; AirPods needs
 # its fake device).
-PANELS = ["ai", "appearance", "backgrounds", "backup", "datetime", "default-apps", "deskbar", "display", "gpus", "integrations", "keyboard", "network", "notifications",
+PANELS = ["ai", "appearance", "backgrounds", "backup", "datetime", "default-apps", "deskbar", "display", "gpus", "hot-corners", "integrations", "keyboard", "network", "notifications",
           "performance", "power", "screensaver", "security", "services", "sound", "themes", "touchid", "touchpad", "windows", "workspaces", "about"]
 
 # The apps' panes, and each one's sections as its sidebar names them

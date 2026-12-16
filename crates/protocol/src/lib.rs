@@ -2343,6 +2343,12 @@ pub struct Settings {
     pub display: DisplaySettings,
     pub power: PowerSettings,
     pub screen_saver: ScreenSaverSettings,
+    /// What each corner of the screen does when the pointer comes into it
+    /// with Shift held (Preferences ▸ Hot Corners). An older client omits
+    /// them when it saves an unrelated setting, and app_server keeps the
+    /// ones it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hot_corners: Option<HotCorners>,
     pub clock: ClockSettings,
     /// Before keyboard profiles: app_server's shortcuts changed from
     /// their defaults (read once, into `keyboard.profile`: [`Settings::migrate`]).
@@ -2900,6 +2906,56 @@ impl Settings {
     /// looked at: nothing where it doesn't fade.
     pub fn unread_dot_fade(&self) -> std::time::Duration {
         if self.unread_dot_fades { std::time::Duration::from_secs(u64::from(self.unread_dot_fade_seconds.clamp(1, 120))) } else { std::time::Duration::ZERO }
+    }
+
+    /// The hot corners' actions (none set in settings from before them).
+    pub fn hot_corners(&self) -> HotCorners {
+        self.hot_corners.clone().unwrap_or_default()
+    }
+
+    /// Older clients know only the screen saver's two corners. When
+    /// they claim a corner, discard any action it would otherwise hide.
+    pub fn reconcile_saver_corners(&mut self) {
+        let saver = &self.screen_saver;
+        if let Some(hot) = &mut self.hot_corners {
+            for corner in [saver.fade_now, saver.never_fade].into_iter().flatten() {
+                hot.set(corner, None);
+            }
+        }
+    }
+
+    /// What `corner` is used for, if anything.
+    pub fn corner_use(&self, corner: Corner) -> Option<CornerUse> {
+        let saver = &self.screen_saver;
+        if saver.fade_now == Some(corner) {
+            Some(CornerUse::StartScreenSaver)
+        } else if saver.never_fade == Some(corner) {
+            Some(CornerUse::NoScreenSaver)
+        } else {
+            self.hot_corners.as_ref()?.get(corner).map(CornerUse::Action)
+        }
+    }
+
+    /// `corner` used for `to` alone: what it held before is let go. The
+    /// screen saver has one corner of each kind, so one it starts in
+    /// moves here from where it was.
+    pub fn set_corner_use(&mut self, corner: Corner, to: Option<CornerUse>) {
+        let mut hot = self.hot_corners();
+        hot.set(corner, None);
+        let saver = &mut self.screen_saver;
+        if saver.fade_now == Some(corner) {
+            saver.fade_now = None;
+        }
+        if saver.never_fade == Some(corner) {
+            saver.never_fade = None;
+        }
+        match to {
+            Some(CornerUse::Action(action)) => hot.set(corner, Some(action)),
+            Some(CornerUse::StartScreenSaver) => saver.fade_now = Some(corner),
+            Some(CornerUse::NoScreenSaver) => saver.never_fade = Some(corner),
+            None => {}
+        }
+        self.hot_corners = Some(hot);
     }
 }
 
@@ -3540,6 +3596,123 @@ impl ScreenSaverSettings {
 impl Default for ScreenSaverSettings {
     fn default() -> Self {
         ScreenSaverSettings { enabled: true, module: "Night Shift".into(), run_minutes: 5, lock: false, lock_minutes: 5, fade_now: None, never_fade: None, show_time: false, options: Default::default() }
+    }
+}
+
+impl Corner {
+    pub const ALL: [Corner; 4] = [Corner::TopLeft, Corner::TopRight, Corner::BottomLeft, Corner::BottomRight];
+}
+
+/// A desktop action a hot corner runs (Preferences ▸ Hot Corners), the
+/// same one its keys run. Only actions that don't need a window: the
+/// pointer in a corner isn't over the window they would act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CornerAction {
+    /// Every display's workspaces and windows (`Shortcut::Overview`).
+    Overview,
+    /// The focused app's windows on every workspace
+    /// (`Shortcut::AppOverview`).
+    AppOverview,
+    /// Every window on the workspace hidden, or back (`Shortcut::ShowDesktop`).
+    ShowDesktop,
+}
+
+impl CornerAction {
+    /// The shortcut app_server runs for it.
+    pub fn shortcut(self) -> shortcuts::Shortcut {
+        match self {
+            CornerAction::Overview => shortcuts::Shortcut::Overview,
+            CornerAction::AppOverview => shortcuts::Shortcut::AppOverview,
+            CornerAction::ShowDesktop => shortcuts::Shortcut::ShowDesktop,
+        }
+    }
+
+    /// Its name in a corner's menu.
+    pub fn title(self) -> &'static str {
+        match self {
+            CornerAction::Overview => "Overview",
+            CornerAction::AppOverview => "App Overview",
+            CornerAction::ShowDesktop => "Show Desktop",
+        }
+    }
+}
+
+/// Reads a corner's action, or none for one this build doesn't know: an
+/// older Olo reading settings a newer one wrote must keep every other
+/// setting (`load_settings` drops a file it can't read).
+fn corner_action<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<CornerAction>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(value.and_then(|v| serde_json::from_value(v).ok()))
+}
+
+/// Hot corners: the action each corner of the screen runs when the
+/// pointer comes into it with Shift held (app_server's hot_corners.rs).
+/// Only the desktop's outer corners count, where the pointer stops, and
+/// none where two displays meet. A corner holds one thing: the screen saver's
+/// corners (`ScreenSaverSettings::fade_now`, `never_fade`) are another
+/// use of it ([`Settings::set_corner_use`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotCorners {
+    #[serde(deserialize_with = "corner_action", skip_serializing_if = "Option::is_none")]
+    pub top_left: Option<CornerAction>,
+    #[serde(deserialize_with = "corner_action", skip_serializing_if = "Option::is_none")]
+    pub top_right: Option<CornerAction>,
+    #[serde(deserialize_with = "corner_action", skip_serializing_if = "Option::is_none")]
+    pub bottom_left: Option<CornerAction>,
+    #[serde(deserialize_with = "corner_action", skip_serializing_if = "Option::is_none")]
+    pub bottom_right: Option<CornerAction>,
+}
+
+impl HotCorners {
+    pub fn get(&self, corner: Corner) -> Option<CornerAction> {
+        match corner {
+            Corner::TopLeft => self.top_left,
+            Corner::TopRight => self.top_right,
+            Corner::BottomLeft => self.bottom_left,
+            Corner::BottomRight => self.bottom_right,
+        }
+    }
+
+    pub fn set(&mut self, corner: Corner, action: Option<CornerAction>) {
+        let slot = match corner {
+            Corner::TopLeft => &mut self.top_left,
+            Corner::TopRight => &mut self.top_right,
+            Corner::BottomLeft => &mut self.bottom_left,
+            Corner::BottomRight => &mut self.bottom_right,
+        };
+        *slot = action;
+    }
+
+    /// Whether any corner runs an action.
+    pub fn any(&self) -> bool {
+        Corner::ALL.into_iter().any(|c| self.get(c).is_some())
+    }
+}
+
+/// What a corner of the screen is used for: one of the hot corners'
+/// actions, or one of the screen saver's two corners.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CornerUse {
+    Action(CornerAction),
+    /// Start the screen saver (`ScreenSaverSettings::fade_now`).
+    StartScreenSaver,
+    /// Hold the screen saver off (`ScreenSaverSettings::never_fade`).
+    NoScreenSaver,
+}
+
+impl CornerUse {
+    /// Every use, in the order a corner's menu lists them.
+    pub const ALL: [CornerUse; 5] =
+        [CornerUse::Action(CornerAction::Overview), CornerUse::Action(CornerAction::AppOverview), CornerUse::Action(CornerAction::ShowDesktop), CornerUse::StartScreenSaver, CornerUse::NoScreenSaver];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            CornerUse::Action(a) => a.title(),
+            CornerUse::StartScreenSaver => "Start Screen Saver",
+            CornerUse::NoScreenSaver => "Don’t Start Screen Saver",
+        }
     }
 }
 
@@ -4496,6 +4669,7 @@ impl Default for Settings {
             display: DisplaySettings::default(),
             power: PowerSettings::default(),
             screen_saver: ScreenSaverSettings::default(),
+            hot_corners: Some(HotCorners::default()),
             clock: ClockSettings::default(),
             shortcuts: None,
             tiling: TilingSettings::default(),
@@ -5305,6 +5479,33 @@ mod tests {
         assert_eq!(back.module_options()["fade"], "true");
         assert_eq!(back.module_options()["clock"], "true");
         assert_eq!(back.options["SuperString"].len(), 1);
+    }
+
+    /// Settings a newer Olo wrote, with a corner action this one doesn't
+    /// know, are read whole: that corner does nothing, the rest stays.
+    #[test]
+    fn a_corner_action_from_a_newer_olo_leaves_the_settings_readable() {
+        let s: Settings = serde_json::from_str(r#"{"workspace_count":6,"hot_corners":{"top_left":"lock","top_right":"overview"}}"#).unwrap();
+        assert_eq!(s.workspace_count, 6);
+        assert_eq!(s.corner_use(Corner::TopLeft), None);
+        assert_eq!(s.corner_use(Corner::TopRight), Some(CornerUse::Action(CornerAction::Overview)));
+    }
+
+    /// A corner holds one thing, whichever pane sets it: an action takes
+    /// over a screen saver corner, and the screen saver's corner moves to
+    /// where it's chosen.
+    #[test]
+    fn a_corner_holds_one_thing() {
+        let mut s = Settings::default();
+        s.set_corner_use(Corner::TopLeft, Some(CornerUse::StartScreenSaver));
+        s.set_corner_use(Corner::BottomLeft, Some(CornerUse::Action(CornerAction::ShowDesktop)));
+        s.set_corner_use(Corner::BottomLeft, Some(CornerUse::StartScreenSaver));
+        assert_eq!((s.corner_use(Corner::TopLeft), s.screen_saver.fade_now), (None, Some(Corner::BottomLeft)));
+        assert_eq!(s.hot_corners().bottom_left, None);
+        s.set_corner_use(Corner::BottomLeft, Some(CornerUse::Action(CornerAction::Overview)));
+        assert_eq!(s.screen_saver.fade_now, None);
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(Corner::ALL.map(|c| back.corner_use(c)), [None, None, Some(CornerUse::Action(CornerAction::Overview)), None]);
     }
 
     #[test]

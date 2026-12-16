@@ -14,11 +14,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use olo_protocol::Corner;
 use smithay::{
     input::pointer::CursorImageStatus,
     reexports::wayland_server::backend::{ClientId, DisconnectReason},
-    utils::{Logical, Point},
 };
 use tracing::{info, warn};
 
@@ -30,9 +28,6 @@ const DESKTOP_MODULES: &[&str] = &["Flip", "Lens"];
 
 /// Input right after a deliberate start (Test, the corner) doesn't end it.
 const GRACE: Duration = Duration::from_millis(1500);
-
-/// How close to a corner counts, in points.
-const CORNER: f64 = 3.0;
 
 #[derive(Debug, Default)]
 pub struct Saver {
@@ -223,25 +218,5 @@ impl<B: Backend + 'static> AnvilState<B> {
             self.drop_desktop_picture();
             self.power_changed();
         }
-    }
-
-    /// The screen corner the pointer is in, if any.
-    pub fn pointer_corner(&self) -> Option<Corner> {
-        let p: Point<f64, Logical> = self.pointer.current_location();
-        self.space.outputs().find_map(|o| {
-            let g = self.space.output_geometry(o)?.to_f64();
-            let (left, top) = (p.x - g.loc.x <= CORNER, p.y - g.loc.y <= CORNER);
-            let (right, bottom) = (g.loc.x + g.size.w - p.x <= CORNER + 1.0, g.loc.y + g.size.h - p.y <= CORNER + 1.0);
-            if !g.contains(p) {
-                return None;
-            }
-            match (left, right, top, bottom) {
-                (true, _, true, _) => Some(Corner::TopLeft),
-                (_, true, true, _) => Some(Corner::TopRight),
-                (true, _, _, true) => Some(Corner::BottomLeft),
-                (_, true, _, true) => Some(Corner::BottomRight),
-                _ => None,
-            }
-        })
     }
 }

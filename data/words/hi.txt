@@ -31625,3 +31625,36 @@ pacman पूरा लॉग नहीं लिख सका।
 
 See pacman’s log for details.
 ज़्यादा जानकारी के लिए pacman का लॉग देखें।
+
+Hot Corners
+हॉट कॉर्नर
+
+Top left corner
+ऊपर बायाँ कोना
+
+Top right corner
+ऊपर दायाँ कोना
+
+Bottom left corner
+नीचे बायाँ कोना
+
+Bottom right corner
+नीचे दायाँ कोना
+
+App Overview
+ऐप्लिकेशन अवलोकन
+
+Show Desktop
+डेस्कटॉप दिखाएँ
+
+Start Screen Saver
+स्क्रीनसेवर शुरू करें
+
+Don’t Start Screen Saver
+स्क्रीनसेवर शुरू न करें
+
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+डेस्कटॉप की कार्रवाई के लिए Shift दबाए रखकर पॉइंटर को किसी बाहरी कोने में ले जाएँ। स्क्रीनसेवर के कोने बिना Shift के भी काम करते हैं, वहाँ भी जहाँ दो स्क्रीन मिलती हैं।
+
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+स्क्रीनसेवर बंद है। “स्क्रीनसेवर शुरू न करें” फिर भी स्क्रीन को चालू रख सकता है।

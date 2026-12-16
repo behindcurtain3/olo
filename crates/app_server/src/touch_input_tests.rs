@@ -19,6 +19,10 @@ use wayland_protocols::ext::session_lock::v1::client::{
 use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
     zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1, zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
 };
+use wayland_protocols::wp::pointer_constraints::zv1::client::{
+    zwp_confined_pointer_v1::ZwpConfinedPointerV1,
+    zwp_pointer_constraints_v1::{Lifetime, ZwpPointerConstraintsV1},
+};
 use wayland_protocols::wp::pointer_gestures::zv1::client::{zwp_pointer_gesture_swipe_v1 as swipe, zwp_pointer_gestures_v1::ZwpPointerGesturesV1};
 use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
@@ -131,6 +135,7 @@ struct Client {
     decoration: Option<ZxdgToplevelDecorationV1>,
     touch: Option<wl_touch::WlTouch>,
     pointer: Option<wl_pointer::WlPointer>,
+    constraints: Option<ZwpPointerConstraintsV1>,
     gestures: Option<ZwpPointerGesturesV1>,
     swipe: Option<swipe::ZwpPointerGestureSwipeV1>,
     /// The swipe going on (fingers, how far across) and those that ended
@@ -173,6 +178,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "zwp_keyboard_shortcuts_inhibit_manager_v1" => c.inhibits = Some(registry.bind(name, 1, qh, ())),
                 "zxdg_decoration_manager_v1" if c.frame => c.manager = Some(registry.bind(name, 1, qh, ())),
                 "wl_seat" => c.seat = Some(registry.bind(name, version.min(5), qh, ())),
+                "zwp_pointer_constraints_v1" => c.constraints = Some(registry.bind(name, 1, qh, ())),
                 "zwp_pointer_gestures_v1" => c.gestures = Some(registry.bind(name, 1, qh, ())),
                 _ => {}
             }
@@ -273,6 +279,8 @@ impl Dispatch<swipe::ZwpPointerGestureSwipeV1, ()> for Client {
 }
 
 delegate_noop!(Client: ignore ZwpPointerGesturesV1);
+delegate_noop!(Client: ignore ZwpPointerConstraintsV1);
+delegate_noop!(Client: ignore ZwpConfinedPointerV1);
 
 impl Dispatch<wl_callback::WlCallback, ()> for Client {
     fn event(c: &mut Self, _: &wl_callback::WlCallback, _: wl_callback::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
@@ -430,6 +438,18 @@ impl Window {
     fn take_touch(&mut self, rig: &mut Rig) -> Vec<Touch> {
         self.sync(rig);
         std::mem::take(&mut self.client.received)
+    }
+
+    pub(crate) fn go_fullscreen(&mut self, rig: &mut Rig) {
+        self._toplevel.set_fullscreen(None);
+        self.sync(rig);
+    }
+
+    pub(crate) fn confine(&mut self, rig: &mut Rig) -> ZwpConfinedPointerV1 {
+        let pointer = self.client.pointer.as_ref().unwrap();
+        let fence = self.client.constraints.as_ref().unwrap().confine_pointer(&self._surface, pointer, None, Lifetime::Persistent, &self.queue.handle(), ());
+        self.sync(rig);
+        fence
     }
 
     pub(crate) fn title(&mut self, rig: &mut Rig, title: &str) {

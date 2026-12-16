@@ -41,6 +41,8 @@ pub enum Panel {
     /// Deskbar's live widgets.
     Deskbar,
     Display,
+    /// What each corner of the screen does (hot_corners.rs).
+    HotCorners,
     /// Each GPU's tuning.
     Integrations,
     Keyboard,
@@ -268,6 +270,7 @@ impl Panel {
         Panel::DefaultApps,
         Panel::Deskbar,
         Panel::Display,
+        Panel::HotCorners,
         Panel::Integrations,
         Panel::Keyboard,
         Panel::Language,
@@ -440,6 +443,7 @@ impl Panel {
             // (GPUs were a panel of their own: Power's Graphics now.)
             "gpus" | "gpu" | "graphics" | "nvidia" => Some(Panel::Power),
             "screen-saver" | "screensavers" => Some(Panel::ScreenSaver),
+            "corners" | "hotcorners" | "hot-corner" | "active-corners" | "screen-corners" => Some(Panel::HotCorners),
             "background" => Some(Panel::Backgrounds),
             "export" | "import" | "backups" => Some(Panel::Backup),
             // (Touch ID was a panel of its own: Security's Sign In now,
@@ -496,6 +500,7 @@ impl Panel {
             Panel::DefaultApps => "default-apps",
             Panel::Deskbar => "deskbar",
             Panel::Display => "display",
+            Panel::HotCorners => "hot-corners",
             Panel::Integrations => "integrations",
             Panel::Keyboard => "keyboard",
             Panel::Language => "language",
@@ -545,6 +550,7 @@ impl Panel {
             Panel::DefaultApps => "Default Apps",
             Panel::Deskbar => "Deskbar",
             Panel::Display => "Display",
+            Panel::HotCorners => "Hot Corners",
             Panel::Integrations => "Integrations",
             Panel::Keyboard => "Keyboard",
             Panel::Language => "Language & Region",
@@ -611,6 +617,7 @@ impl Panel {
             // which needs the image model's key.)
             Panel::Deskbar => "deskbar",
             Panel::Display => "display",
+            Panel::HotCorners => "hot-corners",
             Panel::Integrations => "integrations",
             Panel::Keyboard => "keyboard",
             Panel::Language => "language",
@@ -739,6 +746,9 @@ impl Panel {
             // main window", was cut short there.)
             Panel::Windows => (crate::windows::window_width(), 420),
             Panel::Workspaces => (360, 230),
+            // The monitor with a menu either side of it, as wide as their
+            // longest choice needs.
+            Panel::HotCorners => (crate::hot_corners::window_width(), 220),
             // (As tall as what it shows: its facts on a 24-point pitch, a
             // floor of 392 left a source build's window 52 points taller
             // than its content: both looks, 2026-11-29.)
@@ -841,6 +851,12 @@ impl Panel {
                 settings.tip_delay_ms = from.tip_delay_ms;
             }
             Panel::Workspaces => settings.workspace_count = from.workspace_count,
+            // Its corners, the screen saver's two among them.
+            Panel::HotCorners => {
+                settings.hot_corners = Some(from.hot_corners());
+                settings.screen_saver.fade_now = from.screen_saver.fade_now;
+                settings.screen_saver.never_fade = from.screen_saver.never_fade;
+            }
             Panel::DateTime => settings.clock = from.clock.clone(),
             Panel::Language => settings.language = from.language.clone(),
             Panel::Deskbar => settings.deskbar = from.deskbar.clone(),
@@ -851,6 +867,16 @@ impl Panel {
             Panel::ScreenSaver => {
                 let saver = &mut settings.screen_saver;
                 *saver = olo_protocol::ScreenSaverSettings { lock: saver.lock, lock_minutes: saver.lock_minutes, ..from.screen_saver.clone() };
+                settings.reconcile_saver_corners();
+                // Revert supplies only the actions this pane displaced.
+                // Leave any newer use from Hot Corners alone.
+                for corner in olo_protocol::Corner::ALL {
+                    if settings.corner_use(corner).is_none()
+                        && let Some(action) = from.hot_corners.as_ref().and_then(|hot| hot.get(corner))
+                    {
+                        settings.set_corner_use(corner, Some(olo_protocol::CornerUse::Action(action)));
+                    }
+                }
             }
             Panel::Security => {} // Each tab resets its own controls.
             Panel::Services => {}
@@ -1052,6 +1078,7 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
                 (Panel::Services, State::Services(st)) => services::ui(&mut ui, st),
                 (Panel::Windows, _) => windows::ui(&mut ui, &outputs),
                 (Panel::Workspaces, _) => workspaces::ui(&mut ui),
+                (Panel::HotCorners, _) => crate::hot_corners::ui(&mut ui),
                 (Panel::About, State::About(st)) => about::ui(&mut ui, st),
                 (Panel::Integrations, State::Integrations(st)) => integrations::ui(&mut ui, st),
                 _ => {}
@@ -1079,8 +1106,16 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
     // (While a shortcut's keys are typed, only Esc is the way out: they'd
     // throw the change away under the hand typing it.)
     let typing = matches!(&v.state, State::Keyboard(k) if k.shortcuts.recording());
-    let (to_defaults, to_opened) = (differs(&defaults, true) && !typing && page.has_defaults(), differs(&v.opened, false) && !typing);
-    let opened = v.opened.clone();
+    let mut opened = v.opened.clone();
+    if let State::ScreenSaver(st) = &mut v.state {
+        for corner in olo_protocol::Corner::ALL {
+            if s.hot_corners.as_ref().is_some_and(|hot| hot.get(corner).is_some()) {
+                st.displaced.set(corner, None);
+            }
+        }
+        opened.hot_corners = Some(st.displaced.clone());
+    }
+    let (to_defaults, to_opened) = (differs(&defaults, true) && !typing && page.has_defaults(), differs(&opened, false) && !typing);
     let footer = div()
         .flex()
         .flex_row()
@@ -1095,6 +1130,28 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screen_saver_revert_restores_only_the_corner_it_took() {
+        use olo_protocol::{Corner::*, CornerAction::*, CornerUse::*};
+        let page = Page::Whole(Panel::ScreenSaver);
+        let mut opened = Settings::default();
+        opened.set_corner_use(TopLeft, Some(Action(Overview)));
+        opened.set_corner_use(BottomRight, Some(NoScreenSaver));
+        let mut s = opened.clone();
+        s.set_corner_use(TopLeft, Some(StartScreenSaver));
+        s.set_corner_use(TopRight, Some(Action(ShowDesktop)));
+        s.set_corner_use(BottomRight, Some(Action(AppOverview)));
+        page.reset(&mut s, &Settings::default(), true);
+        assert_eq!(s.corner_use(TopLeft), None);
+        assert_eq!(s.corner_use(BottomRight), Some(Action(AppOverview)));
+        page.reset(&mut s, &opened, false);
+        assert_eq!(s.corner_use(TopLeft), Some(Action(Overview)));
+        assert_eq!(s.corner_use(TopRight), Some(Action(ShowDesktop)));
+        assert_eq!(s.corner_use(BottomRight), Some(NoScreenSaver));
+        s.screen_saver.never_fade = None;
+        assert_eq!(s.corner_use(BottomRight), None);
+    }
 
     #[test]
     fn mouse_defaults_and_revert_send_the_wheel_direction() {

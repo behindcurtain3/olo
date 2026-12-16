@@ -11627,6 +11627,40 @@ in the test process, where `start_rescue_app` and `ensure_locker` skip
 launching programs. A headless server can find the real programs
 beside its executable even with an empty PATH.
 
+## Hot corners (app_server hot_corners.rs)
+
+Preferences ▸ Hot Corners (issue #103) gives each corner of the screen
+one of five uses. Three are actions kept in `Settings::hot_corners`
+(`CornerAction`): Overview, App Overview and Show Desktop. The other
+two are the screen saver's corners, `screen_saver.fade_now` and
+`never_fade`, which the Screen Saver pane's two monitors set as well. A
+corner holds one use. `Settings::set_corner_use` clears whatever the
+corner did before, and `Settings::corner_use` reads a corner the way
+Preferences shows it, the screen saver's uses first.
+
+Hold Shift alone and move the pointer into an exposed corner to run a
+desktop action. Both edges and the diagonal must be clear of other
+displays. Two displays at different heights can each have an exposed
+top right corner. The screen saver keeps its original four corners per
+display, including the ones at a join. Neither saver setting needs Shift.
+Turning the saver off disables Fade now. Don't fade still resets idle
+time in `power_tick`, which can keep the displays and computer awake.
+
+The mouse, touchpad and absolute pointer paths compare the start and
+end of each move in the current display layout. Synthetic input, warps,
+touch and pen strokes never run desktop actions. Nudging the pointer
+inside the same corner also does nothing. On entry, `run_shortcut` runs
+the same action as the keyboard shortcut. A held button, a drag, a
+pointer lock or confinement, the lock screen and Rescue all block the
+action. So does a full-screen window on that display, even with a
+dialog in front of it.
+
+When a client omits `hot_corners`, app_server keeps the current actions
+except where a screen saver corner takes their place. The same rule
+applies on load. An unknown action reads as None for that corner.
+Screen Saver's Revert restores the actions its monitors displaced and
+leaves other desktop actions alone.
+
 ## Key repeat (app_server key_repeat.rs; Olo's smithay; the kit's Wayland client)
 
 A key held down repeats, and app_server makes the repeats for the
@@ -14363,7 +14397,8 @@ in `f64` for smooth motion even after several days.
 app_server starts `olo-screensaver` after `screen_saver.run_minutes`
 idle, from `Request::StartScreenSaver` (Test) or when the pointer enters
 the "Fade now" corner, on a private connection (`spawn_private`, like the
-lock screen); the "Don't fade" corner and caffeinated mode hold it off. Any
+lock screen); the "Don't fade" corner and caffeinated mode hold it off.
+Preferences ▸ Hot Corners sets them too, including where displays meet. Any
 input disconnects it (after 1.5 s grace for a deliberate start). With
 `screen_saver.lock` it locks underneath after the longer of
 `run_minutes` and `lock_minutes` has elapsed since the last input. It keeps

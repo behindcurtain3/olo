@@ -31335,3 +31335,36 @@ pacman 無法寫入完整的日誌。
 
 See pacman’s log for details.
 詳情請查看 pacman 日誌。
+
+Hot Corners
+熱點
+
+Top left corner
+左上角
+
+Top right corner
+右上角
+
+Bottom left corner
+左下角
+
+Bottom right corner
+右下角
+
+App Overview
+應用程式概覽
+
+Show Desktop
+顯示桌面
+
+Start Screen Saver
+啟動螢幕保護程式
+
+Don’t Start Screen Saver
+不啟動螢幕保護程式
+
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+按住 Shift 並將指標移到外角即可執行桌面動作。螢幕保護程式的角落不必按 Shift，在兩個螢幕的交界處也有效。
+
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+螢幕保護程式已關閉。「不啟動螢幕保護程式」仍可讓螢幕保持喚醒。

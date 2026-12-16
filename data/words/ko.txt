@@ -31335,3 +31335,36 @@ pacman이 로그를 모두 기록하지 못했습니다.
 
 See pacman’s log for details.
 자세한 내용은 pacman 로그를 확인하세요.
+
+Hot Corners
+핫 코너
+
+Top left corner
+왼쪽 위 모서리
+
+Top right corner
+오른쪽 위 모서리
+
+Bottom left corner
+왼쪽 아래 모서리
+
+Bottom right corner
+오른쪽 아래 모서리
+
+App Overview
+응용 프로그램 개요
+
+Show Desktop
+데스크톱 보기
+
+Start Screen Saver
+화면 보호기 시작
+
+Don’t Start Screen Saver
+화면 보호기 시작 안 함
+
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Shift 키를 누른 채 포인터를 바깥쪽 모서리로 옮기면 데스크탑 동작이 실행됩니다. 화면 보호기 모서리는 두 화면이 만나는 곳에서도 Shift 키 없이 작동합니다.
+
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+화면 보호기가 꺼져 있습니다. “화면 보호기 시작 안 함”으로 화면이 꺼지는 것을 막을 수 있습니다.

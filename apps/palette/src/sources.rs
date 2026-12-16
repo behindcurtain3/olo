@@ -228,6 +228,10 @@ const KNOWN_AS: &[(&str, &str, &str)] = &[
     ("display", "Refresh rate", "hz 120hz 60hz frequency"),
     ("display", "Brightness", "dim screen"),
     ("display", "Use as", "main primary mirror extend arrangement"),
+    ("hot-corners", "Top left corner", "hot corners active screen corners mission control expose app overview show desktop"),
+    ("hot-corners", "Top right corner", "hot corners active screen corners mission control expose app overview show desktop"),
+    ("hot-corners", "Bottom left corner", "hot corners active screen corners mission control expose app overview show desktop"),
+    ("hot-corners", "Bottom right corner", "hot corners active screen corners mission control expose app overview show desktop"),
     ("keyboard", "Key Repeat", "key repeat typematic"),
     ("keyboard", "Layout", "keymap language input source qwerty dvorak"),
     ("keyboard", "Caps Lock is another Control key", "remap caps ctrl"),
@@ -1468,6 +1472,9 @@ mod tests {
         }
         let items: Vec<Item> = fixed().into_iter().filter(|i| i.kind == Kind::Preference).collect();
         let first = |q: &str| ranked(&crate::rank::words(q), items.iter(), |_| 0).first().map(|(_, i)| (i.title.clone(), i.subtitle.clone()));
+        for corner in ["Top left corner", "Top right corner", "Bottom left corner", "Bottom right corner"] {
+            assert_eq!(first(&format!("{corner} app overview")), Some((corner.into(), "Preferences ▸ Hot Corners".into())));
+        }
         assert_eq!(first("pinch"), Some(("Pinch to zoom".into(), "Preferences ▸ Touchpad & Mouse ▸ Gestures ▸ Scrolling".into())));
         assert_eq!(first("night shift").map(|t| t.1), Some("Preferences ▸ Appearance ▸ Night Mode".into()));
         assert_eq!(first("palm rejection").map(|t| t.1.starts_with("Preferences ▸ Touchpad & Mouse ▸ Touch")), Some(true));

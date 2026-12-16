@@ -31622,3 +31622,36 @@ pacman konnte das Protokoll nicht vollständig schreiben.
 
 See pacman’s log for details.
 Details finden Sie im Protokoll von pacman.
+
+Hot Corners
+Aktive Ecken
+
+Top left corner
+Ecke oben links
+
+Top right corner
+Ecke oben rechts
+
+Bottom left corner
+Ecke unten links
+
+Bottom right corner
+Ecke unten rechts
+
+App Overview
+Programmübersicht
+
+Show Desktop
+Schreibtisch zeigen
+
+Start Screen Saver
+Bildschirmschoner starten
+
+Don’t Start Screen Saver
+Bildschirmschoner nicht starten
+
+Hold Shift and move to an outer corner for a desktop action. Screen saver corners work without Shift, even where displays meet.
+Halten Sie für eine Schreibtischaktion die Umschalttaste gedrückt und bewegen Sie den Zeiger in eine Außenecke. Die Ecken des Bildschirmschoners funktionieren ohne Umschalttaste, auch zwischen zwei Bildschirmen.
+
+The screen saver is off. “Don’t Start Screen Saver” can still keep the display awake.
+Der Bildschirmschoner ist aus. „Bildschirmschoner nicht starten“ kann den Bildschirm trotzdem wach halten.
