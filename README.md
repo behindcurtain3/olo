@@ -33,6 +33,35 @@ Olo is a Wayland window server and more than two dozen native Rust apps built on
 The last five releases, newest first. See [GitHub Releases](https://github.com/benmyles/olo/releases) for full notes and older builds.
 
 <!-- visual-changelog:start -->
+<!-- release:start {"tag": "v2026.12.16", "date": "2026-12-16", "title": "Armada’s Helm shows requests and live terminals across all your hosts"} -->
+### `v2026.12.16` (2026-12-16)
+
+Armada’s Helm shows requests and live terminals across all your hosts. This release also adds Camera, IMAP and SMTP accounts in Mail, and new ways to switch between windows and workspaces. It fixes disappearing Deskbars, terminal flashes and several sources of audio distortion.
+
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+<img src="docs/readme/changelog/v2026.12.16/live-terminal-previews-in-armada-s-helm.webp" alt="Live terminal previews in Armada’s Helm"><br>
+<sub><b>Live terminal previews in Armada’s Helm</b>: Choose Tiles to see each project’s lead terminal. Open a tile to work with the lead, then use Back to return to the same tile.</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<img src="docs/readme/changelog/v2026.12.16/when-deskbar-keeps-stopping.webp" alt="When Deskbar keeps stopping"><br>
+<sub><b>When Deskbar keeps stopping</b>: Olo restarts Deskbar up to five times in a minute. If Deskbar still fails, Olo Doctor offers to open Services, where you can read the log or start Deskbar again.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<img src="docs/readme/changelog/v2026.12.16/deskbar-returns-to-its-display.webp" alt="Deskbar returns to its display"><br>
+<sub><b>Deskbar returns to its display</b>: Each row shows the top right corners of D−1 on the left and D0 on the right. At the top, both bars opened on D0 when D−1 reconnected. At the bottom, each display has its own bar after reconnecting. StyledEdit stays on D0.</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<img src="docs/readme/changelog/v2026.12.16/account-pool-in-olo-agent-armada.webp" alt="Account Pool in Olo Agent Armada"><br>
+<sub><b>Account Pool in Olo Agent Armada</b>: In Providers, choose Account Pool for Codex, Claude Code or Antigravity. At 5% quota remaining, Armada asks each agent using that program to write a handoff and pause. After two minutes, you can choose “Stop Now…” or keep waiting. At 1%, Armada stops the remaining runs.</sub>
+</td>
+</tr>
+</table>
+<!-- release:end v2026.12.16 -->
+
 <!-- release:start {"tag": "v2026.12.14.2", "date": "2026-12-14", "title": "Keep child Token Pool eligibility independent of maker harness"} -->
 ### `v2026.12.14.2` (2026-12-14)
 
@@ -40,7 +69,10 @@ This release fixes a host daemon bug where a project lead running Antigravity, P
 <!-- release:end v2026.12.14.2 -->
 
 <!-- release:start {"tag": "v2026.12.14", "date": "2026-12-14", "title": "Window names in the overview, terminal lock beside Actions, and display sensors"} -->
-### `v2026.12.14` (2026-12-14)
+<details>
+<summary><strong><code>v2026.12.14</code></strong> (2026-12-14): Window names in the overview, terminal lock beside Actions, and display sensors</summary>
+
+<br>
 
 This release adds window names below previews in the overview, puts the terminal lock beside Actions in Olo Agent Armada, keeps Codex messages ordered during startup, submits Agent Pin notes on Enter, and adds automatic screen rotation and brightness.
 
@@ -66,6 +98,8 @@ This release adds window names below previews in the overview, puts the terminal
 </td>
 </tr>
 </table>
+
+</details>
 <!-- release:end v2026.12.14 -->
 
 <!-- release:start {"tag": "v2026.12.13", "date": "2026-12-13", "title": "Tab Bundles, Unlock with the Screen, Arch Linux install, and Armada port forwarding"} -->
@@ -129,26 +163,6 @@ This release moves Armada’s Vault into its own system account with selective t
 
 </details>
 <!-- release:end v2026.12.12.3 -->
-
-<!-- release:start {"tag": "v2026.12.12.2", "date": "2026-12-12", "title": "Armada auto-reconnect, unlimited lead messages, and Debian Face Unlock"} -->
-<details>
-<summary><strong><code>v2026.12.12.2</code></strong> (2026-12-12): Armada auto-reconnect, unlimited lead messages, and Debian Face Unlock</summary>
-
-<br>
-
-This release removes the 20-message limit between project leads in Olo Agent Armada, reconnects Armada windows automatically when the network changes, and adds Debian and Ubuntu support for Face Unlock.
-
-<table>
-<tr>
-<td align="center" valign="top">
-<img src="docs/readme/changelog/v2026.12.12.2/automatic-network-reconnect.webp" width="720" alt="Automatic network reconnect"><br>
-<sub><b>Automatic network reconnect</b>: Armada follows route and address changes so windows reconnect without stalling on stale retries.</sub>
-</td>
-</tr>
-</table>
-
-</details>
-<!-- release:end v2026.12.12.2 -->
 <!-- visual-changelog:end -->
 
 ## Desktop and Windowing

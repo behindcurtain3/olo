@@ -13,16 +13,14 @@ something nobody here has is in "Blocked", with what it waits for.
 
 ## Working on now
 
-- **Unsigned release for December 16.** Publish the desktop, installer
-  and Armada together after the combined checks. Verify the downloads
-  and the visual changelog. The archive includes PipeWire and passt
-  source patches for packagers. Setup leaves both system packages alone.
 - **Browser (issue #56).** Finish the approved Ladybird design as one
   contribution. Check long calls with an older peer and count the actual
   film frames presented at 60 and 120 Hz. This goes in a later release.
-- **Screen saver (pull request #100).** Review the Olo ring and optional
-  clock, including their cost while locked. The choice of default on
-  new installations is separate. Keep existing selections.
+- **Screen savers (pull request #100).** Integrate darkcodi's rings as
+  Orrery alongside Slipstream and Night Shift. Make Night Shift the
+  default for fresh settings. Keep saved choices. Check the shared
+  clock at preview and screen sizes, then show the contributor the
+  pictures on the pull request.
 
 ### 20:44 UTC, 2026-12-13: Armada's message bar takes typing again after a bundle panel (ARMADA-BAR-TYPING, P1); Armada's Screens tabs in a quarter tile (P3); dates and times stage five, Armada; Account Pool's private quota check (stage three, part c); pull request #73, a window icon that loses its buffer early
 
@@ -19608,12 +19606,11 @@ spaces when another filter changes. Four tests, each failing on main
   Show button is three pixels off the typing notice in the other column
   in English, French and German. Check whether they should align and
   review all themes and sizes with the existing kit lint.
-- **Pull request #55, one frame per display: look again around
-  2026-12-16 (WS1, P3)**: Ben, 2026-12-13 1:14 AM PT: he likes the idea,
-  but many window and tab changes are in flight, so it stays open and we
-  come back to it once they settle. There are many edge cases to think
-  through, above all how it works with the other window and tab changes.
-  Read the revised proposal from the start then. Nothing is built meanwhile.
+- **Pull request #55, one frame per display (WS1, P3).** Reviewed the
+  revised tab groups on December 16. A shared stack number can hide
+  the front window on another display. Asked the contributor to keep
+  each display's selection independent. Check two displays when the
+  revision arrives.
 - **Passwords' empty-store labels are English in German (P3)**: "No
   items.", "No item selected" and the first-use heading "Sync with
   1Password?" (builder-24's pictures on 53d9ee95c). The "0 items" count
@@ -36131,6 +36128,15 @@ people.
   meeting), which needs Slack's client to build against.
 
 ## Done (most recently finished first)
+
+### 2026-12-16
+
+- ~~**Unsigned release v2026.12.16.**~~ Published the desktop, installer,
+  wallpapers and Armada from `e4a723cff`. The suite passed 6,704 tests.
+  Setup unpacked 1,889 files. All 79 programs found their libraries on
+  Fedora 44 and 45. Verified all 22 files on GitHub and both checksum
+  sets. The archive includes the source patches for PipeWire and passt.
+  Setup leaves both system packages alone.
 
 ### 2026-12-13 to 2026-12-16
 
