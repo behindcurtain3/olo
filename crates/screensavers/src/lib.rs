@@ -232,8 +232,21 @@ impl Info {
 }
 
 /// Every module, in R5's order (by name), Olo's own among them.
-pub static MODULES: &[Info] =
-    &[basic::BLACKNESS, basic::BUY_NOW, desktop::FLIP, basic::ICONS, desktop::LENS, lines::LISSART, message::MESSAGE, night_shift::NIGHT_SHIFT, orrery::ORRERY, lines::SPIRAL, basic::SPOTS, lines::STRING_THEME, lines::SUPER_STRING];
+pub static MODULES: &[Info] = &[
+    basic::BLACKNESS,
+    basic::BUY_NOW,
+    desktop::FLIP,
+    basic::ICONS,
+    desktop::LENS,
+    lines::LISSART,
+    message::MESSAGE,
+    night_shift::NIGHT_SHIFT,
+    orrery::ORRERY,
+    lines::SPIRAL,
+    basic::SPOTS,
+    lines::STRING_THEME,
+    lines::SUPER_STRING,
+];
 
 pub fn find(name: &str) -> Option<&'static Info> {
     // The first version of Orrery saved its name as "Olo".
@@ -426,18 +439,20 @@ mod tests {
     #[test]
     fn show_the_time_is_shared() {
         let options = [("clock".to_owned(), "true".to_owned())].into();
-        let rect = Rect::from_min_size(pos2(12.0, 30.0), vec2(130.0, 80.0));
         for info in MODULES {
             // The ring scene waits for its worker. See the turning test below.
             if info.name == "Orrery" {
                 continue;
             }
             for (with_time, has_clock) in [(false, true), (true, true), (true, false)] {
-                let canvas = Count(Default::default(), Default::default(), Default::default(), has_clock, 1.0);
-                let plain = Options::new();
-                info.make(if with_time { &options } else { &plain }, 7).draw(&Frame { canvas: &canvas, rect, dt: STEP });
-                let shown = if with_time && has_clock { vec!["Tuesday, December 15", "4:05"] } else { vec![] };
-                assert_eq!(*canvas.2.borrow(), shown, "{}", info.name);
+                for (size, lines) in [(vec2(130.0, 80.0), vec!["4:05"]), (vec2(1280.0, 800.0), vec!["Tuesday, December 15", "4:05"])] {
+                    let rect = Rect::from_min_size(pos2(12.0, 30.0), size);
+                    let canvas = Count(Default::default(), Default::default(), Default::default(), has_clock, 1.0);
+                    let plain = Options::new();
+                    info.make(if with_time { &options } else { &plain }, 7).draw(&Frame { canvas: &canvas, rect, dt: STEP });
+                    let shown = if with_time && has_clock { lines } else { vec![] };
+                    assert_eq!(*canvas.2.borrow(), shown, "{}, {size:?}", info.name);
+                }
             }
         }
     }
@@ -473,7 +488,17 @@ mod tests {
                     let bad = mesh.iter().flat_map(|t| t.corners).find(|(at, uv)| !near(*at) || !(0.0..=1.0).contains(&uv.x) || !(0.0..=1.0).contains(&uv.y));
                     assert!(bad.is_none(), "{size:?}, frame {frame}: a corner at {bad:?}");
                     let lines = canvas.2.borrow();
-                    assert_eq!(*lines, if clock { vec!["Tuesday, December 15", "4:05"] } else { Vec::<&str>::new() }, "{size:?}, frame {frame}");
+                    assert_eq!(
+                        *lines,
+                        if !clock {
+                            vec![]
+                        } else if size.y == 80.0 {
+                            vec!["4:05"]
+                        } else {
+                            vec!["Tuesday, December 15", "4:05"]
+                        },
+                        "{size:?}, frame {frame}"
+                    );
                 }
             }
         }

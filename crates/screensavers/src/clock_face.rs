@@ -56,7 +56,10 @@ impl Face {
         };
         let (big, hours) = fit(&time, if plain { 112.0 } else { 88.0 }, 300.0);
         let (small, days) = fit(&date, if plain { 22.0 } else { 20.0 }, 500.0);
-        let width = hours.max(days) + 50.0 * k;
+        // On the little monitor in Preferences a two-point date looks
+        // like a line through the clock. Keep the hours and minutes.
+        let show_date = small >= 7.0;
+        let width = if show_date { hours.max(days) } else { hours } + 50.0 * k;
         // Independent, slow motions keep the digits from standing still.
         let wave = |period: f64, phase: f32| (std::f64::consts::TAU * self.t / period + phase as f64).sin() as f32;
         // In landscape the flight crosses the centre. Give the clock
@@ -67,11 +70,13 @@ impl Face {
         let at = pos2(centre, f.rect.top() + if flight { 143.0 * k } else { 0.2 * h }) + drift;
         let date_y = at.y - big * 0.66;
         if !plain {
-            let y = date_y - small * 0.8 - 14.0 * k;
+            let y = if show_date { date_y - small * 0.8 } else { at.y - 0.55 * big } - 14.0 * k;
             let r = Rect::from_min_size(pos2(at.x - width / 2.0, y), vec2(width, at.y + 0.55 * big - y + 14.0 * k));
             canvas.rect_filled(r, 20.0 * k, Color32([4, 9, 24, 172]));
         }
-        canvas.line(&date, small, 500.0, pos2(at.x, date_y), Anchor::Center, Color32([236, 241, 255, 205]));
+        if show_date {
+            canvas.line(&date, small, 500.0, pos2(at.x, date_y), Anchor::Center, Color32([236, 241, 255, 205]));
+        }
         canvas.line(&time, big, 300.0, at, Anchor::Center, Color32([246, 248, 255, 240]));
     }
 }
