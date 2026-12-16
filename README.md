@@ -33,6 +33,35 @@ Olo is a Wayland window server and more than two dozen native Rust apps built on
 The last five releases, newest first. See [GitHub Releases](https://github.com/benmyles/olo/releases) for full notes and older builds.
 
 <!-- visual-changelog:start -->
+<!-- release:start {"tag": "v2026.12.16.2", "date": "2026-12-16", "title": "Approve Without Asking works again with Put the Desktop First"} -->
+### `v2026.12.16.2` (2026-12-16)
+
+Approve Without Asking works again with Put the Desktop First. You can keep GPU priority on and upgrade without restarting or logging out. This update also brings three screen savers, an optional clock and full terminal previews in Armada.
+
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+<img src="docs/readme/changelog/v2026.12.16.2/a-clock-for-every-screen-saver.webp" alt="A clock for every screen saver"><br>
+<sub><b>A clock for every screen saver</b>: Turn on Show the time in Screen Saver preferences. Try another module and the clock stays on. Test shows the same picture full screen.</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<img src="docs/readme/changelog/v2026.12.16.2/night-shift-takes-flight.webp" alt="Night Shift takes flight"><br>
+<sub><b>Night Shift takes flight</b>: Three winged windows weave through Olo’s ring. Night Shift is the default on a new desktop. An upgrade keeps your choice.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<img src="docs/readme/changelog/v2026.12.16.2/wind-over-the-dunes-in-slipstream.webp" alt="Wind over the dunes in Slipstream"><br>
+<sub><b>Wind over the dunes in Slipstream</b>: A gust lifts a broken O of sand above the ridges. The screen saver draws the dunes and grains at the size of your display.</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<img src="docs/readme/changelog/v2026.12.16.2/show-the-time-on-orrery.webp" alt="Show the time on Orrery"><br>
+<sub><b>Show the time on Orrery</b>: The main ring floats lower to make room for the date and time. The clock follows your choice of screen saver.</sub>
+</td>
+</tr>
+</table>
+<!-- release:end v2026.12.16.2 -->
+
 <!-- release:start {"tag": "v2026.12.16", "date": "2026-12-16", "title": "Armada’s Helm shows requests and live terminals across all your hosts"} -->
 ### `v2026.12.16` (2026-12-16)
 
@@ -63,9 +92,14 @@ Armada’s Helm shows requests and live terminals across all your hosts. This re
 <!-- release:end v2026.12.16 -->
 
 <!-- release:start {"tag": "v2026.12.14.2", "date": "2026-12-14", "title": "Keep child Token Pool eligibility independent of maker harness"} -->
-### `v2026.12.14.2` (2026-12-14)
+<details>
+<summary><strong><code>v2026.12.14.2</code></strong> (2026-12-14): Keep child Token Pool eligibility independent of maker harness</summary>
+
+<br>
 
 This release fixes a host daemon bug where a project lead running Antigravity, Pi, or another harness without Token Pool stripped Token Pool access from Codex and Claude Code agents it created or updated. Token Pool eligibility now follows each agent’s manifest and the host’s provider setting. Update each Armada host from the app after installing.
+
+</details>
 <!-- release:end v2026.12.14.2 -->
 
 <!-- release:start {"tag": "v2026.12.14", "date": "2026-12-14", "title": "Window names in the overview, terminal lock beside Actions, and display sensors"} -->
@@ -135,34 +169,6 @@ This release adds Tab Bundles, Unlock with the Screen and a password-manager pic
 
 </details>
 <!-- release:end v2026.12.13 -->
-
-<!-- release:start {"tag": "v2026.12.12.3", "date": "2026-12-12", "title": "Isolated Armada Vault, Token Pool handover fix, and 30% smaller updates"} -->
-<details>
-<summary><strong><code>v2026.12.12.3</code></strong> (2026-12-12): Isolated Armada Vault, Token Pool handover fix, and 30% smaller updates</summary>
-
-<br>
-
-This release moves Armada’s Vault into its own system account with selective timed item sharing, keeps Claude Code and Codex inside Token Pool across handovers, cuts update downloads by roughly 30%, and expands translations across 13 languages.
-
-<table>
-<tr>
-<td width="33%" align="center" valign="top">
-<img src="docs/readme/changelog/v2026.12.12.3/isolated-vault-with-timed-sharing.webp" alt="Isolated Vault with timed sharing"><br>
-<sub><b>Isolated Vault with timed sharing</b>: Armada’s Vault runs in its own account and shares only the items you choose for each project.</sub>
-</td>
-<td width="33%" align="center" valign="top">
-<img src="docs/readme/changelog/v2026.12.12.3/scrollable-vault-fill-sheet.webp" alt="Scrollable Vault fill sheet"><br>
-<sub><b>Scrollable Vault fill sheet</b>: Compact tiles keep Cancel and Type It anchored while long field details scroll.</sub>
-</td>
-<td width="33%" align="center" valign="top">
-<img src="docs/readme/changelog/v2026.12.12.3/13-language-translations.webp" alt="13-language translations"><br>
-<sub><b>13-language translations</b>: OS Updates, Token Pool, Power, Doctor, and Armada translate dialogs and dates across 13 languages.</sub>
-</td>
-</tr>
-</table>
-
-</details>
-<!-- release:end v2026.12.12.3 -->
 <!-- visual-changelog:end -->
 
 ## Desktop and Windowing

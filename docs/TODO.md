@@ -36133,6 +36133,13 @@ people.
 
 ## Done (most recently finished first)
 
+- ~~**Unsigned release v2026.12.16.2.**~~ Published the desktop, installer,
+  wallpapers and Armada from `bb76ef371`. Of 6,725 tests, 6,157 passed and 568 were ignored.
+  Setup unpacked 1,889 files. All 79 programs found their libraries on
+  Fedora 44 and 45. The updater from v2026.12.10.3 installed the release
+  in one step. Settings and the unsaved document survived. Verified both
+  checksum sets and all 22 uploads on GitHub. The four pictures in the
+  README show the three screen savers and their shared clock setting.
 - ~~**UI kit review.**~~ The design report compares controls and window
   frames at five scales. Nine findings have side-by-side captures and
   proposed corrections. The Open panel and grouped window tabs can
