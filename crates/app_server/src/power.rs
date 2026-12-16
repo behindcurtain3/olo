@@ -684,9 +684,9 @@ fn run<L: LidInhibitor>(job: Job, w: &mut Worker<L>) {
         Job::ToggleMicMute => audio::toggle_input_mute().map(|muted| _ = feedback.send(crate::osd::Indicator::Microphone { muted })).map_err(|e| e.to_string()),
         Job::ToggleAirplane => olo_system::rfkill::toggle_airplane().map(|on| _ = feedback.send(crate::osd::Indicator::Airplane { on })).map_err(|e| e.to_string()),
         Job::CameraUnserved => {
-            let off = olo_system::camera::off(std::path::Path::new("/sys"), std::path::Path::new(olo_system::camera::RUN)).unwrap_or(false);
             warn!("camera key: Olo's camera service isn't installed (Olo Doctor installs it)");
-            let _ = feedback.send(crate::osd::Indicator::Camera(crate::osd::CameraKey::Unserved { off }));
+            let key = crate::osd::CameraKey::unserved(std::path::Path::new("/sys"), std::path::Path::new(olo_system::camera::RUN));
+            let _ = feedback.send(crate::osd::Indicator::Camera(key));
             Ok(())
         }
         Job::FindDisplays(connectors) => {

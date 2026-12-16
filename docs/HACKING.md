@@ -14159,16 +14159,18 @@ which app_server follows through inotify on a thread asleep in `read`
 still on" or "Camera still off" naming a camera that didn't switch;
 "Camera still off" where a camera couldn't be confirmed to be the same
 device; "Camera not found" naming one that went while off; "Camera key
-failed" where the cameras couldn't be read. The camera is crossed out
-only for "Camera off", where the service read every camera back as off
-from the kernel; with even one on, one it couldn't confirm or that went,
-or nothing read, the words name the camera and the picture isn't
-crossed out. app_server takes the key so
-no app gets it; without the service it says "Camera still on" (or off)
-and that Olo Doctor sets up the key. A service installed while Olo runs
-is followed from the next press, that press's outcome included. The
-indicators' words are in the language chosen, where the catalogs have
-them.
+failed" where the cameras couldn't be read. The indicator crosses
+out the camera only when the kernel confirms every built-in camera is
+off. Olo checks the cameras present before the press and the identities
+it saved, so a missing camera cannot count as off.
+
+app_server takes the key so no app gets it. Without the service it
+reads the cameras and says "Camera still on" or "Camera still off",
+with a reminder that Olo Doctor sets up the key. If it finds no built-in
+camera or cannot read the cameras, it says so instead. If Olo Doctor
+installs the service while Olo runs, app_server shows the result of
+the next press and follows the service from then on. The indicator
+uses the chosen language where the catalog has the words.
 
 **The keyboard's light, as its hardware changes it.** Some keyboards
 change their light themselves: an ASUS laptop's light key sends nothing,

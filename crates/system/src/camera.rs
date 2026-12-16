@@ -291,12 +291,7 @@ fn turn_off(sys: &Path, run: &Path, cameras: &[Camera]) -> Outcome {
             let _ = std::fs::remove_file(&file);
         }
     }
-    // (What the kernel says now, not what was asked.)
-    let still: Vec<String> = match built_in(sys, run) {
-        Ok(now) => now.into_iter().filter(|c| c.on).map(|c| c.name).collect(),
-        Err(_) => return Outcome::Unread,
-    };
-    if still.is_empty() { Outcome::Off } else { Outcome::StillOn(still) }
+    read_back(sys, run, cameras)
 }
 
 fn turn_on(sys: &Path, run: &Path, cameras: &[Camera]) -> Outcome {
@@ -364,11 +359,41 @@ pub fn keep_off(sys: &Path, run: &Path) -> Vec<String> {
     again
 }
 
-/// Whether the built-in cameras are off: there is one, and none is on.
-/// Reading needs nothing.
-pub fn off(sys: &Path, run: &Path) -> io::Result<bool> {
-    let all = built_in(sys, run)?;
-    Ok(!all.is_empty() && all.iter().all(|c| !c.on))
+/// Check the cameras without switching them when the service is absent.
+pub fn off_status(sys: &Path, run: &Path) -> Outcome {
+    read_back(sys, run, &[])
+}
+
+fn read_back(sys: &Path, run: &Path, before: &[Camera]) -> Outcome {
+    let Ok(now) = built_in(sys, run) else { return Outcome::Unread };
+    let still: Vec<_> = now.iter().filter(|c| c.on).map(|c| c.name.clone()).collect();
+    if !still.is_empty() {
+        return Outcome::StillOn(still);
+    }
+    // A camera can disappear between presses or during this one. The
+    // others being off tells us nothing about the missing camera.
+    let Ok(marked) = read_marks(run) else { return Outcome::Unread };
+    let mut gone = Vec::new();
+    let mut unconfirmed = Vec::new();
+    for Mark { port, id, name } in marked {
+        let dir = sys.join("bus/usb/devices").join(port);
+        if !now.iter().any(|c| c.dir == dir) {
+            gone.push(name);
+        } else if identity(&dir).as_ref() != Some(&id) {
+            unconfirmed.push(name);
+        }
+    }
+    if !gone.is_empty() {
+        Outcome::Gone(gone)
+    } else if !unconfirmed.is_empty() {
+        Outcome::Unconfirmed(unconfirmed)
+    } else if before.iter().any(|old| !now.iter().any(|c| c.dir == old.dir)) {
+        Outcome::Unread
+    } else if now.is_empty() {
+        Outcome::None
+    } else {
+        Outcome::Off
+    }
 }
 
 /// Calls `changed` with each new outcome the service writes in `run`, on a
@@ -488,13 +513,53 @@ mod tests {
         assert_eq!(press(&sys, &run), Outcome::Off);
         assert_eq!((auth(&sys, "1-1").as_str(), auth(&sys, "5-1").as_str(), auth(&sys, "3-3").as_str()), ("0", "1", "1"));
         interfaces_gone(&sys, "1-1");
-        assert!(off(&sys, &run).unwrap());
+        assert_eq!(off_status(&sys, &run), Outcome::Off);
         assert_eq!(press(&sys, &run), Outcome::On);
         assert_eq!(auth(&sys, "1-1"), "1");
-        assert!(!off(&sys, &run).unwrap());
+        // The service removed the mark. USB still has to expose the video interface again.
+        assert_eq!(off_status(&sys, &run), Outcome::None);
+        let video = sys.join("bus/usb/devices/1-1/1-1:1.0");
+        std::fs::create_dir(&video).unwrap();
+        std::fs::write(video.join("bInterfaceClass"), "0e").unwrap();
+        assert!(matches!(off_status(&sys, &run), Outcome::StillOn(_)));
         // (Written and read back as app_server reads it.)
         record(&run, 2, &Outcome::On).unwrap();
         assert_eq!(last(&run), Some((2, Outcome::On)));
+    }
+
+    #[test]
+    fn both_cameras_must_be_accounted_for_before_reporting_off() {
+        let root = crate::test_dir::new("camera-pair-");
+        let (sys, run) = px13(root.path());
+        let usb = sys.join("bus/usb/devices");
+        // The second video device is also built in. At first its ID is unreadable.
+        let second = usb.join("5-1");
+        std::fs::write(second.join("removable"), "fixed").unwrap();
+        std::fs::remove_file(second.join("idProduct")).unwrap();
+        assert_eq!(press(&sys, &run), Outcome::StillOn(vec!["Logitech BRIO".into()]));
+        assert_eq!((auth(&sys, "1-1").as_str(), auth(&sys, "5-1").as_str()), ("0", "1"));
+        assert!(run.join("marks/1-1").exists());
+        assert!(!run.join("marks/5-1").exists());
+
+        // With one still on, another press must finish turning both off.
+        std::fs::write(second.join("idProduct"), "085e").unwrap();
+        assert_eq!(press(&sys, &run), Outcome::Off);
+        assert_eq!((auth(&sys, "1-1").as_str(), auth(&sys, "5-1").as_str()), ("0", "0"));
+
+        // Only the first camera comes back on. It must switch off again
+        // at the next press, even if the second has since disappeared.
+        read_only(&second.join("authorized"));
+        assert_eq!(press(&sys, &run), Outcome::StillOff(vec!["Logitech BRIO".into()]));
+        assert_eq!(auth(&sys, "1-1"), "1");
+        assert!(run.join("marks/5-1").exists());
+        std::fs::write(second.join("idProduct"), "0001").unwrap();
+        assert_eq!(press(&sys, &run), Outcome::Unconfirmed(vec!["Logitech BRIO".into()]));
+        assert_eq!(auth(&sys, "1-1"), "0");
+        std::fs::write(sys.join("bus/usb/devices/1-1/authorized"), "1").unwrap();
+        std::fs::rename(second, root.path().join("away")).unwrap();
+        record(&run, 5, &press(&sys, &run)).unwrap();
+        assert_eq!(auth(&sys, "1-1"), "0");
+        assert_eq!(last(&run), Some((5, Outcome::Gone(vec!["Logitech BRIO".into()]))));
     }
 
     /// A camera the kernel won't let go of is named as still on, and

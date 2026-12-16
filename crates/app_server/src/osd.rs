@@ -80,6 +80,15 @@ pub enum CameraKey {
 }
 
 impl CameraKey {
+    pub(crate) fn unserved(sys: &std::path::Path, run: &std::path::Path) -> Self {
+        use olo_system::camera::Outcome;
+        match olo_system::camera::off_status(sys, run) {
+            Outcome::Off => Self::Unserved { off: true },
+            Outcome::StillOn(_) => Self::Unserved { off: false },
+            other => Self::Did(other),
+        }
+    }
+
     /// Whether the indicator crosses the camera out: every camera is off,
     /// as the service read it back from the kernel (`Off`, or the cameras
     /// as they are where the service isn't installed). Where even one is
@@ -876,26 +885,59 @@ mod tests {
         sheet(&inds, &[1.0, 1.25, 1.5, 1.75, 2.0], out);
     }
 
-    /// The camera is crossed out only where every camera is confirmed off:
-    /// never with one still on, one that couldn't be confirmed or went, a
-    /// press that couldn't be read, or no camera at all.
+    // The slash extends above the camera body. Check the ink there on
+    // the rendered icon, including when the camera service is missing.
+    fn crossed_out(ind: &Indicator) -> bool {
+        let mut icon = Pixmap::new(32, 32).unwrap();
+        let palette = theme::palette();
+        draw_icon(&mut icon, ind, (0.0, 0.0, 32.0), palette.panel_text, &palette, 1.0);
+        icon.pixel(6, 5).unwrap().alpha() > 0
+    }
+
     #[test]
     fn the_camera_is_crossed_out_only_when_all_are_off() {
         use olo_system::camera::Outcome;
-        let names = || vec!["ASUS FHD webcam".to_owned()];
-        for (outcome, crossed) in [
-            (Outcome::Off, true),
-            (Outcome::On, false),
-            (Outcome::StillOn(names()), false),
-            (Outcome::StillOff(names()), false),
-            (Outcome::Unconfirmed(names()), false),
-            (Outcome::Gone(names()), false),
-            (Outcome::Unread, false),
-            (Outcome::None, false),
+        let names = || vec!["Rear".to_owned()];
+        for (outcome, title, crossed) in [
+            (Outcome::Off, "Camera off", true),
+            (Outcome::On, "Camera on", false),
+            (Outcome::StillOn(names()), "Camera still on", false),
+            (Outcome::StillOff(names()), "Camera still off", false),
+            (Outcome::Unconfirmed(names()), "Camera still off", false),
+            (Outcome::Gone(names()), "Camera not found", false),
+            (Outcome::Unread, "Camera key failed", false),
+            (Outcome::None, "No built-in camera", false),
         ] {
-            assert_eq!(CameraKey::Did(outcome.clone()).off(), crossed, "{outcome:?}");
+            let named = matches!(outcome, Outcome::StillOn(_) | Outcome::StillOff(_) | Outcome::Gone(_));
+            let ind = Indicator::Camera(CameraKey::Did(outcome));
+            assert_eq!(ind.title(), title);
+            assert_eq!(crossed_out(&ind), crossed, "{title}");
+            if named {
+                assert!(ind.detail().is_some_and(|d| d.contains("Rear")), "{title}");
+            }
         }
-        assert!(CameraKey::Unserved { off: true }.off() && !CameraKey::Unserved { off: false }.off());
+    }
+
+    #[test]
+    fn a_missing_or_unreadable_camera_is_not_reported_as_on_without_the_service() {
+        let root = super::test_dir::new("camera-indicator-");
+        let sys = root.path().join("sys");
+        let run = root.path().join("run");
+        let indicator = || Indicator::Camera(CameraKey::unserved(&sys, &run));
+        let absent = indicator();
+        let dir = sys.join("bus/usb/devices/1-1");
+        std::fs::create_dir_all(dir.join("1-1:1.0")).unwrap();
+        std::fs::write(dir.join("removable"), "fixed").unwrap();
+        std::fs::write(dir.join("1-1:1.0/bInterfaceClass"), "0e").unwrap();
+        let unreadable = indicator();
+        std::fs::write(dir.join("authorized"), "1").unwrap();
+        let on = indicator();
+        std::fs::write(dir.join("authorized"), "0").unwrap();
+        let off = indicator();
+        assert_eq!([absent.title(), unreadable.title(), on.title(), off.title()], ["No built-in camera", "Camera key failed", "Camera still on", "Camera still off"]);
+        assert_eq!([&absent, &unreadable, &on, &off].map(crossed_out), [false, false, false, true]);
+        assert_eq!(unreadable.detail().as_deref(), Some("Olo couldn’t read the cameras"));
+        assert_eq!(on.detail().as_deref(), Some("Olo Doctor sets up this key"));
     }
 
     /// The camera key's indicator in each of its states, failures too, in
