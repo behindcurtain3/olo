@@ -11,6 +11,8 @@
 #   BUSD=$(tools/dev/busd-lenient)
 #   $BUSD --address unix:path=/var/tmp/olo-dev/NAME/bus.sock &
 set -e
+# (Read before the cd below: after it, a relative $0 names nothing.)
+HERE=$(dirname "$(readlink -f "$0")")
 DIR=$HOME/.cache/olo-dev/busd-lenient
 BIN=$DIR/busd-0.5.0/target/release/busd
 if [ -x "$BIN" ]; then echo "$BIN"; exit 0; fi
@@ -35,7 +37,7 @@ PY
 # (Built outside the workspace, so rust-toolchain.toml isn't seen there: its channel
 # is given, or an account with no default toolchain builds nothing.)
 if [ -z "${RUSTUP_TOOLCHAIN:-}" ]; then
-  channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$(dirname "$(readlink -f "$0")")/../../rust-toolchain.toml")
+  channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$HERE/../../rust-toolchain.toml")
   [ -n "$channel" ] && export RUSTUP_TOOLCHAIN="$channel"
 fi
 BUILD=cargo
