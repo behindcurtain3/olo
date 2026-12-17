@@ -44,6 +44,37 @@ pub const PACKAGES: &[&str] = &[
     "google-noto-sans-cjk-vf-fonts",
 ];
 
+/// [`PACKAGES`] by Debian's names (13 "trixie"): what Olo runs with
+/// there.
+pub const DEBIAN_PACKAGES: &[&str] = &[
+    "libwayland-server0",
+    "libwayland-client0",
+    "libgl1-mesa-dri",
+    "mesa-vulkan-drivers",
+    "libvulkan1",
+    "libegl-mesa0",
+    "libgbm1",
+    "libseat1",
+    "libdisplay-info2",
+    "libinput10",
+    "libwacom9",
+    "libpixman-1-0",
+    "liblua5.4-0",
+    "libgudev-1.0-0",
+    "libkmod2",
+    "pipewire",
+    "libpipewire-0.3-0t64",
+    "libspa-0.2-modules",
+    "wireplumber",
+    "xdg-desktop-portal",
+    "polkitd",
+    "network-manager",
+    "bluez",
+    "upower",
+    "accountsservice",
+    "fonts-noto-cjk",
+];
+
 /// The same, by the names Arch Linux and the systems made from it
 /// (CachyOS, EndeavourOS) give them, as the Installer installs them
 /// there. Arch splits what Fedora's packages hold: PipeWire's ALSA and

@@ -890,19 +890,40 @@ fn needs_the_systems_tools(step: &Step) -> bool {
     }
 }
 
-/// Every fix is offered on Fedora and on Arch (and the systems made from
-/// it), each made with that system's tools (2026-12-11: "we need to
-/// maintain feature parity with the original"). On another system the
-/// fixes that need its own tools are taken away: the findings stay, to
-/// be mended with that system's tools.
+/// Whether Olo Doctor makes `step` on `system`. Every step on Fedora and
+/// on Arch (and the systems made from it), each with that system's tools
+/// (2026-12-11: "we need to maintain feature parity with the original").
+/// On Debian, packages (PackageKit's apt backend, by Debian's names:
+/// `crate::distro::package`); not yet its start-up images
+/// (initramfs-tools), the kernel's command line (GRUB's), its PAM stacks
+/// or its repositories. On another system, none of a system's own.
+pub fn made_on(step: &Step, system: crate::distro::System) -> bool {
+    use crate::distro::System;
+    match system {
+        System::Fedora | System::Arch => true,
+        System::Debian => !matches!(
+            step,
+            Step::RebuildInitramfs | Step::AddKernelArgument { .. } | Step::RemoveKernelArgument { .. } | Step::InstallRepository { .. }
+        ) && !(needs_the_systems_tools(step) && matches!(step, Step::WriteFile { .. })),
+        System::Other => !needs_the_systems_tools(step),
+    }
+}
+
+/// The fixes this system's tools can't make (`made_on`) are taken away:
+/// the findings stay, to be mended with the system's own tools.
 pub fn fixes_this_system_makes(report: &mut Report, fs: &Path) {
-    if crate::distro::of(fs) != crate::distro::System::Other {
+    let system = crate::distro::of(fs);
+    if matches!(system, crate::distro::System::Fedora | crate::distro::System::Arch) {
         return;
     }
     for f in &mut report.findings {
-        if f.fix.as_ref().is_some_and(|fix| fix.steps.iter().any(needs_the_systems_tools)) {
+        if f.fix.as_ref().is_some_and(|fix| !fix.steps.iter().all(|s| made_on(s, system))) {
             f.fix = None;
-            f.detail.push_str(" Olo Doctor makes this change on Fedora and Arch Linux only; on this system, make it with the system's own tools.");
+            if system == crate::distro::System::Debian {
+                f.detail.push_str(" Olo Doctor doesn't make this change on Debian yet; make it with Debian's own tools.");
+            } else {
+                f.detail.push_str(" Olo Doctor makes this change on Fedora and Arch Linux only; on this system, make it with the system's own tools.");
+            }
         }
     }
 }
@@ -1326,6 +1347,7 @@ fn needed_packages(roots: &Roots, r: &mut Report) {
         crate::distro::System::Fedora => crate::needs::PACKAGES.to_vec(),
         // (With a Vulkan driver where the system has none.)
         crate::distro::System::Arch => [crate::needs::ARCH_PACKAGES, &crate::needs::arch_vulkan_drivers(&roots.fs)].concat(),
+        crate::distro::System::Debian => crate::needs::DEBIAN_PACKAGES.to_vec(),
         crate::distro::System::Other => return,
     };
     if !roots.bin.join("olo-session").exists() {
@@ -1356,10 +1378,10 @@ fn needed_packages(roots: &Roots, r: &mut Report) {
     });
 }
 
-/// On minimal Fedora, offer to install the services before a package
-/// step needs one. Arch reads the databases directly.
+/// On minimal Fedora or Debian, offer to install the services before a
+/// package step needs one. Arch reads the databases directly.
 fn package_services(roots: &Roots, r: &mut Report) {
-    if crate::distro::of(&roots.fs) != crate::distro::System::Fedora {
+    if !matches!(crate::distro::of(&roots.fs), crate::distro::System::Fedora | crate::distro::System::Debian) {
         return;
     }
     let missing = (roots.package_services)();
@@ -8026,8 +8048,14 @@ mod tests {
         roots.package_services = Box::new(|| vec!["dnf5daemon-server"]);
         let f = scan(&roots).find("packages:services").cloned().expect("said");
         assert!(f.detail.contains("dnf5daemon-server") && !f.detail.contains("PackageKit"), "{}", f.detail);
+        // Debian's PackageKit, installed with apt.
         std::fs::write(fs.join("etc/os-release"), "ID=debian\n").unwrap();
-        assert!(scan(&roots).find("packages:services").is_none(), "no installer for Debian");
+        roots.package_services = Box::new(|| vec!["packagekit"]);
+        let f = scan(&roots).find("packages:services").cloned().expect("said on Debian");
+        assert!(f.detail.contains("packagekit"), "{}", f.detail);
+        assert_eq!(f.fix.as_ref().map(|x| x.steps.clone()), Some(vec![Step::InstallPackageServices]));
+        std::fs::write(fs.join("etc/os-release"), "ID=opensuse-tumbleweed\n").unwrap();
+        assert!(scan(&roots).find("packages:services").is_none(), "no installer for another system");
         std::fs::write(fs.join("etc/os-release"), "ID=arch\n").unwrap();
         roots.package_services = Box::new(|| panic!("Arch does not need PackageKit"));
         assert!(scan(&roots).find("packages:services").is_none());

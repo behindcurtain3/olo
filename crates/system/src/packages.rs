@@ -1,5 +1,5 @@
 //! Doctor and the Installer use libalpm on Arch and PackageKit on
-//! Fedora. Each call waits for one transaction off the UI thread and
+//! Fedora and Debian (its apt backend). Each call waits for one transaction off the UI thread and
 //! reports progress as it goes.
 
 pub mod arch;
@@ -139,10 +139,24 @@ where
     }
 }
 
-/// Whether a package is for this computer (its architecture, or none).
+/// Whether a package is for this computer (its architecture, or none):
+/// by Fedora's names (x86_64, noarch) or Debian's (amd64, arm64, all).
 fn native(p: &Package) -> bool {
     let arch = p.id.split(';').nth(2).unwrap_or("");
-    arch == std::env::consts::ARCH || arch == "noarch"
+    let debian = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    arch == std::env::consts::ARCH || arch == "noarch" || arch == debian || arch == "all"
+}
+
+/// Whether this is Debian or a system made from it (not Fedora): its
+/// packages come through PackageKit's apt backend, and PackageKit itself
+/// from apt.
+fn debian_here() -> bool {
+    let root = Path::new("/");
+    olo_xdg::apps::is_debian(root) && !olo_xdg::apps::is_fedora(root)
 }
 
 /// Packages of which every Linux system has at least one installed:
@@ -385,6 +399,11 @@ pub fn missing_services() -> Vec<&'static str> {
     if arch::here() {
         return Vec::new();
     }
+    // (Debian's PackageKit is the package `packagekit`; OS Updates there
+    // goes through PackageKit too, so it's the only service.)
+    if debian_here() {
+        return if on_the_bus(DEST) { Vec::new() } else { vec!["packagekit"] };
+    }
     let dnf = dnf_installed();
     SERVICES.iter().filter(|(package, _)| dnf || *package == "PackageKit").filter(|(_, name)| !on_the_bus(name)).map(|(package, _)| *package).collect()
 }
@@ -395,19 +414,25 @@ pub fn bootstrap(progress: &mut dyn FnMut(Progress)) -> Result<()> {
     if missing.is_empty() {
         return Ok(());
     }
-    let dnf = ["/usr/bin/dnf5", "/usr/bin/dnf"]
-        .into_iter()
-        .find(|p| std::path::Path::new(p).exists())
-        .ok_or_else(|| zbus::Error::Failure("neither PackageKit nor dnf is installed: nothing here can install software".into()))?;
+    let (manager, args): (&str, &[&str]) = if debian_here() {
+        ("/usr/bin/apt-get", &["install", "-y", "--no-install-recommends"])
+    } else {
+        let dnf = ["/usr/bin/dnf5", "/usr/bin/dnf"]
+            .into_iter()
+            .find(|p| std::path::Path::new(p).exists())
+            .ok_or_else(|| zbus::Error::Failure("neither PackageKit nor dnf is installed: nothing here can install software".into()))?;
+        (dnf, &["install", "-y", "--setopt=install_weak_deps=False"])
+    };
     progress(Progress::Status("Installing the software service"));
-    let mut child = std::process::Command::new(dnf)
-        .args(["install", "-y", "--setopt=install_weak_deps=False"])
+    let mut child = std::process::Command::new(manager)
+        .env("DEBIAN_FRONTEND", "noninteractive")
+        .args(args)
         .args(&missing)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|e| zbus::Error::Failure(format!("dnf couldn't start: {e}")))?;
+        .map_err(|e| zbus::Error::Failure(format!("{manager} couldn't start: {e}")))?;
     // (Its errors kept to say; what it does said as it goes.)
     let err = child.stderr.take().map(|e| std::thread::spawn(move || std::io::read_to_string(e).unwrap_or_default()));
     if let Some(out) = child.stdout.take() {

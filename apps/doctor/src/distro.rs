@@ -1,5 +1,6 @@
-//! The system Olo Doctor runs on: Fedora, or Arch Linux and the systems
-//! made from it (CachyOS, EndeavourOS, Manjaro). Each fix Doctor offers
+//! The system Olo Doctor runs on: Fedora, Arch Linux and the systems
+//! made from it (CachyOS, EndeavourOS, Manjaro), or Debian and the
+//! systems made from it (Ubuntu, Linux Mint). Each fix Doctor offers
 //! on Fedora it offers on Arch too, made with Arch's own tools and
 //! packages (2026-12-11: "we need to maintain feature parity with the
 //! original"): the checks name packages by Fedora's names, and
@@ -13,6 +14,12 @@ pub enum System {
     Fedora,
     /// Arch Linux, or a system made from it.
     Arch,
+    /// Debian, or a system made from it. Its packages come through
+    /// PackageKit (apt's backend), as Fedora's do; the fixes that need
+    /// more of its own tools (its start-up images, the kernel's command
+    /// line, its PAM stacks, repositories) aren't made there yet:
+    /// `checks::made_on`.
+    Debian,
     /// Another: what only a system's own tools can do isn't offered.
     Other,
 }
@@ -24,6 +31,8 @@ pub fn of(fs: &Path) -> System {
         System::Fedora
     } else if olo_xdg::apps::is_arch(fs) {
         System::Arch
+    } else if olo_xdg::apps::is_debian(fs) {
+        System::Debian
     } else {
         System::Other
     }
@@ -42,8 +51,10 @@ pub fn kernel_package(fs: &Path) -> Option<String> {
 /// `fs`; None where it has none (or needs none: SELinux's tools where
 /// there's no SELinux).
 pub fn package(fs: &Path, fedora: &str) -> Option<String> {
-    if of(fs) != System::Arch {
-        return Some(fedora.to_owned());
+    match of(fs) {
+        System::Arch => {}
+        System::Debian => return debian_package(fs, fedora),
+        System::Fedora | System::Other => return Some(fedora.to_owned()),
     }
     let same = |name: &str| Some(name.to_owned());
     match fedora {
@@ -66,6 +77,40 @@ pub fn package(fs: &Path, fedora: &str) -> Option<String> {
         "NetworkManager" => same("networkmanager"),
         // Fedora's own packages, with no counterpart to install.
         "kernel-modules" | "kernel-modules-core" | "kernel-modules-extra" | "linux-firmware-whence" | "PackageKit" => None,
+        other => same(other),
+    }
+}
+
+/// The package Fedora names `fedora`, by Debian's name (13 "trixie");
+/// None where Debian has none, or needs none. (Those only in Debian's
+/// non-free components, NVIDIA's and Intel's full media driver, name
+/// what's there once those are enabled.)
+fn debian_package(fs: &Path, fedora: &str) -> Option<String> {
+    let same = |name: &str| Some(name.to_owned());
+    match fedora {
+        // The kernel's headers, for the kernel running.
+        "kernel-devel-matched" | "kernel-devel" => {
+            let release = std::fs::read_to_string(fs.join("proc/sys/kernel/osrelease")).ok()?;
+            Some(format!("linux-headers-{}", release.trim()))
+        }
+        "kernel" | "kernel-core" => same("linux-image-amd64"),
+        "akmod-nvidia" => same("nvidia-open-kernel-dkms"),
+        "intel-media-driver" => same("intel-media-va-driver-non-free"),
+        "alsa-sof-firmware" => same("firmware-sof-signed"),
+        "plymouth-plugin-two-step" => same("plymouth-themes"),
+        "google-noto-sans-cjk-vf-fonts" => same("fonts-noto-cjk"),
+        "NetworkManager" => same("network-manager"),
+        "PackageKit" => same("packagekit"),
+        "polkit" => same("polkitd"),
+        "libwayland-server" => same("libwayland-server0"),
+        "libwayland-client" => same("libwayland-client0"),
+        "mesa-dri-drivers" => same("libgl1-mesa-dri"),
+        "mesa-libEGL" => same("libegl-mesa0"),
+        "mesa-libgbm" => same("libgbm1"),
+        "vulkan-loader" => same("libvulkan1"),
+        // No SELinux on Debian by default; Fedora's own packages, with
+        // no counterpart to install.
+        "policycoreutils-python-utils" | "kernel-modules" | "kernel-modules-core" | "kernel-modules-extra" | "linux-firmware-whence" => None,
         other => same(other),
     }
 }
@@ -109,6 +154,13 @@ mod tests {
         w("etc/os-release", "ID=fedora\n");
         assert_eq!(of(&fs), System::Fedora);
         assert_eq!(packages(&fs, &["akmod-nvidia", "kernel-devel-matched"]), ["akmod-nvidia", "kernel-devel-matched"]);
+        w("etc/os-release", "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\n");
+        w("proc/sys/kernel/osrelease", "6.12.122+deb13-amd64\n");
+        assert_eq!(of(&fs), System::Debian);
+        assert_eq!(packages(&fs, &["kernel-devel-matched", "gcc", "make"]), ["linux-headers-6.12.122+deb13-amd64", "gcc", "make"]);
+        assert_eq!(packages(&fs, &["plymouth-plugin-two-step", "policycoreutils-python-utils", "NetworkManager"]), ["plymouth-themes", "network-manager"]);
+        w("etc/os-release", "ID=ubuntu\nID_LIKE=debian\n");
+        assert_eq!(of(&fs), System::Debian);
         w("etc/os-release", "NAME=\"CachyOS Linux\"\nID=cachyos\nID_LIKE=arch\n");
         w("proc/sys/kernel/osrelease", "7.3.6-zen1-1-zen\n");
         w("usr/lib/modules/7.3.6-zen1-1-zen/pkgbase", "linux-zen\n");
@@ -122,6 +174,8 @@ mod tests {
         w("usr/lib/modules/7.3.8-1-cachyos/pkgbase", "linux-cachyos-lts\n");
         assert_eq!(packages(&fs, &["akmod-nvidia"]), ["linux-cachyos-lts-nvidia-open"]);
         w("etc/os-release", "ID=debian\n");
+        assert_eq!(of(&fs), System::Debian);
+        w("etc/os-release", "ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"\n");
         assert_eq!(of(&fs), System::Other);
     }
 }

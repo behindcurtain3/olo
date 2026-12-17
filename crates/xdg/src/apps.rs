@@ -72,6 +72,12 @@ pub fn is_arch(root: &std::path::Path) -> bool {
     os_ids(root).iter().any(|id| id == "arch")
 }
 
+/// Whether the system under `root` is Debian or made from it (Ubuntu,
+/// Linux Mint, Pop!_OS: their ID_LIKE names it).
+pub fn is_debian(root: &std::path::Path) -> bool {
+    os_ids(root).iter().any(|id| id == "debian")
+}
+
 /// Our apps that are a web app in Olo's Chrome (olo-slack): the Wayland
 /// app id Chrome gives the app's window (`--app=URL`: `chrome-`, the
 /// URL's host and path, `-`, the profile folder's name), and ours.
