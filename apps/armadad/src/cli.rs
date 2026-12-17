@@ -55,7 +55,7 @@ AN AGENT'S RULES (there is no sandbox):
     A command a refusal or `oa --help` names for what you may do is yours to use: that is no way round.
 
 DAEMON & IDENTITY:
-  oa status                                      Show daemon status, hold, projects & users
+  oa status                                      Show daemon status, Token Pool switches, hold, projects & users
   oa whoami                                      Resolve live agent identity & fork status
   oa who TREE                                    The people connected now, and what each has in front of
                                                  them in TREE (an agent's terminal; typing in it or in its
@@ -415,7 +415,7 @@ FILES BOTH WAYS (send a file to the person; a file the person pasted):
         size, when), and removing it (the folder holds 4 GB)
 
 REMOTE TOKEN POOL & AGENT SCREENS:
-  oa pool status                                 The host's Token Pool: accounts, quota left, use
+  oa pool status                                 Show accounts, quota and usage (people only)
   oa pool enable ID | oa pool disable ID | oa pool rm ID
   oa screen list [--tree TREE] | oa screen start NAME [--width W] [--height H] [--assign HANDLE] [-- CMD...]
         a real Olo screen on this host (Agent Screens, set up from the app); started by an
@@ -713,7 +713,7 @@ pub fn run_from_args(args: Vec<String>) -> i32 {
             return 2;
         }
     };
-    let caller = local_caller();
+    let caller = CallerContext { include_token_pool: matches!(req, Request::DaemonStatus), ..local_caller() };
 
     // (Held by the daemon, as long as it says, and asked again across its update.)
     if let Request::Wait { .. } = req {
@@ -1714,14 +1714,8 @@ pub(crate) fn local_caller() -> CallerContext {
         agent_hint: std::env::var(ENV_AGENT).ok().filter(|s| !s.is_empty()),
         tree_hint: std::env::var(ENV_TREE).ok().filter(|s| !s.is_empty()),
         pid: Some(std::process::id()),
-        peer_pid: None,
-        peer_uid: None,
-        verified_from_socket: false,
         screen_token: std::env::var("OLO_ARMADA_SCREEN_TOKEN").ok().filter(|s| !s.is_empty()),
-        principal: Default::default(),
-        // (The daemon's listener says it, from the envelope.)
-        wire: None,
-        asker: None,
+        ..Default::default()
     }
 }
 
@@ -2916,6 +2910,18 @@ fn print_human(data: &ResponseData, prefer_toml: bool, show_full: bool, sorted_p
                 println!("  {}", hold.line());
             }
             println!("  trees: {}, live agents: {}, connected users: {}", st.trees, st.live_agents, st.connected_users);
+            use olo_armada_proto::TokenPool;
+            match &st.token_pool {
+                Some(TokenPool::Connected { hosted, proxy_port, on, claude, codex }) => {
+                    let source = if *hosted { "host service" } else { "desktop" };
+                    let switch = |on: bool| if on { "on" } else { "off" };
+                    let proxy = if *proxy_port == 0 { String::new() } else { format!(", proxy 127.0.0.1:{proxy_port}") };
+                    println!("  token pool: {source} {}{proxy}, Claude {}, Codex {}", switch(*on), switch(*claude), switch(*codex));
+                }
+                Some(TokenPool::Isolated) => println!("  token pool: isolated daemon, no pool configured"),
+                Some(TokenPool::Unavailable) => println!("  token pool: no usable reply"),
+                None => println!("  token pool: this daemon did not report its switches"),
+            }
             if let Some(hp) = &st.host_pieces {
                 let sc = if hp.screens.installed {
                     hp.screens.release.as_deref().unwrap_or("installed")
@@ -2927,7 +2933,7 @@ fn print_human(data: &ResponseData, prefer_toml: bool, show_full: bool, sorted_p
                 } else {
                     "not installed"
                 };
-                println!("  agent screens: {sc}, token pool: {pool}");
+                println!("  agent screens: {sc}, olo-pool-host: {pool}");
                 for p in &hp.pending_updates {
                     let span = match (&p.from, &p.to) {
                         (Some(f), Some(t)) if f != t => format!(" {f} → {t}"),
@@ -3624,18 +3630,8 @@ fn run_interactive_provider_login(cli: CliKind) -> i32 {
     let handle = std::env::var("USER").unwrap_or_else(|_| format!("uid-{uid}"));
     let caller = CallerContext {
         user: Some(UserIdentity { handle: handle.clone(), email: String::new(), display_name: handle, auth_level: AuthLevel::LocalPeer { uid } }),
-        harness_session_id: None,
-        agent_hint: None,
-        tree_hint: None,
         pid: Some(std::process::id()),
-        peer_pid: None,
-        peer_uid: None,
-        verified_from_socket: false,
-        screen_token: None,
-        principal: Default::default(),
-        // (The daemon's listener says it, from the envelope.)
-        wire: None,
-        asker: None,
+        ..Default::default()
     };
     let rpc = |id: u64, request: Request| unix_rpc(&sock, &RpcEnvelope { id, caller: caller.clone(), request });
 

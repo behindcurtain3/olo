@@ -52339,6 +52339,15 @@ in it is a fixture, a demo or a painted stand-in):
   no agent runs and nobody signed in is "Not signed in", plainly; an
   account low on quota still serves, and its row shows it in amber
   (Ben's "(1)" was one with 15 % left).
+- **Token Pool in `oa status`.** The CLI sets `caller.include_token_pool` on
+  `DaemonStatus` to ask for the pool's current switches. Other status
+  requests, including connection checks, skip this probe. The daemon
+  reads one `view` from the same pool it asks at launch. Agents can read
+  `token_pool` in the reply. A connected pool reports `hosted`, `proxy_port`,
+  `on` and the Claude Code and Codex switches. Only people can ask for
+  accounts and usage with `oa pool status`. The installer tracks the
+  separate `olo-pool-host` binary in `host_pieces.pool`. A desktop can
+  serve both clients without that binary.
 - **A daemon that isn't the account's own has no Token Pool**
   (`pool::PoolAt`, found at its start by `PoolAt::for_daemon`). Only a
   daemon whose state folder is the account's default

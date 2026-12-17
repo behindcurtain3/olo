@@ -192,6 +192,38 @@ fn oa_into(dir: &Path, name: &str, args: &str) -> String {
     format!("oa {args} > {d}/{name} 2>&1; echo \"exit=$?\" >> {d}/{name}", d = dir.display())
 }
 
+#[test]
+fn an_agent_sees_desktop_pool_switches_without_account_details() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+
+    // The desktop app starts after Armada. No olo-pool-host is installed.
+    let daemon = Daemon::start("desktop-pool", false);
+    let state = daemon.home.join(".local/state/olo");
+    std::fs::create_dir_all(&state).unwrap();
+    let listener = UnixListener::bind(state.join("pool.sock")).unwrap();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().take(2).flatten() {
+            let mut line = String::new();
+            if BufReader::new(&stream).read_line(&mut line).is_ok() && line.contains("\"view\"") {
+                let view = r#"{"hosted":false,"off":false,"proxy_port":42123,"clients":[["claude",true],["codex",false]],"accounts":[{"email":"private@example.org"}]}"#;
+                let _ = writeln!(stream, "{view}");
+            }
+        }
+    });
+    let check = |name, args| oa_into(&daemon.dir, name, args);
+    daemon.run("lead", &[check("human", "status"), check("json", "status --json"), check("private", "pool status")].join("; "), false);
+    let human = daemon.said("human");
+    assert!(human.contains("desktop on, proxy 127.0.0.1:42123, Claude on, Codex off") && !human.contains("token pool: not installed"), "{human}");
+    let json = daemon.said("json");
+    let reply: serde_json::Value = serde_json::from_str(json.strip_suffix("exit=0\n").unwrap()).unwrap();
+    let status = &reply["data"]["data"];
+    assert_eq!(status["token_pool"], serde_json::json!({"state":"connected","hosted":false,"proxy_port":42123,"on":true,"claude":true,"codex":false}));
+    assert_eq!(status["host_pieces"]["pool"]["installed"], false);
+    assert!(!json.contains("private@example.org"));
+    assert!(daemon.said("private").contains("exit=1"));
+}
+
 /// Claude Code can receive a pause at its next tool call, after a stop
 /// and start. Even a reply to an earlier notice must leave this run alone.
 #[test]

@@ -12,9 +12,9 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use olo_armada_proto::{ACCOUNT_POOL_REVISION, AccountHold, AccountReason, CliKind, PoolAccountInfo, PoolStatus};
+use olo_armada_proto::{ACCOUNT_POOL_REVISION, AccountHold, AccountReason, CliKind, PoolAccountInfo, PoolStatus, TokenPool};
 use serde_json::{Value, json};
 
 #[path = "managed.rs"]
@@ -180,15 +180,19 @@ impl PoolAt {
         }
     }
 
-    fn reply(&self, asking: &Value) -> Result<Value, String> {
-        let mut stream = match self {
-            PoolAt::Nowhere => return Err(NOWHERE.to_owned()),
+    fn connect(&self) -> Result<UnixStream, String> {
+        match self {
+            PoolAt::Nowhere => Err(NOWHERE.to_owned()),
             PoolAt::Account(olo) => [olo.join("pool-host.sock"), olo.join("pool.sock")]
                 .iter()
                 .find_map(|path| UnixStream::connect(path).ok())
-                .ok_or("No Token Pool is running on this host. Install it from Olo Agent Armada’s Providers tab.")?,
-            PoolAt::Named(sock) => UnixStream::connect(sock).map_err(|e| format!("No Token Pool answers at {} ({POOL_SOCK_ENV}): {e}", sock.display()))?,
-        };
+                .ok_or_else(|| "No Token Pool answered. Check the Token Pool app or the host service.".to_owned()),
+            PoolAt::Named(sock) => UnixStream::connect(sock).map_err(|e| format!("No Token Pool answers at {} ({POOL_SOCK_ENV}): {e}", sock.display())),
+        }
+    }
+
+    fn reply(&self, asking: &Value) -> Result<Value, String> {
+        let mut stream = self.connect()?;
         let _ = stream.set_read_timeout(Some(WITHIN));
         let _ = stream.set_write_timeout(Some(WITHIN));
         stream.write_all(format!("{asking}\n").as_bytes()).map_err(|e| format!("The Token Pool couldn’t be asked: {e}"))?;
@@ -206,12 +210,53 @@ impl PoolAt {
         Some(read_status(&said, port, now_secs()))
     }
 
-    /// Whether harness `cli`'s requests go through the pool (its client's own switch there,
-    /// with the pool on).
+    /// Read only the switches from one view. Account details, request
+    /// history and error text stay out of the daemon's status.
+    fn clients(&self, within: Duration) -> Option<ClientView> {
+        let deadline = Instant::now() + within;
+        let mut stream = self.connect().ok()?;
+        stream.set_write_timeout(Some(within)).ok()?;
+        stream.write_all(b"{\"do\":\"view\"}\n").ok()?;
+        let bytes = crate::endpoints::read_line_by(&mut BufReader::new(stream), MOST as usize, deadline)?;
+        let view: ClientView = serde_json::from_slice(&bytes).ok()?;
+        view.error.is_none().then_some(view)
+    }
+
+    pub(crate) fn switches(&self) -> TokenPool {
+        if matches!(self, Self::Nowhere) {
+            return TokenPool::Isolated;
+        }
+        let Some(view) = self.clients(Duration::from_secs(1)) else { return TokenPool::Unavailable };
+        TokenPool::Connected {
+            hosted: view.hosted,
+            proxy_port: view.proxy_port,
+            on: !view.off,
+            claude: view.enabled("claude"),
+            codex: view.enabled("codex"),
+        }
+    }
+
+    /// Whether the pool and this client's switch are both on.
     pub fn serves(&self, cli: CliKind) -> bool {
         let Some(provider) = provider_of(cli) else { return false };
-        let Ok(view) = self.ask(&json!({ "do": "view" })) else { return false };
-        view["off"] != true && view["clients"].as_array().is_some_and(|clients| clients.iter().any(|c| c[0] == provider && c[1] == true))
+        self.clients(WITHIN).is_some_and(|view| !view.off && view.enabled(provider))
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ClientView {
+    #[serde(default)]
+    hosted: bool,
+    #[serde(default)]
+    proxy_port: u16,
+    off: bool,
+    clients: Vec<(String, bool)>,
+    error: Option<serde::de::IgnoredAny>,
+}
+
+impl ClientView {
+    fn enabled(&self, provider: &str) -> bool {
+        self.clients.iter().any(|(name, on)| name == provider && *on)
     }
 }
 
