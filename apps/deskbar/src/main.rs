@@ -457,7 +457,23 @@ fn our_applications(installed: &Installed) -> Menu {
     for (bin, name, icon) in OUR_APPS.iter().filter(|(bin, _, _)| installed.ours.contains(bin)) {
         apps = apps.item(*name, format!("run:{bin}")).icon(*icon);
     }
+    for e in listed_with_ours(installed) {
+        apps = apps.item(&e.name, format!("desktop:{}", e.id)).icon(entry_icon(e));
+    }
     apps.sorted()
+}
+
+/// Other programs listed in Applications beside Olo's own, and left out
+/// of Other Applications: Firefox, the web browser on Debian
+/// (data/debian/olo-mimeapps.list).
+const LISTED_WITH_OURS: &[&str] = &["firefox-esr", "firefox", "org.mozilla.firefox"];
+
+fn listed_with_ours(installed: &Installed) -> impl Iterator<Item = &DesktopEntry> {
+    installed.entries.iter().filter(|e| !e.no_display && LISTED_WITH_OURS.contains(&e.id.as_str()))
+}
+
+fn entry_icon(e: &DesktopEntry) -> String {
+    e.icon.clone().filter(|i| !i.is_empty()).unwrap_or_else(|| "application".into())
 }
 
 /// The Olo menu's Other Applications: every other installed app, by
@@ -475,9 +491,8 @@ fn other_applications(installed: &Installed) -> Menu {
         ("Games", "games", &["Game"]),
         ("System", "system", &["System", "Settings"]),
     ];
-    let entry_icon = |e: &DesktopEntry| e.icon.clone().filter(|i| !i.is_empty()).unwrap_or_else(|| "application".into());
     let mut other = Menu::new("Other Applications");
-    let all: Vec<&DesktopEntry> = installed.entries.iter().filter(|e| !e.no_display).collect();
+    let all: Vec<&DesktopEntry> = installed.entries.iter().filter(|e| !e.no_display && !LISTED_WITH_OURS.contains(&e.id.as_str())).collect();
     // (Olo's names as Applications shows them: in the language chosen.)
     let ours: Vec<&str> = OUR_APPS.iter().filter(|(bin, _, _)| installed.ours.contains(bin)).map(|(_, name, _)| olo_kit::words::tr(name)).collect();
     let names = olo_kit::app_names::others_named(&all, &ours);
@@ -6678,6 +6693,18 @@ mod tests {
 
         let other = commands(&other_applications(&installed(vec![entry("org.gnome.Terminal", "Terminal", "gnome-terminal"), entry("org.gnome.Ptyxis", "Terminal", "ptyxis --new-window")])));
         assert_eq!(other, [said("Terminal (gnome-terminal)", "desktop:org.gnome.Terminal"), said("Terminal (ptyxis)", "desktop:org.gnome.Ptyxis")]);
+    }
+
+    /// Firefox is listed in Applications with Olo's own apps, and only
+    /// there: a second entry under Other Applications ▸ Internet would
+    /// list it twice.
+    #[test]
+    fn firefox_is_listed_with_olos_apps() {
+        let firefox = DesktopEntry { categories: vec!["Network".into(), "WebBrowser".into()], ..entry("firefox-esr", "Firefox ESR", "/usr/lib/firefox-esr/firefox-esr %u") };
+        let with = installed(vec![firefox, entry("org.gnome.Weather", "Weather", "gnome-weather")]);
+        let said = |label: &str, command: &str| (label.to_owned(), command.to_owned());
+        assert!(commands(&our_applications(&with)).contains(&said("Firefox ESR", "desktop:firefox-esr")));
+        assert_eq!(commands(&other_applications(&with)), [said("Weather", "desktop:org.gnome.Weather")]);
     }
 
     /// In German, Olo's Calendar is "Kalender", and so is GNOME's
