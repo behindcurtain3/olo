@@ -1,0 +1,74 @@
+# tools/needs.txt on Debian (13 "trixie" and newer) and the systems made
+# from it: each of its checks with the Debian package that answers it,
+# and, where Debian keeps the file elsewhere (multiarch's
+# /usr/lib/<triplet>, LLVM's versioned /usr/lib/llvm-N), the check to
+# make there instead:
+#
+#   CHECK PACKAGE [DEBIAN-CHECK]
+#
+# tools/setup.sh reads it on Debian, and stops at a check of needs.txt's
+# with no line here: a check added there is added here too. A package of
+# `-` is one Debian doesn't have, which setup.sh installs another way
+# (zig: the pinned release tools/build-ghostty-vt.sh uses, in ~/.local).
+
+cmd:cc gcc
+cmd:c++ g++
+cmd:clang clang
+lib:libclang.so libclang-dev glob:/usr/lib/llvm-*/lib/libclang.so
+cmd:nasm nasm
+cmd:mold mold
+cmd:pkg-config pkgconf
+cmd:make make
+cmd:perl perl
+cmd:python3 python3
+cmd:m4 m4
+cmd:git git
+cmd:git-lfs git-lfs
+cmd:zig -
+
+pc:wayland-server libwayland-dev
+pc:xkbcommon libxkbcommon-dev
+pc:libinput libinput-dev
+pc:libudev libudev-dev
+pc:gbm libgbm-dev
+pc:egl libegl-dev
+pc:libdrm libdrm-dev
+pc:libseat libseat-dev
+pc:pixman-1 libpixman-1-dev
+pc:libdisplay-info libdisplay-info-dev
+pc:freetype2 libfreetype-dev
+pc:harfbuzz libharfbuzz-dev
+pc:fontconfig libfontconfig-dev
+pc:zlib zlib1g-dev
+pc:liblzma liblzma-dev
+pc:bzip2 libbz2-dev
+pc:libpipewire-0.3 libpipewire-0.3-dev
+pc:libspa-0.2 libspa-0.2-dev
+pc:libelf libelf-dev
+
+glob:/usr/lib64/dri/*.so libgl1-mesa-dri glob:/usr/lib/*-linux-gnu/dri/*.so
+lib:libvulkan.so.1 libvulkan1
+glob:/usr/share/vulkan/icd.d/*.json mesa-vulkan-drivers
+font:Nimbus_Sans fonts-urw-base35
+font:Noto_Sans fonts-noto-core
+font:Noto_Sans_Mono fonts-noto-mono
+font:Noto_Sans_CJK_JP fonts-noto-cjk
+font:Noto_Sans_Symbols fonts-noto-core
+font:DejaVu_Sans fonts-dejavu-core
+font:DejaVu_Sans_Mono fonts-dejavu-core
+font:Liberation_Sans fonts-liberation
+font:Liberation_Mono fonts-liberation
+font:JetBrains_Mono fonts-jetbrains-mono
+
+file:/usr/libexec/fprintd fprintd
+cmd:pipewire pipewire-bin
+lib:spa-0.2/alsa/libspa-alsa.so libspa-0.2-modules
+cmd:wireplumber wireplumber
+file:/usr/libexec/xdg-desktop-portal xdg-desktop-portal
+cmd:pkexec pkexec
+cmd:NetworkManager network-manager
+file:/usr/libexec/bluetooth/bluetoothd bluez
+
+py:PIL python3-pil
+cmd:bwrap bubblewrap
+cmd:passt passt

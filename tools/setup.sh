@@ -25,6 +25,11 @@
 #
 # On Arch, what tools/needs.txt lists is installed with pacman by Arch's
 # names (tools/needs-arch.txt), and Olo is built on the computer itself.
+#
+# On Debian (13 "trixie" and newer) and the systems made from it, it is
+# installed with apt by Debian's names (tools/needs-debian.txt); rustup
+# is Debian's package, and zig, which Debian doesn't have, is the pinned
+# release tools/build-ghostty-vt.sh builds with, in ~/.local.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CHECK=0
@@ -72,25 +77,28 @@ while IFS= read -r line; do
     SECTIONS+=("$section")
 done < tools/needs.txt
 [ ${#NEEDS[@]} -gt 0 ] || { echo "tools/needs.txt lists nothing" >&2; exit 1; }
-# Arch's package for each check, and its own check where Arch keeps the
-# file elsewhere (tools/needs-arch.txt).
-declare -A ARCH_PACKAGE ARCH_CHECK
-while read -r check package arch_check; do
-    ARCH_PACKAGE[$check]=$package
-    ARCH_CHECK[$check]=${arch_check:-$check}
-done < <(grep -Ev '^[[:space:]]*(#|$)' tools/needs-arch.txt)
 # The toolbox query below also needs the host distribution's names.
 . /etc/os-release
 case " ${ID:-} ${ID_LIKE:-} " in
     *" arch "*) FAMILY=arch ;;
+    *" debian "*) FAMILY=debian ;;
     *) FAMILY=fedora ;;
 esac
+# Off Fedora, the family's package for each check, and its own check where
+# it keeps the file elsewhere (tools/needs-arch.txt, tools/needs-debian.txt).
+declare -A DISTRO_PACKAGE DISTRO_CHECK
+if [ $FAMILY != fedora ]; then
+    while read -r check package distro_check; do
+        DISTRO_PACKAGE[$check]=$package
+        DISTRO_CHECK[$check]=${distro_check:-$check}
+    done < <(grep -Ev '^[[:space:]]*(#|$)' "tools/needs-$FAMILY.txt")
+fi
 have_it() {
     local what=${1#*:}
     case $1 in
         cmd:*) command -v "$what" > /dev/null 2>&1 ;;
         file:*) [ -e "$what" ] ;;
-        lib:*) compgen -G "/usr/lib64/$what*" > /dev/null || compgen -G "/usr/lib/$what*" > /dev/null ;;
+        lib:*) compgen -G "/usr/lib64/$what*" > /dev/null || compgen -G "/usr/lib/$what*" > /dev/null || compgen -G "/usr/lib/*-linux-gnu/$what*" > /dev/null ;;
         pc:*) command -v pkg-config > /dev/null 2>&1 && pkg-config --exists "$what" ;;
         glob:*) compgen -G "$what" > /dev/null ;;
         py:*) /usr/bin/python3 -c "import $what" > /dev/null 2>&1 ;;
@@ -104,14 +112,16 @@ missing_here() {
     for i in "${!NEEDS[@]}"; do
         [ $# = 0 ] || [[ " $* " == *" ${SECTIONS[$i]} "* ]] || continue
         read -r check package <<< "${NEEDS[$i]}"
-        if [ $FAMILY = arch ]; then
-            package=${ARCH_PACKAGE[$check]}
-            check=${ARCH_CHECK[$check]}
+        if [ $FAMILY != fedora ]; then
+            package=${DISTRO_PACKAGE[$check]}
+            check=${DISTRO_CHECK[$check]}
         fi
         have_it "$check" && continue
+        # (`-`: none of the family's; setup.sh installs it its own way.)
+        [ "$package" = - ] && continue
         echo "${package:-pkgconfig(${check#pc:})}"
     done | awk '!seen[$0]++'
-    # (On Arch one package can answer several checks: each asked for once.)
+    # (Off Fedora one package can answer several checks: each asked for once.)
 }
 if [ $MISSING_ONLY = 1 ]; then
     missing_here ${MISSING_SECTIONS[@]+"${MISSING_SECTIONS[@]}"}
@@ -129,12 +139,13 @@ say "This machine"
 case " ${ID:-} ${ID_LIKE:-} " in
     *" fedora "*) ok "${PRETTY_NAME:-Fedora} on $(uname -m)" ;;
     *" arch "*) ok "${PRETTY_NAME:-Arch Linux} on $(uname -m)" ;;
-    *) fail "Olo is set up for Fedora and Arch Linux; this is ${PRETTY_NAME:-unknown}" ;;
+    *" debian "*) ok "${PRETTY_NAME:-Debian} on $(uname -m)" ;;
+    *) fail "Olo is set up for Fedora, Arch Linux and Debian; this is ${PRETTY_NAME:-unknown}" ;;
 esac
-if [ $FAMILY = arch ]; then
+if [ $FAMILY != fedora ]; then
     for need in "${NEEDS[@]}"; do
         read -r check _ <<< "$need"
-        [ -n "${ARCH_PACKAGE[$check]:-}" ] || fail "tools/needs-arch.txt has no package for $check (tools/needs.txt's): add it there"
+        [ -n "${DISTRO_PACKAGE[$check]:-}" ] || fail "tools/needs-$FAMILY.txt has no package for $check (tools/needs.txt's): add it there"
     done
 fi
 case $(uname -m) in
@@ -147,6 +158,9 @@ release=${VERSION_ID:-}
 release=${release%%.*}
 if [ $FAMILY = fedora ] && [[ $release =~ ^[0-9]+$ ]] && [ "$release" -lt 44 ]; then
     todo "Fedora $release is older than Olo is set up for (44 and 45): its libraries may be too old to build it"
+fi
+if [ $FAMILY = debian ] && [ "${ID:-}" = debian ] && [[ $release =~ ^[0-9]+$ ]] && [ "$release" -lt 13 ]; then
+    todo "Debian $release is older than Olo is set up for (13 and newer): its libraries may be too old to build it"
 fi
 cpu=$(grep -m1 '^model name' /proc/cpuinfo 2> /dev/null | cut -d: -f2- | sed 's/^ *//' || true)
 memory=$(awk '/^MemTotal:/ { printf "%.0f", $2 / 1048576 }' /proc/meminfo)
@@ -165,8 +179,8 @@ fi
 # Where Olo is built: here, or in a toolbox (the computer then layers
 # only what Olo needs to run).
 TOOLBOX=""
-# (A toolbox is Fedora's: on Arch, Olo is built on the computer.)
-[ $FAMILY = arch ] && [ "$TOOLBOX_WANTED" = yes ] && fail "--toolbox builds in a Fedora toolbox, on Fedora only"
+# (A toolbox is Fedora's: on Arch and Debian, Olo is built on the computer.)
+[ $FAMILY != fedora ] && [ "$TOOLBOX_WANTED" = yes ] && fail "--toolbox builds in a Fedora toolbox, on Fedora only"
 if [ "$TOOLBOX_WANTED" = yes ] || { [ "$TOOLBOX_WANTED" = auto ] && [ $ATOMIC = 1 ] && command -v toolbox > /dev/null 2>&1; }; then
     command -v toolbox > /dev/null 2>&1 || fail "--toolbox needs toolbox (dnf install toolbox)"
     [[ $release =~ ^[0-9]+$ ]] || fail "Fedora's release isn't known here (VERSION_ID: ${VERSION_ID:-}), so neither is the toolbox's"
@@ -296,12 +310,39 @@ else
         echo "  installing ${#missing[@]} packages: ${missing[*]}"
         sudo pacman -S --needed --noconfirm "${missing[@]}"
         ok "installed"
+    elif [ $FAMILY = debian ]; then
+        echo "  installing ${#missing[@]} packages: ${missing[*]}"
+        sudo apt-get update -q
+        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
+        ok "installed"
     else
         echo "  installing ${#missing[@]} packages: ${missing[*]}"
         sudo dnf install -y "${missing[@]}"
         ok "installed"
     fi
 fi
+# Zig, which Debian doesn't package (tools/needs-debian.txt's `-`): the
+# release tools/build-ghostty-vt.sh pins, checked against its SHA-256, in
+# ~/.local/lib/zig-VERSION with ~/.local/bin/zig beside Olo's programs.
+if [ $FAMILY = debian ] && ! command -v zig > /dev/null 2>&1 && [ ! -x "$HOME/.local/bin/zig" ]; then
+    ZIG_VERSION=$(sed -n 's/^ZIG_VERSION="\(.*\)"$/\1/p' tools/build-ghostty-vt.sh)
+    ZIG_HOST=$(uname -m)-linux
+    ZIG_SHA256=$(grep -A1 "ZIG_HOST=\"$ZIG_HOST\"" tools/build-ghostty-vt.sh | sed -n 's/.*ZIG_SHA256="\(.*\)"$/\1/p')
+    if [ $CHECK = 1 ]; then
+        todo "no zig yet (Zig $ZIG_VERSION from ziglang.org, in ~/.local)"
+    else
+        zig_dir=$HOME/.local/lib/zig-$ZIG_VERSION
+        zig_tar=$(mktemp /var/tmp/olo-zig.XXXXXX.tar.xz)
+        curl -fsSL "https://ziglang.org/download/$ZIG_VERSION/zig-$ZIG_HOST-$ZIG_VERSION.tar.xz" -o "$zig_tar"
+        echo "$ZIG_SHA256  $zig_tar" | sha256sum -c --quiet - || fail "Zig $ZIG_VERSION's download didn't match its SHA-256"
+        mkdir -p "$zig_dir" "$HOME/.local/bin"
+        tar -xf "$zig_tar" -C "$zig_dir" --strip-components=1
+        rm -f "$zig_tar"
+        ln -sf "$zig_dir/zig" "$HOME/.local/bin/zig"
+        ok "zig $ZIG_VERSION (ziglang.org, in ~/.local)"
+    fi
+fi
+case :$PATH: in *:"$HOME/.local/bin":*) ;; *) export PATH=$HOME/.local/bin:$PATH ;; esac
 
 say "Git LFS's files"
 # A clone made without Git LFS has its pointers where the voice model,
@@ -369,6 +410,9 @@ else
     if ! build_has rustup && [ $FAMILY = arch ]; then
         # (Arch's rustup package is rustup itself, no rustup-init.)
         sudo pacman -S --needed --noconfirm rustup
+    elif ! build_has rustup && [ $FAMILY = debian ]; then
+        # (Debian's rustup package is rustup itself, as Arch's.)
+        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rustup
     elif ! build_has rustup; then
         build_has rustup-init || in_build sudo dnf install -y rustup
         in_build rustup-init -y --profile minimal --default-toolchain none --no-modify-path
