@@ -1937,6 +1937,12 @@ mod tests {
     /// as the kernel's do: the keeper is woken by hand here.)
     #[test]
     fn keeps_while_something_is_in_the_group_and_only_one_does() {
+        // (A keeper keeps only where the kernel sets an allowance at once:
+        // Linux 6.16; Debian 13's own is 6.12.)
+        if !sets_without_waiting() {
+            eprintln!("skipped: this kernel is older than Linux 6.16");
+            return;
+        }
         let dir = crate::test_dir::new("background-");
         let (desk, bg) = (dir.path().join("desk"), dir.path().join("bg"));
         for d in [&desk, &bg] {
@@ -2092,6 +2098,12 @@ mod tests {
     /// nobody keeps, and said as it came out.
     #[test]
     fn what_is_left_is_cleared_only_where_nobody_keeps() {
+        // (A keeper keeps only where the kernel sets an allowance at once:
+        // Linux 6.16; Debian 13's own is 6.12.)
+        if !sets_without_waiting() {
+            eprintln!("skipped: this kernel is older than Linux 6.16");
+            return;
+        }
         let dir = crate::test_dir::new("background-");
         let (desk, bg) = (dir.path().join("desk"), dir.path().join("bg"));
         for d in [&desk, &bg] {

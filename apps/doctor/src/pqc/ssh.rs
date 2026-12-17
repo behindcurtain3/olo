@@ -556,6 +556,10 @@ pub(super) mod tests {
     }
 
     pub(crate) fn stand_ins(root: &Path) {
+        // Files written as on Fedora, not group-writable (which `read`
+        // refuses): Debian gives a person the umask 002.
+        // SAFETY: umask only sets the process's file-creation mask.
+        unsafe { libc::umask(0o022) };
         for server in [false, true] {
             fs::create_dir_all(location(root, server).parent().unwrap()).unwrap();
         }
