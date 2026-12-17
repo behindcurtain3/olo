@@ -990,11 +990,13 @@ fn make_dir(path: &Path, mode: u32, owner: Option<&str>) -> std::io::Result<()> 
 fn rebuild_initramfs(progress: &mut dyn FnMut(String)) -> Result<(), String> {
     use std::io::BufRead as _;
     let found = |p: &'static str| Path::new(p).exists().then_some(p);
-    let (program, args, name): (&str, &[&str], &str) = match (found("/usr/bin/dracut"), found("/usr/bin/limine-mkinitcpio"), found("/usr/bin/mkinitcpio")) {
+    // (Debian's initramfs-tools: update-initramfs, every kernel's.)
+    let (program, args, name): (&str, &[&str], &str) = match (found("/usr/bin/dracut"), found("/usr/bin/limine-mkinitcpio"), found("/usr/bin/mkinitcpio"), found("/usr/sbin/update-initramfs")) {
         (Some(dracut), ..) => (dracut, &["--force", "--regenerate-all", "--verbose"], "dracut"),
-        (None, Some(limine), _) => (limine, &[], "limine-mkinitcpio"),
-        (None, None, Some(mkinitcpio)) => (mkinitcpio, &["-P"], "mkinitcpio"),
-        _ => return Err("neither dracut nor mkinitcpio is installed: nothing here makes start-up images".into()),
+        (None, Some(limine), ..) => (limine, &[], "limine-mkinitcpio"),
+        (None, None, Some(mkinitcpio), _) => (mkinitcpio, &["-P"], "mkinitcpio"),
+        (None, None, None, Some(update)) => (update, &["-u", "-k", "all"], "update-initramfs"),
+        _ => return Err("neither dracut, mkinitcpio nor update-initramfs is installed: nothing here makes start-up images".into()),
     };
     // (dracut says what it does on its errors' stream, mkinitcpio on its
     // output: both read, together.)
@@ -1043,7 +1045,7 @@ fn rebuild_initramfs(progress: &mut dyn FnMut(String)) -> Result<(), String> {
 
 fn initramfs_error(last: &str) -> &str {
     let line = last.trim();
-    for prefix in ["==> ERROR:", "dracut[F]:", "dracut[E]:", "dracut:"] {
+    for prefix in ["==> ERROR:", "dracut[F]:", "dracut[E]:", "dracut:", "update-initramfs:", "E:"] {
         if let Some(message) = line.strip_prefix(prefix) {
             return message.trim_start();
         }
@@ -1068,6 +1070,12 @@ fn initramfs_progress(line: &str, kernel: &mut String) -> Option<String> {
     }
     if line.starts_with("==> Image generation successful") {
         return Some(if kernel.is_empty() { "made".to_owned() } else { format!("{kernel}: made") });
+    }
+    // (update-initramfs's: "update-initramfs: Generating
+    // /boot/initrd.img-6.12.122+deb13-amd64", one for each kernel.)
+    if let Some(image) = line.strip_prefix("update-initramfs: Generating ") {
+        *kernel = image.trim().rsplit_once("initrd.img-").map_or_else(|| image.trim().to_owned(), |(_, k)| k.to_owned());
+        return Some(format!("{kernel}: making"));
     }
     // (Each kernel's run begins "Executing: /usr/bin/dracut --kver=…".)
     if line.contains("Executing:")
@@ -1598,8 +1606,9 @@ fn boot_tools(root: &Path, grub: bool, limine: bool, cmdline: bool) -> Vec<Vec<S
     let at = |p: &str| root.join(p.trim_start_matches('/'));
     let found = |p: &str| at(p).exists().then(|| at(p).to_string_lossy().into_owned());
     let mut tools = Vec::new();
+    // (Debian's is in /usr/sbin: update-grub runs it so.)
     if grub
-        && let Some(mkconfig) = found("/usr/bin/grub-mkconfig")
+        && let Some(mkconfig) = found("/usr/bin/grub-mkconfig").or_else(|| found("/usr/sbin/grub-mkconfig"))
         && at("/boot/grub/grub.cfg").exists()
     {
         tools.push(vec![mkconfig, "-o".into(), at("/boot/grub/grub.cfg").to_string_lossy().into_owned()]);
@@ -1971,6 +1980,11 @@ mod tests {
         ];
         let said: Vec<String> = lines.iter().filter_map(|l| super::initramfs_progress(l, &mut kernel)).collect();
         assert_eq!(said, ["linux-zen: starting", "linux-zen: including base", "linux-zen: including plymouth", "linux-zen: made"]);
+        let mut kernel = String::new();
+        let lines = ["update-initramfs: Generating /boot/initrd.img-6.12.122+deb13-amd64", "W: Possible missing firmware /lib/firmware/ast_dp501_fw.bin for module ast"];
+        let said: Vec<String> = lines.iter().filter_map(|l| super::initramfs_progress(l, &mut kernel)).collect();
+        assert_eq!(said, ["6.12.122+deb13-amd64: making"]);
+        assert_eq!(super::initramfs_error("E: /usr/share/initramfs-tools/hooks/plymouth failed with return 1."), "/usr/share/initramfs-tools/hooks/plymouth failed with return 1.");
     }
 
     /// On Arch: an argument goes in GRUB's defaults where it is already
@@ -2042,6 +2056,10 @@ mod tests {
         assert!(super::boot_tools(&root, false, false, false).is_empty());
         w("usr/bin/dracut", "");
         assert!(super::boot_tools(&root, false, false, true).is_empty(), "Fedora's are dracut's, made by kernel-install");
+        // Debian's grub-mkconfig, in /usr/sbin.
+        std::fs::remove_file(root.join("usr/bin/grub-mkconfig")).unwrap();
+        w("usr/sbin/grub-mkconfig", "");
+        assert_eq!(super::boot_tools(&root, true, false, false), [vec![r("usr/sbin/grub-mkconfig"), "-o".into(), r("boot/grub/grub.cfg")]]);
     }
 
     #[test]

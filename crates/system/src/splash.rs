@@ -22,6 +22,12 @@ pub const OLO_CONF: &str = "# Olo's boot splash (Olo Doctor, Olo Setup or tools/
 /// The plugin that draws it (installed with Plymouth, as Fedora's own
 /// themes are; its package `plymouth-plugin-two-step`).
 pub const PLUGIN: &str = "usr/lib64/plymouth/two-step.so";
+/// Where Debian keeps it (its multiarch directory; package `plymouth-themes`).
+pub const PLUGIN_MULTIARCH: [&str; 2] = ["usr/lib/x86_64-linux-gnu/plymouth/two-step.so", "usr/lib/aarch64-linux-gnu/plymouth/two-step.so"];
+/// Whether the plugin is installed under `root`, wherever the system keeps it.
+pub fn plugin_installed(root: &Path) -> bool {
+    std::iter::once(PLUGIN).chain(PLUGIN_MULTIARCH).any(|p| root.join(p).exists())
+}
 pub const PLUGIN_PACKAGE: &str = "plymouth-plugin-two-step";
 /// The stamp's name in the theme.
 pub const STAMP: &str = "olo-made.json";
@@ -77,7 +83,11 @@ pub fn installed(root: &Path, scale: f64, release: &str) -> Installed {
     // which it writes beside its modules. Where /boot can't be read, as
     // Arch keeps it, the image's age isn't known and it's taken as made.)
     let package = std::fs::read_to_string(root.join(format!("usr/lib/modules/{release}/pkgbase"))).ok().map(|p| p.trim().to_owned());
-    let image = [Some(release.to_owned()), package].into_iter().flatten().find_map(|name| modified(&root.join(format!("boot/initramfs-{name}.img"))));
+    // (Debian's initramfs-tools names it initrd.img-RELEASE.)
+    let image = [Some(release.to_owned()), package]
+        .into_iter()
+        .flatten()
+        .find_map(|name| modified(&root.join(format!("boot/initramfs-{name}.img"))).or_else(|| modified(&root.join(format!("boot/initrd.img-{name}")))));
     match (changed, image) {
         (Some(c), Some(i)) if c > i => Installed::NotInImage,
         _ => Installed::Current,

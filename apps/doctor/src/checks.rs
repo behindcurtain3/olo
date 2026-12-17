@@ -894,17 +894,15 @@ fn needs_the_systems_tools(step: &Step) -> bool {
 /// on Arch (and the systems made from it), each with that system's tools
 /// (2026-12-11: "we need to maintain feature parity with the original").
 /// On Debian, packages (PackageKit's apt backend, by Debian's names:
-/// `crate::distro::package`); not yet its start-up images
-/// (initramfs-tools), the kernel's command line (GRUB's), its PAM stacks
-/// or its repositories. On another system, none of a system's own.
+/// `crate::distro::package`), its start-up images (initramfs-tools'
+/// update-initramfs) and the kernel's command line (GRUB's defaults, then
+/// update-grub's grub-mkconfig); not yet its PAM stacks or its
+/// repositories. On another system, none of a system's own.
 pub fn made_on(step: &Step, system: crate::distro::System) -> bool {
     use crate::distro::System;
     match system {
         System::Fedora | System::Arch => true,
-        System::Debian => !matches!(
-            step,
-            Step::RebuildInitramfs | Step::AddKernelArgument { .. } | Step::RemoveKernelArgument { .. } | Step::InstallRepository { .. }
-        ) && !(needs_the_systems_tools(step) && matches!(step, Step::WriteFile { .. })),
+        System::Debian => !matches!(step, Step::InstallRepository { .. }) && !(needs_the_systems_tools(step) && matches!(step, Step::WriteFile { .. })),
         System::Other => !needs_the_systems_tools(step),
     }
 }
@@ -1043,16 +1041,21 @@ pub fn splash_steps(fs: &Path, theme: &Path, packages: &dyn Fn(&[&str]) -> Optio
     use olo_system::splash;
     let mut steps = Vec::new();
     let plugin = crate::distro::package(fs, splash::PLUGIN_PACKAGE).unwrap_or_else(|| splash::PLUGIN_PACKAGE.to_owned());
-    if !fs.join(splash::PLUGIN).exists() && packages(&[plugin.as_str()]).is_some_and(|p| p.iter().any(|(n, _)| *n == plugin)) {
+    if !splash::plugin_installed(fs) && packages(&[plugin.as_str()]).is_some_and(|p| p.iter().any(|(n, _)| *n == plugin)) {
         steps.push(Step::InstallPackages { names: vec![plugin] });
     }
     // On Arch, Plymouth shows only from a start-up image made with its
     // hook (mkinitcpio's), and only when the kernel is told `splash`
-    // (Fedora's dracut and its `rhgb` do both already).
-    if crate::distro::of(fs) == crate::distro::System::Arch {
-        if let Some(conf) = with_plymouth_hook(fs)? {
-            steps.push(Step::WriteFile { path: PathBuf::from("/").join(MKINITCPIO_CONF), content: conf, mode: 0o644 });
-        }
+    // (Fedora's dracut and its `rhgb` do both already). On Debian the
+    // package brings initramfs-tools' hook itself, but the kernel must
+    // still be told.
+    let system = crate::distro::of(fs);
+    if system == crate::distro::System::Arch
+        && let Some(conf) = with_plymouth_hook(fs)?
+    {
+        steps.push(Step::WriteFile { path: PathBuf::from("/").join(MKINITCPIO_CONF), content: conf, mode: 0o644 });
+    }
+    if matches!(system, crate::distro::System::Arch | crate::distro::System::Debian) {
         if !read(&fs.join("proc/cmdline")).is_some_and(|l| l.split_whitespace().any(|a| a == "splash")) {
             steps.push(Step::AddKernelArgument { arg: "splash".into(), root: "/".into() });
         }
@@ -8302,8 +8305,18 @@ mod tests {
         w("proc/cmdline", "root=UUID=1 rw quiet splash\n");
         let steps = look().find(START_UP_SCREEN).unwrap().fix.clone().unwrap().steps;
         assert!(!steps.iter().any(|s| matches!(s, Step::AddKernelArgument { .. }) || matches!(s, Step::WriteFile { path, .. } if path.ends_with("mkinitcpio.conf"))), "{steps:?}");
-        // Another system: found, but its tools aren't known.
+        // On Debian: made with its tools, the kernel told `splash` (the
+        // package brings initramfs-tools' hook itself: no settings).
         w("etc/os-release", "ID=debian\n");
+        w("proc/cmdline", "root=UUID=1 ro quiet\n");
+        let mut debian = look();
+        fixes_this_system_makes(&mut debian, &fs);
+        let steps = &debian.find(START_UP_SCREEN).expect("offered").fix.as_ref().expect("with its fix").steps;
+        assert!(steps.contains(&Step::AddKernelArgument { arg: "splash".into(), root: "/".into() }), "{steps:?}");
+        assert!(!steps.iter().any(|s| matches!(s, Step::WriteFile { path, .. } if path.ends_with("mkinitcpio.conf"))), "{steps:?}");
+        assert_eq!(steps.last(), Some(&Step::RebuildInitramfs));
+        // Another system: found, but its tools aren't known.
+        w("etc/os-release", "ID=opensuse-tumbleweed\n");
         let mut other = look();
         fixes_this_system_makes(&mut other, &fs);
         assert!(other.find(START_UP_SCREEN).expect("still found").fix.is_none());
