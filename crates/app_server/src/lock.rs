@@ -166,7 +166,13 @@ impl<B: Backend + 'static> AnvilState<B> {
 
     /// Lock now (Ctrl+⌘Q, idle, before sleep, logind's Lock). The screen is
     /// covered at once; the lock screen is started to offer unlocking.
+    /// Never at the login screen: nobody is logged in to lock out, and the
+    /// login screen's programs don't include olo-lock, so a lock there
+    /// would leave the screen covered with nothing to uncover it.
     pub fn lock_screen(&mut self) {
+        if crate::desktop::greeter_session() {
+            return;
+        }
         self.backend_data.wake(None);
         if !self.lock.locked {
             info!("locking");
@@ -189,7 +195,7 @@ impl<B: Backend + 'static> AnvilState<B> {
     /// An unlocked session can let sleep proceed immediately under Never.
     /// A lock already in progress must still cover every output first.
     pub(crate) fn prepare_sleep<G>(&mut self, guard: Option<G>) -> Option<G> {
-        if self.lock.locked() || !self.settings.security.automatic_locking() {
+        if self.lock.locked() || !self.settings.security.automatic_locking() || crate::desktop::greeter_session() {
             self.end_auto_approve("going to sleep");
             if !self.lock.locked() {
                 return None;
