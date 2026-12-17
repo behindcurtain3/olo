@@ -26,8 +26,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let (dir, dev, secs) = (&args[1], &args[2], args.get(3).and_then(|s| s.parse().ok()).unwrap_or(10u64));
     let mut li = Libinput::new_from_path(Open);
-    li.plugin_system_append_path(dir);
-    println!("load_plugins: {:?}", li.plugin_system_load_plugins(input::PluginSystemFlags::empty()));
+    println!("load_plugins: {:?}", app_server::libinput_plugins::load(&li, Some(dir)));
     println!("device: {:?}", li.path_add_device(dev).map(|d| d.name().into_owned()));
     let end = Instant::now() + Duration::from_secs(secs);
     let (mut motions, mut scrolls) = (0, 0);

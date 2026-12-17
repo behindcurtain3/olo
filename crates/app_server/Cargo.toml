@@ -56,7 +56,7 @@ olo-emoji = { path = "../emoji" }
 unicode-segmentation = "1.13"
 olo-images.workspace = true
 # Smithay's libinput, with the newer options (three-finger drag, plugins).
-input = { version = "0.10", optional = true, features = ["libinput_1_30"] }
+input = { version = "0.10", optional = true, features = ["libinput_1_28"] }
 fast_image_resize = "5"
 # Olo's own Wayland protocol: workspace capture (crates/capture/protocols).
 wayland-scanner = "0.31"

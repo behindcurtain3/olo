@@ -870,11 +870,8 @@ impl Input {
     fn start(&mut self, plugins: bool) {
         let interface = crate::contacts::Interface::asking(self.requests.clone(), self.pads.clone());
         let context = Libinput::new_with_udev(interface);
-        if plugins {
-            context.plugin_system_append_path(&crate::touch_filter::dir().to_string_lossy());
-        }
-        context.plugin_system_append_default_paths();
-        if let Err(e) = context.plugin_system_load_plugins(libinput::PluginSystemFlags::empty()) {
+        let dir = plugins.then(|| crate::touch_filter::dir().to_string_lossy().into_owned());
+        if let Err(e) = crate::libinput_plugins::load(&context, dir.as_deref()) {
             warn!(%e, "libinput plugins not loaded");
         }
         let mut seat_context = context.clone();

@@ -22,6 +22,8 @@ pub mod input_counts;
 pub mod input_handler;
 #[cfg(feature = "udev")]
 pub mod input_thread;
+#[cfg(feature = "udev")]
+pub mod libinput_plugins;
 pub mod remote;
 pub mod render;
 pub mod shell;

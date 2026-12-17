@@ -316,11 +316,8 @@ impl UdevData {
         let context = Libinput::new_with_udev(crate::contacts::Interface::new(self.session.clone(), self.pads_opened.clone()));
         let touchpad = self.input_settings.as_ref().map(|s| s.touchpad.clone()).unwrap_or_default();
         self.touch_filter = crate::touch_filter::install(&touchpad);
-        if self.touch_filter.is_some() {
-            context.plugin_system_append_path(&crate::touch_filter::dir().to_string_lossy());
-        }
-        context.plugin_system_append_default_paths();
-        if let Err(e) = context.plugin_system_load_plugins(smithay::reexports::input::PluginSystemFlags::empty()) {
+        let dir = self.touch_filter.is_some().then(|| crate::touch_filter::dir().to_string_lossy().into_owned());
+        if let Err(e) = crate::libinput_plugins::load(&context, dir.as_deref()) {
             warn!(%e, "libinput plugins not loaded");
         }
         let mut seat_context = context.clone();
