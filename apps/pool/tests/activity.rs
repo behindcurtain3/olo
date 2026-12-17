@@ -184,7 +184,7 @@ fn time_and_account_start_at_the_same_pixel_as_their_headings() {
         }
         let nodes = olo_kit::lint::nodes(&window);
         let pixel = |label| (nodes.iter().find(|n| name(n) == label).unwrap_or_else(|| panic!("missing {label}")).x * scale).round();
-        for (heading, cell) in [("Time", "now"), ("Time", "Fri 11:59 PM"), ("Account", "Personal"), ("Account", "Work Max")] {
+        for (heading, cell) in [("Time", "now"), ("Time", "Fri 11:59 PM"), ("Account", "Home Pro"), ("Account", "Work Max")] {
             if pixel(heading) != pixel(cell) {
                 offsets.push((scale, heading, pixel(heading), cell, pixel(cell)));
             }

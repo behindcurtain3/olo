@@ -470,7 +470,7 @@ pub fn demo_data() -> DemoData {
     ]);
 
     // Account 2: Claude Pro, near limit (86% -> warning amber!)
-    let mut claude_personal = Account::new("acc-c2".into(), "Personal".into(), Provider::Claude);
+    let mut claude_personal = Account::new("acc-c2".into(), "Home Pro".into(), Provider::Claude);
     claude_personal.email = Some("alex@home.example".into());
     claude_personal.plan = Some("pro".into());
     claude_personal.last_used = Some(t - 420);
@@ -587,7 +587,7 @@ pub fn demo_data() -> DemoData {
     pool.in_flight.insert("acc-c2".into(), 1);
     pool.open = vec![Open {
         id: 101,
-        account: "Personal".into(),
+        account: "Home Pro".into(),
         account_id: "acc-c2".into(),
         provider: Provider::Claude,
         model: "claude-opus-5-5".into(),
@@ -603,7 +603,7 @@ pub fn demo_data() -> DemoData {
             request: req(520, "claude-opus-5-5", "Claude Code", Outcome::Completed, 200, 3_680, 61_500, 3_400),
         },
         Served {
-            account: "Personal".into(),
+            account: "Home Pro".into(),
             account_id: "acc-c2".into(),
             provider: Provider::Claude,
             request: req(420, "claude-opus-5-5", "Claude Code", Outcome::Completed, 200, 3_400, 44_400, 2_050),

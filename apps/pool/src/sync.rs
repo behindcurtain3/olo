@@ -309,7 +309,7 @@ pub fn demo() {
     };
     let rows = vec![
         row("c1", "Work Max", Provider::Claude, "alex@work.example", Would::Add),
-        row("c2", "Personal", Provider::Claude, "alex@home.example", Would::There),
+        row("c2", "Home Pro", Provider::Claude, "alex@home.example", Would::There),
         row("x1", "Team Plus", Provider::Codex, "dev@team.example", Would::Update),
         row("x2", "Sandbox", Provider::Codex, "sandbox@team.example", Would::SignedOut),
         row("x3", "Lab", Provider::Codex, "lab@team.example", Would::Elsewhere("nas".into())),
