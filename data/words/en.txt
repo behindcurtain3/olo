@@ -9935,12 +9935,13 @@ The {} graphics card's sleep isn't kept at boot
 The {} graphics card never sleeps
 Let It Sleep
 The other graphics card's power management failed
-Linux's own driver for it (nouveau) couldn't start it: the card is newer than the driver knows.
-No driver is installed for it.
+The nouveau module is loaded but does not control this card.
+Doctor could not check whether the driver package ({}) is installed.
 Olo and its apps run on the built-in graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo and its apps run on the other graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo and its apps run on the {} graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
-NVIDIA's driver is installed: restart, and it's built for this kernel and started (the first start takes a few minutes longer).
+The NVIDIA driver package ({}) is installed. Restart the computer. If the card still has no active driver, check that the NVIDIA module was built and loaded for the current kernel.
+Secure Boot is on. Check that the kernel trusts the key used to sign the module.
 The fix installs NVIDIA's driver ({}, from the system's repositories, with the kernel's headers to build it), built for this kernel; restart when it's done, and enrol its signing key when the computer asks (Secure Boot).
 The fix installs NVIDIA's driver ({}, from the system's repositories, with the kernel's headers to build it), built for this kernel; restart when it's done.
 The fix installs NVIDIA's driver ({}, from the system's NVIDIA repository), built for this kernel; restart when it's done, and enrol its signing key when the computer asks (Secure Boot).
@@ -9948,7 +9949,7 @@ The fix installs NVIDIA's driver ({}, from the system's NVIDIA repository), buil
 Install NVIDIA's Driver
 NVIDIA's driver isn't in any repository this computer uses: turn on Arch's extra repository in /etc/pacman.conf, and Olo Doctor can install it.
 NVIDIA's driver isn't in any repository this computer uses: on Fedora, turn on the third-party NVIDIA repository (or add RPM Fusion's), and Olo Doctor can install it.
-The NVIDIA graphics card has no working driver
+No driver is active for the NVIDIA graphics card
 Intel graphics decodes every video
 Intel's video driver is installed: H.264, HEVC, VP9 and AV1 play on the Intel GPU.
 Intel graphics can't decode videos

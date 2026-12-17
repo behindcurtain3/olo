@@ -29797,11 +29797,11 @@ Let It Sleep
 The other graphics card's power management failed
 다른 그래픽 카드의 전원 관리에 실패했습니다
 
-Linux's own driver for it (nouveau) couldn't start it: the card is newer than the driver knows.
-Linux 기본 드라이버(nouveau)가 카드를 시작하지 못했습니다. 아직 지원하지 않는 새 카드입니다.
+The nouveau module is loaded but does not control this card.
+nouveau 모듈이 로드되었지만 이 카드를 제어하지 않습니다.
 
-No driver is installed for it.
-이 카드의 드라이버가 설치되어 있지 않습니다.
+Doctor could not check whether the driver package ({}) is installed.
+Doctor에서 드라이버 패키지({})가 설치되어 있는지 확인할 수 없습니다.
 
 Olo and its apps run on the built-in graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo와 앱은 내장 그래픽을 사용하므로 일상적인 사용에는 문제가 없습니다. 하지만 NVIDIA 카드가 필요한 앱(게임, CUDA)은 이 카드를 찾지 못하며 카드의 포트에 연결한 디스플레이도 사용할 수 없습니다.
@@ -29812,8 +29812,11 @@ Olo와 앱은 다른 그래픽 카드를 사용하므로 일상적인 사용에�
 Olo and its apps run on the {} graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo와 앱은 {} 그래픽을 사용하므로 일상적인 사용에는 문제가 없습니다. 하지만 NVIDIA 카드가 필요한 앱(게임, CUDA)은 이 카드를 찾지 못하며 카드의 포트에 연결한 디스플레이도 사용할 수 없습니다.
 
-NVIDIA's driver is installed: restart, and it's built for this kernel and started (the first start takes a few minutes longer).
-NVIDIA 드라이버가 설치되어 있습니다. 다시 시작하면 이 커널에 맞게 드라이버를 빌드하고 시작합니다. 첫 부팅은 평소보다 몇 분 더 걸립니다.
+The NVIDIA driver package ({}) is installed. Restart the computer. If the card still has no active driver, check that the NVIDIA module was built and loaded for the current kernel.
+NVIDIA 드라이버 패키지({})가 설치되어 있습니다. 컴퓨터를 다시 시작하세요. 카드가 여전히 작동하지 않으면 현재 커널용 NVIDIA 모듈이 빌드되고 로드되었는지 확인하세요.
+
+Secure Boot is on. Check that the kernel trusts the key used to sign the module.
+보안 부팅이 켜져 있습니다. 커널이 모듈 서명에 사용된 키를 신뢰하는지 확인하세요.
 
 The fix installs NVIDIA's driver ({}, from the system's repositories, with the kernel's headers to build it), built for this kernel; restart when it's done, and enrol its signing key when the computer asks (Secure Boot).
 수정하면 시스템 저장소에서 NVIDIA 드라이버({})와 커널 헤더를 설치하고 이 커널에 맞게 드라이버를 빌드합니다. 완료되면 다시 시작하세요. 서명 키 등록 요청이 표시되면 드라이버의 키를 등록하세요(보안 부팅).
@@ -29836,8 +29839,8 @@ NVIDIA's driver isn't in any repository this computer uses: turn on Arch's extra
 NVIDIA's driver isn't in any repository this computer uses: on Fedora, turn on the third-party NVIDIA repository (or add RPM Fusion's), and Olo Doctor can install it.
 사용 중인 저장소에 NVIDIA 드라이버가 없습니다. Fedora에서 외부 NVIDIA 저장소를 켜거나 RPM Fusion 저장소를 추가하면 Olo Doctor가 설치할 수 있습니다.
 
-The NVIDIA graphics card has no working driver
-NVIDIA 그래픽 카드에 작동하는 드라이버가 없습니다
+No driver is active for the NVIDIA graphics card
+NVIDIA 그래픽 카드에 활성화된 드라이버가 없습니다
 
 Intel graphics decodes every video
 Intel 그래픽이 모든 동영상을 디코딩합니다

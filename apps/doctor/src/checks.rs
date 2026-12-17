@@ -4417,8 +4417,9 @@ pub(crate) fn console_kept() -> (&'static str, &'static str, &'static str) {
     )
 }
 
-/// A graphics card no driver has, when one tried (nouveau loaded and
-/// gone): a card newer than the kernel's driver knows.
+/// The PCI driver link tells us which driver controls a card. A loaded
+/// module can serve a different card, and an installed package may
+/// still need to build its module for this kernel.
 fn gpu_driver(roots: &Roots, pcis: &[Pci], boot: Option<&Pci>, r: &mut Report) {
     let nvidia: Vec<&Pci> = pcis.iter().filter(|p| p.display() && p.driver.is_none() && p.vendor == 0x10de).collect();
     if nvidia.is_empty() {
@@ -4433,15 +4434,13 @@ fn gpu_driver(roots: &Roots, pcis: &[Pci], boot: Option<&Pci>, r: &mut Report) {
     let found = (roots.packages)(&[driver.as_str()]);
     let package = found.as_ref().and_then(|ps| ps.iter().find(|(n, _)| *n == driver));
     let secure_boot = read_bytes(&roots.fs.join(SECURE_BOOT_VAR)).is_some_and(|b| b.last() == Some(&1));
+    let nouveau = roots.fs.join("sys/module/nouveau").exists();
     for p in nvidia {
-        let tried = roots.fs.join("sys/module/nouveau").exists();
         let id = format!("gpu:driver:{}", p.address);
-        let why = if tried {
-            en!("Linux's own driver for it (nouveau) couldn't start it: the card is newer than the driver knows.")
-        } else {
-            en!("No driver is installed for it.")
-        };
-        let mut parts = vec![Phrase(why, vec![])];
+        let mut parts = Vec::new();
+        if nouveau {
+            parts.push(Phrase(en!("The nouveau module is loaded but does not control this card."), vec![]));
+        }
         if !matches!(package, Some((_, true))) {
             parts.push(match boot.map(Pci::maker) {
                 None => Phrase(en!("Olo and its apps run on the built-in graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives."), vec![]),
@@ -4451,7 +4450,7 @@ fn gpu_driver(roots: &Roots, pcis: &[Pci], boot: Option<&Pci>, r: &mut Report) {
         }
         let fix = match package {
             Some((_, true)) => {
-                parts.push(Phrase(en!("NVIDIA's driver is installed: restart, and it's built for this kernel and started (the first start takes a few minutes longer)."), vec![]));
+                parts.push(installed_driver(&driver, secure_boot));
                 None
             }
             Some((_, false)) => {
@@ -4464,6 +4463,10 @@ fn gpu_driver(roots: &Roots, pcis: &[Pci], boot: Option<&Pci>, r: &mut Report) {
                 parts.push(Phrase(install, vec![Data(driver.clone())]));
                 Some(Fix { label: en!("Install NVIDIA's Driver").into(), root: true, steps: vec![Step::InstallPackages { names: crate::distro::packages(&roots.fs, &[NVIDIA_DRIVER]) }] })
             }
+            None if found.is_none() => {
+                parts.push(Phrase(en!("Doctor could not check whether the driver package ({}) is installed."), vec![Data(driver.clone())]));
+                None
+            }
             None => {
                 let manual = if arch {
                     en!("NVIDIA's driver isn't in any repository this computer uses: turn on Arch's extra repository in /etc/pacman.conf, and Olo Doctor can install it.")
@@ -4474,9 +4477,28 @@ fn gpu_driver(roots: &Roots, pcis: &[Pci], boot: Option<&Pci>, r: &mut Report) {
                 None
             }
         };
-        let detail = r.describe(&id, List(Join::Sentences, parts));
-        r.findings.push(Finding { id, severity: Severity::Advice, title: en!("The NVIDIA graphics card has no working driver").into(), detail, fix });
+        unbound_nvidia(r, id, parts, fix);
     }
+}
+
+fn installed_driver(driver: &str, secure_boot: bool) -> Detail {
+    let mut advice = vec![Phrase(
+        en!("The NVIDIA driver package ({}) is installed. Restart the computer. If the card still has no active driver, check that the NVIDIA module was built and loaded for the current kernel."),
+        vec![Data(driver.into())],
+    )];
+    if secure_boot {
+        advice.push(Phrase(en!("Secure Boot is on. Check that the kernel trusts the key used to sign the module."), vec![]));
+    }
+    List(Join::Sentences, advice)
+}
+
+fn unbound_nvidia(r: &mut Report, id: String, parts: Vec<Detail>, fix: Option<Fix>) {
+    let detail = r.describe(&id, List(Join::Sentences, parts));
+    r.findings.push(Finding { id, severity: Severity::Advice, title: en!("No driver is active for the NVIDIA graphics card").into(), detail, fix });
+}
+
+pub(crate) fn nvidia_demo(r: &mut Report) {
+    unbound_nvidia(r, "gpu:driver:0000:01:00.0".into(), vec![installed_driver(NVIDIA_DRIVER, true)], None);
 }
 
 /// NVIDIA's driver, as Fedora's repositories name it.
@@ -10160,6 +10182,40 @@ WantedBy=multi-user.target
     }
 
     #[test]
+    fn installed_nvidia_package_does_not_mean_the_card_has_an_active_driver() {
+        crate::test_language::in_language("de", || {
+            let (fs, mut roots) = machine("installed-nvidia");
+            let card = fs.join("sys/bus/pci/devices/0000:01:00.0");
+            std::fs::create_dir_all(&card).unwrap();
+            std::fs::write(card.join("class"), "0x030000").unwrap();
+            std::fs::write(card.join("vendor"), "0x10de").unwrap();
+            roots.packages = Box::new(|_| Some(vec![("akmod-nvidia".into(), true)]));
+            let inspect = || {
+                let mut report = Report::default();
+                gpu_driver(&roots, &pci_devices(&fs), None, &mut report);
+                report
+            };
+            let id = "gpu:driver:0000:01:00.0";
+            let report = inspect();
+            let advice = report.find(id).unwrap();
+            assert!(!advice.detail.contains("No driver is installed"), "{}", advice.detail);
+            assert!(advice.fix.is_none() && advice.detail.contains("akmod-nvidia") && advice.detail.contains("Restart"));
+            assert!(!advice.detail.contains("Secure Boot"));
+            let de = crate::app::shown(&report, "de");
+            assert!(de.contains("kein Treiber aktiv") && de.contains("akmod-nvidia") && de.contains("ist installiert") && !de.contains("kein Treiber installiert"), "{de}");
+            let json = serde_json::to_value(&report).unwrap();
+            assert!(json["findings"][0]["title"].as_str().unwrap().contains("No driver is active"));
+            assert_eq!(json["findings"][0]["detail"], advice.detail);
+
+            std::fs::create_dir_all(fs.join(SECURE_BOOT_VAR).parent().unwrap()).unwrap();
+            std::fs::write(fs.join(SECURE_BOOT_VAR), [6u8, 0, 0, 0, 1]).unwrap();
+            assert!(inspect().find(id).unwrap().detail.contains("Secure Boot"));
+            std::os::unix::fs::symlink("../../drivers/nvidia", card.join("driver")).unwrap();
+            assert!(inspect().find(id).is_none());
+        });
+    }
+
+    #[test]
     fn graphics_words_cover_both_manual_and_offered_installation_without_a_boot_card() {
         crate::test_language::in_language("de", || {
             let (fs, mut roots) = machine("driver-words");
@@ -10168,6 +10224,7 @@ WantedBy=multi-user.target
             std::fs::write(card.join("class"), "0x030000").unwrap();
             std::fs::write(card.join("vendor"), "0x10de").unwrap();
             let cards = pci_devices(&fs);
+            roots.packages = Box::new(|_| Some(Vec::new()));
             let mut report = Report::default();
             gpu_driver(&roots, &cards, None, &mut report);
             let id = "gpu:driver:0000:01:00.0";
@@ -10373,7 +10430,7 @@ WantedBy=multi-user.target
         let rule = content.clone();
         // No PackageKit: what to do, said.
         let driver = r.find("gpu:driver:0000:01:00.0").expect("no driver");
-        assert!(driver.detail.contains("nouveau") && driver.fix.is_none());
+        assert!(driver.detail.contains("nouveau") && driver.detail.contains("could not check") && driver.fix.is_none());
         let sound = r.find("sound:builtin").expect("no sound card");
         assert!(sound.detail.contains("Cirrus Logic CS35L57, Cirrus Logic CS42L43; 2 amplifiers"), "{}", sound.detail);
         assert!(sound.fix.is_none());

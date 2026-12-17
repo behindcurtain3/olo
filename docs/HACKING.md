@@ -21514,11 +21514,13 @@ What it looks for:
   since this kernel throttles a thread only as it returns to user
   space (kernel/sched/fair.c, `throttle_cfs_rq_work`), which it
   never does.
-- **A graphics card with no working driver** (NVIDIA's, no driver
-  bound; nouveau loaded and gone says it tried): NVIDIA's driver
-  (`akmod-nvidia`, built for each kernel) installed from the system's
-  repositories when one has it (Fedora's NVIDIA repository, RPM
-  Fusion's), else what to turn on; with Secure Boot, its key to enrol.
+- **An NVIDIA card with no active driver** lacks a PCI driver link.
+  Doctor checks the package separately. If it's installed, Doctor
+  suggests a restart and explains how to check the kernel module
+  and its signing key with Secure Boot (`OLO_DOCTOR_DEMO=nvidia`).
+  If a repository offers the missing package, Doctor can install it.
+  Doctor suggests enabling a repository only when the package lookup
+  succeeds and finds no match.
 - **Intel graphics that can't decode H.264 and HEVC** (`intel_video`:
   an Intel GPU on Fedora, whose iHD leaves them out, and no full driver
   in `/usr/lib64/dri-nonfree` or `dri-freeworld`): RPM Fusion's

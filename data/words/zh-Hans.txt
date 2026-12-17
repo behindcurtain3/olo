@@ -29797,11 +29797,11 @@ Let It Sleep
 The other graphics card's power management failed
 另一张显卡的电源管理失败
 
-Linux's own driver for it (nouveau) couldn't start it: the card is newer than the driver knows.
-Linux 自带的驱动程序（nouveau）无法启动这张显卡。显卡太新，该驱动程序还不支持。
+The nouveau module is loaded but does not control this card.
+nouveau 模块已加载，但并未控制这张显卡。
 
-No driver is installed for it.
-这张显卡没有安装驱动程序。
+Doctor could not check whether the driver package ({}) is installed.
+Doctor 无法确认是否已安装驱动程序包（{}）。
 
 Olo and its apps run on the built-in graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo 及其应用使用集成显卡，不影响日常使用。但需要 NVIDIA 显卡的应用（如游戏或 CUDA 应用）找不到它，连接到其端口的显示器也无法使用。
@@ -29812,8 +29812,11 @@ Olo 及其应用使用另一张显卡，不影响日常使用。但需要 NVIDIA
 Olo and its apps run on the {} graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo 及其应用使用 {} 显卡，不影响日常使用。但需要 NVIDIA 显卡的应用（如游戏或 CUDA 应用）找不到它，连接到其端口的显示器也无法使用。
 
-NVIDIA's driver is installed: restart, and it's built for this kernel and started (the first start takes a few minutes longer).
-已安装 NVIDIA 驱动程序。请重启电脑，以便为当前内核编译并启动驱动程序。首次启动会多花几分钟。
+The NVIDIA driver package ({}) is installed. Restart the computer. If the card still has no active driver, check that the NVIDIA module was built and loaded for the current kernel.
+已安装 NVIDIA 驱动程序包（{}）。请重启计算机。如果显卡仍未启用，请检查是否已为当前内核编译并加载 NVIDIA 模块。
+
+Secure Boot is on. Check that the kernel trusts the key used to sign the module.
+安全启动已开启。请检查内核是否信任用于签署该模块的密钥。
 
 The fix installs NVIDIA's driver ({}, from the system's repositories, with the kernel's headers to build it), built for this kernel; restart when it's done, and enrol its signing key when the computer asks (Secure Boot).
 修复时会从系统软件仓库安装 NVIDIA 驱动程序（{}）和内核头文件，并为当前内核编译驱动程序。完成后请重启电脑。请按提示登记驱动程序的签名密钥（安全启动）。
@@ -29836,8 +29839,8 @@ NVIDIA's driver isn't in any repository this computer uses: turn on Arch's extra
 NVIDIA's driver isn't in any repository this computer uses: on Fedora, turn on the third-party NVIDIA repository (or add RPM Fusion's), and Olo Doctor can install it.
 当前启用的软件仓库都没有 NVIDIA 驱动程序。在 Fedora 中启用 NVIDIA 第三方仓库或添加 RPM Fusion 的仓库后，Olo Doctor 即可安装。
 
-The NVIDIA graphics card has no working driver
-NVIDIA 显卡没有可正常工作的驱动程序
+No driver is active for the NVIDIA graphics card
+NVIDIA 显卡没有正在使用的驱动程序
 
 Intel graphics decodes every video
 Intel 显卡可以解码所有视频

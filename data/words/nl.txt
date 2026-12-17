@@ -30074,11 +30074,11 @@ Slaapstand toestaan
 The other graphics card's power management failed
 Het energiebeheer van de andere grafische kaart is mislukt
 
-Linux's own driver for it (nouveau) couldn't start it: the card is newer than the driver knows.
-Het Linux-stuurprogramma (nouveau) kon de kaart niet starten. De kaart is te nieuw voor dit stuurprogramma.
+The nouveau module is loaded but does not control this card.
+De module nouveau is geladen, maar stuurt deze kaart niet aan.
 
-No driver is installed for it.
-Er is geen stuurprogramma voor deze kaart geïnstalleerd.
+Doctor could not check whether the driver package ({}) is installed.
+Doctor kon niet controleren of het stuurprogrammapakket ({}) is geïnstalleerd.
 
 Olo and its apps run on the built-in graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo en de apps gebruiken de ingebouwde grafische chip. Voor dagelijks gebruik is dat voldoende. Apps die de NVIDIA-kaart nodig hebben (games, CUDA) en beeldschermen op de uitgangen van de kaart kunnen de kaart echter niet vinden.
@@ -30089,8 +30089,11 @@ Olo en de apps gebruiken de andere grafische kaart. Voor dagelijks gebruik is da
 Olo and its apps run on the {} graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo en de apps gebruiken de grafische chip van {}. Voor dagelijks gebruik is dat voldoende. Apps die de NVIDIA-kaart nodig hebben (games, CUDA) en beeldschermen op de uitgangen van de kaart kunnen de kaart echter niet vinden.
 
-NVIDIA's driver is installed: restart, and it's built for this kernel and started (the first start takes a few minutes longer).
-Het NVIDIA-stuurprogramma is geïnstalleerd. Start opnieuw op om het voor deze kernel te bouwen en te starten. De eerste keer duurt dit een paar minuten langer.
+The NVIDIA driver package ({}) is installed. Restart the computer. If the card still has no active driver, check that the NVIDIA module was built and loaded for the current kernel.
+Het NVIDIA-stuurprogrammapakket ({}) is geïnstalleerd. Start de computer opnieuw op. Als de kaart inactief blijft, controleer dan of de NVIDIA-module voor de huidige kernel is gebouwd en geladen.
+
+Secure Boot is on. Check that the kernel trusts the key used to sign the module.
+Secure Boot is ingeschakeld. Controleer of de kernel de sleutel vertrouwt waarmee de module is ondertekend.
 
 The fix installs NVIDIA's driver ({}, from the system's repositories, with the kernel's headers to build it), built for this kernel; restart when it's done, and enrol its signing key when the computer asks (Secure Boot).
 De correctie installeert het NVIDIA-stuurprogramma ({} uit de pakketbronnen van het systeem) en de kernelheaders om het voor deze kernel te bouwen. Start daarna opnieuw op. Registreer de ondertekeningssleutel van het stuurprogramma als de computer daarom vraagt (Secure Boot).
@@ -30113,8 +30116,8 @@ Geen van de ingestelde pakketbronnen bevat het NVIDIA-stuurprogramma. Schakel de
 NVIDIA's driver isn't in any repository this computer uses: on Fedora, turn on the third-party NVIDIA repository (or add RPM Fusion's), and Olo Doctor can install it.
 Geen van de ingestelde pakketbronnen bevat het NVIDIA-stuurprogramma. Schakel in Fedora de externe NVIDIA-pakketbron in of voeg die van RPM Fusion toe. Dan kan Olo Doctor het installeren.
 
-The NVIDIA graphics card has no working driver
-De NVIDIA-kaart heeft geen werkend stuurprogramma
+No driver is active for the NVIDIA graphics card
+Er is geen stuurprogramma actief voor de NVIDIA-videokaart
 
 Intel graphics decodes every video
 De grafische chip van Intel decodeert alle video’s

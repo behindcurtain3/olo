@@ -1415,4 +1415,6 @@
 ,{"time": "2026-12-17T00:24:29", "title": "Playing selected camera feeds", "caption": "Only the selected cameras play. The other feeds keep their posters.", "image": "2026-12-17/002429-playing-selected-camera-feeds.png"}
 ,{"time": "2026-12-17T01:09:38", "title": "Find a host in Olo Rex Client", "caption": "Search by name or address. Failed connections appear first, and the selected host shows its address and forwarded ports.", "image": "2026-12-17/010938-find-a-host-in-olo-rex-client.png"}
 ,{"time": "2026-12-17T01:09:39", "title": "Choose what a Rex host may do", "caption": "Permissions names the host above the choices. All Hosts takes you back to the same search and selection.", "image": "2026-12-17/010939-choose-what-a-rex-host-may-do.png"}
+,{"time": "2026-12-17T02:32:29", "title": "Before, Doctor called the same NVIDIA driver missing and installed", "caption": "", "image": "2026-12-17/023229-before-doctor-called-the-same-nvidia-driver-miss.png"}
+,{"time": "2026-12-17T02:32:29", "title": "Doctor now shows when the NVIDIA package is installed but no driver is active", "caption": "", "image": "2026-12-17/023229-doctor-now-shows-when-the-nvidia-package-is-inst.png"}
 ]

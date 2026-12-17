@@ -30079,11 +30079,11 @@ Consenti sospensione
 The other graphics card's power management failed
 La gestione energetica dell’altra scheda grafica non ha funzionato
 
-Linux's own driver for it (nouveau) couldn't start it: the card is newer than the driver knows.
-Il driver di Linux (nouveau) non è riuscito ad avviare la scheda. È troppo recente per questo driver.
+The nouveau module is loaded but does not control this card.
+Il modulo nouveau è caricato, ma non gestisce questa scheda.
 
-No driver is installed for it.
-Non è installato alcun driver per questa scheda.
+Doctor could not check whether the driver package ({}) is installed.
+Doctor non ha potuto verificare se il pacchetto del driver ({}) è installato.
 
 Olo and its apps run on the built-in graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo e le sue app usano la grafica integrata. Per l’uso quotidiano non manca nulla, ma né le app che richiedono la scheda NVIDIA (giochi, CUDA) né gli schermi collegati alle sue porte la troveranno.
@@ -30094,8 +30094,11 @@ Olo e le sue app usano l’altra scheda grafica. Per l’uso quotidiano non manc
 Olo and its apps run on the {} graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo e le sue app usano la grafica {}. Per l’uso quotidiano non manca nulla, ma né le app che richiedono la scheda NVIDIA (giochi, CUDA) né gli schermi collegati alle sue porte la troveranno.
 
-NVIDIA's driver is installed: restart, and it's built for this kernel and started (the first start takes a few minutes longer).
-Il driver NVIDIA è installato. Riavvia il computer per compilarlo per questo kernel e avviarlo. Il primo avvio richiederà qualche minuto in più.
+The NVIDIA driver package ({}) is installed. Restart the computer. If the card still has no active driver, check that the NVIDIA module was built and loaded for the current kernel.
+Il pacchetto del driver NVIDIA ({}) è installato. Riavvia il computer. Se la scheda rimane inattiva, verifica che il modulo NVIDIA sia stato compilato e caricato per il kernel in uso.
+
+Secure Boot is on. Check that the kernel trusts the key used to sign the module.
+Secure Boot è attivo. Verifica che il kernel consideri attendibile la chiave usata per firmare il modulo.
 
 The fix installs NVIDIA's driver ({}, from the system's repositories, with the kernel's headers to build it), built for this kernel; restart when it's done, and enrol its signing key when the computer asks (Secure Boot).
 La correzione installa il driver NVIDIA ({} dai repository di sistema) e gli header del kernel per compilarlo per questo kernel. Al termine riavvia il computer. Registra la chiave di firma del driver quando il computer te lo chiede (Secure Boot).
@@ -30118,8 +30121,8 @@ Il driver NVIDIA non è in nessuno dei repository in uso. Attiva il repository �
 NVIDIA's driver isn't in any repository this computer uses: on Fedora, turn on the third-party NVIDIA repository (or add RPM Fusion's), and Olo Doctor can install it.
 Il driver NVIDIA non è in nessuno dei repository in uso. Su Fedora attiva il repository di terze parti NVIDIA o aggiungi quello di RPM Fusion per consentire a Olo Doctor di installarlo.
 
-The NVIDIA graphics card has no working driver
-La scheda grafica NVIDIA non ha un driver funzionante
+No driver is active for the NVIDIA graphics card
+Nessun driver è attivo per la scheda grafica NVIDIA
 
 Intel graphics decodes every video
 La grafica Intel decodifica tutti i video

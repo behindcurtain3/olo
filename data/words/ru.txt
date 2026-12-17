@@ -30631,11 +30631,11 @@ Let It Sleep
 The other graphics card's power management failed
 Сбой управления питанием другой видеокарты
 
-Linux's own driver for it (nouveau) couldn't start it: the card is newer than the driver knows.
-Драйвер Linux (nouveau) не смог запустить карту. Она слишком новая для этого драйвера.
+The nouveau module is loaded but does not control this card.
+Модуль nouveau загружен, но не управляет этой картой.
 
-No driver is installed for it.
-Для этой карты не установлен драйвер.
+Doctor could not check whether the driver package ({}) is installed.
+Программе Doctor не удалось проверить, установлен ли пакет драйвера ({}).
 
 Olo and its apps run on the built-in graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo и приложения работают на встроенном графическом процессоре. Для повседневных задач этого достаточно, но приложения, которым нужна карта NVIDIA (игры, CUDA), её не найдут. Монитор на выходе этой карты тоже не заработает.
@@ -30646,8 +30646,11 @@ Olo и приложения работают на другой видеокар�
 Olo and its apps run on the {} graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo и приложения работают на графическом процессоре {}. Для повседневных задач этого достаточно, но приложения, которым нужна карта NVIDIA (игры, CUDA), её не найдут. Монитор на выходе этой карты тоже не заработает.
 
-NVIDIA's driver is installed: restart, and it's built for this kernel and started (the first start takes a few minutes longer).
-Драйвер NVIDIA установлен. Перезагрузите компьютер, чтобы собрать драйвер для этого ядра и запустить его. Первый запуск займёт на несколько минут больше.
+The NVIDIA driver package ({}) is installed. Restart the computer. If the card still has no active driver, check that the NVIDIA module was built and loaded for the current kernel.
+Пакет драйвера NVIDIA ({}) установлен. Перезагрузите компьютер. Если карта по-прежнему не работает, проверьте, собран ли модуль NVIDIA для текущего ядра и загружен ли он.
+
+Secure Boot is on. Check that the kernel trusts the key used to sign the module.
+Безопасная загрузка включена. Проверьте, доверяет ли ядро ключу, которым подписан модуль.
 
 The fix installs NVIDIA's driver ({}, from the system's repositories, with the kernel's headers to build it), built for this kernel; restart when it's done, and enrol its signing key when the computer asks (Secure Boot).
 Olo Doctor установит драйвер NVIDIA ({} из системных репозиториев) и заголовочные файлы для сборки драйвера под это ядро. Затем перезагрузите компьютер. Когда компьютер предложит зарегистрировать ключ подписи драйвера, сделайте это (Secure Boot).
@@ -30670,8 +30673,8 @@ NVIDIA's driver isn't in any repository this computer uses: turn on Arch's extra
 NVIDIA's driver isn't in any repository this computer uses: on Fedora, turn on the third-party NVIDIA repository (or add RPM Fusion's), and Olo Doctor can install it.
 В подключённых репозиториях нет драйвера NVIDIA. В Fedora включите сторонний репозиторий NVIDIA или добавьте репозиторий RPM Fusion, и Olo Doctor сможет установить драйвер.
 
-The NVIDIA graphics card has no working driver
-У видеокарты NVIDIA нет рабочего драйвера
+No driver is active for the NVIDIA graphics card
+Для видеокарты NVIDIA нет активного драйвера
 
 Intel graphics decodes every video
 Графический процессор Intel декодирует все видео

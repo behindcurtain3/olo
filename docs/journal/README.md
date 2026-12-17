@@ -6,6 +6,18 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-17
 
+### Doctor now shows when the NVIDIA package is installed but no driver is active
+
+*02:32*
+
+![Doctor now shows when the NVIDIA package is installed but no driver is active](2026-12-17/023229-doctor-now-shows-when-the-nvidia-package-is-inst.png)
+
+### Before, Doctor called the same NVIDIA driver missing and installed
+
+*02:32*
+
+![Before, Doctor called the same NVIDIA driver missing and installed](2026-12-17/023229-before-doctor-called-the-same-nvidia-driver-miss.png)
+
 ### Choose what a Rex host may do
 
 *01:09* — Permissions names the host above the choices. All Hosts takes you back to the same search and selection.

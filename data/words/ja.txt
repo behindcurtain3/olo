@@ -29797,11 +29797,11 @@ Let It Sleep
 The other graphics card's power management failed
 もう一方のグラフィックカードで電源管理に失敗しました
 
-Linux's own driver for it (nouveau) couldn't start it: the card is newer than the driver knows.
-Linuxの標準ドライバー（nouveau）ではカードを起動できませんでした。カードが新しく、まだ対応していません。
+The nouveau module is loaded but does not control this card.
+nouveau モジュールは読み込まれていますが、このカードを制御していません。
 
-No driver is installed for it.
-このカードのドライバーがインストールされていません。
+Doctor could not check whether the driver package ({}) is installed.
+Doctor はドライバーパッケージ（{}）がインストールされているか確認できませんでした。
 
 Olo and its apps run on the built-in graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Oloとアプリは内蔵グラフィックスで動くため、普段の使用には支障がありません。ただし、ゲームやCUDAを使うアプリからはNVIDIAカードが見つかりません。このカードの端子につないだディスプレイも使えません。
@@ -29812,8 +29812,11 @@ Oloとアプリはもう一方のグラフィックカードで動くため、�
 Olo and its apps run on the {} graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Oloとアプリは{}のグラフィックスで動くため、普段の使用には支障がありません。ただし、ゲームやCUDAを使うアプリからはNVIDIAカードが見つかりません。このカードの端子につないだディスプレイも使えません。
 
-NVIDIA's driver is installed: restart, and it's built for this kernel and started (the first start takes a few minutes longer).
-NVIDIAドライバーはインストール済みです。再起動すると、このカーネル用にドライバーがビルドされて起動します。初回は通常より数分長くかかります。
+The NVIDIA driver package ({}) is installed. Restart the computer. If the card still has no active driver, check that the NVIDIA module was built and loaded for the current kernel.
+NVIDIA ドライバーパッケージ（{}）はインストール済みです。コンピューターを再起動してください。カードがまだ動作しない場合は、現在のカーネル用に NVIDIA モジュールがビルドされ、読み込まれているか確認してください。
+
+Secure Boot is on. Check that the kernel trusts the key used to sign the module.
+セキュアブートが有効です。モジュールの署名に使われた鍵をカーネルが信頼しているか確認してください。
 
 The fix installs NVIDIA's driver ({}, from the system's repositories, with the kernel's headers to build it), built for this kernel; restart when it's done, and enrol its signing key when the computer asks (Secure Boot).
 修正すると、システムのリポジトリからNVIDIAドライバー（{}）とカーネルヘッダーをインストールし、このカーネル用にビルドします。完了後に再起動してください。署名鍵の登録を求められたら、ドライバーの鍵を登録してください（セキュアブート）。
@@ -29836,8 +29839,8 @@ NVIDIA's driver isn't in any repository this computer uses: turn on Arch's extra
 NVIDIA's driver isn't in any repository this computer uses: on Fedora, turn on the third-party NVIDIA repository (or add RPM Fusion's), and Olo Doctor can install it.
 使用中のリポジトリにNVIDIAドライバーがありません。FedoraでサードパーティーのNVIDIAリポジトリを有効にするか、RPM Fusionのリポジトリを追加すると、Olo Doctorからインストールできます。
 
-The NVIDIA graphics card has no working driver
-NVIDIAグラフィックカードのドライバーが機能していません
+No driver is active for the NVIDIA graphics card
+NVIDIA グラフィックスカードのドライバーが動作していません
 
 Intel graphics decodes every video
 Intelグラフィックスですべての動画をデコードできます

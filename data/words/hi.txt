@@ -30077,11 +30077,11 @@ Let It Sleep
 The other graphics card's power management failed
 दूसरे ग्राफ़िक्स कार्ड का पावर प्रबंधन विफल रहा
 
-Linux's own driver for it (nouveau) couldn't start it: the card is newer than the driver knows.
-Linux का अपना ड्राइवर (nouveau) इस कार्ड को शुरू नहीं कर सका। कार्ड इतना नया है कि ड्राइवर अभी इसे नहीं पहचानता।
+The nouveau module is loaded but does not control this card.
+nouveau मॉड्यूल लोड है, लेकिन यह इस कार्ड को नियंत्रित नहीं करता।
 
-No driver is installed for it.
-इस कार्ड के लिए कोई ड्राइवर इंस्टॉल नहीं है।
+Doctor could not check whether the driver package ({}) is installed.
+Doctor यह जाँच नहीं कर सका कि ड्राइवर पैकेज ({}) इंस्टॉल है या नहीं।
 
 Olo and its apps run on the built-in graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo और इसके ऐप बिल्ट-इन ग्राफ़िक्स पर चलते हैं, इसलिए रोज़मर्रा के काम में कोई कमी नहीं है। लेकिन NVIDIA कार्ड चाहने वाले ऐप (गेम, CUDA) को यह कार्ड नहीं मिलेगा और इसके पोर्ट पर लगा डिस्प्ले भी काम नहीं करेगा।
@@ -30092,8 +30092,11 @@ Olo और इसके ऐप दूसरे ग्राफ़िक्स �
 Olo and its apps run on the {} graphics, so nothing is missing day to day; an app asking for the NVIDIA card (a game, CUDA) won't find it, nor will a display plugged into a port it drives.
 Olo और इसके ऐप {} ग्राफ़िक्स पर चलते हैं, इसलिए रोज़मर्रा के काम में कोई कमी नहीं है। लेकिन NVIDIA कार्ड चाहने वाले ऐप (गेम, CUDA) को यह कार्ड नहीं मिलेगा और इसके पोर्ट पर लगा डिस्प्ले भी काम नहीं करेगा।
 
-NVIDIA's driver is installed: restart, and it's built for this kernel and started (the first start takes a few minutes longer).
-NVIDIA का ड्राइवर इंस्टॉल है। कंप्यूटर रीस्टार्ट करें ताकि ड्राइवर इस कर्नेल के लिए बनकर शुरू हो सके। पहली बार कुछ मिनट ज़्यादा लगेंगे।
+The NVIDIA driver package ({}) is installed. Restart the computer. If the card still has no active driver, check that the NVIDIA module was built and loaded for the current kernel.
+NVIDIA ड्राइवर पैकेज ({}) इंस्टॉल है। कंप्यूटर रीस्टार्ट करें। अगर कार्ड अब भी निष्क्रिय है, तो जाँचें कि मौजूदा कर्नेल के लिए NVIDIA मॉड्यूल बनाया और लोड किया गया है या नहीं।
+
+Secure Boot is on. Check that the kernel trusts the key used to sign the module.
+Secure Boot चालू है। जाँचें कि मॉड्यूल पर हस्ताक्षर करने के लिए इस्तेमाल की गई कुंजी पर कर्नेल भरोसा करता है या नहीं।
 
 The fix installs NVIDIA's driver ({}, from the system's repositories, with the kernel's headers to build it), built for this kernel; restart when it's done, and enrol its signing key when the computer asks (Secure Boot).
 सुधार में सिस्टम की रिपॉज़िटरी से NVIDIA का ड्राइवर ({}) और कर्नेल हेडर इंस्टॉल होंगे। इनसे इस कर्नेल के लिए ड्राइवर बनेगा। इसके बाद कंप्यूटर रीस्टार्ट करें। कंप्यूटर के पूछने पर ड्राइवर की साइनिंग कुंजी दर्ज करें (सिक्योर बूट)।
@@ -30116,8 +30119,8 @@ NVIDIA's driver isn't in any repository this computer uses: turn on Arch's extra
 NVIDIA's driver isn't in any repository this computer uses: on Fedora, turn on the third-party NVIDIA repository (or add RPM Fusion's), and Olo Doctor can install it.
 इस्तेमाल हो रही किसी भी रिपॉज़िटरी में NVIDIA का ड्राइवर नहीं है। Fedora में तीसरे पक्ष की NVIDIA रिपॉज़िटरी चालू करें या RPM Fusion की रिपॉज़िटरी जोड़ें ताकि Olo Doctor इसे इंस्टॉल कर सके।
 
-The NVIDIA graphics card has no working driver
-NVIDIA ग्राफ़िक्स कार्ड का कोई काम करने वाला ड्राइवर नहीं है
+No driver is active for the NVIDIA graphics card
+NVIDIA ग्राफ़िक्स कार्ड के लिए कोई ड्राइवर सक्रिय नहीं है
 
 Intel graphics decodes every video
 Intel ग्राफ़िक्स सभी वीडियो डिकोड करता है
