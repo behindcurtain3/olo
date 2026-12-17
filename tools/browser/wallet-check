@@ -1,0 +1,512 @@
+#!/usr/bin/python3
+"""Check Browser's field choices on a private desktop with synthetic messages and cards."""
+
+import argparse
+from base64 import urlsafe_b64encode
+from hashlib import sha256
+from contextlib import contextmanager
+from http.server import ThreadingHTTPServer
+import json
+from pathlib import Path
+import runpy
+import secrets
+import socket
+from socketserver import StreamRequestHandler, ThreadingUnixStreamServer
+import threading
+
+accounts = runpy.run_path(Path(__file__).with_name("account-check"))
+until = accounts["until"]
+title = accounts["title"]
+suggestion = accounts["suggestion"]
+take = accounts["take"]
+popups = accounts["popups"]
+private = accounts["helpers"]["private"]
+
+STYLE = """<!doctype html><meta charset="utf-8"><link rel=icon href="/icon.svg">
+<style>
+body{font:16px/1.5 system-ui;max-width:30rem;margin:3rem auto;background:#f9f7f0;color:#162a49}
+h1{font-size:32px;margin:16px 0} p{margin:0 0 16px}
+label{display:block;margin-bottom:12px}
+input,select,button{font:inherit;padding:6px 12px;box-sizing:border-box}
+input,select{width:100%;display:block;margin-top:8px}
+input:not(:placeholder-shown){-webkit-text-security:disc}
+section{display:flex;gap:12px} section label{flex:auto}
+</style><a href="/night">Amber Observatory</a>"""
+
+
+def digits(length):
+    return "".join(secrets.choice("0123456789") for _ in range(length))
+
+
+class Site(accounts["fixture"]["Site"]):
+    def checkout(self, kind):
+        number = '<label>Card number<input id=number autocomplete=cc-number></label>'
+        expiry = '<label>Expires<input id=expiry autocomplete=cc-exp placeholder="MM / YY" maxlength=7></label>'
+        csc = '<label>Security code<input id=check autocomplete=cc-csc maxlength=3></label>'
+        expected = {"number": self.server.card}
+        script = ""
+        if kind == "checkout":
+            fields = number + '<label>Name on card<input id=owner autocomplete=cc-name></label>' + \
+                     '<section>' + expiry + csc + '</section>'
+            expected.update(owner="Day Shift", expiry="08 / 29", check=self.server.csc)
+        elif kind == "labels":
+            fields = """<label>Card number<input id=pan></label>
+                <section><label>First name<input id=given autocomplete=cc-given-name></label>
+                <label>Last name<input id=family autocomplete=cc-family-name></label></section>
+                <section><label>Expiry month<select id=month><option>Month</option><option value=a>August</option></select></label>
+                <label>Expiry year<select id=year><option>Year</option><option>29</option></select></label>
+                <label>CVC<input id=extra maxlength=3></label></section>"""
+            expected = dict(pan=self.server.card, given="Day", family="Shift", month="a", year="29", extra=self.server.csc)
+        elif kind in ("frames", "replaced", "foreign"):
+            # A different port on localhost is a distinct origin on the same site.
+            # The numeric loopback host is a different site.
+            src = "127.0.0.1" if kind == "foreign" else "localhost"
+            fields = number + f"""<iframe style="border:none;width:100%;height:132px"
+                src="http://{src}:{self.server.peer}/part"></iframe>"""
+            script = """
+                let part = document.querySelector('iframe');
+                window.addEventListener('message', event => {
+                    if (event.source !== part.contentWindow) return;
+                    if (event.data === "set") document.title = "Other field filled";
+                    if (event.data === "replaced") fetch('/changed');
+                    if (event.data === "read") document.title = "Verified frame";
+                    if (event.data === "empty") document.title = "Untouched frame";
+                });
+                document.querySelector('button').onclick = () => part.contentWindow.postMessage('read', '*');
+            """
+            if kind == "replaced":
+                script += "fetch('/pending').then(() => part.contentWindow.postMessage('replace', '*'));"
+        else:
+            fields = number + expiry
+            script = """
+                fetch('/pending').then(() => {
+                    const field = document.getElementById('expiry');
+                    field.replaceWith(field.cloneNode(true));
+                    fetch('/changed');
+                });
+            """
+        return STYLE + f"""<title>Loading checkout</title><h1>Observatory tickets</h1>
+            <p>Two entries for the night sky tour.</p><form>{fields}
+            <button type=button style="position:fixed;left:22px;bottom:18px" {"hidden" if kind in ("checkout", "labels") else ""}>Check fields</button></form>
+            <form><input style="display:none" autocomplete=cc-number id=other></form>
+            <script>
+            const expected = {json.dumps(expected)};
+            let changed = new Set();
+            window.onload = () => document.title = "Observatory tickets";
+            document.querySelector('form').onsubmit = event => {{
+                event.preventDefault(); document.title = "Unexpected submit";
+            }};
+            document.addEventListener('input', event => {{
+                changed.add(event.target.id);
+                if (Object.keys(expected).every(k => changed.has(k) && document.getElementById(k).value === expected[k])
+                        && !document.getElementById('other').value)
+                    document.title = "Card accepted";
+                else document.title = "Card incomplete";
+            }});
+            document.querySelector('button').onclick = () =>
+                document.title = Array.from(document.querySelectorAll('input')).some(i => i.value)
+                    ? "Changed fields" : "Empty checkout";
+            {script}
+            </script>"""
+
+    def part(self):
+        return """<!doctype html><style>
+            body{font:16px system-ui;color:#162a49;margin:0}
+            input{font:inherit;display:block;-webkit-text-security:disc;padding:6px;width:90%}
+            </style><label>Expiry date<input autocomplete=cc-exp maxlength=6></label>
+            <script>
+            window.addEventListener('message', event => {
+                if (event.source !== parent) return;
+                const field = document.querySelector('input');
+                if (event.data === 'replace') {
+                    field.replaceWith(field.cloneNode(true));
+                    parent.postMessage('replaced','*');
+                } else if (event.data === 'read') {
+                    parent.postMessage(field.value === '082029' ? 'read' : field.value ? 'wrong' : 'empty', '*');
+                }
+            });
+            document.addEventListener('input', () => parent.postMessage('set', '*'));
+            </script>"""
+
+    def sign_in(self, step):
+        # Each step belongs to a new document. Moving on requires a real click.
+        label, purpose, note, expected, following = {
+            "account": ("Username", "username", "Continue as night", "night", "password"),
+            "password": ("Password", "current-password", "Signing in as night", self.server.secret, "code"),
+            "code": ("Verification code", "one-time-code", "Use your authenticator app.", self.server.expected, ""),
+            "recent": ("Username", "username", "Select an account.", "night", "another"),
+            "another": ("Password", "current-password", "Enter a password.", "", ""),
+            "order": ("Username", "username", "Select an account.", "day", ""),
+        }[step]
+        kind = "password" if purpose == "current-password" else "text"
+        return (STYLE + f"""<title>Ready {step}</title>
+            <h1>{label}</h1><p>{note}</p>
+            <form action="/unexpected" method=post>
+              <input id=part aria-label="{label}" type="{kind}" autocomplete="{purpose}"
+                     style="position:absolute;left:268px;top:152px;width:400px">
+              <button type=button style="position:absolute;left:268px;top:214px">Continue</button>
+            </form>
+            <script>
+            const part = document.querySelector('input')
+            part.addEventListener('input', () => {{
+              document.title = part.value === {json.dumps(expected)} ? 'Matched {step}' : 'Edited {step}'
+            }})
+            document.querySelector('button').onclick = () => location.href = '/step/{following}'
+            </script>""").encode()
+
+    def do_POST(self):
+        self.server.submitted = True
+        self.send(b"<title>Unexpected submission</title>")
+
+    def do_GET(self):
+        source = self.path.strip("/")
+        if source == "key":
+            return self.send((STYLE + """<title>Choose a passkey</title>
+                <input autocomplete="username webauthn" aria-label="Account"
+                       style="position:absolute;left:268px;top:152px;width:400px">
+                <input aria-label="Search" type=search onfocus="document.title='Field changed'"
+                       style="position:absolute;left:268px;top:216px;width:400px">
+                <script>
+                navigator.credentials.get({mediation:"conditional",publicKey:{
+                    challenge:crypto.getRandomValues(new Uint8Array(32)),rpId:"localhost"
+                }}).then(() => document.title = "Key received", () => {})
+                </script>""").encode())
+        if source.startswith("step/"):
+            return self.send(self.sign_in(source[5:]))
+        if source in ("checkout", "labels", "frames", "foreign", "replaced", "moved"):
+            return self.send(self.checkout(source).encode())
+        if source == "part":
+            return self.send(self.part().encode())
+        if source == "pending":
+            self.server.pending.wait(8)
+            return self.send(b"")
+        if source == "changed":
+            self.server.changed.set()
+            return self.send(b"")
+        if source in ("sms", "mail", "app"):
+            instructions = dict(sms="We texted a code to your phone.",
+                                mail="Check your email for the verification code.",
+                                app="Use your authenticator app.")[source]
+            page = f"""<title>Verify {source}</title>
+                <h1>Verify your account</h1><p>{instructions}</p>
+                <form><label>Verification code
+                <input type=text inputmode=numeric autocomplete="one-time-code" maxlength=6></label>
+                <button>Continue</button></form>
+                <script>
+                document.querySelector('form').onsubmit = event => {{
+                    event.preventDefault(); document.title='Unexpected submit';
+                }};
+                document.querySelector('input').oninput = event => {{
+                    document.title = event.target.value === "{self.server.expected}" ? 'Matched {source}' : 'Wrong code';
+                }};
+                </script>"""
+            return self.send((STYLE + page).encode())
+        return super().do_GET()
+
+
+class Vault(StreamRequestHandler):
+    def handle(self):
+        request = json.loads(self.rfile.readline(65536))
+        self.server.requests.append(request["type"])
+        if request["type"] != "unlock":
+            assert request.get("url") == self.server.origin
+        if request["type"] == "passkeys":
+            reply = dict(type="passkeys", passkeys=[dict(vault="local", id="sky", title="Observer",
+                                                         user_name="day", credential_id="AQ")])
+        elif request["type"] in ("passkey_sign", "unlock"):
+            self.server.waiting.set()
+            assert self.server.allow.wait(8)
+            if self.server.expect_cancel:
+                self.connection.settimeout(4)
+                assert self.rfile.read(1) == b"", "Browser kept the old field request open"
+            if request["type"] == "unlock":
+                self.server.locked = False
+                reply = dict(type="unlocked")
+            else:
+                # Only exercise delivery here. account-check verifies real signatures.
+                assert request["chosen"] == ["local", "sky"]
+                data = sha256(b"localhost").digest() + bytes([5, 0, 0, 0, 1])
+                reply = dict(type="assertion", credential_id="AQ", signature="Ag", user_handle="Aw",
+                             authenticator_data=urlsafe_b64encode(data).decode().rstrip("="))
+            try:
+                send(self.wfile, reply)
+            except BrokenPipeError:
+                self.server.cancelled = True
+            self.server.answered.set()
+            return
+        elif request["type"] == "logins" and self.server.locked:
+            reply = dict(type="locked")
+        elif request["type"] == "cards":
+            reply = dict(type="cards", cards=[dict(vault="local", id="travel", title="Travel Visa",
+                                                    brand="Visa", last4=self.server.card[-4:], expiry="08/2029")])
+        elif request["type"] == "fill_card":
+            assert request["id"] == "travel" and request["vault"] == "local"
+            if self.server.change:
+                self.server.pending.set()
+                assert self.server.changed.wait(5)
+            reply = dict(type="card_details", number=self.server.card, cardholder="Day Shift",
+                         expiry_month="08", expiry_year="2029", code=self.server.csc, brand="Visa")
+        elif self.server.split and request["type"] == "logins":
+            reply = dict(type="logins", logins=[dict(vault="local", id=user, username=user, title="Observatory", otp=True)
+                                                for user in ("day", "night")])
+        elif self.server.split and request["type"] in ("fill", "code"):
+            assert request["id"] == "night"
+            if request["type"] == "fill":
+                reply = dict(type="credentials", username="night", password=self.server.secret, otp=None)
+            else:
+                reply = dict(type="code", code=self.server.expected, seconds=20)
+        elif request["type"] == "logins":
+            reply = dict(type="logins", logins=[dict(vault="local", id="day", title="Day shift", username="day", otp=True)])
+        elif request["type"] == "code":
+            assert request["id"] == "day"
+            # An offer can straddle a code rotation. Only the fresh code
+            # may reach the field.
+            code = self.server.expected if self.server.requests.count("code") > 1 else self.server.old
+            reply = dict(type="code", code=code, seconds=20)
+        else:
+            reply = dict(type="declined")
+        self.wfile.write(json.dumps(reply).encode() + b"\n")
+
+
+@contextmanager
+def serve(server):
+    with server:
+        thread = threading.Thread(target=server.serve_forever, args=(.05,), daemon=True)
+        thread.start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def send(stream, data):
+    stream.write(json.dumps(data).encode() + b"\n")
+
+
+def receive(stream, kind):
+    message = json.loads(stream.readline(16384))
+    assert message["say"] == kind
+    return message
+
+
+def approvals(desk, vault):
+    # Hold the reply until another native window has taken focus as
+    # Passwords does while confirming the user's choice.
+    page = desk.window()["id"]
+    for kind in ("unlock", "passkey", "change"):
+        vault.locked = kind == "unlock"
+        vault.expect_cancel = kind == "change"
+        vault.requests.clear()
+        vault.waiting = threading.Event()
+        vault.allow = threading.Event()
+        vault.answered = threading.Event()
+        vault.cancelled = False
+        desk.navigate(vault.origin + ("/step/order" if vault.locked else "/key"))
+        title(desk, "Ready order" if vault.locked else "Choose a passkey", 6)
+        until(lambda: desk.ask(tree=True) and desk.control("Reload"))
+        desk.point(320, 271)
+        take(desk, suggestion(desk, None, 1 if vault.locked else 2))
+        assert vault.waiting.wait(4), "The selected approval never reached Passwords"
+        desk.command("run", "olo-preferences", "browser", "--tab", "downloads")
+        until(lambda: any(w["app_id"] == "olo.preferences" and w["focused"] and desk.mapped(w)
+                          for w in desk.ipc("list_windows")["windows"]), 5)
+
+        def activate():
+            desk.ipc("activate", id=page)
+            until(lambda: (desk.window() or {}).get("id") == page)
+
+        if kind == "change":
+            activate()
+            desk.key(15)
+            title(desk, "Field changed", 4)
+        vault.allow.set()
+        assert vault.answered.wait(4)
+        if kind == "change":
+            assert vault.cancelled, "The old field still had a live request"
+        else:
+            assert not vault.cancelled, "Changing windows cancelled the selected approval"
+            activate()
+            if kind == "unlock":
+                suggestion(desk, None)
+                assert vault.requests == ["logins", "unlock", "logins"]
+                desk.key(1)
+            else:
+                title(desk, "Key received", 4)
+        if kind == "change":
+            print("Moving to the search field cancelled the pending passkey request.")
+        else:
+            print("Browser accepted the", kind, "reply when the original field regained focus.")
+
+
+def split_sign_in(desk, site, vault):
+    def focus(step, *, navigate=True):
+        if navigate:
+            desk.navigate(vault.origin + "/step/" + step)
+        else:
+            desk.point(316, 329)
+        title(desk, "Ready " + step, 5)
+        until(lambda: desk.ask(tree=True) and desk.control("Reload"))
+        desk.point(320, 271)
+
+    def choose(step):
+        focus(step)
+        take(desk, suggestion(desk, None, 2))
+        title(desk, "Matched " + step, 5)
+
+    vault.split = True
+    vault.requests.clear()
+    site.submitted = False
+    choose("order")
+    choose("account")
+    focus("password", navigate=False)
+    title(desk, "Matched password", 5)
+    focus("code", navigate=False)
+    title(desk, "Matched code", 5)
+    assert vault.requests == ["logins", "logins", "logins", "fill", "logins", "code"]
+    print("The account shown on the page took precedence. Password and code followed on the next two pages.")
+
+    for change in ("edit", "address"):
+        vault.requests.clear()
+        choose("recent")
+        if change == "edit":
+            desk.type_ascii("x")
+            title(desk, "Edited recent", 5)
+        focus("another", navigate=change == "address")
+        until(lambda: "fill" in vault.requests or popups(desk))
+        assert "fill" not in vault.requests, f"Browser continued after an account {change}"
+        suggestion(desk, None, 2)
+        title(desk, "Ready another", 5)
+        assert vault.requests == ["logins", "logins"], "The previous choice followed a different sign-in"
+        print("Browser offered the last account first and stopped continuation after", change)
+        desk.key(1)
+        until(lambda: not popups(desk))
+    assert not site.submitted, "A fill submitted the form"
+    # Remove the recent login. The authenticator field must still offer
+    # the single remaining account, but a fill now requires a click.
+    vault.split = False
+    vault.requests.clear()
+
+
+def messages(desk, site, vault, listener, dest):
+    for mail in (False, True):
+        source = "mail" if mail else "sms"
+        vault.requests.clear()
+        desk.navigate(vault.origin + "/" + source)
+        title(desk, "Verify " + source)
+        until(lambda: desk.ask(tree=True) and desk.control("Reload"))
+        desk.point(395, 310)
+        sock, _ = listener.accept()
+        with sock, sock.makefile("rwb", buffering=0) as stream:
+            sock.settimeout(5)
+            assert json.loads(stream.readline(1024))["do"] == "browser"
+            waiting = receive(stream, "waiting")
+            assert not waiting["now"] and len(waiting["tabs"]) == 1
+            tab = waiting["tabs"][0]
+            assert tab["host"] == "localhost" and tab["digits"] == 6
+            assert tab["by_mail"] == mail and tab["by_text"] != mail
+            send(stream, dict(say="any", id=1))
+            assert receive(stream, "waiting")["id"] == 1
+            offer = dict(say="code", tab=tab["tab"], frame=tab["frame"], mail=mail, fill=False,
+                         code=site.expected, **{"from": "Observatory"})
+            send(stream, dict(offer, id=2, frame=tab["frame"]+1))
+            assert receive(stream, "outcome")["outcome"] == "gone"
+            send(stream, dict(offer, id=3))
+            assert receive(stream, "outcome")["outcome"] == "shown"
+            row = suggestion(desk, dest / (source + ".png"))
+            assert not vault.requests, "Browser asked Passwords about a texted or emailed code"
+            title(desk, "Verify " + source)
+            take(desk, row)
+            title(desk, "Matched " + source)
+            assert receive(stream, "outcome") == dict(say="outcome", id=3, outcome="filled")
+            print("Accepted only the current", source, "offer and confirmed the fill")
+    vault.requests.clear()
+    desk.navigate(vault.origin + "/app")
+    title(desk, "Verify app")
+    until(lambda: desk.ask(tree=True) and desk.control("Reload"))
+    desk.point(395, 310)
+    row = suggestion(desk, dest / "authenticator.png")
+    assert vault.requests == ["logins", "code"]
+    title(desk, "Verify app")
+    take(desk, row)
+    title(desk, "Matched app")
+    assert vault.requests == ["logins", "code", "code"]
+    print("Passwords supplied a fresh authenticator code on selection")
+
+
+def payments(desk, site, vault, dest):
+    with serve(ThreadingHTTPServer(("127.0.0.1", 0), Site)) as peer:
+        site.peer = peer.server_port
+        site.card = vault.card = "4" + digits(15)
+        site.csc = vault.csc = digits(3)
+        for kind in ("checkout", "labels", "frames", "foreign", "moved", "replaced"):
+            vault.requests.clear()
+            site.pending = vault.pending = threading.Event()
+            site.changed = vault.changed = threading.Event()
+            vault.change = kind in ("replaced", "moved")
+            desk.navigate(vault.origin + "/" + kind)
+            title(desk, "Observatory tickets")
+            until(lambda: desk.ask(tree=True) and desk.control("Reload"))
+            desk.point(390, 310)
+            row = suggestion(desk, dest / (kind + ".png") if kind in ("checkout", "frames") else None)
+            assert vault.requests == ["cards"], "Card details were requested before the choice"
+            take(desk, row)
+            until(lambda: "fill_card" in vault.requests)
+            if vault.change:
+                assert site.changed.wait(5)
+            if kind == "moved":
+                desk.drawn()
+                desk.point(79, 626)
+                title(desk, "Empty checkout")
+            elif kind in ("frames", "foreign", "replaced"):
+                if kind == "frames":
+                    title(desk, "Other field filled")
+                else:
+                    title(desk, "Card accepted")
+                desk.drawn()
+                desk.point(79, 626)
+                title(desk, "Verified frame" if kind == "frames" else "Untouched frame")
+            else:
+                title(desk, "Card accepted")
+            assert vault.requests == ["cards", "fill_card"]
+            print("Checked", kind, "without submitting")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--only", choices=["codes", "cards", "split", "approval"])
+    args = parser.parse_args()
+    dest = args.destination
+    dest.mkdir(parents=True, exist_ok=True)
+    with private("1600x1000") as desk, serve(ThreadingHTTPServer(("127.0.0.1", 0), Site)) as site:
+        path = desk.directory / "test.sock"
+        with serve(ThreadingUnixStreamServer(str(path), Vault)) as vault, socket.socket(socket.AF_UNIX) as listener:
+            listener.settimeout(5)
+            phone = desk.directory / "messages"
+            phone.mkdir()
+            listener.bind(str(phone / "olo-phone.sock"))
+            listener.listen()
+            vault.requests = []
+            vault.split = False
+            vault.locked = False
+            vault.secret = site.secret = secrets.token_urlsafe(18)
+            vault.origin = f"http://localhost:{site.server_port}"
+            vault.expected = site.expected = digits(6)
+            vault.old = "1" + vault.expected[1:] if vault.expected[0] == "0" else "0" + vault.expected[1:]
+            desk.launch(vault.origin + "/night", env={"OLO_KEYCHAIN_SOCKET": str(path), "OLO_PHONE_DIR": str(phone)})
+            title(desk, "Night watch")
+            if args.only in (None, "approval"):
+                approvals(desk, vault)
+            if args.only in (None, "split"):
+                split_sign_in(desk, site, vault)
+            if args.only in (None, "codes"):
+                messages(desk, site, vault, listener, dest)
+            if args.only in (None, "cards"):
+                payments(desk, site, vault, dest)
+            log = (desk.directory / "olo-browser.log").read_text(errors="replace")
+            assert not any(value in log for value in (vault.secret, vault.old, vault.expected, getattr(vault, "card", "no-card-fixture"))), "A test value reached the log"
+
+
+if __name__ == "__main__":
+    main()

@@ -1,3 +1,5 @@
+mod frames;
+
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
     ffi::c_void,
@@ -43,7 +45,7 @@ use crate::{WindowKind, scene::Scene};
 #[derive(Default)]
 pub(crate) struct Callbacks {
     request_frame: Option<Box<dyn FnMut(RequestFrameOptions) -> bool>>,
-    input: Option<Box<dyn FnMut(crate::PlatformInput)>>,
+    input: Option<Box<dyn FnMut(PlatformInput, Option<u32>)>>,
     active_status_change: Option<Box<dyn FnMut(bool)>>,
     hover_status_change: Option<Box<dyn FnMut(bool)>>,
     resize: Option<Box<dyn FnMut(Size<Pixels>, f32)>>,
@@ -155,7 +157,7 @@ pub struct WaylandWindowState {
     /// (`set_text_input`); and the text round its caret, with where the
     /// caret and the selection's other end are in it (bytes).
     text_purpose: Option<crate::TextPurpose>,
-    ime_surrounding: Option<(String, u32, u32)>,
+    ime_surrounding: Option<Arc<crate::ImeSurrounding>>,
     decorations: WindowDecorations,
     background_appearance: WindowBackgroundAppearance,
     fullscreen: bool,
@@ -210,6 +212,7 @@ struct External {
     imported: Vec<(u64, u32, u32, wl_buffer::WlBuffer)>,
     /// The picture to show.
     shown: Option<crate::ExternalBuffer>,
+    frames: frames::Frames,
     /// `shown` is attached.
     attached: bool,
 }
@@ -252,6 +255,13 @@ impl External {
     }
 
     fn hide(&mut self) {
+        // A synchronized attachment may still be waiting for the parent
+        // to draw. Commit the detach independently so even a skipped
+        // parent frame lets the compositor return the old buffer.
+        if self.frames.has_attachment() {
+            self.sub.set_desync();
+        }
+        self.frames.hide();
         if self.place.take().is_some() || self.attached {
             self.surface.attach(None, 0, 0);
             self.surface.commit();
@@ -259,7 +269,10 @@ impl External {
         }
     }
 
-    fn destroy(self) {
+    fn destroy(mut self) {
+        if self.frames.has_attachment() {
+            self.hide();
+        }
         for (.., buffer) in self.imported {
             buffer.destroy();
         }
@@ -385,7 +398,7 @@ impl WaylandWindowState {
             return true;
         }
         let g = &self.globals;
-        let (Some(subcompositor), Some(viewporter), Some(_)) = (&g.subcompositor, &g.viewporter, &g.linux_dmabuf) else {
+        let (Some(subcompositor), Some(viewporter)) = (&g.subcompositor, &g.viewporter) else {
             return false;
         };
         let surface = g.compositor.create_surface(&g.qh, ());
@@ -395,7 +408,7 @@ impl WaylandWindowState {
         let region = g.compositor.create_region(&g.qh, ());
         surface.set_input_region(Some(&region));
         region.destroy();
-        self.externals.insert(key, External { surface, sub, viewport, place: None, imported: Vec::new(), shown: None, attached: false });
+        self.externals.insert(key, External { surface, sub, viewport, place: None, imported: Vec::new(), shown: None, frames: frames::Frames::default(), attached: false });
         true
     }
 
@@ -562,7 +575,7 @@ pub enum ImeInput {
     /// `text` takes the place of `before` bytes before the caret and
     /// `after` after it (`delete_surrounding_text`, and what was committed
     /// with it).
-    ReplaceSurrounding { before: usize, after: usize, text: String },
+    ReplaceSurrounding { before: usize, after: usize, text: String, context: std::sync::Weak<crate::ImeSurrounding> },
 }
 
 impl Drop for WaylandWindow {
@@ -729,8 +742,8 @@ impl WaylandWindow {
         };
         let (toplevel, popup) = match (params.kind, popup_parent) {
             (kind @ (WindowKind::Popup { .. } | WindowKind::Tip { .. }), Some((parent_surface, serial))) => {
-                // (A tip takes no input, but one the pointer may rest on.)
-                let tip = matches!(kind, WindowKind::Tip { takes_pointer: false, .. });
+                // Menus take the keyboard. A tip may take clicks, but typing
+                // still belongs to the field that opened it.
                 let positioner = popup_positioner(&globals, &kind, params.bounds.size);
                 let popup = match &parent_surface {
                     PopupParent::Xdg(parent) => xdg_surface.get_popup(Some(parent), &positioner, &globals.qh, surface.id()),
@@ -743,12 +756,14 @@ impl WaylandWindow {
                     }
                 };
                 positioner.destroy();
-                if tip {
-                    let region = globals.compositor.create_region(&globals.qh, ());
-                    surface.set_input_region(Some(&region));
-                    region.destroy();
-                } else {
-                    popup.grab(&globals.seat, serial);
+                match kind {
+                    WindowKind::Popup { .. } => popup.grab(&globals.seat, serial),
+                    WindowKind::Tip { takes_pointer: false, .. } => {
+                        let region = globals.compositor.create_region(&globals.qh, ());
+                        surface.set_input_region(Some(&region));
+                        region.destroy();
+                    }
+                    _ => {}
                 }
                 (None, Some(popup))
             }
@@ -1627,9 +1642,9 @@ impl WaylandWindowStatePtr {
 
     /// The display it's on and where that is (in points), to tell when it
     /// changes ([`Self::tell_display`]).
-    fn shown_on(&self) -> Option<(ObjectId, Bounds<Pixels>)> {
+    fn shown_on(&self) -> Option<(ObjectId, Bounds<Pixels>, i32)> {
         let state = self.state.borrow();
-        state.display.as_ref().map(|(id, output)| (id.clone(), output.bounds_in_points()))
+        state.display.as_ref().map(|(id, output)| (id.clone(), output.bounds_in_points(), output.refresh_mhz))
     }
 
     /// Whoever lays the window out is told which display it's on now, if
@@ -1640,7 +1655,7 @@ impl WaylandWindowStatePtr {
     /// moved callback was never called by this backend, and a window
     /// fitted to the narrowest display's room stayed so on a large one
     /// (Astra's review, 2026-11-28).
-    fn tell_display(&self, before: Option<(ObjectId, Bounds<Pixels>)>) {
+    fn tell_display(&self, before: Option<(ObjectId, Bounds<Pixels>, i32)>) {
         if self.shown_on() == before {
             return;
         }
@@ -1740,7 +1755,7 @@ impl WaylandWindowStatePtr {
     }
 
     /// Olo: the text round that field's caret, as last said.
-    pub fn ime_surrounding(&self) -> Option<(String, u32, u32)> {
+    pub fn ime_surrounding(&self) -> Option<Arc<crate::ImeSurrounding>> {
         self.state.borrow().ime_surrounding.clone()
     }
 
@@ -1972,8 +1987,12 @@ impl WaylandWindowStatePtr {
     pub fn handle_input(&self, input: PlatformInput) {
         // (What a key types when nothing takes it as a key is put in by
         // the window's looper, which knows what has the keyboard.)
+        self.handle_input_with_keycode(input, None);
+    }
+
+    pub(super) fn handle_input_with_keycode(&self, input: PlatformInput, keycode: Option<u32>) {
         if let Some(ref mut fun) = self.callbacks.borrow_mut().input {
-            fun(input);
+            fun(input, keycode);
         }
     }
 
@@ -2358,13 +2377,32 @@ impl PlatformWindow for WaylandWindow {
             e.sub.set_position(place.origin.x, place.origin.y);
             e.viewport.set_destination(place.size.width, place.size.height);
             e.place = Some(place);
-            if e.attached || e.shown.is_none() {
+            if e.frames.waiting() {
+                e.try_attach(&state.globals, state.surface.id(), *key);
+                if e.frames.waiting() {
+                    e.surface.commit();
+                }
+            } else if e.attached || e.shown.is_none() {
                 e.surface.commit();
             } else {
                 e.attach(&state.globals);
             }
             state.externals_synced.push(*key);
         }
+    }
+
+    fn refresh_mhz(&self) -> u32 {
+        self.borrow().display.as_ref().map_or(0, |(_, output)| output.refresh_mhz.max(0) as u32)
+    }
+
+    fn present_external(&self, key: u64, frame: crate::ExternalFrame) {
+        let mut state = self.borrow_mut();
+        let state = &mut *state;
+        if !state.make_external(key) {
+            return frame.reject();
+        }
+        let external = state.externals.get_mut(&key).unwrap();
+        external.queue(&state.globals, state.surface.id(), key, frame);
     }
 
     fn set_external_buffer(&self, key: u64, buffer: Option<crate::ExternalBuffer>) {
@@ -2376,7 +2414,7 @@ impl PlatformWindow for WaylandWindow {
             }
             return;
         };
-        if !state.make_external(key) {
+        if state.globals.linux_dmabuf.is_none() || !state.make_external(key) {
             return (buffer.released)(buffer.id);
         }
         let e = state.externals.get_mut(&key).unwrap();
@@ -2458,7 +2496,11 @@ impl PlatformWindow for WaylandWindow {
         }))
     }
 
-    fn on_input(&self, callback: Box<dyn FnMut(PlatformInput)>) {
+    fn on_input(&self, mut callback: Box<dyn FnMut(PlatformInput)>) {
+        self.on_input_with_keycode(Box::new(move |input, _| callback(input)));
+    }
+
+    fn on_input_with_keycode(&self, callback: Box<dyn FnMut(PlatformInput, Option<u32>)>) {
         self.0.callbacks.borrow_mut().input = Some(callback);
     }
 
@@ -2588,19 +2630,22 @@ impl PlatformWindow for WaylandWindow {
     fn update_ime_position(&self, bounds: Bounds<Pixels>) {
         let client = {
             let mut state = self.borrow_mut();
+            if state.ime_area == Some(bounds) {
+                return;
+            }
             state.ime_area = Some(bounds);
             state.client.clone()
         };
         client.update_ime_position(&self.0, bounds);
     }
 
-    fn update_ime_surrounding(&self, text: String, cursor: usize, anchor: usize) {
+    fn update_ime_surrounding(&self, context: Option<Arc<crate::ImeSurrounding>>) {
         let client = {
             let mut state = self.borrow_mut();
-            state.ime_surrounding = Some((text.clone(), cursor as u32, anchor as u32));
+            state.ime_surrounding = context;
             state.client.clone()
         };
-        client.update_ime_surrounding(&self.0, text, cursor as u32, anchor as u32);
+        client.update_ime_surrounding(&self.0);
     }
 
     fn set_text_input(&self, purpose: Option<crate::TextPurpose>) {

@@ -27,6 +27,7 @@
 //! selected (Save: its name in the name's field).
 
 use std::{
+    collections::BTreeSet,
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -46,7 +47,7 @@ use crate::{
     WindowOptions, icons,
     menu::{self, Menu},
     open_with, style, theme,
-    widgets::{Button, CheckBox, Column, ColumnListView, ListModel, MenuField, SCROLL_BAR, TextControl, TextField, TextFieldEvent, text_field},
+    widgets::{Button, CheckBox, Column, ColumnListView, ListModel, MenuField, SCROLL_BAR, StringView, TextControl, TextField, TextFieldEvent, text_field},
 };
 
 /// A good window size for a panel.
@@ -149,6 +150,8 @@ pub struct FilePanel {
     filters: Arc<Vec<Filter>>,
     filter: usize,
     multiple: bool,
+    initial_files: BTreeSet<String>,
+    message: Option<SharedString>,
     pick_folders: bool,
     action_label: Option<SharedString>,
     choices: Vec<Choice>,
@@ -186,6 +189,8 @@ impl FilePanel {
             filters: Arc::default(),
             filter: 0,
             multiple: false,
+            initial_files: BTreeSet::new(),
+            message: None,
             pick_folders: false,
             action_label: None,
             choices: Vec::new(),
@@ -220,6 +225,23 @@ impl FilePanel {
     /// is then [`PanelResult::Several`].
     pub fn multiple(mut self) -> Self {
         self.multiple = self.mode == Mode::Open;
+        self
+    }
+
+    /// Show a short message above the buttons. It wraps to the panel width
+    /// so a detail such as the recipient stays visible in a narrow window.
+    pub fn message(mut self, text: impl Into<SharedString>) -> Self {
+        self.message = Some(text.into());
+        self
+    }
+
+    /// Select the listed files in the initial folder when it opens. The
+    /// user can change the selection before pressing Open. A single-file
+    /// panel selects only the first match in the panel's sort order.
+    pub fn preselect(mut self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
+        if self.mode == Mode::Open {
+            self.initial_files = paths.into_iter().filter(|path| path.parent() == Some(self.dir.as_path())).filter_map(|path| path.file_name()?.to_str().map(str::to_owned)).collect();
+        }
         self
     }
 
@@ -358,8 +380,6 @@ pub struct PanelView {
     menu_for: Option<(Option<String>, Vec<PathBuf>)>,
     /// Go to File or Folder, while it's up.
     go_to: Option<olo_interface::WindowHandle<crate::go_to::GoTo<crate::go_to::Plain>>>,
-    /// A file gone to: selected once its folder is listed.
-    select: Option<String>,
     on_done: Option<OnDone>,
 }
 
@@ -453,7 +473,6 @@ impl PanelView {
             over: None,
             menu_for: None,
             go_to: None,
-            select: None,
             on_done: Some(on_done),
         };
         v.go(dir, false, cx);
@@ -515,6 +534,9 @@ impl PanelView {
             let d = dir.clone();
             std::thread::spawn(move || places::visited(&d));
         }
+        if self.panel.dir != dir {
+            self.panel.initial_files.clear();
+        }
         self.panel.dir = dir.clone();
         {
             let mut state = self.list.state_mut();
@@ -557,24 +579,33 @@ impl PanelView {
             return self.go(path, true, cx);
         }
         let (Some(dir), Some(name)) = (path.parent().map(Path::to_owned), path.file_name().map(|n| n.to_string_lossy().into_owned())) else { return };
+        self.go(dir, true, cx);
         match (&self.name, self.panel.mode) {
             (Some(field), Mode::Save) => field.update(cx, |f, cx| {
                 f.set_text(name, cx);
                 f.caret_to_end(cx);
             }),
-            _ => self.select = Some(name),
+            _ => self.panel.initial_files = BTreeSet::from([name]),
         }
-        self.go(dir, true, cx);
     }
 
-    /// The file gone to, selected and in view, once its folder is listed
-    /// (one this panel doesn't list, of another type or hidden, isn't
-    /// there to select).
+    /// Consume the request once. A later directory change must preserve
+    /// the user's selection, including clearing it.
     fn select_gone_to(&mut self, cx: &mut Cx<Self>) {
-        let Some(name) = self.select.take() else { return };
-        let Some(row) = self.items.iter().position(|it| it.name == name) else { return };
-        self.list.state_mut().select(row);
-        self.list.reveal(cx, row);
+        if self.panel.initial_files.is_empty() {
+            return;
+        }
+        let names = std::mem::take(&mut self.panel.initial_files);
+        let mut rows = self.items.iter().enumerate().filter(|(_, item)| !item.is_dir && names.contains(&item.name)).map(|(index, _)| index);
+        let Some(first) = rows.next() else { return };
+        {
+            let mut state = self.list.state_mut();
+            state.select(first);
+            if state.multiple {
+                state.selected.extend(rows);
+            }
+        }
+        self.list.reveal(cx, first);
         self.list.focus(cx);
         self.look_follows();
     }
@@ -888,7 +919,7 @@ impl View for PanelView {
                         self.all.clear();
                         self.items = Rc::default();
                         self.error = Some(e);
-                        self.select = None;
+                        self.panel.initial_files.clear();
                     }
                 }
                 cx.invalidate();
@@ -1051,6 +1082,9 @@ impl View for PanelView {
         // the Show pop-up).
         if let Some(field) = &self.name {
             panel = panel.child(div().w(px(width * 0.7)).child(TextControl::new(cx, field).label("Save as:").width(width * 0.7)));
+        }
+        if let Some(message) = &self.panel.message {
+            panel = panel.child(StringView::new(message.clone()).wrap(true));
         }
         let show = self.panel.filters.len() > 1 && self.panel.mode != Mode::Folder;
         let font = style::ui_font(FontWeight::NORMAL);

@@ -531,7 +531,20 @@ impl WindowCx<'_> {
             ImeInput::SetMarkedText(text) => crate::TextInputEvent::Mark(text),
             ImeInput::UnmarkText => crate::TextInputEvent::Unmark,
             ImeInput::DeleteText => crate::TextInputEvent::DeleteMarked,
-            ImeInput::ReplaceSurrounding { before, after, text } => crate::TextInputEvent::ReplaceSurrounding { before, after, text },
+            ImeInput::ReplaceSurrounding {
+                before,
+                after,
+                text,
+                #[cfg(target_os = "linux")]
+                context,
+            } => {
+                // Focus or the caret can change while the edit waits for the looper.
+                #[cfg(target_os = "linux")]
+                if !self.core.ime_surrounding.as_ref().is_some_and(|c| context.as_ptr() == std::sync::Arc::as_ptr(c)) {
+                    return;
+                }
+                crate::TextInputEvent::ReplaceSurrounding { before, after, text }
+            }
         };
         self.to_text_input(&event);
     }
@@ -960,6 +973,7 @@ impl WindowCx<'_> {
         if from == to {
             return;
         }
+        self.core.ime_surrounding = None;
         self.core.focus = to;
         for (id, focused) in [(from, false), (to, true)] {
             let Some(id) = id else { continue };
@@ -1034,7 +1048,15 @@ impl WindowCx<'_> {
         }
         self.core.text_input_told = Some(field);
         let purpose = field.map(|(_, purpose)| purpose);
-        self.on_display(move |window| window.set_text_input(purpose));
+        // Focus listeners can already have supplied the new field's text.
+        // Enabling its input method clears the previous field on the display.
+        let around = self.core.ime_surrounding.clone();
+        self.on_display(move |window| {
+            window.set_text_input(purpose);
+            if purpose == Some(crate::TextPurpose::Normal) && around.is_some() {
+                window.update_ime_surrounding(around);
+            }
+        });
     }
 
     /// Takes the keyboard from whatever has it.

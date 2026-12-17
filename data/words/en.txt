@@ -2053,6 +2053,7 @@ Everything
 Everything Else
 Everything else's brightness
 Everything it needs looked for, in {}.
+Exit Full Screen
 Exit code
 Exit code {}
 Exited
@@ -10097,6 +10098,355 @@ Dragging with four fingers is on, so four-finger swipes do nothing.
 Natural swiping
 Workspaces and pages follow your fingers.
 Fingers to the right bring in the next workspace and go forward.
+About Browser
+About Olo Desktop…
+Add Bookmark
+Add Bookmark…
+Add pages I visit to History
+Address Bar
+Agent is working
+All Tabs
+All files
+All sites
+Allow notifications from this site for this visit?
+Allow this site to use your camera for this call?
+Allow this site to use your microphone for this call?
+Allowed
+Allowed once
+Ask to save or update passwords
+Audio
+Autofill
+Autofill Card
+Autofill Card ({})
+Autofill with Passwords
+Back to Tab
+Bing
+Block
+Block on All Sites
+Bluetooth is unavailable. Connect and touch your security key.
+Bookmark
+Bookmarks
+Brave Search
+Browser
+Browser (Private)
+Browser Task Manager
+Browser and Ladybird update together.
+Browser and services
+Browser asks where to save each file. The file panel starts in your Downloads folder.
+Browser cancelled the request because the window was not visible.
+Browser cannot grant this permission.
+Browser can’t save bookmarks, history or tabs.
+Browser cleared this site’s data.
+Browser closed unexpectedly
+Browser could not display the page bitmap.
+Browser could not open the page.
+Browser couldn’t clear all site data.
+Browser couldn’t open the selected files.
+Browser couldn’t prepare a PDF of this page.
+Browser couldn’t read the document tree.
+Browser couldn’t verify Ladybird. Reinstall Browser, then check again.
+Browser couldn’t verify the site’s certificate.
+Browser doesn’t trust the issuer of this certificate.
+Browser is using the camera and microphone. Click to stop both.
+Browser is using the camera. Click to stop it.
+Browser is using the microphone. Click to stop it.
+Browser reloads these pages when you return. If memory runs low, it can free sleeping tabs sooner.
+Browser sends what you type to this provider only when you choose Search.
+Browser will forget your visits when you close the last private window. Files you save will stay.
+Browser will remove cookies and stored data for this site and its embedded content. You may be signed out.
+Browser will remove your recent pages and history suggestions. Bookmarks will stay.
+CPU (s)
+Camera and microphone in use
+Camera in use
+Cannot restore this page
+Capturing media
+Card
+Certificate error
+Choose Files
+Choose Search to send these words to the search provider.
+Choose a passkey in Passwords to sign in.
+Choose a saved passkey to use on this page.
+Choose a username to fill.
+Choose a window or screen to share with this site.
+Choose how to use a passkey.
+Choose pages from 1 to {}.
+Choose the account that needs a one-time code.
+Choose the account whose password you want to fill.
+Choose the account you want to use.
+Choose up to {} files at a time.
+Clear Data
+Clear Site Data…
+Clear browsing history?
+Clear site data?
+Clearing a block lets sites ask for permission. To change one site’s access, open Site Permissions in Browser.
+Clipboard access
+Close Find
+Close another tab to free memory, then reload this page.
+Close “{}”? Any work you haven’t saved may be lost. Other tabs that share its process will stay open.
+Closing Browser now will stop unfinished downloads.
+Complete
+Compositor
+Computed value
+Connect and touch a security key to create the passkey.
+Connect and touch your security key to sign in.
+Connecting to your phone…
+Console
+Content peak
+Couldn’t change the paper size.
+Couldn’t open Passwords.
+Couldn’t open the Save panel.
+Couldn’t print on {}. {}
+Couldn’t save the PDF. {}
+Couldn’t start printing this page.
+Create Passkey
+Create a passkey for “{}”?
+DNS {} · Connect {} · Wait {} · Receive {} ms
+DOM
+Default camera
+Default microphone
+Discarded
+Download complete
+Download failed
+DuckDuckGo
+Duplicate Tab
+Embedded in {}
+End Tab
+End Tab…
+Engine adapter
+Enter an address or search
+Enter the PIN for your security key.
+Evaluate in this page
+Extra Line Spacing
+FPS
+Fill Again
+Fill Code
+Fill Password
+Fill Username
+Fill this field with the password you generated on this page?
+Find on this page
+Finish on your phone.
+Free memory after 20 minutes in the background
+From your last session
+Generate Password
+Generate a 24-character password and fill this field?
+Get Code
+HTTPS connection
+Handles
+Hidden for {} min
+Hidden for {} s
+High resolution · 256 MiB
+Image decoder
+Inactive Tabs
+Includes renderers shared with other tabs.
+Keep Awake
+Large Text
+Last hour
+Leave Page
+Leave this page?
+Loading…
+Local matches
+Log
+Loop
+Make the window larger to review this request.
+Measuring…
+Media
+Memory is low. Save your work before closing a tab.
+Memory limit
+Memory pressure
+Message from this page
+Microphone
+Microphone in use
+More Accounts…
+More Cards…
+Mute Tab
+New Private Window
+No bookmarks yet.
+No cgroup
+No downloads yet.
+No matching passkey was found.
+No recent pages.
+No renderer
+No saved account has a one-time code for this site.
+Node
+Not Now
+Notify me when a download finishes
+Off for {}
+Offer saved logins and verification codes
+On for {}
+Open Link in New Tab
+Open Page
+Open Page…
+Open Passwords
+Open in Chrome
+Open in Chrome…
+Open in Viewer…
+Open tab
+Open tabs stay in your session. Private windows leave no history or session.
+Open this address in Chrome?
+Other Device…
+PID
+PIN
+PSS
+PSS unavailable
+PSS · PSI
+Page
+Page Font
+Page did not respond
+Page is busy
+Pages
+Parent
+Passwords couldn’t complete this request.
+Passwords couldn’t save this login.
+Passwords didn’t respond.
+Passwords has no matching passkey for this site.
+Passwords has no saved login for this site.
+Passwords saved this login.
+Passwords…
+Picture in Picture
+Pin Tab
+Playing audio
+Preparing pages…
+Print Preview
+Print preview
+Privacy
+Privacy Shield
+Privacy Shield is unavailable for this page.
+Private
+Private Window
+Property
+Protected page
+Put tabs to sleep after
+RSS
+RSS counts shared pages in every process.
+Read the clipboard?
+Reading Style
+Reading memory use…
+Refresh to read this document.
+Reinstall Browser to restore the missing engine.
+Reload Page
+Reload Without Cache
+Reload on selection
+Reload the page to see its requests.
+Remove Bookmark
+Renderer processes and page frames sent to the display.
+Replace the password for “{}” in “{}”?
+Request from the frame at {}
+Requested files
+Reset Permissions
+Reset Reading Style
+Restore Session…
+Restore Windows
+Review Tabs…
+Run
+Running a worker
+Sans Serif
+Save Download
+Save Login
+Save and Open in Viewer
+Save as PDF
+Save as PDF…
+Save the login for “{}” in Passwords?
+Saved password
+Saved the PDF.
+Saved the PDF. Viewer couldn’t open it. {}
+Scan the code with your phone or touch your security key.
+Screen sharing
+Search provider
+Search {} for “{}”
+Select a printer.
+Select an element in DOM.
+Selecting the tab will wake it.
+Sending the document…
+Sent job {} to {}.
+Serif
+Set up Passwords on this computer first.
+Share files with {}
+Share your location until you stop or leave this page?
+Shared bitmap
+Sharing a screen
+Sharing a window
+Sharing location. Click to stop.
+Show Bookmarks
+Show DOM
+Show Downloads when a transfer starts
+Show Suggestions
+Show or Hide Controls
+Sign In with Passkey
+Sign In with Passkey ({})
+Site Permissions
+Sleep Tab
+Start Page
+Stop Capture
+Stop Downloads
+Stop Looping
+Stop Page
+Stop the downloads?
+Stopping the page will lose any unsaved changes.
+Subtitles
+Suggest tabs, bookmarks and history as I type
+Tabs and Memory
+Tabs and memory
+Tabs with sound, a camera or unsaved changes stay awake. You can also choose Keep Awake from the Tabs menu.
+Task Manager
+Test device
+The certificate belongs to another site.
+The certificate has expired.
+The certificate is not valid yet.
+The code expires in {n} seconds.
+The computer has blocked this device.
+The installed engine matches this Browser build.
+The page changed. Inspect it again.
+The page hasn’t logged a message.
+The page is not responding.
+The page sent too many messages. Some are missing.
+The phone already has a passkey for this account.
+The phone has no passkey for this site.
+The process showing this page stopped.
+The security key has blocked PIN entry.
+The security key has no passkey for this site.
+The security key rejected that PIN. Try again.
+These files are no longer downloading.
+This connection is not encrypted.
+This library needs a newer version of Browser.
+This page ran out of memory.
+This phone cannot complete the request.
+This reply is too large to display.
+This security key already has a passkey for this account.
+This security key cannot complete the request.
+This site wants to read the text you copied.
+Transferring data
+Turn Off for This Site
+Turn On for This Site
+Turn on Bluetooth to use a phone, or touch your security key.
+Type an address above. Choose Search to send words to the web.
+Under 1 MiB
+Unlock Passwords to check whether you already saved this login.
+Unlock Passwords to see your accounts for this site.
+Unlock Passwords…
+Unsaved changes
+Update Password
+Update the password for “{}”?
+Use Code from Mail
+Use Code from Messages
+Use Privacy Shield
+Use Strong Password
+Use this field for your username on this site?
+Using location
+Video (Private)
+Video decoder
+Viewer…
+Visible
+Wait
+Waiting for the page
+Warning
+Web Inspector
+Whole browser
+You may lose changes you made on this page.
+You stopped this page.
+{n} nodes
+{n} requests blocked
+{n} tabs
+{n} tabs. Select a tab to load its page.
 MCPs & Skills
 MCP Servers
 Add MCP Server

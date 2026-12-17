@@ -6220,6 +6220,9 @@ Helderheid van de rest van het scherm
 Everything it needs looked for, in {}.
 In {} is nagegaan of alle benodigde gegevens aanwezig zijn.
 
+Exit Full Screen
+Volledig scherm verlaten
+
 Exit code
 Afsluitcode
 
@@ -30561,6 +30564,1058 @@ Werkbladen en pagina’s volgen uw vingers.
 
 Fingers to the right bring in the next workspace and go forward.
 Vingers naar rechts halen het volgende werkblad erbij en gaan vooruit.
+
+About Browser
+Over Browser
+
+About Olo Desktop…
+Over Olo Desktop…
+
+Add Bookmark
+Bladwijzer toevoegen
+
+Add Bookmark…
+Bladwijzer toevoegen…
+
+Add pages I visit to History
+Bezochte pagina’s aan de geschiedenis toevoegen
+
+Address Bar
+Adresbalk
+
+Agent is working
+Agent is bezig
+
+All Tabs
+Alle tabbladen
+
+All files
+Alle bestanden
+
+All sites
+Alle websites
+
+Allow notifications from this site for this visit?
+Meldingen van deze site toestaan tijdens dit bezoek?
+
+Allow this site to use your camera for this call?
+Mag deze site uw camera gebruiken voor dit gesprek?
+
+Allow this site to use your microphone for this call?
+Mag deze site uw microfoon gebruiken voor dit gesprek?
+
+Allowed
+Toegestaan
+
+Allowed once
+Eenmalig toegestaan
+
+Ask to save or update passwords
+Vragen om wachtwoorden te bewaren of bij te werken
+
+Audio
+Audio
+
+Autofill
+Automatisch invullen
+
+Autofill Card
+Kaartgegevens invullen
+
+Autofill Card ({})
+Kaartgegevens invullen ({})
+
+Autofill with Passwords
+Invullen met Passwords
+
+Back to Tab
+Terug naar tabblad
+
+Bing
+Bing
+
+Block
+Blokkeren
+
+Block on All Sites
+Op alle sites blokkeren
+
+Bluetooth is unavailable. Connect and touch your security key.
+Bluetooth is niet beschikbaar. Sluit uw beveiligingssleutel aan en raak deze aan.
+
+Bookmark
+Bladwijzer
+
+Bookmarks
+Bladwijzers
+
+Brave Search
+Brave Search
+
+Browser
+Browser
+
+Browser (Private)
+Browser (Privé)
+
+Browser Task Manager
+Taakbeheer van Browser
+
+Browser and Ladybird update together.
+Browser en Ladybird worden samen bijgewerkt.
+
+Browser and services
+Browser en diensten
+
+Browser asks where to save each file. The file panel starts in your Downloads folder.
+Browser vraagt waar u elk bestand wilt bewaren. Het bestandsvenster opent in Downloads.
+
+Browser cancelled the request because the window was not visible.
+Browser heeft het verzoek geannuleerd omdat het venster niet zichtbaar was.
+
+Browser cannot grant this permission.
+Browser kan deze toestemming niet geven.
+
+Browser can’t save bookmarks, history or tabs.
+Browser kan bladwijzers, geschiedenis en tabbladen niet opslaan.
+
+Browser cleared this site’s data.
+Browser heeft de gegevens van deze site gewist.
+
+Browser closed unexpectedly
+Browser is onverwacht gestopt
+
+Browser could not display the page bitmap.
+Browser kan de bitmap van de pagina niet weergeven.
+
+Browser could not open the page.
+Browser kan de pagina niet openen.
+
+Browser couldn’t clear all site data.
+Browser kon niet alle sitegegevens wissen.
+
+Browser couldn’t open the selected files.
+Browser kan de geselecteerde bestanden niet openen.
+
+Browser couldn’t prepare a PDF of this page.
+Browser kan geen pdf van deze pagina maken.
+
+Browser couldn’t read the document tree.
+Browser kan de documentstructuur niet lezen.
+
+Browser couldn’t verify Ladybird. Reinstall Browser, then check again.
+Browser kon Ladybird niet verifiëren. Installeer Browser opnieuw en controleer nogmaals.
+
+Browser couldn’t verify the site’s certificate.
+Browser kon het certificaat van de site niet controleren.
+
+Browser doesn’t trust the issuer of this certificate.
+Browser vertrouwt de uitgever van dit certificaat niet.
+
+Browser is using the camera and microphone. Click to stop both.
+Browser gebruikt de camera en microfoon. Klik om beide uit te schakelen.
+
+Browser is using the camera. Click to stop it.
+Browser gebruikt de camera. Klik om deze uit te schakelen.
+
+Browser is using the microphone. Click to stop it.
+Browser gebruikt de microfoon. Klik om deze uit te schakelen.
+
+Browser reloads these pages when you return. If memory runs low, it can free sleeping tabs sooner.
+Browser laadt deze pagina’s opnieuw als u terugkeert. Als er weinig geheugen vrij is, kan Browser slapende tabbladen eerder uit het geheugen verwijderen.
+
+Browser sends what you type to this provider only when you choose Search.
+Browser stuurt wat u typt pas naar deze zoekmachine als u Zoeken kiest.
+
+Browser will forget your visits when you close the last private window. Files you save will stay.
+Browser vergeet uw bezoeken zodra u het laatste privévenster sluit. Bestanden die u bewaart, blijven staan.
+
+Browser will remove cookies and stored data for this site and its embedded content. You may be signed out.
+Browser wist de cookies en opgeslagen gegevens van deze site en de ingesloten inhoud. Mogelijk word je uitgelogd.
+
+Browser will remove your recent pages and history suggestions. Bookmarks will stay.
+Browser verwijdert recente pagina’s en suggesties uit uw geschiedenis. Uw bladwijzers blijven behouden.
+
+CPU (s)
+CPU (s)
+
+Camera and microphone in use
+Camera en microfoon in gebruik
+
+Camera in use
+Camera in gebruik
+
+Cannot restore this page
+Kan deze pagina niet herstellen
+
+Capturing media
+Media opnemen
+
+Card
+Kaart
+
+Certificate error
+Certificaatfout
+
+Choose Files
+Bestanden kiezen
+
+Choose Search to send these words to the search provider.
+Kies Zoeken om deze woorden naar de zoekmachine te sturen.
+
+Choose a passkey in Passwords to sign in.
+Kies een passkey in Passwords om in te loggen.
+
+Choose a saved passkey to use on this page.
+Kies een bewaarde passkey voor deze pagina.
+
+Choose a username to fill.
+Kies een gebruikersnaam om in te vullen.
+
+Choose a window or screen to share with this site.
+Kies een venster of scherm om met deze site te delen.
+
+Choose how to use a passkey.
+Kies hoe u een passkey wilt gebruiken.
+
+Choose pages from 1 to {}.
+Kies pagina’s van 1 tot en met {}.
+
+Choose the account that needs a one-time code.
+Kies het account waarvoor u een eenmalige code nodig hebt.
+
+Choose the account whose password you want to fill.
+Kies het account waarvan u het wachtwoord wilt invullen.
+
+Choose the account you want to use.
+Kies het account dat u wilt gebruiken.
+
+Choose up to {} files at a time.
+Kies maximaal {} bestanden tegelijk.
+
+Clear Data
+Gegevens wissen
+
+Clear Site Data…
+Sitegegevens wissen…
+
+Clear browsing history?
+Browsegeschiedenis wissen?
+
+Clear site data?
+Sitegegevens wissen?
+
+Clearing a block lets sites ask for permission. To change one site’s access, open Site Permissions in Browser.
+Als u een blokkering opheft, kunnen sites om toestemming vragen. Open Sitemachtigingen in Browser om de toegang van één site te wijzigen.
+
+Clipboard access
+Toegang tot klembord
+
+Close Find
+Zoeken sluiten
+
+Close another tab to free memory, then reload this page.
+Sluit een ander tabblad om geheugen vrij te maken en laad deze pagina opnieuw.
+
+Close “{}”? Any work you haven’t saved may be lost. Other tabs that share its process will stay open.
+“{}” sluiten? U kunt niet-bewaard werk verliezen. Andere tabbladen die dit proces delen, blijven open.
+
+Closing Browser now will stop unfinished downloads.
+Als u Browser nu sluit, stoppen lopende downloads.
+
+Complete
+Voltooid
+
+Compositor
+Compositor
+
+Computed value
+Berekende waarde
+
+Connect and touch a security key to create the passkey.
+Sluit een beveiligingssleutel aan en raak deze aan om de passkey te maken.
+
+Connect and touch your security key to sign in.
+Sluit uw beveiligingssleutel aan en raak deze aan om in te loggen.
+
+Connecting to your phone…
+Verbinden met uw telefoon…
+
+Console
+Console
+
+Content peak
+Piek van inhoud
+
+Couldn’t change the paper size.
+Kan het papierformaat niet wijzigen.
+
+Couldn’t open Passwords.
+Kan Passwords niet openen.
+
+Couldn’t open the Save panel.
+Kan het venster Bewaren niet openen.
+
+Couldn’t print on {}. {}
+Kan niet afdrukken op {}. {}
+
+Couldn’t save the PDF. {}
+Kan de pdf niet bewaren. {}
+
+Couldn’t start printing this page.
+Kan het afdrukken van deze pagina niet starten.
+
+Create Passkey
+Passkey maken
+
+Create a passkey for “{}”?
+Een passkey maken voor “{}”?
+
+DNS {} · Connect {} · Wait {} · Receive {} ms
+DNS {} · Verbinden {} · Wachten {} · Ontvangen {} ms
+
+DOM
+DOM
+
+Default camera
+Standaardcamera
+
+Default microphone
+Standaardmicrofoon
+
+Discarded
+Uit geheugen
+
+Download complete
+Download voltooid
+
+Download failed
+Download mislukt
+
+DuckDuckGo
+DuckDuckGo
+
+Duplicate Tab
+Tabblad dupliceren
+
+Embedded in {}
+Ingesloten in {}
+
+End Tab
+Tabblad beëindigen
+
+End Tab…
+Tabblad beëindigen…
+
+Engine adapter
+Engineadapter
+
+Enter an address or search
+Typ een adres of zoekopdracht
+
+Enter the PIN for your security key.
+Voer de pincode van uw beveiligingssleutel in.
+
+Evaluate in this page
+Uitvoeren op deze pagina
+
+Extra Line Spacing
+Extra regelafstand
+
+FPS
+FPS
+
+Fill Again
+Opnieuw invullen
+
+Fill Code
+Code invullen
+
+Fill Password
+Wachtwoord invullen
+
+Fill Username
+Gebruikersnaam invullen
+
+Fill this field with the password you generated on this page?
+Het wachtwoord dat u op deze pagina hebt gegenereerd in dit veld invullen?
+
+Find on this page
+Zoeken op deze pagina
+
+Finish on your phone.
+Rond af op uw telefoon.
+
+Free memory after 20 minutes in the background
+Geheugen vrijmaken na 20 minuten op de achtergrond
+
+From your last session
+Uit uw laatste sessie
+
+Generate Password
+Wachtwoord genereren
+
+Generate a 24-character password and fill this field?
+Een wachtwoord van 24 tekens genereren en hier invullen?
+
+Get Code
+Code ophalen
+
+HTTPS connection
+HTTPS-verbinding
+
+Handles
+Handles
+
+Hidden for {} min
+{} min verborgen
+
+Hidden for {} s
+{} s verborgen
+
+High resolution · 256 MiB
+Hoge resolutie · 256 MiB
+
+Image decoder
+Afbeeldingsdecoder
+
+Inactive Tabs
+Inactieve tabbladen
+
+Includes renderers shared with other tabs.
+Inclusief renderprocessen die andere tabbladen ook gebruiken.
+
+Keep Awake
+Actief houden
+
+Large Text
+Grote tekst
+
+Last hour
+Afgelopen uur
+
+Leave Page
+Pagina verlaten
+
+Leave this page?
+Deze pagina verlaten?
+
+Loading…
+Laden…
+
+Local matches
+Lokale resultaten
+
+Log
+Logboek
+
+Loop
+Herhalen
+
+Make the window larger to review this request.
+Vergroot het venster om dit verzoek te bekijken.
+
+Measuring…
+Meten…
+
+Media
+Media
+
+Memory is low. Save your work before closing a tab.
+Er is weinig geheugen vrij. Bewaar uw werk voordat u een tabblad sluit.
+
+Memory limit
+Geheugenlimiet
+
+Memory pressure
+Geheugendruk
+
+Message from this page
+Bericht van deze pagina
+
+Microphone
+Microfoon
+
+Microphone in use
+Microfoon in gebruik
+
+More Accounts…
+Meer accounts…
+
+More Cards…
+Meer kaarten…
+
+Mute Tab
+Tabblad dempen
+
+New Private Window
+Nieuw privévenster
+
+No bookmarks yet.
+Nog geen bladwijzers.
+
+No cgroup
+Geen cgroup
+
+No downloads yet.
+Nog geen downloads.
+
+No matching passkey was found.
+Geen passende passkey gevonden.
+
+No recent pages.
+Geen recente pagina’s.
+
+No renderer
+Geen renderproces
+
+No saved account has a one-time code for this site.
+Geen bewaard account heeft een eenmalige code voor deze site.
+
+Node
+Knooppunt
+
+Not Now
+Niet nu
+
+Notify me when a download finishes
+Melding tonen als een download klaar is
+
+Off for {}
+Uit voor {}
+
+Offer saved logins and verification codes
+Bewaarde inloggegevens en verificatiecodes aanbieden
+
+On for {}
+Aan voor {}
+
+Open Link in New Tab
+Link openen in nieuw tabblad
+
+Open Page
+Pagina openen
+
+Open Page…
+Pagina openen…
+
+Open Passwords
+Passwords openen
+
+Open in Chrome
+Openen in Chrome
+
+Open in Chrome…
+Openen in Chrome…
+
+Open in Viewer…
+Openen in Viewer…
+
+Open tab
+Open tabblad
+
+Open tabs stay in your session. Private windows leave no history or session.
+Open tabbladen blijven in uw sessie. Privévensters laten geen geschiedenis of sessie achter.
+
+Open this address in Chrome?
+Dit adres openen in Chrome?
+
+Other Device…
+Ander apparaat…
+
+PID
+PID
+
+PIN
+Pincode
+
+PSS
+PSS
+
+PSS unavailable
+PSS niet beschikbaar
+
+PSS · PSI
+PSS · PSI
+
+Page
+Pagina
+
+Page Font
+Lettertype van pagina
+
+Page did not respond
+Pagina reageerde niet
+
+Page is busy
+Pagina is bezig
+
+Pages
+Pagina’s
+
+Parent
+Bovenliggend
+
+Passwords couldn’t complete this request.
+Passwords kan dit verzoek niet voltooien.
+
+Passwords couldn’t save this login.
+Passwords kan deze inloggegevens niet bewaren.
+
+Passwords didn’t respond.
+Passwords reageerde niet.
+
+Passwords has no matching passkey for this site.
+Passwords heeft geen passende passkey voor deze site.
+
+Passwords has no saved login for this site.
+Passwords heeft geen inloggegevens voor deze site.
+
+Passwords saved this login.
+Passwords heeft deze inloggegevens bewaard.
+
+Passwords…
+Passwords…
+
+Picture in Picture
+Beeld in beeld
+
+Pin Tab
+Tabblad vastzetten
+
+Playing audio
+Speelt geluid af
+
+Preparing pages…
+Pagina’s voorbereiden…
+
+Print Preview
+Afdrukvoorbeeld
+
+Print preview
+Afdrukvoorbeeld
+
+Privacy
+Privacy
+
+Privacy Shield
+Privacyschild
+
+Privacy Shield is unavailable for this page.
+Het privacyschild is niet beschikbaar voor deze pagina.
+
+Private
+Privé
+
+Private Window
+Privévenster
+
+Property
+Eigenschap
+
+Protected page
+Beveiligde pagina
+
+Put tabs to sleep after
+Tabbladen laten slapen na
+
+RSS
+RSS
+
+RSS counts shared pages in every process.
+RSS telt gedeelde pagina’s mee in elk proces.
+
+Read the clipboard?
+Klembord lezen?
+
+Reading Style
+Leesstijl
+
+Reading memory use…
+Geheugengebruik lezen…
+
+Refresh to read this document.
+Vernieuw om dit document te lezen.
+
+Reinstall Browser to restore the missing engine.
+Installeer Browser opnieuw om de ontbrekende engine te herstellen.
+
+Reload Page
+Pagina opnieuw laden
+
+Reload Without Cache
+Opnieuw laden zonder cache
+
+Reload on selection
+Opnieuw laden bij selectie
+
+Reload the page to see its requests.
+Laad de pagina opnieuw om de verzoeken te zien.
+
+Remove Bookmark
+Bladwijzer verwijderen
+
+Renderer processes and page frames sent to the display.
+Renderprocessen en paginabeelden die naar het scherm zijn gestuurd.
+
+Replace the password for “{}” in “{}”?
+Het wachtwoord van “{}” in “{}” vervangen?
+
+Request from the frame at {}
+Verzoek van het frame op {}
+
+Requested files
+Gevraagde bestanden
+
+Reset Permissions
+Machtigingen herstellen
+
+Reset Reading Style
+Leesstijl herstellen
+
+Restore Session…
+Sessie herstellen…
+
+Restore Windows
+Vensters herstellen
+
+Review Tabs…
+Tabbladen bekijken…
+
+Run
+Uitvoeren
+
+Running a worker
+Worker actief
+
+Sans Serif
+Schreefloos
+
+Save Download
+Download bewaren
+
+Save Login
+Inloggegevens bewaren
+
+Save and Open in Viewer
+Bewaren en openen in Viewer
+
+Save as PDF
+Bewaren als pdf
+
+Save as PDF…
+Bewaren als pdf…
+
+Save the login for “{}” in Passwords?
+De inloggegevens van “{}” bewaren in Passwords?
+
+Saved password
+Bewaard wachtwoord
+
+Saved the PDF.
+Pdf bewaard.
+
+Saved the PDF. Viewer couldn’t open it. {}
+Pdf bewaard. Viewer kan het bestand niet openen. {}
+
+Scan the code with your phone or touch your security key.
+Scan de code met uw telefoon of raak uw beveiligingssleutel aan.
+
+Screen sharing
+Scherm delen
+
+Search provider
+Zoekmachine
+
+Search {} for “{}”
+Zoek met {} naar “{}”
+
+Select a printer.
+Selecteer een printer.
+
+Select an element in DOM.
+Selecteer een element in DOM.
+
+Selecting the tab will wake it.
+Het tabblad wordt actief als u het selecteert.
+
+Sending the document…
+Document versturen…
+
+Sent job {} to {}.
+Afdruktaak {} verstuurd naar {}.
+
+Serif
+Met schreef
+
+Set up Passwords on this computer first.
+Stel eerst Passwords in op deze computer.
+
+Share files with {}
+Bestanden delen met {}
+
+Share your location until you stop or leave this page?
+Je locatie delen tot je stopt of deze pagina verlaat?
+
+Shared bitmap
+Gedeelde bitmap
+
+Sharing a screen
+Scherm wordt gedeeld
+
+Sharing a window
+Venster wordt gedeeld
+
+Sharing location. Click to stop.
+Locatie wordt gedeeld. Klik om te stoppen.
+
+Show Bookmarks
+Bladwijzers tonen
+
+Show DOM
+DOM tonen
+
+Show Downloads when a transfer starts
+Downloads tonen bij het starten van een overdracht
+
+Show Suggestions
+Suggesties tonen
+
+Show or Hide Controls
+Bediening tonen of verbergen
+
+Sign In with Passkey
+Inloggen met passkey
+
+Sign In with Passkey ({})
+Inloggen met passkey ({})
+
+Site Permissions
+Sitemachtigingen
+
+Sleep Tab
+Tabblad laten slapen
+
+Start Page
+Startpagina
+
+Stop Capture
+Opname stoppen
+
+Stop Downloads
+Downloads stoppen
+
+Stop Looping
+Herhalen stoppen
+
+Stop Page
+Pagina stoppen
+
+Stop the downloads?
+Downloads stoppen?
+
+Stopping the page will lose any unsaved changes.
+Als u de pagina stopt, gaan niet-bewaarde wijzigingen verloren.
+
+Subtitles
+Ondertiteling
+
+Suggest tabs, bookmarks and history as I type
+Tijdens het typen tabbladen, bladwijzers en geschiedenis voorstellen
+
+Tabs and Memory
+Tabbladen en geheugen
+
+Tabs and memory
+Tabbladen en geheugen
+
+Tabs with sound, a camera or unsaved changes stay awake. You can also choose Keep Awake from the Tabs menu.
+Tabbladen met geluid, een camera of niet-bewaarde wijzigingen blijven actief. U kunt ook ‘Actief houden’ kiezen in het menu ‘Tabbladen’.
+
+Task Manager
+Taakbeheer
+
+Test device
+Testapparaat
+
+The certificate belongs to another site.
+Het certificaat hoort bij een andere site.
+
+The certificate has expired.
+Het certificaat is verlopen.
+
+The certificate is not valid yet.
+Het certificaat is nog niet geldig.
+
+The code expires in {n} seconds.
+one: De code verloopt over {n} seconde.
+other: De code verloopt over {n} seconden.
+
+The computer has blocked this device.
+De computer heeft dit apparaat geblokkeerd.
+
+The installed engine matches this Browser build.
+De geïnstalleerde engine past bij deze versie van Browser.
+
+The page changed. Inspect it again.
+De pagina is gewijzigd. Inspecteer deze opnieuw.
+
+The page hasn’t logged a message.
+De pagina heeft geen berichten vastgelegd.
+
+The page is not responding.
+De pagina reageert niet.
+
+The page sent too many messages. Some are missing.
+De pagina heeft te veel berichten verstuurd. Sommige ontbreken.
+
+The phone already has a passkey for this account.
+De telefoon heeft al een passkey voor dit account.
+
+The phone has no passkey for this site.
+De telefoon heeft geen passkey voor deze site.
+
+The process showing this page stopped.
+Het proces dat deze pagina weergaf, is gestopt.
+
+The security key has blocked PIN entry.
+De beveiligingssleutel heeft de invoer van pincodes geblokkeerd.
+
+The security key has no passkey for this site.
+De beveiligingssleutel heeft geen passkey voor deze site.
+
+The security key rejected that PIN. Try again.
+De beveiligingssleutel heeft die pincode geweigerd. Probeer het opnieuw.
+
+These files are no longer downloading.
+Deze bestanden worden niet meer gedownload.
+
+This connection is not encrypted.
+Deze verbinding is niet versleuteld.
+
+This library needs a newer version of Browser.
+Deze bibliotheek vereist een nieuwere versie van Browser.
+
+This page ran out of memory.
+Deze pagina heeft geen geheugen meer.
+
+This phone cannot complete the request.
+Deze telefoon kan het verzoek niet voltooien.
+
+This reply is too large to display.
+Dit antwoord is te groot om weer te geven.
+
+This security key already has a passkey for this account.
+Deze beveiligingssleutel heeft al een passkey voor dit account.
+
+This security key cannot complete the request.
+Deze beveiligingssleutel kan het verzoek niet voltooien.
+
+This site wants to read the text you copied.
+Deze site wil de tekst lezen die u hebt gekopieerd.
+
+Transferring data
+Gegevens overdragen
+
+Turn Off for This Site
+Uitschakelen voor deze site
+
+Turn On for This Site
+Inschakelen voor deze site
+
+Turn on Bluetooth to use a phone, or touch your security key.
+Schakel Bluetooth in om een telefoon te gebruiken of raak uw beveiligingssleutel aan.
+
+Type an address above. Choose Search to send words to the web.
+Typ hierboven een adres. Kies ‘Zoeken’ om woorden naar het web te sturen.
+
+Under 1 MiB
+Minder dan 1 MiB
+
+Unlock Passwords to check whether you already saved this login.
+Ontgrendel Passwords om te zien of u deze inloggegevens al hebt bewaard.
+
+Unlock Passwords to see your accounts for this site.
+Ontgrendel Passwords om uw accounts voor deze site te bekijken.
+
+Unlock Passwords…
+Passwords ontgrendelen…
+
+Unsaved changes
+Niet-bewaarde wijzigingen
+
+Update Password
+Wachtwoord bijwerken
+
+Update the password for “{}”?
+Wachtwoord voor “{}” bijwerken?
+
+Use Code from Mail
+Code uit Mail gebruiken
+
+Use Code from Messages
+Code uit Berichten gebruiken
+
+Use Privacy Shield
+Privacyschild gebruiken
+
+Use Strong Password
+Sterk wachtwoord gebruiken
+
+Use this field for your username on this site?
+Dit veld gebruiken voor uw gebruikersnaam op deze site?
+
+Using location
+Locatie in gebruik
+
+Video (Private)
+Video (privé)
+
+Video decoder
+Videodecoder
+
+Viewer…
+Viewer…
+
+Visible
+Zichtbaar
+
+Wait
+Wachten
+
+Waiting for the page
+Wachten op de pagina
+
+Warning
+Waarschuwing
+
+Web Inspector
+Webinspectie
+
+Whole browser
+Hele browser
+
+You may lose changes you made on this page.
+Wijzigingen op deze pagina kunnen verloren gaan.
+
+You stopped this page.
+U hebt deze pagina gestopt.
+
+{n} nodes
+one: {n} knooppunt
+other: {n} knooppunten
+
+{n} requests blocked
+one: {n} verzoek geblokkeerd
+other: {n} verzoeken geblokkeerd
+
+{n} tabs
+one: {n} tabblad
+other: {n} tabbladen
+
+{n} tabs. Select a tab to load its page.
+one: {n} tabblad. Selecteer het om de pagina te laden.
+other: {n} tabbladen. Selecteer een tabblad om de pagina te laden.
 
 MCPs & Skills
 MCP’s en skills

@@ -26,6 +26,7 @@ mod backup;
 mod test_language;
 
 mod bluetooth;
+mod browser;
 mod caldav;
 mod camera;
 mod chrome;
@@ -842,7 +843,7 @@ const SYSTEM: &[Group] = &[
 const APPLICATIONS: &[Group] = &[
     ("Communication", &[Panel::Calendar, Panel::Mail, Panel::Telegram]),
     ("Files and media", &[Panel::Camera, Panel::StyledEdit, Panel::Tracker, Panel::Viewer]),
-    ("Internet and location", &[Panel::Chrome, Panel::Weather]),
+    ("Internet and location", &[Panel::Browser, Panel::Chrome, Panel::Weather]),
     ("Development", &[Panel::Screens, Panel::Rex, Panel::Terminal, Panel::Pool]),
     ("System tools", &[Panel::Doctor, Panel::Updates, Panel::Passwords]),
 ];

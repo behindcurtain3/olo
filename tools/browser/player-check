@@ -1,0 +1,100 @@
+#!/usr/bin/python3
+"""Switch between real video controls and return from a floating player."""
+
+import argparse
+from pathlib import Path
+import runpy
+
+helpers = runpy.run_path(Path(__file__).with_name("desktop.py"))
+until = helpers["until"]
+
+
+def exercise(desk, port, dest):
+    window = desk.launch(f"http://127.0.0.1:{port}/grid/2/large?player", env={"OLO_BROWSER_MEDIA_TRACE": 1})
+    desk.wait_title("2 cameras ready")
+    log = desk.directory / "olo-browser.log"
+
+    def browser():
+        return next((w for w in desk.windows() if w["id"] == window["id"]), None)
+
+    def player():
+        return next((w for w in desk.windows() if w["title"] == "Picture in Picture"), None)
+
+    def focused(w):
+        if not w["focused"]:
+            desk.ipc("activate", id=w["id"])
+            until(lambda: (desk.window() or {}).get("id") == w["id"])
+
+    def controls(needle, shot):
+        desk.point(70, 160)
+        desk.wait_title(f"2 cameras / {needle} / 0")
+        desk.shot(dest / f"{shot}.png")
+
+    def selected(x, y, needle, shot):
+        before = log.read_text(errors="replace").count("OloVideo acquire")
+        desk.point(x, y)
+        until(lambda: log.read_text(errors="replace").count("OloVideo acquire") > before)
+        controls(needle, shot)
+
+    controls("none", "resting-posters")
+    selected(765, 343, "2", "play-overlay")
+    selected(36, 462, "1", "play-controls")
+    selected(765, 343, "2", "play-again")
+    selected(260, 343, "1", "selected-video")
+    print("A click on either play control moves the single grant to that video")
+
+    def pop_out():
+        focused(browser())
+        desk.point(416, 160)
+        w = until(player)
+        until(lambda: browser()["title"].startswith("In the player ·"))
+        focused(w)
+        until(lambda: desk.control("Back to Tab") and desk.control("Stop"))
+        desk.command("review")
+        return w
+
+    def close_player(back):
+        focused(player())
+        desk.button("Back to Tab" if back else "Stop")
+        until(lambda: not player())
+        focused(browser())
+        desk.wait_title("Back on the page" if back else "Video stopped")
+
+    pop_out()
+    focused(browser())
+    desk.key(125, 20)
+    until(lambda: browser()["title"] == "Browser")
+    focused(player())
+    until(lambda: desk.control("Back to Tab"))
+    desk.ts["shot"](desk.name, str(dest / "pop-out.png"))
+    desk.shot(dest / "player.png")
+    close_player(True)
+    desk.shot(dest / "video-returned.png")
+    controls("1", "video-moving")
+    pop_out()
+    close_player(False)
+    def released():
+        trace = log.read_text(errors="replace")
+        return trace.count("OloVideo acquire") == trace.count("OloVideo release")
+
+    until(released)
+    controls("none", "video-stopped")
+    trace = log.read_text(errors="replace")
+    assert trace.count("OloVideo acquire") == trace.count("OloVideo release")
+    print("Return selected the original tab. Stop paused the video and returned the decoder.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("port", type=int)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with helpers["private"]("1600x1000") as desk:
+        try:
+            exercise(desk, args.port, args.destination)
+        except Exception:
+            desk.ts["shot"](desk.name, str(args.destination / "player-failure.png"))
+            print([(w["title"], w["content"]) for w in desk.windows()])
+            print((desk.directory / "olo-browser.log").read_text(errors="replace")[-12000:])
+            raise

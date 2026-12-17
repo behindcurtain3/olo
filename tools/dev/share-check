@@ -22,7 +22,9 @@ their display, their PipeWire nor their bus. Then:
    while the app runs): a window, chosen in the picker with Return; the
    same again at once, which the portal answers without asking (Chrome
    opens several sessions for one share); then a screen, which it must
-   ask about again.
+   ask about again. Restore that screen with the portal's token after
+   the repeat interval. Two one-time shares of that screen must each
+   get a picker. A one-time window choice must not carry over to Chrome.
 
 What failed before (2026-12-01, from 2026-11-06 on): every window Chrome
 was asked to share. Chrome asks for the pointer apart; app_server follows
@@ -34,13 +36,17 @@ had no picture: a session's frames after its first wait for a change.
 
 Needs `jato build -p app_server -p olo-portal -p olo-bus -p olo-terminal`
 (dev), PipeWire, WirePlumber and xdg-desktop-portal. --keep leaves the
-session and its files (/var/tmp/olo-share-check-PID) to look at.
+session and its files in olo-share-check-PID under TMPDIR, which defaults
+to /var/tmp for this check.
 """
-import json, os, select, shutil, subprocess, sys, time
+import json, os, select, shlex, shutil, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 N = "share-check"
-SCRATCH = f"/var/tmp/olo-share-check-{os.getpid()}"
+_root = os.environ.get("TMPDIR", "/var/tmp")
+if _root == "/tmp" or _root.startswith("/tmp/"):
+    _root = "/var/tmp"
+SCRATCH = os.path.join(_root, f"olo-share-check-{os.getpid()}")
 SCREEN = (1280, 800)
 TSESSION = [sys.executable, os.path.join(ROOT, "tools/dev/tsession")]
 PW = os.path.join(ROOT, "tools/dev/pw-sandbox")
@@ -73,7 +79,9 @@ def session_env():
     env = dict(BASE)
     for line in tsession("env", N).splitlines():
         if line.startswith("export ") and "=" in line and not line.startswith("export sockets"):
-            k, v = line[len("export "):].split("=", 1)
+            # tsession quotes shell patterns such as Mesa's lvp* driver filter.
+            assignment, = shlex.split(line[len("export "):])
+            k, v = assignment.split("=", 1)
             env[k] = v
     env["PIPEWIRE_RUNTIME_DIR"] = f"{SCRATCH}/pw/run"
     return env
@@ -146,19 +154,22 @@ def stream_case(env, source, name, cursor, size):
         p.wait()
 
 
-def share(env, bus, types, out):
-    return subprocess.Popen([PORTAL, "share-test", out, "--bus", bus, "--types", str(types), "--hold", "1"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+def share(env, bus, types, out, once, restore):
+    mode = ["--once"] if once else ["--restore"] if restore else []
+    # A six-second stream outlives the portal's five-second repeat rule.
+    hold = "6" if restore else "1"
+    return subprocess.Popen([PORTAL, "share-test", out, "--bus", bus, "--types", str(types), "--hold", hold, *mode], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
 
 
 def picker():
     return next((w for w in windows() if w["app_id"] == "olo.portal"), None)
 
 
-def portal_case(env, bus, types, what, size, asks):
+def portal_case(env, bus, types, what, size, asks, once=False, restore=False):
     """One share through the portal: the picker comes (or must not), Return
     shares what it has chosen, and a picture comes."""
-    out = f"{SCRATCH}/portal-{what.split()[0]}-{'asked' if asks else 'again'}.png"
-    p = share(env, bus, types, out)
+    out = f"{SCRATCH}/portal-{what.replace(' ', '-')}.png"
+    p = share(env, bus, types, out, once, restore)
     started.append(p)
     asked = wait("the picker", 8 if asks else 2, picker)
     if asks:
@@ -225,7 +236,11 @@ def main():
             time.sleep(2.5)
             portal_case(env, bus, 2, "a window", of_window, asks=True)
             portal_case(env, bus, 2, "a window again at once", of_window, asks=False)
-            portal_case(env, bus, 1, "a screen", of_screen, asks=True)
+            portal_case(env, bus, 1, "a screen and its restore token", of_screen, asks=True, restore=True)
+            portal_case(env, bus, 1, "a one-time screen", of_screen, asks=True, once=True)
+            portal_case(env, bus, 1, "another one-time screen", of_screen, asks=True, once=True)
+            portal_case(env, bus, 2, "a one-time window", of_window, asks=True, once=True)
+            portal_case(env, bus, 2, "a window after a one-time share", of_window, asks=True)
             say(backend.poll() is None, "the portal is still running")
             warned = [l for l in open(f"{SCRATCH}/olo-portal.log", errors="replace").read().splitlines() if "WARN" in l or "ERROR" in l]
             say(not warned, "the portal warned of nothing", "; ".join(w[-160:] for w in warned[:3]))

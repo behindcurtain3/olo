@@ -6220,6 +6220,9 @@ Everything else's brightness
 Everything it needs looked for, in {}.
 {} में सभी ज़रूरी चीज़ें जाँची गईं।
 
+Exit Full Screen
+फ़ुल स्क्रीन से बाहर निकलें
+
 Exit code
 निकास कोड
 
@@ -30564,6 +30567,1058 @@ Workspaces and pages follow your fingers.
 
 Fingers to the right bring in the next workspace and go forward.
 दाईं ओर उँगलियाँ चलाने से अगला कार्यक्षेत्र आता है और पन्ना आगे जाता है।
+
+About Browser
+Browser के बारे में
+
+About Olo Desktop…
+Olo Desktop का परिचय…
+
+Add Bookmark
+बुकमार्क जोड़ें
+
+Add Bookmark…
+बुकमार्क जोड़ें…
+
+Add pages I visit to History
+मेरे देखे हुए पेज इतिहास में जोड़ें
+
+Address Bar
+पता बार
+
+Agent is working
+एजेंट काम कर रहा है
+
+All Tabs
+सभी टैब
+
+All files
+सभी फ़ाइलें
+
+All sites
+सभी साइटें
+
+Allow notifications from this site for this visit?
+इस बार इस साइट से सूचनाएँ आने दें?
+
+Allow this site to use your camera for this call?
+इस कॉल के लिए इस साइट को आपका कैमरा इस्तेमाल करने दें?
+
+Allow this site to use your microphone for this call?
+इस कॉल के लिए इस साइट को आपका माइक्रोफ़ोन इस्तेमाल करने दें?
+
+Allowed
+अनुमति है
+
+Allowed once
+एक बार की अनुमति
+
+Ask to save or update passwords
+पासवर्ड सहेजने या अपडेट करने के लिए पूछें
+
+Audio
+ऑडियो
+
+Autofill
+अपने आप भरें
+
+Autofill Card
+कार्ड की जानकारी भरें
+
+Autofill Card ({})
+कार्ड की जानकारी भरें ({})
+
+Autofill with Passwords
+Passwords से भरें
+
+Back to Tab
+टैब पर लौटें
+
+Bing
+Bing
+
+Block
+रोकें
+
+Block on All Sites
+सभी साइटों पर रोकें
+
+Bluetooth is unavailable. Connect and touch your security key.
+ब्लूटूथ उपलब्ध नहीं है। सुरक्षा कुंजी जोड़ें और उसे छुएँ।
+
+Bookmark
+बुकमार्क
+
+Bookmarks
+बुकमार्क
+
+Brave Search
+Brave Search
+
+Browser
+Browser
+
+Browser (Private)
+Browser (निजी)
+
+Browser Task Manager
+Browser कार्य प्रबंधक
+
+Browser and Ladybird update together.
+Browser और Ladybird एक साथ अपडेट होते हैं।
+
+Browser and services
+Browser और सेवाएँ
+
+Browser asks where to save each file. The file panel starts in your Downloads folder.
+Browser पूछता है कि हर फ़ाइल कहाँ सहेजनी है। फ़ाइल पैनल आपके डाउनलोड फ़ोल्डर में खुलता है।
+
+Browser cancelled the request because the window was not visible.
+विंडो दिखाई न देने के कारण Browser ने अनुरोध रद्द कर दिया।
+
+Browser cannot grant this permission.
+Browser यह अनुमति नहीं दे सकता।
+
+Browser can’t save bookmarks, history or tabs.
+Browser बुकमार्क, इतिहास और टैब नहीं सहेज सकता।
+
+Browser cleared this site’s data.
+Browser ने इस साइट का डेटा मिटा दिया है।
+
+Browser closed unexpectedly
+Browser अचानक बंद हो गया
+
+Browser could not display the page bitmap.
+Browser पेज का बिटमैप नहीं दिखा सका।
+
+Browser could not open the page.
+Browser पेज नहीं खोल सका।
+
+Browser couldn’t clear all site data.
+Browser साइट का पूरा डेटा नहीं मिटा सका।
+
+Browser couldn’t open the selected files.
+Browser चुनी गई फ़ाइलें नहीं खोल सका।
+
+Browser couldn’t prepare a PDF of this page.
+Browser इस पेज का PDF नहीं बना सका।
+
+Browser couldn’t read the document tree.
+Browser दस्तावेज़ की संरचना नहीं पढ़ सका।
+
+Browser couldn’t verify Ladybird. Reinstall Browser, then check again.
+Browser, Ladybird की पुष्टि नहीं कर सका। Browser फिर से इंस्टॉल करें और दोबारा जाँचें।
+
+Browser couldn’t verify the site’s certificate.
+Browser इस साइट के प्रमाणपत्र की पुष्टि नहीं कर सका।
+
+Browser doesn’t trust the issuer of this certificate.
+Browser को इस प्रमाणपत्र के जारीकर्ता पर भरोसा नहीं है।
+
+Browser is using the camera and microphone. Click to stop both.
+Browser कैमरे और माइक्रोफ़ोन का इस्तेमाल कर रहा है। दोनों को बंद करने के लिए क्लिक करें।
+
+Browser is using the camera. Click to stop it.
+Browser कैमरे का इस्तेमाल कर रहा है। उसे बंद करने के लिए क्लिक करें।
+
+Browser is using the microphone. Click to stop it.
+Browser माइक्रोफ़ोन का इस्तेमाल कर रहा है। उसे बंद करने के लिए क्लिक करें।
+
+Browser reloads these pages when you return. If memory runs low, it can free sleeping tabs sooner.
+जब आप इन पेजों पर लौटते हैं, तो Browser इन्हें फिर लोड करता है। मेमोरी कम होने पर वह सोए हुए टैब की मेमोरी पहले भी खाली कर सकता है।
+
+Browser sends what you type to this provider only when you choose Search.
+आपके “खोजें” चुनने पर ही Browser आपका लिखा पाठ इस प्रदाता को भेजता है।
+
+Browser will forget your visits when you close the last private window. Files you save will stay.
+आखिरी निजी विंडो बंद करते ही Browser आपके देखे हुए पेज भूल जाएगा। जो फ़ाइलें आपने सहेजी हैं वे बनी रहेंगी।
+
+Browser will remove cookies and stored data for this site and its embedded content. You may be signed out.
+Browser इस साइट और इसमें एम्बेड की गई सामग्री की कुकी और सेव किया गया डेटा मिटा देगा। आपको दोबारा साइन इन करना पड़ सकता है।
+
+Browser will remove your recent pages and history suggestions. Bookmarks will stay.
+Browser हाल में देखे गए पेज और इतिहास के सुझाव हटा देगा। बुकमार्क बने रहेंगे।
+
+CPU (s)
+CPU (सेकंड)
+
+Camera and microphone in use
+कैमरा और माइक्रोफ़ोन चालू हैं
+
+Camera in use
+कैमरा चालू है
+
+Cannot restore this page
+यह पेज बहाल नहीं हो सकता
+
+Capturing media
+मीडिया रिकॉर्ड हो रहा है
+
+Card
+कार्ड
+
+Certificate error
+प्रमाणपत्र में गड़बड़ी
+
+Choose Files
+फ़ाइलें चुनें
+
+Choose Search to send these words to the search provider.
+ये शब्द खोज प्रदाता को भेजने के लिए “खोजें” चुनें।
+
+Choose a passkey in Passwords to sign in.
+साइन इन करने के लिए Passwords में पासकी चुनें।
+
+Choose a saved passkey to use on this page.
+इस पेज पर इस्तेमाल करने के लिए सहेजी गई पासकी चुनें।
+
+Choose a username to fill.
+भरने के लिए उपयोगकर्ता नाम चुनें।
+
+Choose a window or screen to share with this site.
+इस साइट के साथ साझा करने के लिए कोई विंडो या स्क्रीन चुनें।
+
+Choose how to use a passkey.
+चुनें कि पासकी कैसे इस्तेमाल करनी है।
+
+Choose pages from 1 to {}.
+1 से {} तक के पेज चुनें।
+
+Choose the account that needs a one-time code.
+वह खाता चुनें जिसके लिए एक बार का कोड चाहिए।
+
+Choose the account whose password you want to fill.
+वह खाता चुनें जिसका पासवर्ड भरना है।
+
+Choose the account you want to use.
+जिस खाते का इस्तेमाल करना है उसे चुनें।
+
+Choose up to {} files at a time.
+एक बार में अधिकतम {} फ़ाइलें चुनें।
+
+Clear Data
+डेटा मिटाएँ
+
+Clear Site Data…
+साइट का डेटा मिटाएँ…
+
+Clear browsing history?
+ब्राउज़िंग इतिहास साफ़ करें?
+
+Clear site data?
+साइट का डेटा मिटाएँ?
+
+Clearing a block lets sites ask for permission. To change one site’s access, open Site Permissions in Browser.
+रोक हटाने पर साइटें फिर अनुमति माँग सकेंगी। किसी एक साइट की पहुँच बदलने के लिए Browser में “साइट की अनुमतियाँ” खोलें।
+
+Clipboard access
+क्लिपबोर्ड की पहुँच
+
+Close Find
+खोज बंद करें
+
+Close another tab to free memory, then reload this page.
+मेमोरी खाली करने के लिए कोई दूसरा टैब बंद करें, फिर यह पेज दोबारा लोड करें।
+
+Close “{}”? Any work you haven’t saved may be lost. Other tabs that share its process will stay open.
+“{}” बंद करें? जो काम आपने सहेजा नहीं है वह खो सकता है। इसी प्रक्रिया के दूसरे टैब खुले रहेंगे।
+
+Closing Browser now will stop unfinished downloads.
+अभी Browser बंद करने पर अधूरे डाउनलोड रुक जाएँगे।
+
+Complete
+पूरा हुआ
+
+Compositor
+कंपोज़िटर
+
+Computed value
+परिकलित मान
+
+Connect and touch a security key to create the passkey.
+पासकी बनाने के लिए सुरक्षा कुंजी जोड़ें और उसे छुएँ।
+
+Connect and touch your security key to sign in.
+साइन इन करने के लिए अपनी सुरक्षा कुंजी जोड़ें और उसे छुएँ।
+
+Connecting to your phone…
+फ़ोन से जुड़ रहा है…
+
+Console
+कंसोल
+
+Content peak
+सामग्री की अधिकतम मेमोरी
+
+Couldn’t change the paper size.
+काग़ज़ का आकार नहीं बदल सका।
+
+Couldn’t open Passwords.
+Passwords नहीं खोल सका।
+
+Couldn’t open the Save panel.
+सहेजने का पैनल नहीं खोल सका।
+
+Couldn’t print on {}. {}
+{} पर प्रिंट नहीं कर सका। {}
+
+Couldn’t save the PDF. {}
+PDF नहीं सहेज सका। {}
+
+Couldn’t start printing this page.
+इस पेज की छपाई शुरू नहीं हो सकी।
+
+Create Passkey
+पासकी बनाएँ
+
+Create a passkey for “{}”?
+“{}” के लिए पासकी बनाएँ?
+
+DNS {} · Connect {} · Wait {} · Receive {} ms
+DNS {} · कनेक्शन {} · प्रतीक्षा {} · प्राप्ति {} मि॰से॰
+
+DOM
+DOM
+
+Default camera
+डिफ़ॉल्ट कैमरा
+
+Default microphone
+डिफ़ॉल्ट माइक्रोफ़ोन
+
+Discarded
+मेमोरी से हटाया गया
+
+Download complete
+डाउनलोड पूरा हुआ
+
+Download failed
+डाउनलोड विफल रहा
+
+DuckDuckGo
+DuckDuckGo
+
+Duplicate Tab
+टैब की कॉपी बनाएँ
+
+Embedded in {}
+{} में जुड़ा है
+
+End Tab
+टैब बंद करें
+
+End Tab…
+टैब बंद करें…
+
+Engine adapter
+इंजन अडैप्टर
+
+Enter an address or search
+पता लिखें या खोजें
+
+Enter the PIN for your security key.
+अपनी सुरक्षा कुंजी का PIN डालें।
+
+Evaluate in this page
+इस पेज में चलाएँ
+
+Extra Line Spacing
+पंक्तियों में अधिक दूरी
+
+FPS
+FPS
+
+Fill Again
+फिर भरें
+
+Fill Code
+कोड भरें
+
+Fill Password
+पासवर्ड भरें
+
+Fill Username
+उपयोगकर्ता नाम भरें
+
+Fill this field with the password you generated on this page?
+इस फ़ील्ड में वह पासवर्ड भरें जो आपने इस पेज पर बनाया था?
+
+Find on this page
+इस पेज पर खोजें
+
+Finish on your phone.
+फ़ोन पर पूरा करें।
+
+Free memory after 20 minutes in the background
+बैकग्राउंड में 20 मिनट बाद मेमोरी खाली करें
+
+From your last session
+आपके पिछले सत्र से
+
+Generate Password
+पासवर्ड बनाएँ
+
+Generate a 24-character password and fill this field?
+24 वर्णों का पासवर्ड बनाकर इस फ़ील्ड में भरें?
+
+Get Code
+कोड लें
+
+HTTPS connection
+HTTPS कनेक्शन
+
+Handles
+हैंडल
+
+Hidden for {} min
+{} मिनट से छिपा है
+
+Hidden for {} s
+{} सेकंड से छिपा है
+
+High resolution · 256 MiB
+उच्च रिज़ॉल्यूशन · 256 MiB
+
+Image decoder
+इमेज डिकोडर
+
+Inactive Tabs
+निष्क्रिय टैब
+
+Includes renderers shared with other tabs.
+इसमें दूसरे टैब के साथ साझा रेंडरर भी शामिल हैं।
+
+Keep Awake
+सक्रिय रखें
+
+Large Text
+बड़ा टेक्स्ट
+
+Last hour
+पिछला घंटा
+
+Leave Page
+पेज छोड़ें
+
+Leave this page?
+यह पेज छोड़ें?
+
+Loading…
+लोड हो रहा है…
+
+Local matches
+स्थानीय नतीजे
+
+Log
+लॉग
+
+Loop
+दोहराएँ
+
+Make the window larger to review this request.
+इस अनुरोध की समीक्षा के लिए विंडो बड़ी करें।
+
+Measuring…
+माप रहा है…
+
+Media
+मीडिया
+
+Memory is low. Save your work before closing a tab.
+मेमोरी कम है। टैब बंद करने से पहले काम सहेजें।
+
+Memory limit
+मेमोरी की सीमा
+
+Memory pressure
+मेमोरी पर दबाव
+
+Message from this page
+इस पेज का संदेश
+
+Microphone
+माइक्रोफ़ोन
+
+Microphone in use
+माइक्रोफ़ोन चालू है
+
+More Accounts…
+और खाते…
+
+More Cards…
+और कार्ड…
+
+Mute Tab
+टैब की आवाज़ बंद करें
+
+New Private Window
+नई निजी विंडो
+
+No bookmarks yet.
+अभी कोई बुकमार्क नहीं।
+
+No cgroup
+cgroup नहीं है
+
+No downloads yet.
+अभी तक कोई डाउनलोड नहीं।
+
+No matching passkey was found.
+कोई मेल खाती पासकी नहीं मिली।
+
+No recent pages.
+हाल में कोई पेज नहीं देखा।
+
+No renderer
+रेंडरर नहीं है
+
+No saved account has a one-time code for this site.
+किसी भी सहेजे गए खाते में इस साइट के लिए एक बार का कोड नहीं है।
+
+Node
+नोड
+
+Not Now
+अभी नहीं
+
+Notify me when a download finishes
+डाउनलोड पूरा होने पर सूचना दें
+
+Off for {}
+{} के लिए बंद
+
+Offer saved logins and verification codes
+सहेजे हुए लॉगिन और सत्यापन कोड सुझाएँ
+
+On for {}
+{} के लिए चालू
+
+Open Link in New Tab
+लिंक नए टैब में खोलें
+
+Open Page
+पेज खोलें
+
+Open Page…
+पेज खोलें…
+
+Open Passwords
+Passwords खोलें
+
+Open in Chrome
+Chrome में खोलें
+
+Open in Chrome…
+Chrome में खोलें…
+
+Open in Viewer…
+Viewer में खोलें…
+
+Open tab
+खुला टैब
+
+Open tabs stay in your session. Private windows leave no history or session.
+खुले टैब आपके सत्र में रहते हैं। निजी विंडो का इतिहास या सत्र नहीं सहेजा जाता।
+
+Open this address in Chrome?
+यह पता Chrome में खोलें?
+
+Other Device…
+दूसरा डिवाइस…
+
+PID
+PID
+
+PIN
+PIN
+
+PSS
+PSS
+
+PSS unavailable
+PSS उपलब्ध नहीं
+
+PSS · PSI
+PSS · PSI
+
+Page
+पेज
+
+Page Font
+पेज का फ़ॉन्ट
+
+Page did not respond
+पेज ने जवाब नहीं दिया
+
+Page is busy
+पेज व्यस्त है
+
+Pages
+पेज
+
+Parent
+मूल
+
+Passwords couldn’t complete this request.
+Passwords यह अनुरोध पूरा नहीं कर सका।
+
+Passwords couldn’t save this login.
+Passwords यह लॉगिन नहीं सहेज सका।
+
+Passwords didn’t respond.
+Passwords ने जवाब नहीं दिया।
+
+Passwords has no matching passkey for this site.
+Passwords में इस साइट के लिए कोई मेल खाती पासकी नहीं है।
+
+Passwords has no saved login for this site.
+Passwords में इस साइट का कोई लॉगिन सहेजा नहीं गया है।
+
+Passwords saved this login.
+Passwords ने यह लॉगिन सहेज लिया।
+
+Passwords…
+Passwords…
+
+Picture in Picture
+पिक्चर इन पिक्चर
+
+Pin Tab
+टैब पिन करें
+
+Playing audio
+ऑडियो चल रहा है
+
+Preparing pages…
+पेज तैयार हो रहे हैं…
+
+Print Preview
+प्रिंट पूर्वावलोकन
+
+Print preview
+प्रिंट पूर्वावलोकन
+
+Privacy
+निजता
+
+Privacy Shield
+गोपनीयता सुरक्षा
+
+Privacy Shield is unavailable for this page.
+इस पेज के लिए गोपनीयता सुरक्षा उपलब्ध नहीं है।
+
+Private
+निजी
+
+Private Window
+निजी विंडो
+
+Property
+गुण
+
+Protected page
+सुरक्षित पेज
+
+Put tabs to sleep after
+टैब सुलाने से पहले प्रतीक्षा
+
+RSS
+RSS
+
+RSS counts shared pages in every process.
+RSS में साझा पेज हर प्रक्रिया के लिए अलग गिने जाते हैं।
+
+Read the clipboard?
+क्लिपबोर्ड पढ़ें?
+
+Reading Style
+पढ़ने की शैली
+
+Reading memory use…
+मेमोरी का इस्तेमाल देख रहा है…
+
+Refresh to read this document.
+यह दस्तावेज़ पढ़ने के लिए रीफ़्रेश करें।
+
+Reinstall Browser to restore the missing engine.
+गायब इंजन वापस पाने के लिए Browser फिर से इंस्टॉल करें।
+
+Reload Page
+पेज फिर लोड करें
+
+Reload Without Cache
+कैश के बिना फिर लोड करें
+
+Reload on selection
+चुनने पर फिर लोड करें
+
+Reload the page to see its requests.
+पेज के अनुरोध देखने के लिए उसे फिर लोड करें।
+
+Remove Bookmark
+बुकमार्क हटाएँ
+
+Renderer processes and page frames sent to the display.
+रेंडरर प्रक्रियाएँ और स्क्रीन को भेजे गए पेज के फ़्रेम।
+
+Replace the password for “{}” in “{}”?
+“{1}” में “{0}” का पासवर्ड बदलें?
+
+Request from the frame at {}
+{} के फ़्रेम से अनुरोध
+
+Requested files
+माँगी गई फ़ाइलें
+
+Reset Permissions
+अनुमतियाँ रीसेट करें
+
+Reset Reading Style
+पढ़ने की शैली रीसेट करें
+
+Restore Session…
+सत्र बहाल करें…
+
+Restore Windows
+विंडो बहाल करें
+
+Review Tabs…
+टैब देखें…
+
+Run
+चलाएँ
+
+Running a worker
+वर्कर चल रहा है
+
+Sans Serif
+सैंस सेरिफ़
+
+Save Download
+डाउनलोड सहेजें
+
+Save Login
+लॉगिन सहेजें
+
+Save and Open in Viewer
+सहेजें और Viewer में खोलें
+
+Save as PDF
+PDF के रूप में सहेजें
+
+Save as PDF…
+PDF के रूप में सहेजें…
+
+Save the login for “{}” in Passwords?
+“{}” का लॉगिन Passwords में सहेजें?
+
+Saved password
+सहेजा हुआ पासवर्ड
+
+Saved the PDF.
+PDF सहेज लिया।
+
+Saved the PDF. Viewer couldn’t open it. {}
+PDF सहेज लिया। Viewer उसे नहीं खोल सका। {}
+
+Scan the code with your phone or touch your security key.
+फ़ोन से कोड स्कैन करें या अपनी सुरक्षा कुंजी छुएँ।
+
+Screen sharing
+स्क्रीन साझा हो रही है
+
+Search provider
+खोज प्रदाता
+
+Search {} for “{}”
+{0} पर “{1}” खोजें
+
+Select a printer.
+प्रिंटर चुनें।
+
+Select an element in DOM.
+DOM में कोई एलिमेंट चुनें।
+
+Selecting the tab will wake it.
+टैब चुनते ही वह जाग जाएगा।
+
+Sending the document…
+दस्तावेज़ भेज रहा है…
+
+Sent job {} to {}.
+काम {0} को {1} पर भेज दिया।
+
+Serif
+सेरिफ़
+
+Set up Passwords on this computer first.
+पहले इस कंप्यूटर पर Passwords सेट अप करें।
+
+Share files with {}
+{} के साथ फ़ाइलें साझा करें
+
+Share your location until you stop or leave this page?
+जब तक आप रोकें या यह पेज छोड़ें, तब तक अपनी लोकेशन शेयर करें?
+
+Shared bitmap
+साझा बिटमैप
+
+Sharing a screen
+स्क्रीन साझा हो रही है
+
+Sharing a window
+विंडो साझा हो रही है
+
+Sharing location. Click to stop.
+लोकेशन शेयर हो रही है। रोकने के लिए क्लिक करें।
+
+Show Bookmarks
+बुकमार्क दिखाएँ
+
+Show DOM
+DOM दिखाएँ
+
+Show Downloads when a transfer starts
+ट्रांसफ़र शुरू होने पर डाउनलोड दिखाएँ
+
+Show Suggestions
+सुझाव दिखाएँ
+
+Show or Hide Controls
+कंट्रोल दिखाएँ या छिपाएँ
+
+Sign In with Passkey
+पासकी से साइन इन करें
+
+Sign In with Passkey ({})
+पासकी से साइन इन करें ({})
+
+Site Permissions
+साइट की अनुमतियाँ
+
+Sleep Tab
+टैब सुलाएँ
+
+Start Page
+आरंभ पृष्ठ
+
+Stop Capture
+रिकॉर्डिंग रोकें
+
+Stop Downloads
+डाउनलोड रोकें
+
+Stop Looping
+दोहराना बंद करें
+
+Stop Page
+पेज रोकें
+
+Stop the downloads?
+डाउनलोड रोकें?
+
+Stopping the page will lose any unsaved changes.
+पेज रोकने पर बिना सहेजे बदलाव खो जाएँगे।
+
+Subtitles
+उपशीर्षक
+
+Suggest tabs, bookmarks and history as I type
+लिखते समय टैब, बुकमार्क और इतिहास से सुझाव दें
+
+Tabs and Memory
+टैब और मेमोरी
+
+Tabs and memory
+टैब और मेमोरी
+
+Tabs with sound, a camera or unsaved changes stay awake. You can also choose Keep Awake from the Tabs menu.
+ध्वनि, कैमरे या बिना सहेजे बदलावों वाले टैब सक्रिय रहते हैं। आप टैब मेनू से “सक्रिय रखें” भी चुन सकते हैं।
+
+Task Manager
+कार्य प्रबंधक
+
+Test device
+परीक्षण डिवाइस
+
+The certificate belongs to another site.
+यह प्रमाणपत्र किसी दूसरी साइट का है।
+
+The certificate has expired.
+प्रमाणपत्र की समयसीमा खत्म हो गई है।
+
+The certificate is not valid yet.
+प्रमाणपत्र अभी मान्य नहीं है।
+
+The code expires in {n} seconds.
+one: कोड {n} सेकंड में खत्म हो जाएगा।
+other: कोड {n} सेकंड में खत्म हो जाएगा।
+
+The computer has blocked this device.
+कंप्यूटर ने इस डिवाइस पर रोक लगाई है।
+
+The installed engine matches this Browser build.
+इंस्टॉल किया गया इंजन Browser के इस संस्करण से मेल खाता है।
+
+The page changed. Inspect it again.
+पेज बदल गया। उसे फिर जाँचें।
+
+The page hasn’t logged a message.
+पेज ने अब तक कोई संदेश दर्ज नहीं किया।
+
+The page is not responding.
+पेज जवाब नहीं दे रहा।
+
+The page sent too many messages. Some are missing.
+पेज ने बहुत ज़्यादा संदेश भेजे। कुछ संदेश छूट गए।
+
+The phone already has a passkey for this account.
+फ़ोन में इस खाते की पासकी पहले से है।
+
+The phone has no passkey for this site.
+फ़ोन में इस साइट की कोई पासकी नहीं है।
+
+The process showing this page stopped.
+इस पेज को दिखाने वाली प्रक्रिया रुक गई।
+
+The security key has blocked PIN entry.
+सुरक्षा कुंजी ने PIN डालने पर रोक लगा दी है।
+
+The security key has no passkey for this site.
+सुरक्षा कुंजी में इस साइट की कोई पासकी नहीं है।
+
+The security key rejected that PIN. Try again.
+सुरक्षा कुंजी ने यह PIN स्वीकार नहीं किया। फिर कोशिश करें।
+
+These files are no longer downloading.
+इन फ़ाइलों का डाउनलोड अब नहीं चल रहा है।
+
+This connection is not encrypted.
+यह कनेक्शन एन्क्रिप्ट नहीं है।
+
+This library needs a newer version of Browser.
+इस लाइब्रेरी के लिए Browser का नया संस्करण चाहिए।
+
+This page ran out of memory.
+इस पेज की मेमोरी खत्म हो गई।
+
+This phone cannot complete the request.
+यह फ़ोन अनुरोध पूरा नहीं कर सकता।
+
+This reply is too large to display.
+जवाब इतना बड़ा है कि दिखाया नहीं जा सकता।
+
+This security key already has a passkey for this account.
+इस सुरक्षा कुंजी में इस खाते की पासकी पहले से है।
+
+This security key cannot complete the request.
+यह सुरक्षा कुंजी अनुरोध पूरा नहीं कर सकती।
+
+This site wants to read the text you copied.
+यह साइट आपका कॉपी किया हुआ पाठ पढ़ना चाहती है।
+
+Transferring data
+डेटा भेजा जा रहा है
+
+Turn Off for This Site
+इस साइट के लिए बंद करें
+
+Turn On for This Site
+इस साइट के लिए चालू करें
+
+Turn on Bluetooth to use a phone, or touch your security key.
+फ़ोन इस्तेमाल करने के लिए ब्लूटूथ चालू करें या सुरक्षा कुंजी को छुएँ।
+
+Type an address above. Choose Search to send words to the web.
+ऊपर पता लिखें। वेब पर शब्द भेजने के लिए “खोजें” चुनें।
+
+Under 1 MiB
+1 MiB से कम
+
+Unlock Passwords to check whether you already saved this login.
+यह देखने के लिए कि आपने यह लॉगिन पहले ही सहेजा है या नहीं, Passwords अनलॉक करें।
+
+Unlock Passwords to see your accounts for this site.
+इस साइट के खाते देखने के लिए Passwords अनलॉक करें।
+
+Unlock Passwords…
+Passwords अनलॉक करें…
+
+Unsaved changes
+बिना सहेजे बदलाव
+
+Update Password
+पासवर्ड अपडेट करें
+
+Update the password for “{}”?
+“{}” का पासवर्ड अपडेट करें?
+
+Use Code from Mail
+Mail का कोड इस्तेमाल करें
+
+Use Code from Messages
+संदेश का कोड इस्तेमाल करें
+
+Use Privacy Shield
+गोपनीयता सुरक्षा इस्तेमाल करें
+
+Use Strong Password
+मज़बूत पासवर्ड इस्तेमाल करें
+
+Use this field for your username on this site?
+इस साइट पर आपके उपयोगकर्ता नाम के लिए यह फ़ील्ड इस्तेमाल करें?
+
+Using location
+स्थान का इस्तेमाल हो रहा है
+
+Video (Private)
+वीडियो (निजी)
+
+Video decoder
+वीडियो डिकोडर
+
+Viewer…
+Viewer…
+
+Visible
+दिखाई दे रहा है
+
+Wait
+प्रतीक्षा करें
+
+Waiting for the page
+पेज की प्रतीक्षा है
+
+Warning
+चेतावनी
+
+Web Inspector
+वेब इंस्पेक्टर
+
+Whole browser
+पूरा ब्राउज़र
+
+You may lose changes you made on this page.
+इस पेज में किए गए बदलाव खो सकते हैं।
+
+You stopped this page.
+आपने यह पेज रोक दिया।
+
+{n} nodes
+one: {n} नोड
+other: {n} नोड
+
+{n} requests blocked
+one: {n} अनुरोध रोका गया
+other: {n} अनुरोध रोके गए
+
+{n} tabs
+one: {n} टैब
+other: {n} टैब
+
+{n} tabs. Select a tab to load its page.
+one: {n} टैब। पेज लोड करने के लिए टैब चुनें।
+other: {n} टैब। पेज लोड करने के लिए कोई टैब चुनें।
 
 MCPs & Skills
 MCP और कौशल

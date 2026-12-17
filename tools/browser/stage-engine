@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Assemble and inventory a relocatable Browser set in an empty directory."""
+
+import argparse
+import hashlib
+import json
+import mmap
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def copy(src, dst, executable=False):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+    dst.chmod(0o755 if executable else 0o644)
+
+
+def stage_program(source, target, profile):
+    if profile == "release":
+        # Browser verifies the running UI against this file. Match the
+        # desktop copy in tools/release.sh and keep names in crash reports.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["strip", "--strip-debug", "-o", target, source], check=True)
+        target.chmod(0o755)
+    else:
+        copy(source, target, True)
+
+
+def checkout(path, revision):
+    if (Path(output("git", "-C", path, "rev-parse", "--show-toplevel")) != path.resolve()
+            or output("git", "-C", path, "rev-parse", "HEAD") != revision):
+        raise SystemExit(f"Expected {revision} in {path}")
+    subprocess.run(["git", "-C", path, "diff", "--quiet", "--cached", "HEAD"], check=True)
+
+
+def verify_tree(path, tree, patches=()):
+    # Compare the entire checkout against the expected tree. The patches
+    # also add files, which a diff against HEAD alone would miss.
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
+        git = ["git", "-C", path]
+        subprocess.run([*git, "read-tree", tree], env=env, check=True)
+        for patch in patches:
+            subprocess.run([*git, "apply", "--cached", patch], env=env, check=True)
+        if (subprocess.run([*git, "diff", "--quiet", "--ignore-submodules=none"], env=env).returncode
+                or subprocess.check_output([*git, "ls-files", "--others", "--exclude-standard", "-z"], env=env)):
+            raise SystemExit(f"Unexpected source changes in {path}")
+
+
+def verify_webrtc(build, pins, patch):
+    crate = pins["WEBRTC_CRATE"]
+    archive = build / f"{crate}.crate"
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != pins["WEBRTC_SHA256"]:
+        raise SystemExit("The WebRTC source archive does not match the pin")
+
+    def files(root):
+        if root.is_symlink() or not root.is_dir():
+            raise SystemExit("Expected a private WebRTC source directory")
+        for path in root.rglob("*"):
+            if path.is_symlink() or not (path.is_dir() or path.is_file()):
+                raise SystemExit("Unexpected WebRTC source file type")
+            if path.is_file():
+                yield path.relative_to(root), (path.stat().st_mode & 0o111, hashlib.sha256(path.read_bytes()).digest())
+
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
+        with tarfile.open(archive) as source:
+            source.extractall(tmp, filter="data")
+        expected = Path(tmp) / crate
+        subprocess.run(["git", "apply", "--no-index", patch], cwd=expected, check=True)
+        if dict(files(expected)) != dict(files(build / crate)):
+            raise SystemExit("WebRTC sources differ from the patched archive")
+
+
+def package(args):
+    source = os.environ.get("OLO_LADYBIRD_SRC")
+    src = Path(source) if source else Path(os.environ["TMPDIR"]) / "ladybird"
+    build = src / "Build/olo"
+    pins = dict(re.findall(r"^(\w+)=(\S+)$", (HERE / "revisions").read_text(), re.M))
+    olo = output("git", "-C", ROOT, "rev-parse", "HEAD")
+    checkout(ROOT, olo)
+    if args.develop_tree:
+        if not args.develop or not re.fullmatch("[0-9a-f]{40}", args.develop_tree):
+            raise SystemExit("Only a development set can use an explicit Olo source tree")
+        if output("git", "-C", ROOT, "cat-file", "-t", args.develop_tree) != "tree":
+            raise SystemExit("Expected an Olo tree ID")
+    tree = args.develop_tree or output("git", "-C", ROOT, "rev-parse", "HEAD^{tree}")
+    verify_tree(ROOT, tree)
+    patches = sorted((HERE / "patches").glob("*.patch"))
+    checkout(src, pins["LADYBIRD_COMMIT"])
+    verify_tree(src, pins["LADYBIRD_COMMIT"], patches)
+    checkout(src / "Build/vcpkg", pins["VCPKG_COMMIT"])
+    verify_tree(src / "Build/vcpkg", pins["VCPKG_COMMIT"])
+    rtc_patch = HERE / "patches" / f"{pins['WEBRTC_CRATE']}.diff"
+    verify_webrtc(src / "Build", pins, rtc_patch)
+    patches.append(rtc_patch)
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / args.profile
+    tool = target / "olo-browser-package"
+    dest = args.directory.resolve()
+    libraries = list(build.glob("lib*/libolo-ladybird.so"))
+    if len(libraries) != 1:
+        raise SystemExit("Expected one Ladybird adapter")
+    # Catch stale incremental builds before signing or copying a set.
+    # The worker also checks both fields on the loaded adapter at launch.
+    for binary in (libraries[0], target / "olo-browser", target / "olo-browser-engine", tool):
+        with binary.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            for key in ("LADYBIRD_COMMIT", "HUB_SHA256"):
+                if data.find(pins[key].encode("ascii")) < 0:
+                    raise SystemExit(f"Rebuild {binary.name} for the pinned {key}")
+    dest.mkdir(mode=0o755, exist_ok=False)
+    for name in ("olo-browser", "olo-browser-engine"):
+        stage_program(target / name, dest / "bin" / name, args.profile)
+    copy(libraries[0], dest / "lib/libolo-ladybird.so", True)
+    for helper in (build / "libexec").glob("ladybird-*"):
+        copy(helper, dest / "libexec" / helper.name, True)
+    shutil.copytree(build / "share/Lagom", dest / "share/Lagom")
+    # olo_xdg looks beside bin/ before trying the desktop's installation.
+    # A standalone set needs its own icons and the matching word catalogs.
+    for directory in ("icons", "themes", "words"):
+        source = ROOT / "data" / directory
+        for item in sorted(source.rglob("*")):
+            if item.is_file() and (directory != "words" or item.suffix == ".txt"):
+                copy(item, dest / "share/olo" / directory / item.relative_to(source))
+    copy(src / "LICENSE", dest / "share/licenses/Ladybird")
+    copy(build / "LICENSES.txt", dest / "share/licenses/ThirdParty.txt")
+
+    # Leave system libraries to the distribution. Copy each vcpkg dependency
+    # by its SONAME, including dependencies of the codecs and ICU.
+    vcpkg = build / "vcpkg_installed"
+    ports = next(p for p in vcpkg.iterdir() if (p / "lib").is_dir())
+    queue = list((dest / "libexec").iterdir()) + list((dest / "lib").iterdir())
+    system = set()
+    bundled = set()
+    # LibMediaCodecs opens the matching FFmpeg by SONAME at runtime.
+    # Linker dependency walks alone miss it, including for WebContent.
+    for name in ("avcodec", "avformat", "avutil", "swresample"):
+        source = ports / "lib" / f"lib{name}-ladybird.so"
+        soname = output("patchelf", "--print-soname", source)
+        if not re.fullmatch(rf"lib{name}-ladybird\.so\.\d+", soname):
+            raise SystemExit(f"Unexpected bundled library {soname}")
+        bundled.add(soname)
+        path = dest / "lib" / soname
+        copy(source, path, True)
+        queue.append(path)
+    while queue:
+        binary = queue.pop()
+        deps = output("patchelf", "--print-needed", binary).splitlines()
+        for soname in deps:
+            if not re.fullmatch(r"[-a-zA-Z0-9._+]+", soname) or "Qt" in soname:
+                raise SystemExit(f"Unexpected library {soname}")
+            library = ports / "lib" / soname
+            if not library.is_file():
+                system.add(soname)
+            elif soname not in bundled:
+                bundled.add(soname)
+                path = dest / "lib" / soname
+                copy(library, path, True)
+                queue.append(path)
+        if args.profile == "release":
+            subprocess.run(["strip", "--strip-unneeded", binary], check=True)
+        origin = "$ORIGIN" if binary.parent.name == "lib" else "$ORIGIN/../lib"
+        subprocess.run(["patchelf", "--set-rpath", origin, binary], check=True)
+    for app in (dest / "bin").iterdir():
+        system.update(output("patchelf", "--print-needed", app).splitlines())
+    # The adapter links static libraries that use initial-exec TLS. Let ld.so
+    # reserve their storage at worker startup. The UI never loads this code.
+    worker = dest / "bin/olo-browser-engine"
+    subprocess.run(["patchelf", "--set-rpath", "$ORIGIN/../lib", "--add-needed",
+                    "libolo-ladybird.so", worker], check=True)
+    shield = HERE / "Shield.txt"
+    rules = shield.read_text()
+    version = re.search(r"^! Version: (\d+)$", rules, re.M)
+    if not version or not any(line.startswith("||") for line in rules.splitlines()):
+        raise SystemExit("The Privacy Shield list needs rules and a version")
+    if args.develop:
+        # The private HTTP fixture uses an independent loopback site.
+        rules += "||127.0.0.245^$third-party\n"
+    inputs = [shield, HERE / "build-engine", HERE / "engine-cargo", HERE / "stage-engine"] + patches + sorted((HERE / "adapter").glob("*"))
+    cache = (build / "CMakeCache.txt").read_text()
+    flags = {k: v for k, v in re.findall(r"^(\w+):(?:BOOL|STRING)=(.*)$", cache, re.M)
+             if k.startswith(("OLO_", "ENABLE_", "LADYBIRD_", "CMAKE_BUILD_TYPE", "BUILD_SHARED_LIBS"))
+             and not k.endswith("_DIR") and "/" not in v}
+    metadata = {
+        "olo": olo,
+        "olo_tree": tree,
+        "profile": args.profile,
+        "development": args.develop,
+        "pins": pins,
+        "shield_version": version[1],
+        "cmake": output("cmake", "--version").splitlines()[0],
+        "compiler": output(os.environ.get("CXX", "clang++"), "--version").splitlines()[0],
+        "flags": flags,
+        "sources": {str(f.relative_to(HERE)): hashlib.sha256(f.read_bytes()).hexdigest()
+                    for f in inputs if f.is_file()},
+        "bundled": sorted(bundled),
+        "system": sorted(system),
+    }
+    info = dest / "share/Browser/build.json"
+    info.parent.mkdir()
+    (info.parent / "Shield.txt").write_text(rules)
+    info.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+    if args.develop:
+        key = output(tool, "develop", dest)
+        subprocess.run([tool, "verify", dest], check=True, env=dict(os.environ, OLO_BROWSER_ENGINE_DEV_KEY=key))
+        print(f"OLO_BROWSER_ENGINE_DEV_KEY={key}")
+    else:
+        subprocess.run([tool, "prepare", dest], check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--profile", choices=("debug", "release"), default="release")
+    parser.add_argument("--develop", action="store_true")
+    parser.add_argument("--develop-tree", help="Verify uncommitted development sources against this Git tree ID")
+    package(parser.parse_args())

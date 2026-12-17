@@ -909,6 +909,10 @@ fn keep_omitted_rex_settings(settings: &mut Settings, current: &Settings) {
         settings.hot_corners = current.hot_corners.clone();
     }
     settings.reconcile_saver_corners();
+    if settings.browser.omitted.0 {
+        settings.browser = current.browser;
+        settings.browser.omitted.0 = false;
+    }
     // The key that drags windows from anywhere, from a client built before it.
     if settings.keyboard.drag_windows.is_none() {
         settings.keyboard.drag_windows = current.keyboard.drag_windows;
@@ -4407,6 +4411,22 @@ mod settings_tests {
             keep_omitted_rex_settings(&mut next, &current);
             assert_eq!(serde_json::to_value(&next).unwrap()["check_for_system_updates"], expected);
             current = next;
+        }
+    }
+
+    #[test]
+    fn changing_language_in_an_older_client_keeps_blocked_browser_devices() {
+        let mut current = Settings::default();
+        current.browser.blocks.camera = true;
+        current.browser.blocks.microphone = true;
+        current.browser.visits = false;
+        for (changes, expected) in [(serde_json::json!({"language":"de"}), current.browser), (serde_json::json!({"browser":{}}), Default::default())] {
+            let request = serde_json::json!({"type":"set_settings", "settings":changes});
+            let olo_protocol::Request::SetSettings { settings: mut next } = serde_json::from_value(request).unwrap() else {
+                panic!("expected SetSettings");
+            };
+            keep_omitted_rex_settings(&mut next, &current);
+            assert_eq!(next.browser, expected);
         }
     }
 

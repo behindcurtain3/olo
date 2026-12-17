@@ -1,0 +1,170 @@
+#!/usr/bin/python3
+"""Exercise sight, test devices and a file upload on an isolated display."""
+
+import argparse
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import runpy
+import threading
+
+HERE = Path(__file__).resolve().parent
+helpers = runpy.run_path(HERE / "desktop.py")
+until = helpers["until"]
+fixture = runpy.run_path(HERE / "fixture-site")
+
+
+def title(desk, expected, timeout=10):
+    until(lambda: (desk.window() or {}).get("title", "").startswith("Equipment " + expected + " ·"), timeout)
+
+
+def test_inputs(desk, url, dest):
+    documents = desk.directory / "home" / "Documents"
+    documents.mkdir(exist_ok=True)
+    (documents / "observations.txt").write_text("Observatory report")
+    config = desk.directory / "upload-config"
+    config.mkdir()
+    (config / "user-dirs.dirs").write_text('XDG_DOCUMENTS_DIR="$HOME/Documents"\n')
+    window = desk.launch(url, env={"OLO_BROWSER_SYNTHETIC_INPUTS": "1", "XDG_CONFIG_HOME": str(config)})
+    desk.wait_title("Equipment", 35)
+    until(lambda: desk.control("Reload"))
+    initial = window["id"]
+    desk.shot(dest / "equipment.png")
+
+    def request(name):
+        desk.point(217 if name == "camera" else 328, 283)
+        desk.wait_prompt(dest / ("ask-" + name + ".png"), 437 if name == "camera" else 425)
+
+    request("camera")
+    desk.ipc("minimize", id=initial)
+    until(lambda: any(w.get("minimized") for w in desk.windows()))
+    # Let Browser process the loss of sight before showing it again.
+    until(lambda: desk.ask(tree=True))
+    desk.ipc("activate", id=initial)
+    until(desk.window)
+    title(desk, "NotAllowedError")
+    print("Losing sight of the prompt cancelled the camera request")
+
+    request("camera")
+    desk.point(592, 437)
+    title(desk, "NotAllowedError")
+    # Start the next request from a different title. Otherwise the last
+    # denial can satisfy the check before the page makes another request.
+    desk.point(502, 283)
+    title(desk, "Stopped")
+    desk.point(217, 283)
+    title(desk, "NotAllowedError")
+    assert desk.ask(tree=True)
+    desk.button("Site Permissions")
+    def camera_state(state):
+        names = [node.get("name") for node in desk.nodes()]
+        return any(pair == ("Camera", state) for pair in zip(names, names[1:]))
+    until(lambda: camera_state("Blocked"))
+    desk.shot(dest / "camera-denied.png")
+    desk.button("Reset Permissions")
+    until(lambda: camera_state("Ask"))
+    desk.key(1)
+    until(lambda: not desk.control("Reset Permissions"))
+    print("The site block held on the next request and was reset")
+
+    for name, track in (("camera", "video"), ("microphone", "audio")):
+        request(name)
+        desk.point(692, 437 if name == "camera" else 425)
+        title(desk, "Live " + track)
+        until(lambda: desk.control("Stop Capture"))
+        desk.command("review")
+        desk.shot(dest / ("live-" + name + ".png"))
+        desk.button("Stop Capture")
+        title(desk, "Ended")
+        until(lambda: not desk.control("Stop Capture"))
+        print("The site observed", name, "start and stop")
+
+    # Even in a build with stand-in devices, an off-screen client cannot
+    # approve a request for data or another device.
+    desk.point(696, 282)
+    title(desk, "default")
+    desk.point(217, 325)
+    title(desk, "Denied")
+    print("The nonlocal display could not grant notifications or a clipboard read")
+    desk.point(283, 367)
+    until(lambda: (desk.window() or {}).get("title") == "Choose Files")
+    # The protected picker starts in the fixture's Documents folder. Wait
+    # for the sole filename, then for the selection behind the row.
+    def filename(frame):
+        return sum(frame.crop((45, 75, 155, 89)).convert("L").histogram()[:90]) > 50
+
+    def selected(frame):
+        red, _, blue = frame.getpixel((175, 81))[:3]
+        return filename(frame) and blue > red + 20
+
+    desk.wait_picture(dest / "documents.png", filename)
+    desk.point(96, 81)
+    desk.wait_picture(dest / "upload.png", selected)
+    desk.point(499, 387)
+    title(desk, "file verified")
+    print("The page read the chosen report through its file handle")
+
+
+def check_site_names(desk, port, dest):
+    # A different suffix on the same long prefix must change the address
+    # bar and the request itself. Both used to cut off the entire suffix.
+    def labels(frame):
+        ink = frame.convert("L")
+        site = ink.crop((256, 230, 768, 400))
+        if sum(site.histogram()[:80]) > 650:
+            return ink.crop((140, 68, 915, 88)).tobytes(), site.tobytes()
+
+    prefix = ("w" * 60 + ".") * 3 + "archival-documents-" + "m" * 31
+    for suffix in ("east", "west"):
+        desk.navigate(f"http://{prefix}{suffix}.localhost:{port}/permission")
+        desk.wait_title("Equipment")
+        until(lambda: desk.control("Reload"))
+        desk.point(217, 283)
+        title(desk, "Request")
+        until(lambda: not desk.ask(tree=True))
+        desk.drawn()
+        address, site = desk.wait_picture(dest / f"camera-{suffix}.png", labels)
+        if suffix == "east":
+            first = address, site
+            desk.key(1)
+            title(desk, "NotAllowedError")
+    assert first[0] != address, "Address hid the distinguishing end of the site name"
+    assert first[1] != site, "Camera prompt hid the distinguishing end of the site name"
+
+    window = desk.window()
+    result = desk.ipc("place", id=window["id"], frame=dict(x=39, y=45, width=395, height=251))
+    assert result["type"] == "ok"
+    until(lambda: desk.mapped(desk.window()) and desk.window()["content"]["width"] == 385)
+    desk.still(dest / "camera-compact.png")
+    assert not desk.ask(tree=True)
+    desk.key(28)  # Cancel is the only button that fits and takes Return.
+    title(desk, "NotAllowedError")
+    print("The site names differed in both places. Return in the small window cancelled the request.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    dest = args.destination
+    dest.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), fixture["Site"]) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with helpers["private"]("1600x1000") as desk:
+                url = f"http://127.0.0.1:{server.server_port}/permission"
+                try:
+                    test_inputs(desk, url, dest)
+                    check_site_names(desk, server.server_port, dest)
+                except Exception:
+                    print([(w["app_id"],w["title"],w["frame"]) for w in desk.ipc("list_windows")["windows"]])
+                    if desk.window():
+                        desk.shot(dest / "permission-failure.png")
+                    for line in (desk.directory / "olo-browser.log").read_text(errors="replace").splitlines()[-10:]:
+                        print(line[:250])
+                    raise
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

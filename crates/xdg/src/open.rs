@@ -242,9 +242,11 @@ struct Opens {
 /// should register the extensions it supports (e.g. here StyledEdit
 /// supports it) and appear in the Open With menu". The test
 /// `what_olos_apps_open` holds every extension the apps read to it.)
+const WEB: &[&str] = &["text/html", "application/xhtml+xml", "x-scheme-handler/http", "x-scheme-handler/https"];
 const OPENS: &[Opens] = &[
     Opens { bin: "olo-tracker", opens: &["inode/directory"], narrower: &[], also: &[] },
-    Opens { bin: "olo-chrome", opens: &["text/html", "application/xhtml+xml", "x-scheme-handler/http", "x-scheme-handler/https"], narrower: &[], also: &[] },
+    Opens { bin: "olo-chrome", opens: WEB, narrower: &[], also: &[] },
+    Opens { bin: "olo-browser", opens: &[], narrower: &[], also: WEB },
     Opens { bin: "olo-slack", opens: &["x-scheme-handler/slack"], narrower: &[], also: &[] },
     // A number to call (`tel:`): its card in Phone, where Call calls it.
     Opens { bin: "olo-phone", opens: &["x-scheme-handler/tel"], narrower: &[], also: &[] },
@@ -386,6 +388,19 @@ pub fn for_others(bin_dir: &Path) -> (Vec<(String, String)>, String) {
         for t in list {
             defaults.push_str(&format!("{t}={app_id}.desktop;\n"));
         }
+    }
+    // Browser can be chosen for links and HTML. Installing it does not
+    // change any default, even on a system where Chrome is absent.
+    if installed("olo-browser") {
+        let exec = bin_dir.join("olo-browser");
+        entries.push((
+            "olo.browser.desktop".into(),
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Browser\nGenericName=Web Browser\nExec=\"{}\" %U\nIcon=browser\nNoDisplay=true\nStartupWMClass=olo.browser\nMimeType={};\n{WRITTEN}\n",
+                exec.display(),
+                WEB.join(";")
+            ),
+        ));
     }
     // The person's own choices over Olo's (Preferences ▸ Default Apps).
     if let Ok(text) = std::fs::read_to_string(choices_file()) {
@@ -1460,13 +1475,17 @@ mod opens {
         assert_eq!(ours_for("text/plain"), ["olo-styled-edit", "olo-viewer"]);
         assert_eq!(ours_for("text/markdown"), ["olo-styled-edit", "olo-viewer"]);
         assert_eq!(ours_for("application/rtf"), ["olo-styled-edit", "olo-viewer"]);
-        assert_eq!(ours_for("text/html"), ["olo-chrome", "olo-styled-edit", "olo-viewer"]);
+        assert_eq!(ours_for("text/html"), ["olo-chrome", "olo-styled-edit", "olo-browser", "olo-viewer"]);
         assert_eq!(ours_for("image/png"), ["olo-viewer"]);
         assert_eq!(ours_for("application/epub+zip"), ["olo-viewer"]);
         assert_eq!(ours_for("application/x-7z-compressed"), ["olo-viewer"]);
         assert_eq!(ours_for("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), ["olo-viewer"]);
         assert_eq!(ours_for("inode/directory"), ["olo-tracker"]);
-        assert_eq!(ours_for("x-scheme-handler/https"), ["olo-chrome"]);
+        assert_eq!(ours_for("x-scheme-handler/https"), ["olo-chrome", "olo-browser"]);
+        for mime in WEB {
+            assert_eq!(ours_among(mime, |_| true), Some("olo-chrome"));
+            assert_eq!(ours_among(mime, |bin| bin == "olo-browser"), None);
+        }
         assert_eq!(ours_for("x-scheme-handler/tel"), ["olo-phone"]);
         assert_eq!(crate::mime::for_url("tel:+16505550100"), "x-scheme-handler/tel");
         assert!(ours_for("application/x-nothing-olo-opens").is_empty());

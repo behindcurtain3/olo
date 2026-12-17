@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Serve Browser's deterministic fixtures on private loopback addresses."""
+
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import re
+import selectors
+import time
+from urllib.parse import urlsplit
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+def grid(count, large):
+    clip = "large" if large else "ridge"
+    width, height = (2920, 2000) if large else (1920, 1080)
+    players = "".join(
+        f'<figure><video controls width="{width}" height="{height}" muted autoplay loop playsinline '
+        f'preload="metadata" poster="/ridge.png" src="/video/{clip}/{i}.webm"></video>'
+        f'<figcaption>Camera {i + 1:02d} · {width} × {height}<span></span></figcaption></figure>'
+        for i in range(count)
+    )
+    return (FIXTURES / "grid.html").read_text().replace("__PLAYERS__", players).encode()
+
+
+BLOCK = 256 * 1024
+PATTERN = bytes(range(256)) * (BLOCK // 256)
+
+
+def block(index, version):
+    """Distinguish every seek position and version without a large source file."""
+    return bytes([version]) + index.to_bytes(7, "big") + PATTERN[8:]
+
+
+class Site(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    chart_disposition = 'attachment; filename="chart.svg"'
+
+    def log_message(self, *_):
+        # The account fixture never logs submitted values, paths or headers.
+        pass
+
+    def send(self, data, kind="text/html; charset=utf-8", headers=None):
+        start = 0
+        end = len(data)
+        asked = self.headers.get("Range", "")
+        if asked:
+            match = re.fullmatch(r"bytes=(\d+)-(\d*)", asked)
+            if not match:
+                return self.send_error(416)
+            start = int(match[1])
+            end = min(end, int(match[2]) + 1) if match[2] else end
+            if start >= end:
+                return self.send_error(416)
+        self.send_response(206 if asked else 200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(end - start))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Accept-Ranges", "bytes")
+        if asked:
+            self.send_header("Content-Range", f"bytes {start}-{end-1}/{len(data)}")
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(memoryview(data)[start:end])
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if self.path != "/confirmed" or not 0 < length < 16384:
+            return self.send_error(400)
+        self.rfile.read(length)
+        self.send(b"<!doctype html><title>Confirmation</title><h1>Test form submitted</h1>")
+
+    def download(self, name):
+        total = 10 * 1024 ** 3 if name == "catalogue" else 32 * 1024 ** 2
+        start, end = 0, total
+        asked = self.headers.get("Range")
+        version = 2 if name == "revised" and (asked or self.server.revised) else 1
+        if version == 2:
+            self.server.revised = True
+        if hasattr(self.server, "ranges"):
+            self.server.ranges.append((name, asked, self.headers.get("If-Range")))
+        etag = f'"{name}-{version}"'
+        if asked and self.headers.get("If-Range", etag) != etag:
+            asked = None
+        if asked:
+            match = re.fullmatch(r"bytes=(\d+)-(\d*)", asked)
+            if not match:
+                return self.send_error(416)
+            start = int(match[1])
+            end = min(end, int(match[2]) + 1) if match[2] else end
+            if start >= end:
+                return self.send_error(416)
+        self.send_response(206 if asked else 200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Disposition", f'attachment; filename="{name}.dat"')
+        self.send_header("Content-Length", str(end - start))
+        self.send_header("Cache-Control", "no-store")
+        if name != "broken":
+            self.send_header("ETag", etag)
+            self.send_header("Accept-Ranges", "bytes")
+        if asked:
+            self.send_header("Content-Range", f"bytes {start}-{end-1}/{total}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        try:
+            pos = start
+            while pos < end:
+                index, first = divmod(pos, BLOCK)
+                body = block(index, version)
+                count = min(end - pos, BLOCK - first)
+                self.wfile.write(memoryview(body)[first:first + count])
+                pos += count
+                if name == "broken" and pos >= BLOCK:
+                    self.close_connection = True
+                    return
+                if name != "catalogue":
+                    time.sleep(.06)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == "/":
+            path = "/night"
+        if path in ("/night", "/scroll", "/spelling", "/field", "/sign-in", "/permission", "/transfers"):
+            return self.send((FIXTURES / (path[1:] + ".html")).read_bytes())
+        if path in ("/icon.svg", "/ridge.svg"):
+            return self.send((FIXTURES / path[1:]).read_bytes(), "image/svg+xml")
+        if match := re.fullmatch(r"/download/(survey|revised|catalogue|broken)", path):
+            return self.download(match[1])
+        if path == "/download/chart.svg":
+            return self.send((FIXTURES / "ridge.svg").read_bytes(), "image/svg+xml",
+                             {"Content-Disposition": self.chart_disposition, "ETag": '"chart-1"'})
+        if match := re.fullmatch(r"/grid/(1|2|28|40)(/large)?", path):
+            return self.send(grid(int(match[1]), bool(match[2])))
+        if path == "/ridge.png" and self.server.clip:
+            return self.send(self.server.clip["poster"], "image/png")
+        if match := re.fullmatch(r"/video/(ridge|large)/([0-9]+)\.webm", path):
+            if self.server.clip:
+                return self.send(self.server.clip[match[1]], "video/webm")
+        if path == "/clock":
+            return self.send(b"""<!doctype html><title>Clock</title><button id="read">Read counter</button>
+                <output>0</output><script>let count=0;setInterval(()=>++count,100);
+                document.getElementById('read').onclick=()=>document.querySelector('output').value=count</script>""")
+        if path == "/frame":
+            return self.send(f"""<!doctype html><title>Frame</title>
+                <iframe width=600 height=360 src="http://127.0.0.2:{self.server.server_port}/field"></iframe>""".encode())
+        if path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/night")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_error(404)
+
+    do_HEAD = do_GET
+
+
+def serve(args):
+    clip = None
+    if args.video:
+        clip = {"ridge": args.video.read_bytes(), "large": args.video.with_name("large.webm").read_bytes(),
+                "poster": args.video.with_suffix(".png").read_bytes()}
+    with selectors.DefaultSelector() as poller:
+        servers = []
+        port = args.port
+        for i in range(1, args.sites + 1):
+            server = ThreadingHTTPServer((f"127.0.0.{i}", port), Site)
+            server.clip = clip
+            server.revised = False
+            port = server.server_port
+            servers.append(server)
+            poller.register(server, selectors.EVENT_READ)
+        if args.port_file:
+            args.port_file.write_text(f"{port}\n")
+        print(f"http://127.0.0.1:{port}/night", flush=True)
+        try:
+            while True:
+                for key, _ in poller.select():
+                    key.fileobj.handle_request()
+        finally:
+            for server in servers:
+                server.server_close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sites", type=int, choices=range(1, 31), default=2)
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--port-file", type=Path)
+    parser.add_argument("--video", type=Path)
+    serve(parser.parse_args())

@@ -1,0 +1,403 @@
+#!/usr/bin/python3
+"""Run randomized, paired article trials on disposable Olo displays.
+
+By default each origin has its own loopback IP. Each tab must run the article and
+decode the image while visible. An HTTP request, title or restored tab
+alone does not qualify. Record all raw samples alongside the results.
+"""
+
+import argparse
+from collections import Counter
+from contextlib import ExitStack, contextmanager
+import hashlib
+from http.server import ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import random
+import runpy
+import select
+import selectors
+import socket
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+helper = runpy.run_path(HERE / "desktop.py")
+benchmark = runpy.run_path(HERE / "benchmark.py")
+digest = benchmark["digest"]
+until = helper["until"]
+site = runpy.run_path(HERE / "fixture-site")
+clock = time.monotonic
+ARTICLE = (HERE / "fixtures/night.html").read_bytes().replace(b"</html>", b"""
+<script>
+let ready = false, sent = false, first = true
+function show() {
+  if (document.hidden) {
+    sent = false
+    return
+  }
+  if (!ready || sent) return
+  sent = true
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!document.hidden && document.querySelector('img').naturalWidth > 0) {
+      fetch(first ? '/visible' : '/return', { method: 'POST' })
+      first = false
+    }
+  }))
+}
+addEventListener('load', () => { ready = true; show() })
+document.addEventListener('visibilitychange', show)
+</script></html>""")
+
+
+class Article(site["Site"]):
+    def do_GET(self):
+        if self.path == "/night":
+            self.server.loads += 1
+            return self.send(ARTICLE)
+        super().do_GET()
+
+    def do_POST(self):
+        if self.path not in ("/visible", "/return"):
+            return self.send_error(404)
+        with self.server.cond:
+            self.server.present.append(clock())
+            self.server.new_document.append(self.path == "/visible")
+            self.server.cond.notify_all()
+        self.send(b"")
+
+
+@contextmanager
+def origins(count, handler=Article, *, same_site=False):
+    with ExitStack() as stack:
+        sites = []
+        selector = stack.enter_context(selectors.DefaultSelector())
+        for i in range(1, count + 1):
+            host = "127.0.0.1" if same_site else f"127.0.0.{i}"
+            server = stack.enter_context(ThreadingHTTPServer((host, 0), handler))
+            server.loads = 0
+            server.present = []
+            server.new_document = []
+            server.cond = threading.Condition()
+            sites.append(server)
+            selector.register(server, selectors.EVENT_READ)
+        rx, tx = socket.socketpair()
+        stack.enter_context(rx)
+        stack.enter_context(tx)
+        selector.register(rx, selectors.EVENT_READ)
+
+        def serve():
+            while True:
+                for key, _ in selector.select():
+                    if key.fileobj is rx:
+                        return
+                    key.fileobj.handle_request()
+
+        worker = threading.Thread(target=serve, daemon=True)
+        worker.start()
+        try:
+            yield sites
+        finally:
+            tx.close()
+            worker.join(timeout=30)
+            if worker.is_alive():
+                raise RuntimeError("The local article server did not stop")
+
+
+def memory_file(directory, field):
+    try:
+        return int((directory / field).read_text())
+    except (ValueError, OSError):
+        return None
+
+
+def content_cgroup(pid):
+    # Do not report the enclosing session or other applications as Browser.
+    root = Path("/sys/fs/cgroup")
+    own = next((line[3:] for line in Path(f"/proc/{pid}/cgroup").read_text().splitlines()
+                if line.startswith("0::/")), None)
+    if own and ".." not in Path(own).parts:
+        return root / own.lstrip("/") / ".." / f"olo-browser-{pid}"
+
+
+def buffers(state, tree):
+    # Read only this trial's processes. Importing a plane can duplicate
+    # an fd in several services. Count its allocation once across the tree.
+    dma = {}
+    shared = {}
+    try:
+        for pid, row in tree.items():
+            directory = Path("/proc") / str(pid)
+            if state(directory)[1:3] != (row["parent"], row["born"]):
+                return None
+            for item in (directory / "fdinfo").iterdir():
+                try:
+                    info = item.read_bytes()
+                except FileNotFoundError:
+                    continue
+                if b"\nexp_name:" not in info:
+                    continue
+                fields = dict(line.split(b":", 1) for line in info.splitlines()
+                              if line.startswith((b"mnt_id:", b"ino:", b"size:")))
+                key = int(fields[b"mnt_id"]), int(fields[b"ino"])
+                size = int(fields[b"size"])
+                if dma.setdefault(key, size) != size:
+                    return None
+            if row["name"] == "ladybird-gpu":
+                # Record mapped spans separately. A memfd can hold other
+                # data too, and its virtual size is independent of PSS.
+                for line in (directory / "maps").read_bytes().splitlines():
+                    if b"/memfd:" not in line:
+                        continue
+                    bounds, flags, offset, device, inode, _ = line.split(None, 5)
+                    if not flags.endswith(b"s") or inode == b"0":
+                        continue
+                    begin, end = (int(value, 16) for value in bounds.split(b"-"))
+                    key = device, inode
+                    shared[key] = max(shared.get(key, 0), int(offset, 16) + end - begin)
+            if state(directory)[1:3] != (row["parent"], row["born"]):
+                return None
+    except (OSError, KeyError, ValueError):
+        return None
+    return dict(dma_buf_bytes=sum(dma.values()), dma_buf_count=len(dma),
+                compositor_memfd_sizes=sorted(Counter(shared.values()).items()))
+
+
+class Run:
+    def __init__(self, args, browser, trial, desk, sites, log):
+        self.args = args
+        self.chrome = browser == "chrome"
+        self.app = "google-chrome" if self.chrome else "olo.browser"
+        self.desk = desk
+        self.sites = sites
+        self.log = log
+        self.label = f"{trial:02d}-{len(sites):02d}-{browser}"
+        self.peak = {}
+        self.start = clock()
+        self.last = []
+        self.pid = None
+
+    def write(self, kind, **fields):
+        self.log.write(json.dumps(dict(step=kind, seconds=round(clock() - self.start, 4), **fields)) + "\n")
+        self.log.flush()
+
+    def window(self):
+        return next((w for w in self.desk.ipc("list_windows")["windows"]
+                     if w["app_id"] == self.app and w["focused"]), None)
+
+    def launch(self):
+        if self.args.quick_sleep:
+            settings = self.desk.ipc("get_settings")["settings"]
+            settings["browser"]["sleep"] = "one_minute"
+            assert self.desk.ipc("set_settings", settings=settings)["type"] == "ok"
+        urls = [f"http://{server.server_address[0]}:{server.server_port}/night" for server in self.sites]
+        self.start = clock()
+        if self.chrome:
+            self.desk.command("run", "XDG_DATA_HOME=" + str(self.args.chrome_data),
+                              "olo-chrome", "--no-first-run", "--no-default-browser-check",
+                              "--user-data-dir=" + str(self.desk.directory / "comparison-profile"),
+                              "--disable-background-networking", *urls)
+        else:
+            self.desk.command("run", Path(os.environ["OLO_BROWSER_ENGINE"]) / "bin/olo-browser", *urls)
+        self.pid = until(self.window, 45)["pid"]
+        expected = (self.args.chrome_data / "olo/chrome/current/chrome" if self.chrome
+                    else Path(os.environ["OLO_BROWSER_ENGINE"]) / "bin/olo-browser")
+        if not Path(f"/proc/{self.pid}/exe").samefile(expected):
+            raise RuntimeError("The desktop launched a different browser executable")
+        self.content = None if self.chrome else content_cgroup(self.pid)
+        self.write("mapped", pid=self.pid)
+        self.sample("loading")
+
+    def close(self):
+        # A disposable profile still belongs to its browser until it has
+        # finished writing preferences and closed its last file.
+        window = self.window()
+        if not window or window["pid"] != self.pid:
+            raise RuntimeError("The measured browser lost its window")
+        descriptor = os.pidfd_open(self.pid)
+        try:
+            if self.desk.ipc("close", id=window["id"])["type"] != "ok":
+                raise RuntimeError("The test desktop refused to close the window")
+            if not select.select([descriptor], [], [], 30)[0]:
+                raise RuntimeError("The browser remained after closing its window")
+        finally:
+            os.close(descriptor)
+
+    def states(self):
+        if self.chrome:
+            return []
+        states = [row["label"].rsplit(" · ", 1)[-1] for row in self.desk.ask(menus=True)["entries"]
+                  if row["command"].startswith("tab:")]
+        if states != self.last:
+            self.last = states
+            self.write("tabs", states=states)
+        return states
+
+    def sample(self, step):
+        snap = self.desk.sample(self.pid)
+        tree = snap.pop("tree")
+        snap["lazy_free_kib"] = self.desk.measure["total"](tree, "lazy_free")
+        for details in tree.values():
+            details.pop("threads")
+        for metric in ("pss_kib", "rss_kib", "fds", "processes"):
+            value = snap[metric]
+            if value is not None:
+                self.peak[metric] = max(self.peak.get(metric, 0), value)
+        if self.args.graphics:
+            snap["buffers"] = buffers(self.desk.measure["state"], tree)
+        if self.content:
+            snap.update(content_bytes=memory_file(self.content, "memory.current"),
+                        content_peak_bytes=memory_file(self.content, "memory.peak"))
+        self.write(step, tree=tree, **snap)
+        if snap["pss_kib"] is None:
+            raise RuntimeError("An incomplete process tree cannot be used as a PSS result")
+        return snap
+
+    def select(self, index, initial=False):
+        origin = self.sites[index]
+        before = origin.loads
+        when = self.start if initial else clock()
+        seen = 0 if initial else len(origin.present)
+        if not initial:
+            self.desk.next_tab()
+        with origin.cond:
+            if not origin.cond.wait_for(lambda: len(origin.present) > seen, timeout=30):
+                raise RuntimeError(f"Site {index + 1} did not present an article. Loads "
+                                   f"{[s.loads for s in self.sites]}, state {self.states()}")
+        # This interval includes the next two JS animation frames and local
+        # POST. It is an application response time, not a display timestamp.
+        ms = round(1000 * (origin.present[seen] - when), 2)
+        # A newly loaded document can come from the HTTP cache. Only the
+        # original article can report a return without starting over.
+        self.write("shown", site=index + 1, ms=ms, refetched=origin.loads > before and before > 0,
+                   reload=seen > 0 and origin.new_document[seen])
+        return ms
+
+    def settle(self, seconds):
+        end = clock() + seconds
+        while (remaining := end - clock()) > 0:
+            self.states()
+            if remaining > 2:
+                self.sample("waiting")
+            time.sleep(max(0, min(end - clock(), 10 if remaining > 75 else 2)))
+        return self.sample("settled")
+
+    def exercise(self):
+        self.launch()
+        n = len(self.sites)
+        responses = []
+        for index in range(n):
+            responses.append(self.select(index, initial=index == 0))
+            self.states()
+            self.sample("loading")
+        if any(site.loads != 1 for site in self.sites):
+            raise RuntimeError("A page reloaded during initial selection")
+        settled = self.settle(self.args.settle if self.args.settle is not None else (60 if n == 1 else 360))
+        states = self.states()
+        if not self.chrome:
+            self.write("visible_tabs", names=[node["name"] for node in self.desk.tabs()])
+        if not self.chrome and (len(states) != n or states.count("Active") < 1):
+            raise RuntimeError(f"Incomplete state for {self.label} {states}")
+        if self.args.shots:
+            self.desk.ts["shot"](self.desk.name, str(self.args.destination / f"{self.label}.png"), None)
+        peak = self.peak.copy()
+        wake = []
+        if n > 1:
+            for index in range(n - 1):
+                wake.append(self.select(index))
+            self.sample("returned")
+        result = dict(label=self.label, settled=settled, peak=peak, states=dict(Counter(states)),
+                      requests=sum(server.loads for server in self.sites), first_ms=responses[0],
+                      select_ms=responses[1:], wake_ms=wake)
+        return result
+
+
+def inputs(root):
+    return dict(benchmark["describe"](root, __file__), article=hashlib.sha256(ARTICLE).hexdigest(),
+                image=digest(HERE / "fixtures/ridge.svg"), site=digest(HERE / "fixture-site"))
+
+
+def watch_inputs(root, chrome_data):
+    # Each new desktop loads these again. A build or an edit during a
+    # long comparison must not put new results under the old hashes.
+    paths = [HERE / "measure", HERE.parent / "dev/tsession", benchmark["TARGET"] / "olo-app-server",
+             HERE / "fixtures/ridge.svg", root / "Browser.json", root / "Browser.sig", root / "bin/olo-browser"]
+    if chrome_data:
+        paths.extend([chrome_data / "olo/chrome/current/chrome", benchmark["TARGET"] / "olo-chrome"])
+
+    def identity(path):
+        stat = path.stat()
+        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+    original = {path: identity(path) for path in paths}
+
+    def check():
+        for path, version in original.items():
+            if identity(path) != version:
+                raise RuntimeError(f"{path.name} changed during measurement. Start a separate comparison.")
+    return check
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("destination", type=Path)
+    cli.add_argument("--trials", type=int, default=30)
+    cli.add_argument("--first", type=int, default=1)
+    cli.add_argument("--browsers", nargs="+", choices=["browser", "chrome"], default=["browser", "chrome"])
+    cli.add_argument("--tabs", type=int, nargs="+", default=[1, 10, 30])
+    cli.add_argument("--settle", type=int, help="short diagnostic, excluded from the release gates")
+    cli.add_argument("--seed", type=int, default=503)
+    cli.add_argument("--same-site", action="store_true",
+                     help="Compare origins on different ports of one host in a separate run")
+    cli.add_argument("--shots", action="store_true")
+    cli.add_argument("--graphics", action="store_true", help="Sample shared buffer sizes without adding them to PSS")
+    cli.add_argument("--quick-sleep", action="store_true", help="try the one-minute preference for a diagnostic run")
+    cli.add_argument("--chrome-data", type=Path, help="private XDG_DATA_HOME containing the Olo Chrome test copy")
+    args = cli.parse_args()
+    if args.quick_sleep and args.settle is None:
+        cli.error("Only use --quick-sleep with a diagnostic --settle time")
+    if os.environ.get("TSESSION_PROFILE") != "release":
+        cli.error("Set TSESSION_PROFILE=release")
+    if not all(1 <= n <= 30 for n in args.tabs) or min(args.trials, args.first) < 1:
+        cli.error("Use 1 to 30 origins and positive trial numbers")
+    chrome = None
+    if "chrome" in args.browsers:
+        chrome = helper["test_chrome"](cli, args.chrome_data)
+    args.destination.mkdir(parents=True, exist_ok=True)
+    root = Path(os.environ["OLO_BROWSER_ENGINE"])
+    check_inputs = watch_inputs(root, args.chrome_data if chrome else None)
+    metadata = dict(inputs(root), seed=args.seed, start=time.time(), same_site=args.same_site,
+                    returns="document", settle=args.settle, quick_sleep=args.quick_sleep, sample_buffers=args.graphics,
+                    launcher=digest(benchmark["TARGET"] / "olo-chrome") if chrome else None,
+                    chrome=chrome.parent.name if chrome else None, chrome_binary=digest(chrome) if chrome else None)
+    print(metadata, flush=True)
+    for trial in range(args.first, args.first + args.trials):
+        order = random.Random(args.seed + trial)
+        counts = args.tabs.copy()
+        order.shuffle(counts)
+        for count in counts:
+            browsers = args.browsers.copy()
+            order.shuffle(browsers)
+            for browser in browsers:
+                check_inputs()
+                path = args.destination / f"{trial:02d}-{count:02d}-{browser}.jsonl"
+                with path.open("x") as log, origins(count, same_site=args.same_site) as sites, helper["private"]("1920x1080") as desk:
+                    run = Run(args, browser, trial, desk, sites, log)
+                    run.write("trial", **metadata)
+                    run.write("host", started=time.time(), load_average=os.getloadavg())
+                    try:
+                        result = run.exercise()
+                        run.close()
+                        check_inputs()
+                        run.write("result", **result)
+                        print(run.label, result["settled"]["pss_kib"], "KiB PSS,", run.peak["pss_kib"],
+                              "KiB sampled peak including returns,", result["states"], result["requests"], "loads", flush=True)
+                    except Exception as error:
+                        run.write("failed", error=str(error))
+                        desk.ts["shot"](desk.name, str(path.with_suffix(".png")), None)
+                        raise
+
+
+if __name__ == "__main__":
+    main()

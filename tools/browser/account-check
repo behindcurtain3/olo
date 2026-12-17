@@ -1,0 +1,477 @@
+#!/usr/bin/python3
+"""Use Browser with a local sign-in site and a scratch Passwords vault."""
+
+import argparse
+import base64
+import hashlib
+import hmac
+from http.server import ThreadingHTTPServer
+import json
+from pathlib import Path
+import runpy
+import secrets
+import threading
+import time
+from urllib.parse import parse_qs
+
+import cbor2
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+
+HERE = Path(__file__).resolve().parent
+helpers = runpy.run_path(HERE / "desktop.py")
+until = helpers["until"]
+fixture = runpy.run_path(HERE / "fixture-site")
+SAMPLE_OTP = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+
+
+def encode(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+def decode(data):
+    return base64.b64decode(data, validate=True)
+
+
+def check(condition):
+    if not condition:
+        raise ValueError("Incorrect test result")
+
+
+def code_at(interval):
+    digest = hmac.digest(base64.b32decode(SAMPLE_OTP), interval.to_bytes(8, "big"), "sha1")
+    offset = digest[-1] & 15
+    value = int.from_bytes(digest[offset:offset+4], "big") & 0x7fffffff
+    return f"{value % 1_000_000:06d}"
+
+
+class Accounts(fixture["Site"]):
+    def do_GET(self):
+        if not self.server.manual and self.path.startswith("/step/"):
+            self.server.events.add(self.path[6:])
+            return self.send(b"")
+        if self.path == "/move":
+            if not self.server.move.wait(20):
+                return self.send_error(408)
+            return self.send(b"")
+        if self.path == "/sign-in" or self.path.split("?")[0] == "/join":
+            page = "sign-in" if self.path == "/sign-in" else "profile"
+            if self.server.manual:
+                return self.send((HERE / f"fixtures/{page}.html").read_bytes())
+            # Report the field and event once. Never send the field value.
+            events = b"""<script>
+              for (const field of document.querySelectorAll("form input"))
+                for (const event of ["focus", "input"])
+                  field.addEventListener(event, () => fetch("/step/" + field.name + "-" + event), {once:true});
+              </script>"""
+            return self.send((HERE / f"fixtures/{page}.html").read_bytes() + events)
+        if self.path == "/passkeys":
+            return self.send((HERE / "fixtures/passkeys.html").read_bytes())
+        if self.path in ("/challenge?sign", "/challenge?register"):
+            challenge = secrets.token_bytes(32)
+            self.server.challenge = (challenge, self.path.endswith("register"))
+            return self.send(json.dumps(dict(challenge=encode(challenge),
+                                            credential=encode(self.server.credential))).encode(),
+                             "application/json")
+        if self.path == "/field-change":
+            return self.send(b"""<!doctype html><title>Change field</title>
+              <input autocomplete="username" placeholder="First">
+              <input autocomplete="username" placeholder="Second">
+              <script>
+              const [a,b] = document.querySelectorAll('input');
+              a.onfocus = async () => { await fetch("/move"); b.focus(); document.title='Focus moved'; };
+              a.oninput=b.oninput=()=>document.title='Unexpected fill';
+              </script>""")
+        if self.path == "/account-frame":
+            return self.send(f"""<!doctype html><title>Different origin</title>
+                <iframe width="730" height="475" src="http://127.0.0.1:{self.server.server_port}/sign-in"></iframe>""".encode())
+        return super().do_GET()
+
+    def do_POST(self):
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size < 16384:
+            return self.send_error(400)
+        body = self.rfile.read(size)
+        if self.path == "/verify":
+            try:
+                answer = self.verify(json.loads(body))
+            except (KeyError, TypeError, IndexError, ValueError, InvalidSignature, cbor2.CBORDecodeError):
+                answer = "Verification failed"
+            return self.send(answer.encode(), "text/plain")
+        if self.path in ("/enrol", "/update", "/known", "/replace", "/script"):
+            detail = parse_qs(body)
+            password = detail.get(b"password", [b""])[0]
+            ok = detail.get(b"member") == [b"rowan@example.org"] and detail.get(b"again") == [password]
+            if self.path == "/enrol":
+                ok = ok and len(password) == 24
+            elif self.path == "/script":
+                ok = ok and password == b"fixture-other"
+            elif self.path == "/replace":
+                ok = ok and password == b"script-edit"
+            else:
+                ok = ok and password == b"fixture-revised"
+            title = "Account accepted" if ok else "Invalid submission"
+            return self.send(f"""<!doctype html><meta charset="utf-8">
+                <title>{title}</title><style>
+                body {{ font:16px/1.55 system-ui;max-width:30rem;margin:3rem auto;
+                         padding:0 6%;background:#f3f7fc;color:#162a49 }}
+                </style><a href="/night">Amber Observatory</a>
+                <h1>{title}</h1><p>You can return to the observation log.</p>
+                <a href="/night">Open the log</a>""".encode())
+        if self.path != "/confirmed":
+            return self.send_error(404)
+        detail = parse_qs(body)
+        interval = int(time.time()) // 30
+        ok = detail.get(b"member") == [b"dana@example.org"] and detail.get(b"password") == [b"fixture-day"]
+        ok = ok and detail.get(b"code") in [[code_at(i).encode()] for i in (interval-1, interval)]
+        if not ok:
+            print("The local form received an incorrect test submission.", flush=True)
+        title = "Code verified" if ok else "Incorrect test account"
+        self.send(f"<!doctype html><title>{title}</title><h1>{title}</h1>".encode())
+
+    def verify(self, body):
+        issued, self.server.challenge = self.server.challenge, None
+        check(issued is not None)
+        challenge, create = issued
+        client = decode(body["client"])
+        facts = json.loads(client)
+        check(facts["type"] == ("webauthn.create" if create else "webauthn.get"))
+        check(facts["origin"] == f"http://localhost:{self.server.server_port}")
+        check(facts.get("crossOrigin", False) is False)
+        check(facts["challenge"] == base64.urlsafe_b64encode(challenge).decode("ascii").rstrip("="))
+        credential = decode(body["id"])
+        check(0 < len(credential) <= 1023)
+        if create:
+            attestation = cbor2.loads(decode(body["attestation"]))
+            check(attestation["fmt"] == "none" and attestation["attStmt"] == {})
+            auth = attestation["authData"]
+        else:
+            auth = decode(body["auth"])
+        check(auth[:32] == hashlib.sha256(b"localhost").digest())
+        check(auth[32] & 5 == 5)
+        if create:
+            check(auth[32] & 64 and int.from_bytes(auth[53:55], "big") == len(credential))
+            check(auth[55:55+len(credential)] == credential)
+            cose = cbor2.loads(auth[55+len(credential):])
+            check((cose[1], cose[3], cose[-1]) == (2, -7, 1))
+            key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), b"\x04" + cose[-2] + cose[-3])
+            check(key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo) == decode(body["publicKey"]))
+            self.server.public_key = key
+            self.server.credential = credential
+            return "Registration verified"
+        check(self.server.public_key and self.server.credential == credential)
+        check(decode(body["user"]) == b"test-user")
+        self.server.public_key.verify(decode(body["signature"]), auth + hashlib.sha256(client).digest(), ec.ECDSA(hashes.SHA256()))
+        return "Signature verified"
+
+
+def passwords_window(desk):
+    return next((w for w in desk.ipc("list_windows")["windows"] if w["app_id"] == "olo.passwords" and w["focused"] and desk.mapped(w)), None)
+
+
+def vault_button(desk, name, press=True):
+    window = passwords_window(desk)
+    if not window:
+        return None
+    trees = desk.measure["ask"](window["pid"], dict(tree=True))
+    n = next((n for tree in trees for n in tree["nodes"] if n.get("name") == name and n["role"] == "Button" and n["enabled"]), None)
+    if n and press:
+        desk.drawn(window)
+        bounds = window["content"]
+        desk.click(bounds["x"] + int(n["x"] + n["width"]/2), bounds["y"] + int(n["y"] + n["height"]/2))
+    return n
+
+
+def setup(desk, url, env, *, night_user="lee"):
+    assert not (desk.directory / "passwords.key").exists()
+    desk.command("run", *(f"{k}={v}" for k, v in env.items()), "olo-passwords")
+    label = "Keep Only on This Computer"
+    until(lambda: vault_button(desk, label, False), 40)
+    until(lambda: vault_button(desk, label))
+
+    def popup():
+        return any(w.get("popups") for w in desk.ipc("list_windows")["windows"] if w["app_id"] == "olo.passwords")
+
+    for shift, account in (("day", "dana"), ("night", night_user)):
+        until(lambda: vault_button(desk, "New Item", False), 25)
+        desk.key(125, 49)  # New Item > Login
+        until(lambda: vault_button(desk, "Add Website", False))
+        bounds = desk.drawn(passwords_window(desk))["content"]
+        click = lambda x, y: desk.click(bounds["x"] + x, bounds["y"] + y)
+        click(716, 103)
+        desk.key(125, 30)
+        desk.type_ascii(f"Observatory {shift.title()} Shift")
+        click(760, 143)
+        desk.type_ascii(account + "@example.org")
+        click(763, 181)
+        desk.type_ascii("fixture-" + shift)
+        click(712, 334)
+        desk.type_ascii(url)
+        if shift == "day":
+            until(lambda: vault_button(desk, "Add Field…"))
+            until(popup)
+            click(630, 374)
+            until(lambda: not popup())
+            window = until(lambda: passwords_window(desk))
+            # The editor rebuilds its form after the menu closes. Sending
+            # keys to the old field can drop the start of the test string.
+            until(lambda: any(n["role"] == "TextInput" and n.get("focused") and n["y"] < 300
+                              for tree in desk.measure["ask"](window["pid"], dict(tree=True))
+                              for n in tree["nodes"]))
+            desk.drawn(window)
+            desk.type_ascii(SAMPLE_OTP)
+        desk.ts["move"](desk.name, bounds["x"] + 733, bounds["y"] + 430)
+        desk.command("wheel", 9)
+        until(lambda: vault_button(desk, "Add"))
+        until(lambda: vault_button(desk, "Edit", False), 30)
+    print("Created two localhost accounts in the scratch Passwords vault", flush=True)
+
+
+def title(desk, expected, timeout=20):
+    until(lambda: (desk.window() or {}).get("title", "").startswith(expected + " ·"), timeout)
+
+
+def protected(desk):
+    # Browser has a single window in this test.
+    assert not desk.ask(tree=True), "The agent tree exposed a protected prompt"
+    assert not desk.ask(review=True), "An agent could review a protected prompt"
+
+
+def popups(desk):
+    return [r for w in desk.windows() for r in w.get("popups", [])]
+
+
+def suggestion(desk, path, count=1):
+    """A tip with no keyboard grab. Measure only our private display."""
+    rect = until(lambda: next((r for r in popups(desk)
+                               if r["width"] >= 299 and r["height"] >= 30 + count * 32), None), 8)
+    assert desk.window(), "The suggestion took the field's keyboard focus"
+    protected(desk)
+    if path:
+        desk.still(path)
+    return rect
+
+
+def take(desk, row, index=0):
+    desk.click(row["x"] + 85, row["y"] + 46 + index * 32)
+    until(lambda: not popups(desk))
+
+
+def picture_with_popups(desk, path, window):
+    # A narrow tile can have submenus outside the window frame.
+    boxes = [window["frame"], *popups(desk)]
+    x = min(box["x"] for box in boxes) - 6
+    y = min(box["y"] for box in boxes) - 6
+    right = max(box["x"] + box["width"] for box in boxes) + 6
+    bottom = max(box["y"] + box["height"] for box in boxes) + 6
+    desk.ts["shot"](desk.name, str(path), [x, y, right - x, bottom - y])
+
+
+def login_menu(desk, path, x, y):
+    window = desk.window()
+    box = window["content"]
+    desk.click(box["x"] + x, box["y"] + y, right=True)
+    top = until(lambda: not desk.window() and next((r for r in popups(desk) if r["height"] > 120), None), 5)
+    assert not desk.window(), "The right-click menu didn't take the keyboard"
+    protected(desk)
+    desk.ts["move"](desk.name, top["x"] + 92, top["y"] + 35)
+    accounts = until(lambda: next((p for p in popups(desk) if p["x"] > top["x"]), None), 5)
+    desk.ts["move"](desk.name, accounts["x"] + 68, accounts["y"] + 14)
+    until(lambda: len(popups(desk)) == 3, 5)
+    protected(desk)
+    picture_with_popups(desk, path, desk.drawn(window))
+    for depth in (2, 1, 0):
+        desk.key(1)
+        until(lambda: len(popups(desk)) == depth)
+    until(lambda: desk.window())
+
+
+def credentials(desk, url, dest, server):
+    for action in ("enrol", "update", "known", "replace", "script"):
+        server.events.clear()
+        desk.navigate(url + "/join?" + action)
+        title(desk, "Change password" if action in ("update", "known") else "Join the observatory")
+        until(lambda: desk.control("Reload"))
+        desk.point(395, 359)
+        until(lambda: "member-focus" in server.events)
+        desk.type_ascii("rowan@example.org")
+        for field, name in ((451, "password"), (543, "again")):
+            desk.drawn()
+            desk.point(379, field)
+            until(lambda: name + "-focus" in server.events)
+            until(lambda: not desk.ask(tree=True))
+            if action == "enrol":
+                take(desk, suggestion(desk, dest / ("generate.png" if field == 451 else "fill-again.png")))
+                until(lambda: name + "-input" in server.events)
+            else:
+                desk.type_ascii("fixture-other" if action == "script" else "fixture-revised")
+        desk.drawn()
+        if action in ("update", "script"):
+            # The script case intercepts Enter and calls click() itself.
+            # Only the browser's default button action should offer Update.
+            desk.key(28)
+        else:
+            desk.point(292, 594)
+        title(desk, "Account accepted")
+        if action in ("enrol", "update"):
+            until(lambda: not desk.ask(tree=True))
+            protected(desk)
+            desk.wait_picture(dest / (action + ".png"), lambda im: im.getpixel((247, 310))[:3] == (243, 247, 252)
+                              and sum(im.crop((919, 114, 1011, 138)).convert("L").histogram()[:95]) > 24)
+            desk.point(968, 126)
+            until(lambda: desk.ask(tree=True))
+            until(lambda: any(n.get("name") == "Passwords saved this login." for n in desk.nodes()))
+            print("Passwords accepted", action, flush=True)
+        else:
+            until(lambda: desk.control("Reload"))
+            assert desk.ask(tree=True)
+            print("No save for", action, flush=True)
+    log = (desk.directory / "olo-browser.log").read_text(errors="replace")
+    assert not any(value in log for value in ("fixture-revised", "fixture-other"))
+
+
+def exercise(desk, url, dest, server):
+    env = {"OLO_KEYCHAIN_SOCKET": str(desk.directory / "test.sock")}
+    setup(desk, url, env)
+    window = desk.launch(url + "/sign-in", env=env)
+    title(desk, "Sign in", 35)
+    until(lambda: desk.control("Reload"))
+
+    # A suggestion stays anchored without taking the keyboard. The
+    # right-click menu takes it only until all three levels close.
+    desk.point(395, 359)
+    until(lambda: "member-focus" in server.events)
+    suggestion(desk, dest / "username-picker.png", 2)
+    desk.type_ascii("d")
+    until(lambda: "member-input" in server.events and not popups(desk))
+    login_menu(desk, dest / "login-menu.png", 350, 359)
+    assert "password-input" not in server.events
+    desk.point(910, 78)
+    take(desk, suggestion(desk, None, 2))
+    until(lambda: "password-input" in server.events)
+    desk.point(395, 543)
+    until(lambda: "code-input" in server.events, 9)
+    title(desk, "Sign in")
+    desk.point(297, 594)
+    title(desk, "Code verified")
+    print("The server verified the username, password and one-time code", flush=True)
+    for suffix in ("fixture-day", "fixture-night", SAMPLE_OTP):
+        assert suffix not in (desk.directory / "olo-browser.log").read_text(errors="replace")
+    desk.navigate(url + "/passkeys")
+    title(desk, "Keys", 20)
+    until(lambda: desk.control("Reload"))
+    desk.still(dest / "passkey-site.png")
+    def approval(trigger, submit, prompt):
+        desk.point(trigger, 281)
+        title(desk, "Waiting for approval")
+        desk.wait_prompt(dest / f"{prompt}.png", 441)
+        desk.point(submit, 441)
+        ask = until(lambda: passwords_window(desk))
+        # The real Passwords approval hides its surface from automation.
+        # Drive the affirmative button by its location in our own test display.
+        allowed = desk.measure["ask"](ask["pid"], dict(tree=True))
+        for tree in allowed:
+            assert all(n.get("name") not in ("Save Passkey", "Sign In", "Use Another Device…") for n in tree["nodes"])
+        r = ask["content"]
+        assert 350 < r["width"] < 620 and 76 < r["height"] < 230
+        desk.click(r["x"] + r["width"] - 69, r["y"] + r["height"] - 27)
+
+    approval(109, 696, "create-credential")
+    title(desk, "Registration verified", 25)
+    desk.shot(dest / "registered.png")
+    approval(236, 713, "use-credential")
+    title(desk, "Signature verified", 25)
+    print("The server verified the registration and the ES256 signature", flush=True)
+    desk.point(487, 281)
+    title(desk, "SecurityError")
+    desk.point(366, 281)
+    title(desk, "AbortError")
+    desk.point(610, 281)
+    until(lambda: not desk.ask(tree=True))
+    desk.point(696, 441)
+    title(desk, "InvalidStateError")
+    print("Wrong RP, cancellation and an excluded passkey were rejected", flush=True)
+    desk.point(117, 391)
+    title(desk, "Focus account field")
+    assert desk.ask(tree=True)
+    desk.point(187, 335)
+    until(lambda: not desk.ask(tree=True))
+    take(desk, suggestion(desk, dest / "conditional.png"))
+    title(desk, "Signature verified")
+    print("A single focus offered the matching passkey and the new signature verified", flush=True)
+    desk.navigate(url + "/field-change")
+    title(desk, "Change field")
+    until(lambda: desk.control("Reload"))
+    desk.point(55, 106)
+    suggestion(desk, None)
+    server.move.set()
+    title(desk, "Focus moved")
+    next_tip = suggestion(desk, None)
+    assert next_tip["x"] > 160
+    desk.key(1)
+    until(lambda: not popups(desk))
+    desk.key(28)
+    title(desk, "Focus moved")
+    print("Changing the focused field cancelled the account picker", flush=True)
+    desk.navigate(url + "/account-frame")
+    title(desk, "Different origin")
+    until(lambda: desk.control("Reload"))
+    server.events.clear()
+    desk.point(257, 360)
+    until(lambda: "member-focus" in server.events)
+    assert not desk.control("Passwords…")
+    print("The cross-origin frame could not request the embedding site's accounts", flush=True)
+    credentials(desk, url, dest, server)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--serve", type=Path)
+    parser.add_argument("--credentials-only", action="store_true")
+    parser.add_argument("--port", type=int, default=0)
+    args = parser.parse_args()
+    dest = args.destination
+    dest.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Accounts) as server:
+        server.manual = bool(args.serve)
+        server.events = set()
+        server.move = threading.Event()
+        server.credential = b""
+        server.public_key = None
+        server.challenge = None
+        url = f"http://localhost:{server.server_port}"
+        if args.serve:
+            server.move.set()
+            args.serve.write_text(str(server.server_port))
+            print(url + "/passkeys", flush=True)
+            server.serve_forever()
+            return
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with helpers["private"]("1600x1000") as desk:
+                try:
+                    if args.credentials_only:
+                        env = {"OLO_KEYCHAIN_SOCKET": str(desk.directory / "test.sock")}
+                        setup(desk, url, env)
+                        desk.launch(url + "/night", env=env)
+                        title(desk, "Night watch", 35)
+                        credentials(desk, url, dest, server)
+                    else:
+                        exercise(desk, url, dest, server)
+                except Exception:
+                    # A failure can involve a code or PIN. Keep the scratch
+                    # window private and report only its test stage.
+                    print("Focused app", [w["app_id"] for w in desk.ipc("list_windows")["windows"] if w["focused"]])
+                    if window := passwords_window(desk):
+                        print("Available actions", [n.get("name") for w in desk.measure["ask"](window["pid"], dict(tree=True)) for n in w["nodes"]
+                                                   if n["role"] == "Button" and n["enabled"]])
+                    raise
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ridge cameras</title>
+<style>
+:root {color-scheme:dark; background:#101a31; color:#f6f3ec; font:15px/1.5 system-ui}
+body {margin:0}
+header {position:sticky; top:0; z-index:1; background:#142341; padding:12px 16px; border-bottom:1px solid #394d73}
+h1 {font-size:20px; margin:0 0 8px}
+output, figcaption {color:#c4d3ea}
+main {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr)); gap:16px; padding:16px}
+button {margin-right:6px; padding:4px 10px}
+figure {margin:0}
+figcaption {display:flex; justify-content:space-between; font-variant-numeric:tabular-nums}
+video {width:100%; height:auto; aspect-ratio:16/9; background:#091124; display:block; margin-bottom:5px}
+</style>
+<header>
+<h1>Amber Observatory · Ridge cameras</h1>
+<button id="count">Measure playback</button><button id="play">Play camera 2</button>
+<button id="hide">Hide all</button><button id="pop">Pop out</button> <output></output>
+</header>
+<main>__PLAYERS__</main>
+<script>
+const videos = [...document.querySelectorAll("video")];
+const report = document.querySelector("output");
+const grid = document.querySelector("main");
+const count = document.getElementById("count");
+const play = document.getElementById("play");
+const hide = document.getElementById("hide");
+const title = videos.length === 1 ? "1 camera" : videos.length + " cameras";
+const observePlayer = location.search === "?player";
+const observeSession = location.search === "?session";
+const observeGrid = location.search === "?grid";
+let measurement = 0;
+document.title = title;
+report.value = title;
+if (observeSession || observePlayer || observeGrid) {
+    const metadata = Promise.all(videos.map(video => video.readyState || video.error ? undefined :
+        new Promise(resolve => {
+            video.addEventListener("loadedmetadata", resolve, {once: true});
+            video.addEventListener("error", resolve, {once: true});
+        })));
+    if (observeSession) {
+        // Either muted preview can win the decoder. Start counting after
+        // both cameras have loaded and the first frame has appeared.
+        const playing = Promise.race(videos.map(video =>
+            new Promise(resolve => video.requestVideoFrameCallback(resolve))));
+        Promise.all([metadata, playing]).then(() => document.title = title + " playing");
+    } else {
+        metadata.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+            document.title = title + " ready";
+        })));
+    }
+}
+function displayed(video) {
+    const quality = video.getVideoPlaybackQuality();
+    return quality.totalVideoFrames - quality.droppedVideoFrames;
+}
+count.onclick = async () => {
+    const resting = document.title === title + " ready" || document.title === "Video stopped";
+    const start = videos.map(displayed);
+    count.disabled = true;
+    report.value = "Measuring…";
+    function finish() {
+        const active = [], failed = [];
+        videos.forEach((video,i) => {
+            const delta = displayed(video) - start[i];
+            if (delta > 0) active.push(i+1);
+            if (video.error) failed.push(i+1);
+            video.parentNode.querySelector("span").textContent =
+                video.error ? (video.error.message || "Error " + video.error.code) : delta > 0 ? delta + " frames" : "Still";
+        });
+        report.value = active.length + " playing · " + failed.length + " errors";
+        document.title = title + " / " + (active.join(",") || "none") + " / " + failed.length
+            + (observeGrid ? " / " + (++measurement) : "");
+        count.disabled = false;
+    }
+    if (observeGrid) {
+        for (let i = 0; i < 72; i++) await new Promise(requestAnimationFrame);
+        return finish();
+    }
+    if (!observePlayer && !observeSession) return setTimeout(finish, 1200);
+    // Count a run of presented frames after a switch. At rest, observe
+    // the same posters across successive animation frames.
+    if (resting) {
+        for (let i = 0; i < 30; i++) await new Promise(requestAnimationFrame);
+    } else {
+        while (!videos.some((v, i) => v.error || displayed(v) - start[i] >= 6))
+            await new Promise(requestAnimationFrame);
+    }
+    finish();
+};
+const pop = document.getElementById("pop");
+pop.onclick = async () => {
+    try {
+        await videos[0].requestPictureInPicture();
+        document.title = "In the player";
+    } catch (e) {
+        document.title = "Player failed " + e.name;
+    }
+};
+videos[0].onleavepictureinpicture = () => {
+    document.title = videos[0].paused ? "Video stopped" : "Back on the page";
+};
+play.disabled = videos.length < 2;
+play.onclick = () => {
+    const v = videos[1];
+    v.pause();
+    v.play().catch(() => report.value = "Playback failed");
+};
+hide.onclick = () => {
+    const hiding = grid.style.display !== "none";
+    grid.style.display = hiding ? "none" : "grid";
+    hide.textContent = hiding ? "Show all" : "Hide all";
+};
+</script>
+</html>

@@ -1,0 +1,54 @@
+! Title: Olo Privacy Shield
+! Version: 20261214
+! Browser ships this list with the signed engine and retains the previous set.
+! Each rule matches third-party requests to the named host or a subdomain.
+!
+! Measurement and session replay
+||google-analytics.com^$third-party
+||analytics.google.com^$third-party
+||analytics.tiktok.com^$third-party
+||analytics.twitter.com^$third-party
+||bat.bing.com^$third-party
+||clarity.ms^$third-party
+||hotjar.com^$third-party
+||hotjar.io^$third-party
+||mouseflow.com^$third-party
+||fullstory.com^$third-party
+||heapanalytics.com^$third-party
+||sb.scorecardresearch.com^$third-party
+||pixel.quantserve.com^$third-party
+||pixel.wp.com^$third-party
+||px.ads.linkedin.com^$third-party
+||snap.licdn.com^$third-party
+||tr.snapchat.com^$third-party
+||www.facebook.com/tr^$third-party
+||static.ads-twitter.com^$third-party
+||api.mixpanel.com^$third-party
+||api.amplitude.com^$third-party
+||api.segment.io^$third-party
+||cdn.segment.com^$third-party
+||cdn.mxpnl.com^$third-party
+||adservice.google.com^$third-party
+!
+! Cross-site advertising
+||adnxs.com^$third-party
+||adsrvr.org^$third-party
+||amazon-adsystem.com^$third-party
+||casalemedia.com^$third-party
+||criteo.com^$third-party
+||criteo.net^$third-party
+||demdex.net^$third-party
+||doubleclick.net^$third-party
+||googleadservices.com^$third-party
+||googlesyndication.com^$third-party
+||googletagservices.com^$third-party
+||openx.net^$third-party
+||outbrain.com^$third-party
+||pubmatic.com^$third-party
+||rlcdn.com^$third-party
+||rubiconproject.com^$third-party
+||smartadserver.com^$third-party
+||taboola.com^$third-party
+||tapad.com^$third-party
+||teads.tv^$third-party
+||yieldmo.com^$third-party

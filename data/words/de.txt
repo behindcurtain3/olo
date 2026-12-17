@@ -6220,6 +6220,9 @@ Helligkeit von allem anderen
 Everything it needs looked for, in {}.
 Alles Nötige gesucht, in {}.
 
+Exit Full Screen
+Vollbild verlassen
+
 Exit code
 Exit-Code
 
@@ -30561,6 +30564,1058 @@ Arbeitsflächen und Seiten folgen den Fingern.
 
 Fingers to the right bring in the next workspace and go forward.
 Finger nach rechts holen die nächste Arbeitsfläche und gehen vorwärts.
+
+About Browser
+Über Browser
+
+About Olo Desktop…
+Über Olo Desktop…
+
+Add Bookmark
+Lesezeichen hinzufügen
+
+Add Bookmark…
+Lesezeichen hinzufügen…
+
+Add pages I visit to History
+Besuchte Seiten im Verlauf speichern
+
+Address Bar
+Adressleiste
+
+Agent is working
+Agent arbeitet
+
+All Tabs
+Alle Tabs
+
+All files
+Alle Dateien
+
+All sites
+Alle Websites
+
+Allow notifications from this site for this visit?
+Benachrichtigungen dieser Website für diesen Besuch erlauben?
+
+Allow this site to use your camera for this call?
+Darf diese Website Ihre Kamera für diesen Anruf verwenden?
+
+Allow this site to use your microphone for this call?
+Darf diese Website Ihr Mikrofon für diesen Anruf verwenden?
+
+Allowed
+Erlaubt
+
+Allowed once
+Einmal erlaubt
+
+Ask to save or update passwords
+Speichern oder Aktualisieren von Passwörtern anbieten
+
+Audio
+Audio
+
+Autofill
+Automatisch ausfüllen
+
+Autofill Card
+Kartendaten ausfüllen
+
+Autofill Card ({})
+Kartendaten ausfüllen ({})
+
+Autofill with Passwords
+Mit Passwords ausfüllen
+
+Back to Tab
+Zurück zum Tab
+
+Bing
+Bing
+
+Block
+Blockieren
+
+Block on All Sites
+Auf allen Websites blockieren
+
+Bluetooth is unavailable. Connect and touch your security key.
+Bluetooth ist nicht verfügbar. Schließen Sie Ihren Sicherheitsschlüssel an und berühren Sie ihn.
+
+Bookmark
+Lesezeichen
+
+Bookmarks
+Lesezeichen
+
+Brave Search
+Brave Search
+
+Browser
+Browser
+
+Browser (Private)
+Browser (Privat)
+
+Browser Task Manager
+Browser-Taskmanager
+
+Browser and Ladybird update together.
+Browser und Ladybird werden zusammen aktualisiert.
+
+Browser and services
+Browser und Dienste
+
+Browser asks where to save each file. The file panel starts in your Downloads folder.
+Browser fragt bei jeder Datei nach dem Speicherort. Der Dateidialog öffnet zuerst Ihren Downloads-Ordner.
+
+Browser cancelled the request because the window was not visible.
+Browser hat die Anfrage abgebrochen, weil das Fenster nicht sichtbar war.
+
+Browser cannot grant this permission.
+Browser kann diese Berechtigung nicht erteilen.
+
+Browser can’t save bookmarks, history or tabs.
+Browser kann Lesezeichen, Verlauf und Tabs nicht speichern.
+
+Browser cleared this site’s data.
+Browser hat die Daten dieser Website gelöscht.
+
+Browser closed unexpectedly
+Browser wurde unerwartet beendet
+
+Browser could not display the page bitmap.
+Browser konnte das Bild der Seite nicht anzeigen.
+
+Browser could not open the page.
+Browser konnte die Seite nicht öffnen.
+
+Browser couldn’t clear all site data.
+Browser konnte nicht alle Website-Daten löschen.
+
+Browser couldn’t open the selected files.
+Browser konnte die ausgewählten Dateien nicht öffnen.
+
+Browser couldn’t prepare a PDF of this page.
+Browser konnte kein PDF dieser Seite erstellen.
+
+Browser couldn’t read the document tree.
+Browser konnte den Dokumentbaum nicht lesen.
+
+Browser couldn’t verify Ladybird. Reinstall Browser, then check again.
+Browser konnte Ladybird nicht überprüfen. Installieren Sie Browser neu und prüfen Sie erneut.
+
+Browser couldn’t verify the site’s certificate.
+Browser konnte das Zertifikat der Website nicht prüfen.
+
+Browser doesn’t trust the issuer of this certificate.
+Browser vertraut dem Aussteller dieses Zertifikats nicht.
+
+Browser is using the camera and microphone. Click to stop both.
+Browser verwendet Kamera und Mikrofon. Klicken Sie hier, um beide auszuschalten.
+
+Browser is using the camera. Click to stop it.
+Browser verwendet die Kamera. Klicken Sie hier, um sie auszuschalten.
+
+Browser is using the microphone. Click to stop it.
+Browser verwendet das Mikrofon. Klicken Sie hier, um es auszuschalten.
+
+Browser reloads these pages when you return. If memory runs low, it can free sleeping tabs sooner.
+Browser lädt diese Seiten bei Ihrer Rückkehr neu. Bei Speichermangel kann Browser den Speicher ruhender Tabs früher freigeben.
+
+Browser sends what you type to this provider only when you choose Search.
+Browser sendet Ihre Eingabe erst an diesen Anbieter, wenn Sie „Suchen“ wählen.
+
+Browser will forget your visits when you close the last private window. Files you save will stay.
+Browser vergisst Ihre Besuche, wenn Sie das letzte private Fenster schließen. Gespeicherte Dateien bleiben erhalten.
+
+Browser will remove cookies and stored data for this site and its embedded content. You may be signed out.
+Browser löscht Cookies und gespeicherte Daten dieser Website und ihrer eingebetteten Inhalte. Sie werden eventuell abgemeldet.
+
+Browser will remove your recent pages and history suggestions. Bookmarks will stay.
+Browser löscht Ihre zuletzt besuchten Seiten und Vorschläge aus dem Verlauf. Lesezeichen bleiben erhalten.
+
+CPU (s)
+CPU (s)
+
+Camera and microphone in use
+Kamera und Mikrofon in Verwendung
+
+Camera in use
+Kamera in Verwendung
+
+Cannot restore this page
+Seite lässt sich nicht wiederherstellen
+
+Capturing media
+Medienaufnahme
+
+Card
+Karte
+
+Certificate error
+Zertifikatfehler
+
+Choose Files
+Dateien auswählen
+
+Choose Search to send these words to the search provider.
+Wählen Sie „Suchen“, um diese Wörter an den Suchanbieter zu senden.
+
+Choose a passkey in Passwords to sign in.
+Wählen Sie zum Anmelden einen Passkey in Passwords.
+
+Choose a saved passkey to use on this page.
+Wählen Sie einen gespeicherten Passkey für diese Seite.
+
+Choose a username to fill.
+Wählen Sie einen Benutzernamen zum Einfügen.
+
+Choose a window or screen to share with this site.
+Wähle ein Fenster oder einen Bildschirm für diese Website aus.
+
+Choose how to use a passkey.
+Wählen Sie, wie Sie einen Passkey verwenden möchten.
+
+Choose pages from 1 to {}.
+Wählen Sie Seiten von 1 bis {}.
+
+Choose the account that needs a one-time code.
+Wählen Sie das Konto, für das Sie einen Einmalcode benötigen.
+
+Choose the account whose password you want to fill.
+Wählen Sie das Konto, dessen Passwort Sie einfügen möchten.
+
+Choose the account you want to use.
+Wählen Sie das gewünschte Konto.
+
+Choose up to {} files at a time.
+Wählen Sie höchstens {} Dateien auf einmal.
+
+Clear Data
+Daten löschen
+
+Clear Site Data…
+Website-Daten löschen…
+
+Clear browsing history?
+Browserverlauf löschen?
+
+Clear site data?
+Website-Daten löschen?
+
+Clearing a block lets sites ask for permission. To change one site’s access, open Site Permissions in Browser.
+Wenn Sie die Sperre aufheben, dürfen Websites wieder fragen. Die Rechte einer einzelnen Website ändern Sie in Browser unter „Website-Berechtigungen“.
+
+Clipboard access
+Zugriff auf die Zwischenablage
+
+Close Find
+Suche schließen
+
+Close another tab to free memory, then reload this page.
+Schließen Sie einen anderen Tab, um Speicher freizugeben, und laden Sie diese Seite neu.
+
+Close “{}”? Any work you haven’t saved may be lost. Other tabs that share its process will stay open.
+„{}“ schließen? Nicht gespeicherte Änderungen können verloren gehen. Andere Tabs im selben Prozess bleiben geöffnet.
+
+Closing Browser now will stop unfinished downloads.
+Wenn Sie Browser jetzt schließen, brechen die laufenden Downloads ab.
+
+Complete
+Abgeschlossen
+
+Compositor
+Compositor
+
+Computed value
+Berechneter Wert
+
+Connect and touch a security key to create the passkey.
+Schließen Sie einen Sicherheitsschlüssel an und berühren Sie ihn, um den Passkey zu erstellen.
+
+Connect and touch your security key to sign in.
+Schließen Sie Ihren Sicherheitsschlüssel an und berühren Sie ihn, um sich anzumelden.
+
+Connecting to your phone…
+Verbindung zum Telefon wird hergestellt…
+
+Console
+Konsole
+
+Content peak
+Spitzenwert der Inhalte
+
+Couldn’t change the paper size.
+Das Papierformat konnte nicht geändert werden.
+
+Couldn’t open Passwords.
+Passwords konnte nicht geöffnet werden.
+
+Couldn’t open the Save panel.
+Der Speicherdialog konnte nicht geöffnet werden.
+
+Couldn’t print on {}. {}
+Drucken auf {} fehlgeschlagen. {}
+
+Couldn’t save the PDF. {}
+PDF konnte nicht gespeichert werden. {}
+
+Couldn’t start printing this page.
+Der Druck dieser Seite konnte nicht gestartet werden.
+
+Create Passkey
+Passkey erstellen
+
+Create a passkey for “{}”?
+Passkey für „{}“ erstellen?
+
+DNS {} · Connect {} · Wait {} · Receive {} ms
+DNS {} · Verbindung {} · Wartezeit {} · Empfang {} ms
+
+DOM
+DOM
+
+Default camera
+Standardkamera
+
+Default microphone
+Standardmikrofon
+
+Discarded
+Entladen
+
+Download complete
+Download abgeschlossen
+
+Download failed
+Download fehlgeschlagen
+
+DuckDuckGo
+DuckDuckGo
+
+Duplicate Tab
+Tab duplizieren
+
+Embedded in {}
+Eingebettet in {}
+
+End Tab
+Tab beenden
+
+End Tab…
+Tab beenden…
+
+Engine adapter
+Engine-Adapter
+
+Enter an address or search
+Adresse oder Suchbegriff eingeben
+
+Enter the PIN for your security key.
+Geben Sie die PIN Ihres Sicherheitsschlüssels ein.
+
+Evaluate in this page
+Auf dieser Seite auswerten
+
+Extra Line Spacing
+Größerer Zeilenabstand
+
+FPS
+FPS
+
+Fill Again
+Erneut einfügen
+
+Fill Code
+Code einfügen
+
+Fill Password
+Passwort einfügen
+
+Fill Username
+Benutzernamen einfügen
+
+Fill this field with the password you generated on this page?
+Das auf dieser Seite erzeugte Passwort hier einfügen?
+
+Find on this page
+Auf dieser Seite suchen
+
+Finish on your phone.
+Schließen Sie den Vorgang auf Ihrem Telefon ab.
+
+Free memory after 20 minutes in the background
+Speicher nach 20 Minuten im Hintergrund freigeben
+
+From your last session
+Aus Ihrer letzten Sitzung
+
+Generate Password
+Passwort erzeugen
+
+Generate a 24-character password and fill this field?
+Ein Passwort mit 24 Zeichen erzeugen und hier einfügen?
+
+Get Code
+Code abrufen
+
+HTTPS connection
+HTTPS-Verbindung
+
+Handles
+Handles
+
+Hidden for {} min
+Seit {} Min. ausgeblendet
+
+Hidden for {} s
+Seit {} Sek. ausgeblendet
+
+High resolution · 256 MiB
+Hohe Auflösung · 256 MiB
+
+Image decoder
+Bilddecoder
+
+Inactive Tabs
+Inaktive Tabs
+
+Includes renderers shared with other tabs.
+Enthält auch Renderer, die andere Tabs mitverwenden.
+
+Keep Awake
+Aktiv halten
+
+Large Text
+Große Schrift
+
+Last hour
+Letzte Stunde
+
+Leave Page
+Seite verlassen
+
+Leave this page?
+Diese Seite verlassen?
+
+Loading…
+Wird geladen…
+
+Local matches
+Lokale Treffer
+
+Log
+Protokoll
+
+Loop
+Wiederholen
+
+Make the window larger to review this request.
+Vergrößern Sie das Fenster, um die Anfrage zu prüfen.
+
+Measuring…
+Messung läuft…
+
+Media
+Medien
+
+Memory is low. Save your work before closing a tab.
+Wenig Speicher verfügbar. Speichern Sie Ihre Arbeit, bevor Sie einen Tab schließen.
+
+Memory limit
+Speicherlimit
+
+Memory pressure
+Speicherdruck
+
+Message from this page
+Nachricht dieser Seite
+
+Microphone
+Mikrofon
+
+Microphone in use
+Mikrofon in Verwendung
+
+More Accounts…
+Weitere Konten…
+
+More Cards…
+Weitere Karten…
+
+Mute Tab
+Tab stummschalten
+
+New Private Window
+Neues privates Fenster
+
+No bookmarks yet.
+Noch keine Lesezeichen.
+
+No cgroup
+Keine cgroup
+
+No downloads yet.
+Noch keine Downloads.
+
+No matching passkey was found.
+Kein passender Passkey gefunden.
+
+No recent pages.
+Keine zuletzt besuchten Seiten.
+
+No renderer
+Kein Renderer
+
+No saved account has a one-time code for this site.
+Keines der gespeicherten Konten hat einen Einmalcode für diese Website.
+
+Node
+Knoten
+
+Not Now
+Nicht jetzt
+
+Notify me when a download finishes
+Nach abgeschlossenem Download benachrichtigen
+
+Off for {}
+Aus für {}
+
+Offer saved logins and verification codes
+Gespeicherte Zugangsdaten und Bestätigungscodes anbieten
+
+On for {}
+Ein für {}
+
+Open Link in New Tab
+Link in neuem Tab öffnen
+
+Open Page
+Seite öffnen
+
+Open Page…
+Seite öffnen…
+
+Open Passwords
+Passwords öffnen
+
+Open in Chrome
+In Chrome öffnen
+
+Open in Chrome…
+In Chrome öffnen…
+
+Open in Viewer…
+In Viewer öffnen…
+
+Open tab
+Geöffneter Tab
+
+Open tabs stay in your session. Private windows leave no history or session.
+Geöffnete Tabs bleiben in Ihrer Sitzung. Private Fenster erscheinen weder im Verlauf noch in der gespeicherten Sitzung.
+
+Open this address in Chrome?
+Diese Adresse in Chrome öffnen?
+
+Other Device…
+Anderes Gerät…
+
+PID
+PID
+
+PIN
+PIN
+
+PSS
+PSS
+
+PSS unavailable
+PSS nicht verfügbar
+
+PSS · PSI
+PSS · PSI
+
+Page
+Seite
+
+Page Font
+Schrift der Seite
+
+Page did not respond
+Seite hat nicht geantwortet
+
+Page is busy
+Seite ist beschäftigt
+
+Pages
+Seiten
+
+Parent
+Übergeordnet
+
+Passwords couldn’t complete this request.
+Passwords konnte diese Anfrage nicht abschließen.
+
+Passwords couldn’t save this login.
+Passwords konnte diese Zugangsdaten nicht speichern.
+
+Passwords didn’t respond.
+Passwords hat nicht geantwortet.
+
+Passwords has no matching passkey for this site.
+Passwords hat keinen passenden Passkey für diese Website.
+
+Passwords has no saved login for this site.
+Passwords hat keine Zugangsdaten für diese Website gespeichert.
+
+Passwords saved this login.
+Passwords hat diese Zugangsdaten gespeichert.
+
+Passwords…
+Passwords…
+
+Picture in Picture
+Bild im Bild
+
+Pin Tab
+Tab anheften
+
+Playing audio
+Tonwiedergabe
+
+Preparing pages…
+Seiten werden vorbereitet…
+
+Print Preview
+Druckvorschau
+
+Print preview
+Druckvorschau
+
+Privacy
+Datenschutz
+
+Privacy Shield
+Schutz vor Tracking
+
+Privacy Shield is unavailable for this page.
+Der Schutz vor Tracking ist für diese Seite nicht verfügbar.
+
+Private
+Privat
+
+Private Window
+Privates Fenster
+
+Property
+Eigenschaft
+
+Protected page
+Geschützte Seite
+
+Put tabs to sleep after
+Ruhemodus für Tabs nach
+
+RSS
+RSS
+
+RSS counts shared pages in every process.
+RSS zählt gemeinsam genutzte Speicherseiten in jedem Prozess.
+
+Read the clipboard?
+Zwischenablage lesen?
+
+Reading Style
+Lesestil
+
+Reading memory use…
+Speicherbedarf wird ermittelt…
+
+Refresh to read this document.
+Aktualisieren Sie die Ansicht, um dieses Dokument zu lesen.
+
+Reinstall Browser to restore the missing engine.
+Installieren Sie Browser neu, um die fehlende Engine wiederherzustellen.
+
+Reload Page
+Seite neu laden
+
+Reload Without Cache
+Ohne Cache neu laden
+
+Reload on selection
+Bei Auswahl neu laden
+
+Reload the page to see its requests.
+Laden Sie die Seite neu, um ihre Anfragen zu sehen.
+
+Remove Bookmark
+Lesezeichen entfernen
+
+Renderer processes and page frames sent to the display.
+Renderer-Prozesse und an den Bildschirm gesendete Seitenbilder.
+
+Replace the password for “{}” in “{}”?
+Passwort für „{}“ in „{}“ ersetzen?
+
+Request from the frame at {}
+Anfrage aus dem Frame unter {}
+
+Requested files
+Angeforderte Dateien
+
+Reset Permissions
+Berechtigungen zurücksetzen
+
+Reset Reading Style
+Lesestil zurücksetzen
+
+Restore Session…
+Sitzung wiederherstellen…
+
+Restore Windows
+Fenster wiederherstellen
+
+Review Tabs…
+Tabs prüfen…
+
+Run
+Ausführen
+
+Running a worker
+Worker läuft
+
+Sans Serif
+Ohne Serifen
+
+Save Download
+Download speichern
+
+Save Login
+Zugangsdaten speichern
+
+Save and Open in Viewer
+Speichern und in Viewer öffnen
+
+Save as PDF
+Als PDF speichern
+
+Save as PDF…
+Als PDF speichern…
+
+Save the login for “{}” in Passwords?
+Zugangsdaten für „{}“ in Passwords speichern?
+
+Saved password
+Gespeichertes Passwort
+
+Saved the PDF.
+PDF gespeichert.
+
+Saved the PDF. Viewer couldn’t open it. {}
+PDF gespeichert. Viewer konnte es nicht öffnen. {}
+
+Scan the code with your phone or touch your security key.
+Scannen Sie den Code mit Ihrem Telefon oder berühren Sie Ihren Sicherheitsschlüssel.
+
+Screen sharing
+Bildschirmfreigabe
+
+Search provider
+Suchanbieter
+
+Search {} for “{}”
+Bei {} nach „{}“ suchen
+
+Select a printer.
+Wählen Sie einen Drucker.
+
+Select an element in DOM.
+Wählen Sie im DOM ein Element.
+
+Selecting the tab will wake it.
+Wenn Sie den Tab auswählen, wird er wieder aktiv.
+
+Sending the document…
+Dokument wird gesendet…
+
+Sent job {} to {}.
+Auftrag {} an {} gesendet.
+
+Serif
+Mit Serifen
+
+Set up Passwords on this computer first.
+Richten Sie zuerst Passwords auf diesem Computer ein.
+
+Share files with {}
+Dateien mit {} teilen
+
+Share your location until you stop or leave this page?
+Standort teilen, bis du die Freigabe beendest oder diese Seite verlässt?
+
+Shared bitmap
+Geteilte Bitmap
+
+Sharing a screen
+Bildschirm wird geteilt
+
+Sharing a window
+Fenster wird geteilt
+
+Sharing location. Click to stop.
+Standort wird geteilt. Zum Beenden klicken.
+
+Show Bookmarks
+Lesezeichen anzeigen
+
+Show DOM
+DOM anzeigen
+
+Show Downloads when a transfer starts
+Downloads bei Übertragungsbeginn anzeigen
+
+Show Suggestions
+Vorschläge anzeigen
+
+Show or Hide Controls
+Steuerelemente ein- oder ausblenden
+
+Sign In with Passkey
+Mit Passkey anmelden
+
+Sign In with Passkey ({})
+Mit Passkey anmelden ({})
+
+Site Permissions
+Website-Berechtigungen
+
+Sleep Tab
+Tab ruhen lassen
+
+Start Page
+Startseite
+
+Stop Capture
+Aufnahme beenden
+
+Stop Downloads
+Downloads stoppen
+
+Stop Looping
+Wiederholung beenden
+
+Stop Page
+Seite stoppen
+
+Stop the downloads?
+Downloads stoppen?
+
+Stopping the page will lose any unsaved changes.
+Beim Stoppen der Seite gehen nicht gespeicherte Änderungen verloren.
+
+Subtitles
+Untertitel
+
+Suggest tabs, bookmarks and history as I type
+Bei der Eingabe Tabs, Lesezeichen und Verlauf vorschlagen
+
+Tabs and Memory
+Tabs und Speicher
+
+Tabs and memory
+Tabs und Speicher
+
+Tabs with sound, a camera or unsaved changes stay awake. You can also choose Keep Awake from the Tabs menu.
+Tabs mit Ton, Kamerazugriff oder nicht gespeicherten Änderungen bleiben aktiv. Sie können auch im Menü „Tabs“ die Option „Aktiv halten“ wählen.
+
+Task Manager
+Taskmanager
+
+Test device
+Testgerät
+
+The certificate belongs to another site.
+Das Zertifikat gehört zu einer anderen Website.
+
+The certificate has expired.
+Das Zertifikat ist abgelaufen.
+
+The certificate is not valid yet.
+Das Zertifikat ist noch nicht gültig.
+
+The code expires in {n} seconds.
+one: Der Code läuft in {n} Sekunde ab.
+other: Der Code läuft in {n} Sekunden ab.
+
+The computer has blocked this device.
+Der Computer hat dieses Gerät gesperrt.
+
+The installed engine matches this Browser build.
+Die installierte Engine passt zu dieser Browser-Version.
+
+The page changed. Inspect it again.
+Die Seite hat sich geändert. Untersuchen Sie sie erneut.
+
+The page hasn’t logged a message.
+Die Seite hat noch keine Meldung protokolliert.
+
+The page is not responding.
+Die Seite reagiert nicht.
+
+The page sent too many messages. Some are missing.
+Die Seite hat zu viele Meldungen gesendet. Einige fehlen.
+
+The phone already has a passkey for this account.
+Auf dem Telefon ist bereits ein Passkey für dieses Konto gespeichert.
+
+The phone has no passkey for this site.
+Auf dem Telefon ist kein Passkey für diese Website gespeichert.
+
+The process showing this page stopped.
+Der Prozess für diese Seite wurde beendet.
+
+The security key has blocked PIN entry.
+Der Sicherheitsschlüssel hat die PIN-Eingabe gesperrt.
+
+The security key has no passkey for this site.
+Auf dem Sicherheitsschlüssel ist kein Passkey für diese Website gespeichert.
+
+The security key rejected that PIN. Try again.
+Der Sicherheitsschlüssel hat die PIN abgelehnt. Versuchen Sie es erneut.
+
+These files are no longer downloading.
+Diese Dateien werden nicht mehr heruntergeladen.
+
+This connection is not encrypted.
+Diese Verbindung ist nicht verschlüsselt.
+
+This library needs a newer version of Browser.
+Für diese Bibliothek ist eine neuere Version von Browser erforderlich.
+
+This page ran out of memory.
+Der Speicher für diese Seite ist erschöpft.
+
+This phone cannot complete the request.
+Dieses Telefon kann die Anfrage nicht abschließen.
+
+This reply is too large to display.
+Diese Antwort ist zu groß für die Anzeige.
+
+This security key already has a passkey for this account.
+Dieser Sicherheitsschlüssel enthält bereits einen Passkey für dieses Konto.
+
+This security key cannot complete the request.
+Dieser Sicherheitsschlüssel kann die Anfrage nicht abschließen.
+
+This site wants to read the text you copied.
+Diese Website möchte den kopierten Text lesen.
+
+Transferring data
+Datenübertragung
+
+Turn Off for This Site
+Für diese Website ausschalten
+
+Turn On for This Site
+Für diese Website einschalten
+
+Turn on Bluetooth to use a phone, or touch your security key.
+Aktivieren Sie Bluetooth für ein Telefon oder berühren Sie Ihren Sicherheitsschlüssel.
+
+Type an address above. Choose Search to send words to the web.
+Geben Sie oben eine Adresse ein. Wählen Sie „Suchen“, um im Web zu suchen.
+
+Under 1 MiB
+Unter 1 MiB
+
+Unlock Passwords to check whether you already saved this login.
+Entsperren Sie Passwords, um zu prüfen, ob diese Zugangsdaten bereits gespeichert sind.
+
+Unlock Passwords to see your accounts for this site.
+Entsperren Sie Passwords, um Ihre Konten für diese Website zu sehen.
+
+Unlock Passwords…
+Passwords entsperren…
+
+Unsaved changes
+Nicht gespeicherte Änderungen
+
+Update Password
+Passwort aktualisieren
+
+Update the password for “{}”?
+Passwort für „{}“ aktualisieren?
+
+Use Code from Mail
+Code aus Mail verwenden
+
+Use Code from Messages
+Code aus Nachrichten verwenden
+
+Use Privacy Shield
+Schutz vor Tracking verwenden
+
+Use Strong Password
+Starkes Passwort verwenden
+
+Use this field for your username on this site?
+Dieses Feld auf dieser Website für Ihren Benutzernamen verwenden?
+
+Using location
+Standort in Verwendung
+
+Video (Private)
+Video (Privat)
+
+Video decoder
+Videodecoder
+
+Viewer…
+Viewer…
+
+Visible
+Sichtbar
+
+Wait
+Warten
+
+Waiting for the page
+Warten auf die Seite
+
+Warning
+Warnung
+
+Web Inspector
+Web-Inspektor
+
+Whole browser
+Gesamter Browser
+
+You may lose changes you made on this page.
+Ihre Änderungen auf dieser Seite können verloren gehen.
+
+You stopped this page.
+Sie haben diese Seite gestoppt.
+
+{n} nodes
+one: {n} Knoten
+other: {n} Knoten
+
+{n} requests blocked
+one: {n} Anfrage blockiert
+other: {n} Anfragen blockiert
+
+{n} tabs
+one: {n} Tab
+other: {n} Tabs
+
+{n} tabs. Select a tab to load its page.
+one: {n} Tab. Wählen Sie ihn aus, um die Seite zu laden.
+other: {n} Tabs. Wählen Sie einen Tab, um seine Seite zu laden.
 
 MCPs & Skills
 MCPs & Skills

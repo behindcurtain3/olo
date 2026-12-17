@@ -1,0 +1,154 @@
+#!/usr/bin/python3
+"""Check Browser's native certificate warning with two disposable local servers."""
+
+import argparse
+from contextlib import ExitStack
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import ip_address
+from pathlib import Path
+import runpy
+import ssl
+import threading
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+desktop = runpy.run_path(Path(__file__).with_name("desktop.py"))
+until = desktop["until"]
+
+
+def tls(directory):
+    key = ec.generate_private_key(ec.SECP256R1())
+    host = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "127.0.0.1")])
+    now = datetime.now(timezone.utc)
+    certificate = (x509.CertificateBuilder().subject_name(host).issuer_name(host)
+                   .public_key(key.public_key()).serial_number(x509.random_serial_number())
+                   .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(hours=1))
+                   .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ip_address("127.0.0.1"))]), False)
+                   .sign(key, hashes.SHA256()))
+    pem = directory / "station.pem"
+    with pem.open("xb") as f:
+        f.write(certificate.public_bytes(serialization.Encoding.PEM))
+        f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                  serialization.NoEncryption()))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(pem)
+    pem.unlink()
+    return context
+
+
+class Station(BaseHTTPRequestHandler):
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError):
+            # Leaving the page cancels the icon request, even mid-response.
+            self.close_connection = True
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.server.requests.append(self.path)
+        if self.path == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
+            return
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", self.server.to + "/report?station=west")
+            body = b""
+        else:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            body = b"<!doctype html><title>Ridge log</title><h1>Field observations</h1>"
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def exercise(desk, station, bad, dest):
+    base = f"http://127.0.0.1:{station.server_port}"
+    origin = f"https://127.0.0.1:{bad.server_port}"
+
+    def warning(name, action):
+        until(lambda: any(n.get("name") == "Certificate error" for n in desk.nodes()), 30)
+        labels = [n.get("name") for n in desk.nodes()]
+        assert origin in labels and "HTTPS connection" not in labels
+        assert not bad.requests
+        desk.command("review")
+        desk.shot(dest / (name + ".png"))
+        desk.button(action)
+
+    desk.launch(origin + "/report")
+    warning("certificate", "Close Tab")
+    until(lambda: not desk.windows())
+    desk.launch(base + "/")
+    desk.wait_title("Ridge log")
+    desk.navigate(base + "/redirect")
+    warning("certificate-redirect", "Go Back")
+    desk.wait_title("Ridge log")
+    until(lambda: desk.control("Site Permissions"))
+    assert not bad.requests
+    assert "/redirect" in station.requests
+    print("Both warnings named the rejected origin. The HTTPS server received no HTTP requests.")
+
+    prefix = ("w" * 60 + ".") * 3 + "archival-documents-" + "m" * 31
+    for suffix in ("east", "west"):
+        origin = f"https://{prefix}{suffix}.localhost:{bad.server_port}"
+        desk.navigate(origin + "/report")
+        desk.wait_title("Certificate error", 30)
+        row = until(lambda: next((node for node in desk.nodes() if node.get("name") == origin and node["y"] > 100), None))
+        desk.drawn()
+        x, y, w, h = (round(row[key]) for key in ("x", "y", "width", "height"))
+
+        def caption(frame):
+            text = frame.crop((x, y, x + w, y + h)).convert("L")
+            if sum(text.histogram()[:80]) > 500:
+                return text.tobytes()
+
+        label = desk.wait_picture(dest / f"certificate-{suffix}.png", caption)
+        if suffix == "east":
+            first = label
+        else:
+            assert label != first, "Certificate warning hid the distinguishing end of the site name"
+            window = desk.window()
+            result = desk.ipc("place", id=window["id"], frame=dict(x=39, y=45, width=395, height=251))
+            assert result["type"] == "ok"
+            until(lambda: desk.mapped(desk.window()) and desk.window()["content"]["width"] == 385)
+            desk.still(dest / "certificate-compact.png")
+            desk.command("review")
+        desk.button("Go Back")
+        desk.wait_title("Ridge log")
+    assert not bad.requests
+    print("The certificate warning distinguished two long names with the same prefix.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=False)
+    with ExitStack() as stack:
+        desk = stack.enter_context(desktop["private"]())
+        station, bad = [stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Station)) for _ in range(2)]
+        bad.socket = tls(desk.directory).wrap_socket(bad.socket, server_side=True)
+        station.to = f"https://127.0.0.1:{bad.server_port}"
+        for site in (station, bad):
+            site.requests = []
+            threading.Thread(target=site.serve_forever, daemon=True).start()
+            stack.callback(site.shutdown)
+        try:
+            exercise(desk, station, bad, args.destination)
+        except Exception:
+            if desk.window():
+                desk.shot(args.destination / "failure.png")
+                print("Window", desk.window()["title"], [n.get("name") for n in desk.nodes()][-14:])
+            raise
+
+
+if __name__ == "__main__":
+    main()

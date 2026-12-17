@@ -1,0 +1,77 @@
+#!/usr/bin/bash
+# Run offline in a clean target image. Supply the package tool built for
+# each version. Each source stays read-only through install and rollback.
+set -euo pipefail
+if (( $# != 5 )); then
+    echo "Usage: runtime-check NEW-DIRECTORY OLD-TOOL OLD-SET NEW-TOOL NEW-SET" >&2
+    exit 2
+fi
+export LC_ALL=C
+unset LD_LIBRARY_PATH LD_PRELOAD
+work=$1
+prior=$2
+candidate=$4
+mkdir -m 700 "$work"
+store="$work/Engine"
+current="$store/Current"
+head -n 3 /etc/os-release
+uname -mr
+ldd --version | sed -n '1p'
+
+check_runtime() {
+    local root file links count=0
+    root=$(readlink -e "$current")
+    "$1" verify "$root"
+    for file in "$root"/bin/* "$root"/libexec/* "$root"/lib/*; do
+        if ! links=$(ldd -r "$file" 2>&1) ||
+           grep -Eq 'not found|undefined symbol|cannot open shared object' <<<"$links"; then
+            printf '%s\n%s\n' "$file" "$links" >&2
+            exit 1
+        fi
+        count=$((count + 1))
+    done
+    echo "The loader resolved all symbols in $count executables and libraries."
+}
+
+cp -a "$3" "$work/previous"
+"$prior" activate "$work/previous" "$store"
+first=$(readlink -e "$current")
+check_runtime "$prior"
+
+cp -a "$5" "$work/update"
+mv "$work/update/libexec/ladybird-hub" "$work/pending"
+if "$candidate" activate "$work/update" "$store" 2>"$work/incomplete.log"; then
+    echo "The incomplete version became active." >&2
+    exit 1
+fi
+test "$(readlink -e "$current")" = "$first"
+mv "$work/pending" "$work/update/libexec/ladybird-hub"
+
+# The previous executable can have a valid signature in its own set.
+mixed=0
+for piece in bin/olo-browser bin/olo-browser-engine libexec/ladybird-hub lib/libolo-ladybird.so share/Browser/build.json; do
+    if ! cmp -s "$first/$piece" "$work/update/$piece"; then
+        mv "$work/update/$piece" "$work/pending"
+        cp -a "$first/$piece" "$work/update/$piece"
+        if "$candidate" activate "$work/update" "$store" 2>"$work/mixed.log"; then
+            echo "The mixed version became active." >&2
+            exit 1
+        fi
+        test "$(readlink -e "$current")" = "$first"
+        mv -f "$work/pending" "$work/update/$piece"
+        mixed=1
+        echo "The installer rejected the previous $piece in the update."
+        break
+    fi
+done
+(( mixed )) || { echo "Use versions with distinct binaries or build records." >&2; exit 1; }
+"$candidate" activate "$work/update" "$store"
+second=$(readlink -e "$current")
+test "$second" != "$first"
+check_runtime "$candidate"
+
+"$prior" activate "$first" "$store"
+test "$(readlink -e "$current")" = "$first"
+"$prior" verify "$first"
+"$candidate" verify "$second"
+echo "The previous set is active again. Both versions still verify."

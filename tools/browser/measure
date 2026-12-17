@@ -1,0 +1,212 @@
+#!/usr/bin/python3
+"""Read CPU, voluntary switches and memory for a private Browser session."""
+
+import argparse
+from collections import deque
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import select
+import socket
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+TS = runpy.run_path(ROOT / "tools/dev/tsession")
+ipc = TS["ipc"]
+
+
+def browser(desk):
+    windows = [w for w in ipc(desk, {"type": "list_windows"})["windows"] if w["app_id"] == "olo.browser"]
+    pids = {w["pid"] for w in windows}
+    if len(pids) != 1:
+        raise RuntimeError("Expected one Browser instance on the private display")
+    return pids.pop()
+
+
+def ask(pid, request):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(5)
+        s.connect(os.path.join(TS["RUNTIME"], f"olo-menus-{pid}.sock"))
+        s.sendall((json.dumps(request) + "\n").encode())
+        return json.loads(s.makefile().readline())
+
+
+def state(directory):
+    line = (directory / "stat").read_text()
+    name, suffix = line.rsplit(") ", 1)
+    values = suffix.split()
+    return name.split("(", 1)[1], int(values[1]), int(values[19]), int(values[11]) + int(values[12])
+
+
+def fields(path, keys):
+    text = path.read_text()
+    values = {}
+    for key in keys:
+        match = re.search("^" + key + r":\s*(\d+)", text, re.M)
+        if match:
+            values[key] = int(match[1])
+    return values
+
+
+def sample(pid):
+    queue = deque([(pid, None)])
+    tree = {}
+    while queue:
+        pid, expected = queue.popleft()
+        directory = Path("/proc") / str(pid)
+        if pid in tree:
+            continue
+        try:
+            name, parent, start, ticks = state(directory)
+            if expected is not None and parent != expected:
+                continue
+            threads = {}
+            for thread in (directory / "task").iterdir():
+                try:
+                    queue.extend((int(child), pid) for child in (thread / "children").read_text().split())
+                    counters = fields(thread / "status", ["voluntary_ctxt_switches"])
+                    threads[int(thread.name)] = ((thread / "comm").read_text().strip(), counters["voluntary_ctxt_switches"])
+                except (FileNotFoundError, ProcessLookupError):
+                    # A thread can exit after open. Keep the rest of the process in the sample.
+                    pass
+            try:
+                mem = fields(directory / "smaps_rollup", ["Pss", "Rss", "LazyFree"])
+            except PermissionError:
+                mem = {"Rss": fields(directory / "status", ["VmRSS"]).get("VmRSS")}
+            try:
+                fds = len(list((directory / "fd").iterdir()))
+            except PermissionError:
+                fds = None
+            if state(directory)[1:3] != (parent, start):
+                continue
+            tree[pid] = dict(name=name, pid=pid, born=start, parent=parent, ticks=ticks, threads=threads,
+                             pss=mem.get("Pss"), rss=mem.get("Rss"), lazy_free=mem.get("LazyFree"), fds=fds)
+        except (FileNotFoundError, ProcessLookupError):
+            pass
+    return tree
+
+
+def total(tree, key):
+    values = [entry[key] for entry in tree.values()]
+    return sum(values) if all(value is not None for value in values) else None
+
+
+class PaintCounter:
+    """Count changes to visible content on a disposable headless display."""
+
+    def __init__(self, desk):
+        self.socket = socket.socket(socket.AF_UNIX)
+        self.socket.settimeout(5)
+        self.socket.connect(TS["load_env"](desk)["OLO_SOCKET"])
+        self.socket.sendall(b'{"type":"subscribe_to","events":["painted"]}\n')
+        self.pending = b""
+        while b"\n" not in self.pending:
+            self.receive()
+        response, self.pending = self.pending.split(b"\n", 1)
+        if json.loads(response)["type"] != "ok":
+            raise RuntimeError("app_server refused the paint subscription")
+        self.socket.setblocking(False)
+
+    def receive(self):
+        data = self.socket.recv(65536)
+        if not data:
+            raise EOFError("app_server closed the paint subscription")
+        self.pending += data
+
+    def take(self):
+        count = 0
+        while True:
+            lines = self.pending.split(b"\n")
+            self.pending = lines.pop()
+            for line in lines:
+                if json.loads(line)["event"]["type"] != "painted":
+                    raise RuntimeError("Unexpected event on paint subscription")
+                count += 1
+            try:
+                self.receive()
+            except BlockingIOError:
+                return count
+
+    def close(self):
+        self.socket.close()
+
+
+def measure(desk, seconds, tree=None, traffic=None, unrelated=None, paints=None):
+    pid = browser(desk)
+    ask(pid, {"frames": True})
+    time.sleep(0.25)
+    ipc(desk, {"type": "timings", "quiet": True})
+    if paints:
+        paints.take()
+    before = sample(pid)
+    requests = traffic() if traffic else None
+    begin = time.monotonic()
+    # app_server stops counting and forgets its totals after 60 s without
+    # a reader. Collect shorter intervals on its own socket. Do not ask
+    # Browser anything until after sampling its threads.
+    looks = 0
+    frames = 0
+    deadline = begin + seconds
+    while (left := deadline - time.monotonic()) > 0:
+        interval = min(20, left)
+        if paints:
+            # Drain as events arrive. One connection's output queue can
+            # fill between timing reads while Terminal is redrawing.
+            stop = time.monotonic() + interval
+            while (remaining := stop - time.monotonic()) > 0:
+                ready, _, _ = select.select([paints.socket], [], [], remaining)
+                if ready:
+                    frames += paints.take()
+        else:
+            time.sleep(interval)
+        looks += sum(o["frames"] for o in ipc(desk, {"type": "timings", "quiet": True})["timings"]["outputs"])
+        if paints:
+            frames += paints.take()
+    after = sample(pid)
+    took = time.monotonic() - begin
+    fetches = traffic() - requests if traffic else None
+    windows = ask(pid, {"frames": True})
+    paint = sum(row["frames"] for row in windows)
+    changed = set(before) != set(after) or not windows
+    changes = []
+    for child in before.keys() | after.keys():
+        first = before.get(child, {}).get("threads", {})
+        last = after.get(child, {}).get("threads", {})
+        for tid in first.keys() ^ last.keys():
+            changes.append((child, tid, (first.get(tid) or last[tid])[0], "start" if tid in last else "stop"))
+    ticks = wakes = 0
+    activity = []
+    for child, row in after.items():
+        prior = before.get(child)
+        if not prior or prior["born"] != row["born"]:
+            changed = True
+            continue
+        ticks += row["ticks"] - prior["ticks"]
+        for tid, (name, count) in row["threads"].items():
+            delta = count - prior["threads"].get(tid, (name, 0))[1]
+            if delta:
+                activity.append((child, tid, row["name"], name, delta))
+                wakes += delta
+    if tree:
+        tree.write_text(json.dumps(after, indent=2))
+    result = dict(seconds=round(took, 3), processes=len(after), pss_kib=total(after, "pss"),
+                  rss_kib=total(after, "rss"), handles=total(after, "fds"), display_looks=looks,
+                  display_frames=frames if paints else None, browser_frames=paint,
+                  ticks=ticks, percent=ticks / os.sysconf("SC_CLK_TCK") / took * 100,
+                  switches=wakes, activity=activity, changes=changes, changed=changed or bool(changes), requests=fetches)
+    print(json.dumps(result, sort_keys=True), flush=True)
+    display_bad = (frames == 0) if unrelated else (frames != 0 and unrelated is False)
+    return bool(display_bad or changed or changes or ticks or wakes or paint or fetches or pid not in after)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("session")
+    parser.add_argument("--seconds", type=float, default=10)
+    parser.add_argument("--tree", type=Path)
+    options = parser.parse_args()
+    if not os.environ.get("TSESSION_DIR") or options.seconds <= 0:
+        parser.error("Set TSESSION_DIR to a private tsession and give a positive duration")
+    raise SystemExit(measure(options.session, options.seconds, options.tree))

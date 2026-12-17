@@ -1,0 +1,353 @@
+#!/usr/bin/python3
+"""Follow the video's current subtitle through seeking, hiding and Picture in Picture."""
+
+import argparse
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import runpy
+import threading
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+until = desktop["until"]
+web = runpy.run_path(HERE / "fixture-site")
+
+ENGLISH = b"""WEBVTT
+
+00:00:00.000 --> 00:00:02.000
+<v Annie>The <b>moon</b> is rising.</v>
+
+00:00:02.000 --> 00:00:03.250
+East &amp; west
+Light across the lake.
+
+00:00:03.250 --> 00:00:04.000 line:12.5%,center position:5%,line-left size:42% align:start size:3e1%
+North shore
+
+00:00:03.300 --> 00:00:04.000 line:-2 position:95%,line-right size:42% align:end line:101%
+South shore
+"""
+
+FRENCH = """WEBVTT
+
+00:00:00.000 --> 00:00:04.000
+La lune éclaire le lac.
+""".encode()
+
+PAGE = b"""<!doctype html><meta charset="utf-8">
+<title>Moonrise</title>
+<style>
+body { margin: 0; background: #eef1f3; color: #182e44; font: 18px system-ui }
+main { width: 640px; margin: 20px auto }
+h1 { font-size: 24px; margin: 0 0 12px; line-height: 32px }
+video { display:block; background: black }
+</style>
+<main>
+<h1>Moonrise at the lake</h1>
+<video width="640" height="360" muted playsinline preload="none" src="/ridge">
+  <track label="English" kind="captions" src="/en" srclang="en" default>
+  <track label="Fran&#231;ais" kind="subtitles" src="/fr" srclang="fr">
+</video>
+<p>Field recording from the east shore.</p>
+</main>
+<script>
+document.onfullscreenchange = () => {
+  document.title = document.fullscreenElement?.localName === 'video' ? 'Full screen video' : 'Video in article'
+}
+const video = document.querySelector('video')
+const tracks = video.textTracks
+let started = false
+let advancing = false
+function report() {
+  if (!started || video.seeking) return
+  const track = Array.from(tracks).find(t => t.mode === 'showing')
+  const cue = track && track.activeCues && track.activeCues[0]
+  if (advancing && cue && cue.startTime === 2) {
+    advancing = false
+    video.pause()
+    document.title = 'Second cue during playback'
+    return
+  }
+  const title = !track ? 'No subtitles' : cue ? track.label + ' ' + cue.startTime : 'Waiting for cues'
+  requestAnimationFrame(() => requestAnimationFrame(() => { document.title = title }))
+}
+for (const track of tracks) track.oncuechange = report
+tracks.onchange = report
+video.onseeked = () => { started = true; report() }
+addEventListener('keydown', async e => {
+  if (e.code === 'Space') {
+    e.preventDefault()
+    await video.play()
+    video.requestVideoFrameCallback(() => { video.pause(); video.currentTime = 0.5 })
+  }
+  if (e.code === 'KeyE') tracks[0].mode = 'showing'
+  if (e.code === 'KeyH') tracks[0].mode = 'hidden'
+  if (e.code === 'KeyS') video.currentTime = 2.5
+  if (e.code === 'KeyR') {
+    advancing = true
+    await video.play()
+  }
+  if (e.code === 'KeyT') {
+    video.controls = !video.controls
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.title = video.controls ? 'Native controls' : 'Page controls'
+    }))
+  }
+  if (e.code === 'KeyC') {
+    const cue = tracks[0].activeCues[0]
+    cue.text = 'A new <i>title</i>.'
+    document.title = 'Edited the caption'
+  }
+  if (e.code === 'KeyD') {
+    tracks[0].removeCue(tracks[0].activeCues[0])
+    report()
+  }
+  if (e.code === 'KeyL') video.currentTime = 3.5
+  if (e.code === 'KeyM') {
+    const [north, south] = Array.from(tracks[0].activeCues)
+    if (!video.paused || !north || !south || north.snapToLines || north.line !== 12.5 ||
+        north.lineAlign !== 'center' || north.position !== 5 || north.positionAlign !== 'line-left' ||
+        north.size !== 42 || north.align !== 'start' || !south.snapToLines || south.line !== -2 ||
+        south.position !== 95 || south.positionAlign !== 'line-right' || south.align !== 'end') {
+      document.title = 'Incorrect cue settings'
+      return
+    }
+    north.line = 48
+    north.position = 95
+    north.positionAlign = 'line-right'
+    north.align = 'end'
+    document.title = 'Moved north shore'
+  }
+  if (e.code === 'KeyP') await video.requestPictureInPicture()
+})
+</script>"""
+
+
+SELECTION = b"""<!doctype html><meta charset="utf-8">
+<title>Choosing captions</title>
+<audio>
+  <track kind="captions" src="/unused" default>
+  <script>
+    const first = document.querySelector('track')
+    const beforeClose = first.track.mode
+    first.default = false
+  </script>
+  <track kind="subtitles" srclang="fr" src="/parser" default>
+</audio>
+<script>
+const audio = document.querySelector('audio')
+const video = document.createElement('video')
+function add(kind, path, preferred = true) {
+  const element = document.createElement('track')
+  element.kind = kind
+  element.default = preferred
+  element.src = path
+  video.append(element)
+  return element
+}
+const removed = add('subtitles', '/unused')
+removed.remove()
+const english = add('captions', '/dynamic')
+const sibling = add('subtitles', '/unused')
+const description = add('descriptions', '/description')
+const data = add('metadata', '/data')
+const duringAppend = english.track.mode
+data.onload = () => {
+  const checks = [
+    [beforeClose === 'disabled' && first.track.mode === 'disabled', 'early parser choice'],
+    [audio.textTracks[1].mode === 'showing', 'parser choice'],
+    [duringAppend === 'disabled' && english.track.mode === 'showing', 'inserted captions'],
+    [sibling.track.mode === 'disabled' && sibling.track.cues === null, 'second default'],
+    [removed.track.mode === 'disabled', 'removed track'],
+    [description.track.mode === 'showing' && data.track.mode === 'hidden', 'other kinds']
+  ]
+  const problem = checks.find(([pass]) => !pass)
+  if (problem) {
+    document.title = 'Unexpected ' + problem[1]
+    return
+  }
+  // A page can replace a disabled track before it chooses a language.
+  sibling.src = '/replacement'
+  sibling.onload = () => {
+    document.title = sibling.track.cues.length === 1 ? 'Selected captions' : 'Unexpected cues'
+  }
+  sibling.track.mode = 'hidden'
+}
+video.load()
+</script>"""
+
+
+class Article(web["Site"]):
+    def do_GET(self):
+        if self.path == "/":
+            self.send(PAGE)
+        elif self.path == "/ridge":
+            self.send(self.server.clip, "video/webm")
+        elif self.path == "/select":
+            self.send(SELECTION)
+        elif self.path in ("/en", "/fr", "/data", "/description", "/dynamic", "/parser", "/unused", "/replacement"):
+            self.server.tracks.append(self.path)
+            self.send(ENGLISH if self.path == "/en" else FRENCH, "text/vtt")
+        else:
+            self.send_error(404)
+
+
+def lines(frame, player=False, *, native=False):
+    # The ridge clip has no white. Count bands of white letters inside the video.
+    box = (46, 122, 434, 281) if player else (242, 365, 782, 514)
+    crop = frame.crop(box).convert("RGB")
+    ink = crop.load()
+    rows = [row for row in range(crop.height)
+            if sum(min(ink[x, row]) > 245 for x in range(crop.width)) >= 4]
+    # Leave room for the timeline even when the pointer moves off the controls.
+    if (player or native) and rows and box[1] + rows[-1] >= (231 if player else 471):
+        return None
+    if not (player or native) and rows and box[1] + rows[-1] < 480:
+        return None
+    return sum(i == 0 or row - rows[i - 1] > 3 for i, row in enumerate(rows))
+
+
+def exercise(desk, site, folder):
+    url = f"http://127.0.0.1:{site.server_port}/"
+    desk.launch(url)
+    desk.wait_title("Moonrise")
+    until(lambda: desk.control("Reload"))
+    desk.key(57)
+    desk.wait_title("English 0")
+    desk.wait_picture(folder / "first.png", lambda frame: lines(frame) == 1)
+    desk.key(19)
+    desk.wait_title("Second cue during playback")
+    desk.wait_picture(folder / "playing.png", lambda frame: lines(frame) == 2)
+    desk.key(57)
+    desk.wait_title("English 0")
+    desk.wait_picture(folder / "rewound.png", lambda frame: lines(frame) == 1)
+    desk.key(31)
+    desk.wait_title("English 2")
+    desk.wait_picture(folder / "second.png", lambda frame: lines(frame) == 2)
+    desk.key(35)
+    desk.wait_title("No subtitles")
+    desk.wait_picture(folder / "off.png", lambda frame: lines(frame) == 0)
+    desk.key(18)
+    desk.wait_title("English 2")
+    desk.wait_picture(folder / "again.png", lambda frame: lines(frame) == 2)
+    print("Seeking changed one line to two. Hiding and showing the track removed and restored both.")
+
+    def player():
+        return next((w for w in desk.windows() if w["title"] == "Picture in Picture"), None)
+
+    desk.key(25)
+    until(player)
+    desk.wait_picture(folder / "player.png", lambda frame: lines(frame, True) == 2, find=player)
+    desk.ipc("activate", id=player()["id"])
+    until(lambda: player()["focused"])
+    desk.button("Back to Tab")
+    until(lambda: not player())
+    desk.wait_title("English 2")
+    desk.wait_picture(folder / "returned.png", lambda frame: lines(frame) == 2)
+    print("Both lines followed the video to Picture in Picture and back.")
+
+    def media_menu(steps):
+        content = desk.window()["content"]
+        desk.click(content["x"] + 296, content["y"] + 212, right=True)
+        until(lambda: any(w.get("popups") for w in desk.windows()))
+        for _ in range(steps):
+            desk.key(108)
+
+    def choose(track, picture):
+        media_menu(6)
+        desk.key(106)
+        until(lambda: any(len(w.get("popups", [])) == 2 for w in desk.windows()))
+        for _ in range(track + 1):
+            desk.key(108)
+        desk.ts["shot"](desk.name, str(folder / picture), None)
+        desk.key(28)
+        until(lambda: not any(w.get("popups") for w in desk.windows()))
+
+    assert site.tracks == ["/en"], site.tracks
+    choose(2, "languages.png")
+    desk.wait_title("Français 0")
+    desk.wait_picture(folder / "french.png", lambda frame: lines(frame) == 1)
+    choose(0, "hide.png")
+    desk.wait_title("No subtitles")
+    desk.wait_picture(folder / "hidden.png", lambda frame: lines(frame) == 0)
+    choose(1, "english.png")
+    desk.wait_title("English 2")
+    desk.wait_picture(folder / "restored.png", lambda frame: lines(frame) == 2)
+    print("The video menu switched to French, hid subtitles and returned to English.")
+
+    original = desk.window()["frame"]
+    media_menu(7)
+    desk.key(28)
+    desk.wait_title("Full screen video")
+    until(lambda: desk.control("Exit Full Screen"))
+    desk.drawn()
+    desk.ts["shot"](desk.name, str(folder / "full.png"), None)
+    desk.key(1)
+    desk.wait_title("Video in article")
+    until(lambda: desk.window()["frame"] == original)
+    desk.wait_picture(folder / "article.png", lambda frame: lines(frame) == 2)
+    print("The video filled the page. Escape restored both captions in the article.")
+
+    for title, shot in (("Native controls", "native"), ("Page controls", "page")):
+        desk.key(20)
+        desk.wait_title(title)
+        desk.wait_picture(folder / f"{shot}.png", lambda frame: lines(frame, native=shot == "native") == 2)
+    desk.key(46)
+    desk.wait_title("Edited the caption")
+    desk.wait_picture(folder / "changed.png", lambda frame: lines(frame) == 1)
+    desk.key(32)
+    desk.wait_title("Waiting for cues")
+    desk.wait_picture(folder / "removed.png", lambda frame: lines(frame) == 0)
+    assert site.tracks == ["/en", "/fr"], site.tracks
+    print("The page changed and removed a cue while the video was paused.")
+
+    def positioned(frame, moved):
+        # Check two simultaneous cues in the painted video. The ridge has no white pixels.
+        def letters(box):
+            from PIL.ImageChops import darker
+            red, green, blue = frame.crop(box).convert("RGB").split()
+            return sum(darker(darker(red, green), blue).histogram()[246:]) > 25
+
+        return (letters((208, 177, 412, 230)) == (not moved)
+                and letters((615, 295, 820, 351)) == moved
+                and letters((615, 435, 820, 492)))
+
+    desk.key(38)
+    desk.wait_title("English 3.25")
+    desk.wait_picture(folder / "positioned.png", lambda frame: positioned(frame, False))
+    desk.key(50)
+    desk.wait_title("Moved north shore")
+    desk.wait_picture(folder / "moved.png", lambda frame: positioned(frame, True))
+    print("Two cues kept their own positions. Moving the first on the paused video left the second in place.")
+
+    desk.navigate(url + "select")
+    desk.wait_title("Selected captions")
+    until(lambda: len(site.tracks) >= 7)
+    assert sorted(site.tracks[2:]) == ["/data", "/description", "/dynamic", "/parser", "/replacement"], site.tracks
+    print("The parser and the page chose the default tracks. Unselected languages made no requests.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--video", type=Path, required=True, help="The ridge.webm fixture")
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Article) as site:
+        site.clip = args.video.read_bytes()
+        site.tracks = []
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        try:
+            with desktop["private"]("1600x1000") as desk:
+                try:
+                    exercise(desk, site, args.destination)
+                except Exception:
+                    if desk.window():
+                        desk.shot(args.destination / "problem.png")
+                    raise
+        finally:
+            site.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,347 @@
+#!/usr/bin/python3
+"""Exercise a stalled page and loss of one child of a private Browser."""
+
+import argparse
+import contextlib
+from collections import Counter
+from http.server import ThreadingHTTPServer
+import os
+from pathlib import Path
+import runpy
+import select
+import signal
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+fixture = runpy.run_path(HERE / "fixture-site")
+desktop = runpy.run_path(HERE / "desktop.py")
+until = desktop["until"]
+clock = time.monotonic
+
+
+PLAYBACK = {"image": "ladybird-image", "media": "ladybird-media", "video": "ladybird-video"}
+CAPTURE = {"camera": ("ladybird-camera", "video"), "microphone": ("ladybird-audio", "audio")}
+
+
+class Station(fixture["Site"]):
+    def do_GET(self):
+        if self.path == "/record":
+            self.server.hits["receipt"] += 1
+            return self.send_error(405)
+        if self.path == "/watch":
+            return self.send(fixture["grid"](1, False) + b"""
+                <script>
+                const lens = document.querySelector('video');
+                lens.onplaying = () => document.title = 'Live view';
+                </script>""")
+        if self.path == "/instrument":
+            self.server.hits["get"] += 1
+            return self.send(f"""<!doctype html>
+              <meta charset="utf-8"><title>Station {self.server.hits["get"]}</title>
+              <link rel=icon href="/icon.svg">
+              <style>
+              :root {{color-scheme:light dark;font:18px system-ui}}
+              body {{max-width:650px;margin:58px auto}}
+              button {{font:inherit;padding:.4em .9em}}
+              </style>
+              <h1>Station report</h1>
+              <p>Submit tonight’s measurement to the observer.</p>
+              <form action="/record" method=post>
+                <input type=hidden name=temperature value=12>
+                <button>Submit report</button>
+              </form>
+              <script>
+              addEventListener('keydown', e => {{
+                if (e.key === 's') {{
+                  const start = performance.now();
+                  while (performance.now() - start < 14000) {{}}
+                  document.title = 'Ready again';
+                }} else if (e.key === 'n') {{
+                  document.title = 'Reading ' + ++window.count;
+                }} else if (e.key === 'p') {{
+                  document.querySelector("button").click();
+                }}
+              }});
+              window.count = 0;
+              </script>""".encode(), headers={"Cache-Control": "no-store"})
+        super().do_GET()
+
+    def do_POST(self):
+        if self.path != "/record" or self.rfile.read(int(self.headers.get("Content-Length", "0"))) != b"temperature=12":
+            return self.send_error(400)
+        self.server.hits["post"] += 1
+        self.send(b"<title>Submitted</title><h1>Recorded the temperature</h1>",
+                  headers={"Cache-Control": "no-store"})
+
+
+def interrupt(desk, root, role):
+    # Only the descendants of the window launched in this test are eligible.
+    # Pin the chosen PID before checking its start time and ancestry again.
+    tree = desk.sample(root)["tree"]
+    options = [p for pid, p in tree.items() if pid != root and p["name"] == role]
+    if not options:
+        raise RuntimeError(f"Missing {role} in this Browser")
+    target = max(options, key=lambda p: p["rss"])
+    pid = target["pid"]
+    fd = os.pidfd_open(pid)
+    try:
+        current = desk.sample(root)["tree"][pid]
+        if (target["parent"], target["born"]) != (current["parent"], current["born"]):
+            raise RuntimeError("The child process changed before the interruption")
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+        print("Interrupted", role, pid, "in Browser", root, flush=True)
+    finally:
+        os.close(fd)
+    return pid
+
+
+class Family:
+    """Hold references to the original children and any replacements."""
+
+    def __init__(self, desk, root, stack):
+        self.desk = desk
+        self.root = root
+        self.stack = stack
+        self.handles = {}
+        self.record()
+
+    def record(self):
+        tree = self.desk.sample(self.root)["tree"]
+        for pid, entry in tree.items():
+            key = (pid, entry["born"])
+            if key in self.handles:
+                continue
+            try:
+                handle = os.pidfd_open(pid)
+                self.stack.callback(os.close, handle)
+                if self.desk.measure["state"](Path(f"/proc/{pid}"))[2] == key[1]:
+                    self.handles[key] = (handle, entry["name"])
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+        if not {"olo-browser-eng", "ladybird-render", "ladybird-hub"}.issubset(
+                name for _, name in self.handles.values()):
+            raise RuntimeError("The page did not start the service family")
+
+    def close(self):
+        self.record()
+        current = self.desk.window()
+        if current["pid"] != self.root or len(self.desk.windows()) != 1:
+            raise RuntimeError("The interruption opened an unexpected window")
+        if self.desk.ipc("close", id=current["id"])["type"] != "ok":
+            raise RuntimeError("The window did not accept Close")
+        deadline = clock() + 15
+        pending = dict(self.handles.values())
+        while pending:
+            ready, _, _ = select.select(list(pending), [], [], max(0, deadline - clock()))
+            if not ready:
+                raise RuntimeError(f"Processes left after Close {list(pending.values())}")
+            for handle in ready:
+                del pending[handle]
+        until(lambda: not self.desk.windows())
+        print("Verified exit of", len(self.handles), "processes", flush=True)
+
+
+def exercise(desk, case, server, dest, stack):
+    address = f"http://127.0.0.1:{server.server_port}/instrument"
+    flags = {"OLO_BROWSER_SYNTHETIC_INPUTS": 1} if case in CAPTURE else {}
+    root = desk.launch(address, env=flags)["pid"]
+    desk.wait_title("Station 1")
+    until(lambda: any(n["role"] == "Document" for n in desk.nodes()))
+    desk.point(216, 162)
+    desk.key(49)
+    desk.wait_title("Reading 1")
+    family = Family(desk, root, stack)
+    if case == "close":
+        family.close()
+        return
+
+    def action(command):
+        assert desk.ask(invoke=command)["ok"], command
+
+    def shot(name):
+        if not dest:
+            return
+        desk.command("review")
+        desk.still(dest / f"{case}-{name}.png")
+
+    def error():
+        return desk.control("Open in Chrome…")
+
+    if case in PLAYBACK or case in CAPTURE:
+        if case in PLAYBACK:
+            role = PLAYBACK[case]
+            desk.navigate(address.replace("/instrument", "/watch"))
+            desk.wait_title("Live view")
+        else:
+            role, track = CAPTURE[case]
+            desk.navigate(address.replace("/instrument", "/permission"))
+            desk.wait_title("Equipment")
+            desk.point(217 if track == "video" else 328, 283)
+            # Only stand-in inputs can be approved on this test display.
+            y = 437 if track == "video" else 425
+            desk.wait_prompt((dest or desk.directory) / f"{case}-prompt.png", y)
+            desk.point(692, y)
+            desk.wait_title("Equipment Live " + track)
+            until(lambda: desk.control("Stop Capture"))
+        family.record()
+        print("Before interruption", Counter(entry["name"] for entry in desk.sample(root)["tree"].values()))
+        victim = interrupt(desk, root, role)
+        until(lambda: victim not in desk.sample(root)["tree"])
+        if case in CAPTURE:
+            desk.wait_title("Equipment Ended")
+            until(lambda: not desk.control("Stop Capture"))
+        shot("interrupted")
+        desk.navigate(address)
+        desk.wait_title("Station 2")
+    elif case in ("navigation", "hung"):
+        if case == "hung":
+            desk.key(125, 20)
+            until(lambda: len(desk.tabs()) == 2)
+            desk.next_tab()
+            desk.wait_title("Reading 1")
+        until(lambda: desk.control("Reload"))
+        (pid, hub), = [(pid, fd) for (pid, _), (fd, name) in family.handles.items() if name == "ladybird-hub"]
+        signal.pidfd_send_signal(hub, signal.SIGSTOP)
+        try:
+            until(lambda: Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "T")
+            if case == "hung":
+                # The page tree will time out. Browser's own controls must
+                # still be visible to the caller.
+                assert desk.control("Reload"), "A stalled page hid the Browser window"
+            # Invoke the menu command without a key or mouse event. Either
+            # input could put up its own Wait prompt and hide a missed reply.
+            action("reload")
+            until(lambda: desk.control("Wait") and desk.control("Stop Page"), 7)
+            shot("offer")
+            assert server.hits["get"] == 1
+            if case == "hung":
+                desk.key(125, 17)
+                until(lambda: len(desk.tabs()) == 1, 2)
+                print("Close Tab succeeded while the Hub was still stopped.", flush=True)
+            else:
+                desk.button("Wait")
+                until(lambda: not desk.control("Wait"))
+        finally:
+            signal.pidfd_send_signal(hub, signal.SIGCONT)
+        if case == "hung":
+            family.close()
+            return
+        desk.wait_title("Station 2")
+        assert server.hits["get"] == 2
+    elif case == "recover":
+        desk.key(31)
+        until(lambda: desk.control("Wait"), 7)
+        desk.wait_title("Ready again", 20)
+        until(lambda: not desk.control("Wait"))
+
+        # The title can return while the page stays blank. Check the
+        # heading and the form on the original document.
+        def article(frame):
+            content = frame.crop((183, 127, 614, 298)).convert("L")
+            return sum(content.histogram()[:92]) > 250
+
+        desk.wait_picture((dest or desk.directory) / "station-again.png", article)
+        assert server.hits["get"] == 1
+    elif case == "stall":
+        start = clock()
+        # Only the second key blocks. The reply to the first must leave
+        # the deadline for the second in force.
+        desk.synth(*(dict(type="key", key=code, pressed=pressed)
+                     for code in (30, 31) for pressed in (True, False)))
+        until(lambda: desk.control("Wait") and desk.control("Stop Page"), 7)
+        elapsed = clock() - start
+        print("Wait and Stop Page observed after", round(elapsed, 3), "s", flush=True)
+        shot("offer")
+        desk.button("Wait")
+        until(lambda: not desk.control("Wait"))
+        action("address")
+        until(lambda: any(n["role"] == "TextInput" for n in desk.nodes()))
+        desk.key(1)
+        until(lambda: desk.control("Stop Page"), 7)
+        desk.button("Stop Page")
+        until(error)
+        shot("stopped")
+        action("reload")
+        desk.wait_title("Station 2")
+        assert elapsed <= 5.0, elapsed
+    else:
+        if case == "submit":
+            desk.key(25)
+            desk.wait_title("Submitted")
+            assert server.hits["post"] == 1
+        role = {"renderer": "ladybird-render", "gpu": "ladybird-gpu", "network": "ladybird-net",
+                "hub": "ladybird-hub", "submit": "ladybird-hub", "adapter": "olo-browser-eng"}[case]
+        victim = interrupt(desk, root, role)
+        until(lambda: victim not in desk.sample(root)["tree"])
+        if case in ("gpu", "network"):
+            desk.key(49)
+            desk.wait_title("Reading 2", 8)
+            assert server.hits["get"] == 1
+            action("reload")
+            desk.wait_title("Station 2")
+        else:
+            until(error, 10)
+            shot("offer")
+            if case == "submit":
+                assert server.hits["post"] == 1
+                desk.navigate(address)
+            else:
+                action("reload")
+            desk.wait_title("Station 2")
+            assert server.hits["post"] == (case == "submit")
+            assert not server.hits["receipt"], "Reload took Return from the address field"
+    assert desk.window()["pid"] == root
+    desk.point(216, 162)
+    desk.key(49)
+    desk.wait_title("Reading 2" if case == "recover" else "Reading 1")
+    shot("recovered")
+    print(case, "recovered in the same Browser", dict(server.hits), flush=True)
+    family.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("cases", nargs="*", default="renderer gpu network hub submit adapter stall recover navigation hung".split())
+    parser.add_argument("--cycles", type=int, default=1)
+    parser.add_argument("--video", type=Path)
+    args = parser.parse_args()
+    if any(case in PLAYBACK for case in args.cases) and not args.video:
+        parser.error("Supply --video with the path to ridge.webm from build-fixtures")
+    clip = None
+    if args.video:
+        clip = {"ridge": args.video.read_bytes(), "poster": args.video.with_suffix(".png").read_bytes()}
+    if args.cycles < 1:
+        parser.error("Choose at least one cycle")
+    args.destination.mkdir(parents=True, exist_ok=True)
+    failed = []
+    for index, case in enumerate(args.cases * args.cycles):
+        cycle = index // len(args.cases) + 1
+        print(case, "cycle", cycle, flush=True)
+        with ThreadingHTTPServer(("127.0.0.1", 0), Station) as server:
+            server.hits = Counter()
+            server.clip = clip
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with desktop["private"]() as desk:
+                    try:
+                        with contextlib.ExitStack() as stack:
+                            exercise(desk, case, server, args.destination if cycle == 1 else None, stack)
+                    except Exception as problem:
+                        import traceback
+                        traceback.print_exc()
+                        failed.append((case, cycle, repr(problem)))
+                        desk.ts["shot"](desk.name, str(args.destination / f"{case}-{cycle}-failure.png"), None)
+                        print("At failure", desk.windows(), dict(server.hits), flush=True)
+                        for log in desk.directory.glob("*.log"):
+                            if "browser" in log.name:
+                                print(log.read_text(errors="replace")[-1400:])
+            finally:
+                server.shutdown()
+    if failed:
+        raise SystemExit(f"Cases to check again {failed}")
+
+
+if __name__ == "__main__":
+    main()

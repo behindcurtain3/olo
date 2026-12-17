@@ -1,0 +1,84 @@
+#!/usr/bin/python3
+"""Check a signed Browser installation without a network or a live desktop."""
+
+import argparse
+from contextlib import ExitStack, redirect_stdout
+from io import StringIO
+import os
+from pathlib import Path
+import runpy
+
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+Family = runpy.run_path(HERE / "fault-check")["Family"]
+
+PAGE = """<!doctype html><meta charset=utf-8><title>West ridge</title>
+<style>body { margin: 56px; background: #152b31; color: white; font: 19px sans-serif }</style>
+<h1>West ridge</h1><p>Press N to turn the page.</p>
+<script>
+let count = 0
+onkeydown = e => {
+    if (e.key !== 'n') return
+    document.title = ++count === 1 ? 'North ridge' : 'Extra key'
+    document.querySelector('h1').textContent = document.title
+    document.querySelector('p').textContent = 'The path follows the stream.'
+    document.body.style.background = '#254760'
+}
+</script>"""
+
+
+def exercise(desk, root):
+    home = Path(desk.ts["client_env"](desk.name)["HOME"])
+    if not home.resolve().is_relative_to(desk.directory.resolve()):
+        raise RuntimeError("The check needs a private desktop home")
+    page = home / "Ridge notes.html"
+    page.write_text(PAGE)
+    window = desk.launch(page)
+    desk.wait_title("West ridge", 45)
+    pid = window["pid"]
+    if not (root / "bin/olo-browser").samefile(f"/proc/{pid}/exe"):
+        raise RuntimeError("A different Browser answered the request")
+
+    def painted(colour):
+        picture = desk.directory / "page.png"
+        with redirect_stdout(StringIO()):
+            desk.shot(picture)
+        with Image.open(picture) as shot:
+            return shot.getpixel((shot.width * 3 // 4, shot.height * 2 // 3))[:3] == colour
+
+    with ExitStack() as stack:
+        family = Family(desk, pid, stack)
+        for scale in (1, 1.25, 1.5, 1.75, 2, 1):
+            desk.command("scale", scale)
+            desk.wait_appearance("light", scale)
+            desktop["until"](lambda: painted((21, 43, 49)), 20)
+            print("West ridge visible at", scale, flush=True)
+        desk.key(49)
+        desk.wait_title("North ridge")
+        desktop["until"](lambda: painted((37, 71, 96)), 20)
+        family.close()
+        print("Browser opened the local page and changed its title and colour on N.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("current", type=Path, help="The active Engine/Current link")
+    current = parser.parse_args().current
+    root = current.resolve(strict=True)
+    if not current.is_symlink() or root.parent != current.parent.resolve() / "Versions":
+        parser.error("Activate the signed set before running this check")
+    os.environ["OLO_BROWSER_ENGINE"] = str(root)
+    with desktop["private"]("2560x1600") as desk:
+        try:
+            exercise(desk, root)
+        finally:
+            log = desk.directory / "olo-browser.log"
+            if log.is_file():
+                text = log.read_text(errors="replace")
+                print(text if len(text) <= 6000 else text[:4000] + "\n…\n" + text[-2000:])
+
+
+if __name__ == "__main__":
+    main()

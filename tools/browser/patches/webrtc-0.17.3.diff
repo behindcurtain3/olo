@@ -1,0 +1,385 @@
+diff --git a/src/peer_connection/peer_connection_internal.rs b/src/peer_connection/peer_connection_internal.rs
+--- a/src/peer_connection/peer_connection_internal.rs
++++ b/src/peer_connection/peer_connection_internal.rs
+@@ -1,4 +1,4 @@
+-use std::collections::VecDeque;
++use std::collections::{HashSet, VecDeque};
+ use std::sync::Weak;
+ 
+ use super::*;
+@@ -56,6 +56,7 @@
+     pub(super) on_data_channel_handler: Arc<ArcSwapOption<Mutex<OnDataChannelHdlrFn>>>,
+ 
+     pub(super) ice_gatherer: Arc<RTCIceGatherer>,
++    declared_ssrcs: tokio::sync::watch::Sender<HashSet<SSRC>>,
+ 
+     pub(super) current_local_description: Arc<Mutex<Option<RTCSessionDescription>>>,
+     pub(super) current_remote_description: Arc<Mutex<Option<RTCSessionDescription>>>,
+@@ -95,6 +96,7 @@
+ 
+         let pc = Arc::new(PeerConnectionInternal {
+             greater_mid: AtomicIsize::new(-1),
++            declared_ssrcs: tokio::sync::watch::Sender::new(HashSet::new()),
+             sdp_origin: Mutex::new(Default::default()),
+             last_offer: Mutex::new("".to_owned()),
+             last_answer: Mutex::new("".to_owned()),
+@@ -226,6 +228,17 @@
+             current_transceivers.clone()
+         };
+ 
++        // A packet may reach SRTP accept before its receiver opens the same
++        // stream. Publish ownership first, including retransmission streams.
++        let mut declared = HashSet::new();
++        for track in &track_details {
++            declared.extend(track.ssrcs.iter().copied());
++            if track.repair_ssrc != 0 {
++                declared.insert(track.repair_ssrc);
++            }
++        }
++        self.declared_ssrcs.send_replace(declared);
++
+         if !is_renegotiation {
+             self.undeclared_media_processor();
+         } else {
+@@ -359,15 +372,10 @@
+                 }
+ 
+                 {
+-                    let dtls_transport = Arc::clone(&dtls_transport);
+                     let simulcast_routine_count = Arc::clone(&simulcast_routine_count);
+                     let pci = Arc::clone(&pci);
+                     tokio::spawn(async move {
+                         let ssrc = stream.get_ssrc();
+-                        dtls_transport
+-                            .store_simulcast_stream(ssrc, Arc::clone(&stream))
+-                            .await;
+-
+                         if let Err(err) = pci
+                             .handle_incoming_rtp_stream(stream, header.payload_type)
+                             .await
+@@ -1067,6 +1075,13 @@
+         payload_type: PayloadType,
+     ) -> Result<()> {
+         let ssrc = rtp_stream.get_ssrc();
++        let mut declared = self.declared_ssrcs.subscribe();
++        if declared.borrow().contains(&ssrc) {
++            return Ok(());
++        }
++        self.dtls_transport
++            .store_simulcast_stream(ssrc, Arc::clone(&rtp_stream))
++            .await;
+         let parsed = match self.remote_description().await.and_then(|rd| rd.parsed) {
+             Some(r) => r,
+             None => return Err(Error::ErrPeerConnRemoteDescriptionNil),
+@@ -1133,10 +1148,21 @@
+         let mut buffered_packets: VecDeque<(rtp::packet::Packet, Attributes)> = VecDeque::default();
+         let mut buf = vec![0u8; self.setting_engine.get_receive_mtu()];
+ 
++        let claimed = async {
++            drop(declared.wait_for(|ids| ids.contains(&ssrc)).await);
++        };
++        tokio::pin!(claimed);
+         for _ in 0..=SIMULCAST_PROBE_COUNT {
+-            let (pkt, a) = rtp_interceptor
+-                .read(&mut buf, &stream_info.attributes)
+-                .await?;
++            // A new description can assign this stream while the probe
++            // waits. Leave it open for the receiver, even if both are ready.
++            let (pkt, a) = tokio::select! {
++                biased;
++                _ = &mut claimed => {
++                    self.dtls_transport.remove_simulcast_stream(ssrc).await;
++                    return Ok(());
++                }
++                packet = rtp_interceptor.read(&mut buf, &stream_info.attributes) => packet?,
++            };
+             let (mid, rid, rsid) = get_stream_mid_rid(
+                 &pkt.header,
+                 mid_extension_id as u8,
+@@ -1617,3 +1643,7 @@
+ 
+     Ok((mid, rid, srid))
+ }
++
++#[cfg(test)]
++#[path = "olo_incoming.rs"]
++mod olo_incoming;
+diff --git a/src/track/track_local/track_local_static_sample.rs b/src/track/track_local/track_local_static_sample.rs
+--- a/src/track/track_local/track_local_static_sample.rs
++++ b/src/track/track_local/track_local_static_sample.rs
+@@ -81,6 +81,22 @@
+         &self,
+         sample: &Sample,
+         extensions: &[rtp::extension::HeaderExtension],
++    ) -> Result<()> {
++        self.write_timed_sample(sample, extensions, None).await
++    }
++
++    /// Send a captured sample after the given number of RTP ticks.
++    /// Advance before the first packet of this sample. Ignore its duration
++    /// since the next capture supplies the next interval.
++    pub async fn write_sample_after(&self, sample: &Sample, elapsed_ticks: u32) -> Result<()> {
++        self.write_timed_sample(sample, &[], Some(elapsed_ticks)).await
++    }
++
++    async fn write_timed_sample(
++        &self,
++        sample: &Sample,
++        extensions: &[rtp::extension::HeaderExtension],
++        elapsed_ticks: Option<u32>,
+     ) -> Result<()> {
+         let mut internal = self.internal.lock().await;
+ 
+@@ -134,7 +150,12 @@
+         let clock_rate = internal.clock_rate;
+ 
+         let packets = if let Some(packetizer) = &mut internal.packetizer {
+-            let samples = (sample.duration.as_secs_f64() * clock_rate) as u32;
++            let samples = if let Some(ticks) = elapsed_ticks {
++                packetizer.skip_samples(ticks);
++                0
++            } else {
++                (sample.duration.as_secs_f64() * clock_rate) as u32
++            };
+             if sample.prev_dropped_packets > 0 {
+                 packetizer.skip_samples(samples * sample.prev_dropped_packets as u32);
+             }
+diff --git a/src/track/track_local/track_local_static_test.rs b/src/track/track_local/track_local_static_test.rs
+--- a/src/track/track_local/track_local_static_test.rs
++++ b/src/track/track_local/track_local_static_test.rs
+@@ -406,6 +406,76 @@
+     Ok(())
+ }
+ 
++#[tokio::test]
++async fn video_packet_timestamps_follow_the_capture_clock() -> Result<()> {
++    #[derive(Debug, Default)]
++    struct Receiver(Mutex<Vec<(u32, bool)>>);
++
++    #[async_trait]
++    impl TrackLocalWriter for Receiver {
++        async fn write_rtp_with_attributes(&self, packet: &rtp::packet::Packet, _: &Attributes) -> Result<usize> {
++            self.0
++                .lock()
++                .await
++                .push((packet.header.timestamp, packet.header.marker));
++            Ok(packet.payload.len())
++        }
++    }
++
++    let received = Arc::new(Receiver::default());
++    let codec = RTCRtpCodecCapability {
++        mime_type: MIME_TYPE_VP8.into(),
++        clock_rate: 90_000,
++        ..Default::default()
++    };
++    let track = TrackLocalStaticSample::new(codec.clone(), "video".into(), "call".into());
++    let context = TrackLocalContext {
++        id: "camera".into(),
++        params: RTCRtpParameters {
++            codecs: vec![RTCRtpCodecParameters {
++                capability: codec,
++                payload_type: 96,
++                ..Default::default()
++            }],
++            ..Default::default()
++        },
++        ssrc: 42,
++        write_stream: received.clone(),
++        paused: Arc::new(AtomicBool::new(false)),
++        mid: None,
++    };
++    track.bind(&context).await?;
++
++    // At 60000/1001 fps the camera alternates between 1501 and 1502 ticks.
++    // Include a repeated time, a late frame and enough long gaps to wrap.
++    let mut previous = None;
++    let intervals = [3000, 1501, 1502, 0, 9007, 3000];
++    for ticks in intervals
++        .into_iter()
++        .chain(std::iter::repeat_n(450_000u32, 9546))
++        .chain([3000])
++    {
++        let sample = media::Sample {
++            data: Bytes::from_static(if ticks == 1501 { &[1; 2000] } else { &[1] }),
++            ..Default::default()
++        };
++        track.write_sample_after(&sample, ticks).await?;
++        let mut packets = received.0.lock().await;
++        let timestamp = packets[0].0;
++        if let Some(last) = previous {
++            assert_eq!(timestamp.wrapping_sub(last), ticks);
++        }
++        if ticks == 1501 {
++            assert!(packets.len() > 1);
++        }
++        assert!(packets.iter().all(|&(at, _)| at == timestamp));
++        assert!(packets.last().unwrap().1);
++        packets.clear();
++        previous = Some(timestamp);
++    }
++    track.unbind(&context).await
++}
++
+ /*
+ //TODO: func BenchmarkTrackLocalWrite(b *testing.B) {
+     offerPC, answerPC, err := newPair()
+diff --git a/src/peer_connection/olo_incoming.rs b/src/peer_connection/olo_incoming.rs
+new file mode 100644
+--- /dev/null
++++ b/src/peer_connection/olo_incoming.rs
+@@ -0,0 +1,154 @@
++use super::*;
++use crate::api::APIBuilder;
++use crate::rtp_transceiver::rtp_codec::RTCRtpHeaderExtensionCapability;
++use srtp::config::{Config, SessionKeys};
++use srtp::protection_profile::ProtectionProfile;
++use srtp::session::Session;
++use tokio::time::{Duration, timeout};
++use util::conn::conn_pipe::pipe;
++
++async fn session_pair(rtp: bool) -> Result<(Session, Arc<Session>)> {
++    let (a, b) = pipe();
++    let config = || Config {
++        profile: ProtectionProfile::Aes128CmHmacSha1_80,
++        keys: SessionKeys {
++            local_master_key: vec![1; 16],
++            remote_master_key: vec![1; 16],
++            local_master_salt: vec![2; 14],
++            remote_master_salt: vec![2; 14],
++        },
++        ..Default::default()
++    };
++    Ok((
++        Session::new(Arc::new(a), config(), rtp).await?,
++        Arc::new(Session::new(Arc::new(b), config(), rtp).await?),
++    ))
++}
++
++async fn negotiate(pc: &Arc<PeerConnectionInternal>, primary: u32, repair: u32) -> Result<()> {
++    let desc = RTCSessionDescription::offer(format!(
++        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n\
++         m=video 9 UDP/TLS/RTP/SAVPF 96 97\r\na=mid:v\r\na=sendonly\r\n\
++         a=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\na=fmtp:97 apt=96\r\n\
++         a=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid\r\n\
++         a=extmap:2 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\n\
++         a=ssrc-group:FID {primary} {repair}\r\n\
++         a=ssrc:{primary} msid:stream track\r\na=ssrc:{repair} msid:stream track\r\n\
++         m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:data\r\n"
++    ))?;
++    pc.media_engine
++        .update_from_remote_description(desc.parsed.as_ref().unwrap())
++        .await?;
++    *pc.current_remote_description.lock().await = Some(desc.clone());
++    // Drive accept and open in a known order instead of starting the background accept loop.
++    pc.start_rtp(true, Arc::new(desc)).await
++}
++
++async fn send(source: &Session, ssrc: SSRC, payload_type: u8, seq: u16) -> Result<()> {
++    source
++        .write_rtp(&rtp::packet::Packet {
++            header: rtp::header::Header {
++                version: 2,
++                payload_type,
++                sequence_number: seq,
++                ssrc,
++                ..Default::default()
++            },
++            payload: bytes::Bytes::from_static(&[0, 1, 2]),
++        })
++        .await?;
++    Ok(())
++}
++
++#[tokio::test]
++async fn early_media_and_retransmissions_reach_their_receivers() {
++    timeout(Duration::from_secs(5), async {
++        let mut media = MediaEngine::default();
++        media.register_default_codecs()?;
++        for uri in [::sdp::extmap::SDES_MID_URI, ::sdp::extmap::SDES_RTP_STREAM_ID_URI] {
++            media.register_header_extension(
++                RTCRtpHeaderExtensionCapability { uri: uri.into() },
++                RTPCodecType::Video,
++                None,
++            )?;
++        }
++        let api = APIBuilder::new().with_media_engine(media).build();
++        let peer = api.new_peer_connection(Default::default()).await?;
++        let pc = &peer.internal;
++        let (source, session) = session_pair(true).await?;
++        let (control, rtcp) = session_pair(false).await?;
++        *pc.dtls_transport.srtp_session.lock().await = Some(session.clone());
++        *pc.dtls_transport.srtcp_session.lock().await = Some(rtcp);
++        negotiate(pc, 40, 41).await?;
++        let mut buf = [0u8; 1500];
++        for (ssrc, pt) in [(40, 96), (41, 97)] {
++            for seq in 1..=12 {
++                send(&source, ssrc, pt, seq).await?;
++            }
++            let (early, header) = session.accept().await?;
++            pc.handle_incoming_rtp_stream(early, header.unwrap().payload_type)
++                .await?;
++            let receiver = session.open(ssrc).await;
++            for seq in 1..=12 {
++                assert_eq!(receiver.read_rtp(&mut buf).await?.header.sequence_number, seq);
++            }
++            receiver.close().await?;
++        }
++
++        // The receiver can be ready before the first packet, too.
++        negotiate(pc, 42, 43).await?;
++        for (ssrc, pt) in [(42, 96), (43, 97)] {
++            let receiver = session.open(ssrc).await;
++            send(&source, ssrc, pt, 1).await?;
++            assert_eq!(receiver.read_rtp(&mut buf).await?.header.ssrc, ssrc);
++        }
++
++        // A new, unknown stream still needs probing. A later offer assigns its
++        // SSRC to a receiver while the probe is waiting for more packets.
++        send(&source, 44, 96, 1).await?;
++        let (unknown, _) = session.accept().await?;
++        assert_eq!(unknown.get_ssrc(), 44);
++        let probe = pc.handle_incoming_rtp_stream(unknown, 96);
++        tokio::pin!(probe);
++        tokio::select! {
++            biased;
++            result = &mut probe => panic!("Unknown stream bypassed probing: {result:?}"),
++            _ = std::future::ready(()) => {}
++        }
++        negotiate(pc, 44, 45).await?;
++        probe.await?;
++        let late = session.open(44).await;
++        send(&source, 44, 96, 2).await?;
++        assert_eq!(late.read_rtp(&mut buf).await?.header.sequence_number, 2);
++
++        // The previous sender's ID no longer belongs to a declared stream.
++        for seq in 13..=24 {
++            send(&source, 40, 96, seq).await?;
++        }
++        let (reused, _) = session.accept().await?;
++        assert_eq!(reused.get_ssrc(), 40);
++        assert!(matches!(
++            pc.handle_incoming_rtp_stream(reused, 96).await,
++            Err(Error::ErrPeerConnSimulcastIncomingSSRCFailed)
++        ));
++        late.close().await?;
++        assert!(late.read_rtp(&mut buf).await.is_err());
++        send(&source, 46, 96, 1).await?;
++        let (waiting, _) = session.accept().await?;
++        let closing = pc.handle_incoming_rtp_stream(waiting, 96);
++        tokio::pin!(closing);
++        tokio::select! {
++            biased;
++            result = &mut closing => panic!("Probe ended before the call: {result:?}"),
++            _ = std::future::ready(()) => {}
++        }
++        peer.close().await?;
++        assert!(closing.await.is_err());
++        source.close().await?;
++        control.close().await?;
++        Ok::<(), Error>(())
++    })
++    .await
++    .expect("RTP routing or closure stalled")
++    .unwrap();
++}

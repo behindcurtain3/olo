@@ -1,0 +1,160 @@
+#!/usr/bin/python3
+"""Verify private isolation after closing a window and interrupting its owners."""
+
+import argparse
+import contextlib
+from http.server import ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import runpy
+import select
+import signal
+import threading
+
+HERE = Path(__file__).resolve().parent
+helper = runpy.run_path(HERE / "desktop.py")
+site = runpy.run_path(HERE / "fixture-site")
+until = helper["until"]
+MARK = "sextant-canyon-90624"
+
+
+class Journal(site["Site"]):
+    def do_GET(self):
+        if self.path not in ("/" + MARK, "/regular"):
+            return super().do_GET()
+        mark = MARK if self.path != "/regular" else "ordinary"
+        return self.send(f"""<!doctype html><title>{mark}</title>
+            <h1>Field journal</h1><p>Notes from the southern ridge</p>
+            <script>
+            const previous = [document.cookie, localStorage.journal || '']
+            document.cookie = 'entry={mark}; SameSite=Strict'
+            localStorage.journal = '{mark}'
+            const db = indexedDB.open('journal', 1)
+            db.onupgradeneeded = () => db.result.createObjectStore('field')
+            db.onsuccess = () => {{
+                const tx = db.result.transaction('field', 'readwrite')
+                const store = tx.objectStore('field')
+                const prior = store.get('station')
+                store.put('{mark}', 'station')
+                tx.oncomplete = () => fetch('/logged', {{method:'POST',
+                    body: JSON.stringify([...previous, prior.result || '', '{mark}'])}})
+            }}
+            </script>""".encode(), headers={"Cache-Control": "no-store"})
+
+    def do_POST(self):
+        if self.path != "/logged":
+            return self.send_error(404)
+        self.server.entries.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        self.send(b"")
+
+
+def exercise(desk, server, destination):
+    binary = Path(os.environ["OLO_BROWSER_ENGINE"]) / "bin/olo-browser"
+    origin = f"http://127.0.0.1:{server.server_port}"
+    runtime = Path(desk.ts["RUNTIME"])
+    if runtime.parent != Path(os.environ["TSESSION_DIR"]):
+        raise RuntimeError("Private checks need an isolated runtime directory")
+
+    def start(private, prior):
+        path = "/" + MARK if private else "/regular"
+        before = len(server.entries)
+        desk.command("run", binary, *(["--private"] if private else []), origin + path)
+        window = until(desk.window, 25)
+        pid = window["pid"]
+        if not Path(f"/proc/{pid}/exe").samefile(binary):
+            raise RuntimeError("The display launched another Browser")
+        until(lambda: len(server.entries) > before, 30)
+        expected = ["entry=" + prior if prior else "", prior, prior, MARK if private else "ordinary"]
+        if server.entries[before:] != [expected]:
+            raise RuntimeError("Cookies or site databases crossed profile boundaries")
+        if private:
+            if desk.window()["title"] != "Browser (Private)" or desk.ask(tree=True):
+                raise RuntimeError("A private window exposed its title or controls")
+            if desk.ask(menus=True)["entries"] or desk.ask(invoke="new-tab")["ok"]:
+                raise RuntimeError("A private window allowed remote actions")
+        return pid
+
+    def end(pid, reason):
+        with contextlib.ExitStack() as stack:
+            tree = desk.sample(pid)["tree"]
+            descriptors = {}
+            for child in tree:
+                try:
+                    handle = os.pidfd_open(child)
+                except ProcessLookupError:
+                    continue
+                descriptors[child] = handle
+                stack.callback(os.close, handle)
+            active = desk.sample(pid)["tree"]
+            if any((active[i]["born"], active[i]["parent"]) != (tree[i]["born"], tree[i]["parent"])
+                   for i in active.keys() & descriptors.keys()):
+                raise RuntimeError("The process tree changed during cleanup")
+            if reason in ("adapter", "both"):
+                adapter, = [i for i in descriptors if tree[i]["name"] == "olo-browser-eng"]
+                if adapter not in active:
+                    raise RuntimeError("The engine quit early")
+                if reason == "both":
+                    signal.pidfd_send_signal(descriptors[pid], signal.SIGSTOP)
+                signal.pidfd_send_signal(descriptors[adapter], signal.SIGKILL)
+            if reason in ("window", "both"):
+                signal.pidfd_send_signal(descriptors[pid], signal.SIGKILL)
+            else:
+                assert desk.ipc("close", id=desk.window()["id"])["type"] == "ok"
+            pending = set(descriptors.values())
+            while pending:
+                ready = select.select(list(pending), [], [], 15)[0]
+                if not ready:
+                    alive = [tree[i]["name"] for i, fd in descriptors.items() if fd in pending]
+                    raise RuntimeError(f"{reason} left {alive} running with {len(desk.windows())} windows")
+                pending.difference_update(ready)
+        until(lambda: not desk.windows())
+        log = desk.directory / "olo-browser.log"
+        if log.exists() and MARK.encode() in log.read_bytes():
+            raise RuntimeError("The private page was logged")
+
+    def remains():
+        return [p.relative_to(runtime) for p in runtime.rglob("OloProfile")]
+
+    end(start(False, ""), "close")
+    for reason in ["close", "window", "adapter", "both"]:
+        pid = start(True, "")
+        if reason == "close":
+            desk.shot(destination / "journal.png")
+        if not remains():
+            raise RuntimeError("The private page did not create its temporary profile")
+        end(pid, reason)
+        if reason != "both" and remains():
+            raise RuntimeError(f"Private profile survived {reason} {remains()}")
+        print(reason, "closed with no surviving helpers", flush=True)
+    end(start(False, "ordinary"), "close")
+    if remains():
+        raise RuntimeError("A simultaneous crash left a private profile after reopening")
+    for path in (desk.directory / "home").rglob("*"):
+        if not path.is_symlink() and path.is_file():
+            with path.open("rb") as stream:
+                prior = b""
+                while chunk := stream.read(65536):
+                    if MARK.encode() in prior + chunk:
+                        raise RuntimeError(f"Private site data persisted in {path.name}")
+                    prior = chunk[-len(MARK):]
+    print("Only the ordinary origin kept its cookie, local storage and IndexedDB record.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=False)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Journal) as server:
+        server.entries = []
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with helper["private"]() as desk:
+                exercise(desk, server, args.destination)
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

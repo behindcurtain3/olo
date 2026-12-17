@@ -1,0 +1,38 @@
+[package]
+name = "olo-browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+default-run = "olo-browser"
+
+[features]
+development = ["olo-browser-engine/development"]
+
+[dependencies]
+async-channel = "2"
+async-io = "2"
+futures-lite = "2"
+accesskit = "0.25.2"
+accesskit_unix = "0.24.2"
+olo-browser-engine = { path = "../../crates/browser-engine" }
+olo-kit.workspace = true
+olo-kit-base.workspace = true
+olo-xdg.workspace = true
+olo-protocol.workspace = true
+olo-keychain.workspace = true
+olo-onepassword.workspace = true
+sha2 = "0.11"
+olo-print = { workspace = true, features = ["kit"] }
+hayro = "0.8"
+image = { version = "0.25", default-features = false }
+lopdf = { version = "0.46", default-features = false }
+olo-system.workspace = true
+olo-sync.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url = "2"
+rusqlite = { version = "0.39", features = ["bundled"] }
+zeroize = "1"
+zbus = { version = "5.19", default-features = false, features = ["blocking-api", "async-io"] }
+rustix = { version = "1.1", features = ["fs", "process", "event", "param", "time"] }
+tempfile = "3"

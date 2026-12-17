@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Ladybird's license generator also calls Cargo to read the package graph.
+if command -v jato >/dev/null; then
+    exec jato cargo "$@"
+fi
+exec cargo "$@"

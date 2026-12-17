@@ -207,7 +207,8 @@ pub(crate) enum WindowEvent {
     /// right Ctrl (app_server's ⌘) was held as it was made, which by the
     /// time the looper takes it may no longer be so
     /// (`right_control_held`).
-    Input(PlatformInput, u64, bool),
+    /// The last field identifies the physical key on a Wayland keyboard.
+    Input(PlatformInput, u64, bool, Option<u32>),
     Ime(ImeInput),
     /// An offscreen window drew a frame, read back, or couldn't
     /// (`crate::WindowKind::Offscreen`).
@@ -234,8 +235,8 @@ pub(crate) enum WindowEvent {
     /// A frame can be drawn now: what the looper kept for it
     /// ([`FramePace`]) is laid out, painted and committed.
     FrameDue,
-    /// The display it's on, in points.
-    Display(Option<Bounds<Pixels>>),
+    /// The display bounds in points and its refresh rate in millihertz.
+    Display(Option<Bounds<Pixels>>, u32),
     /// Where what scrolls is now (the wheel or the touchpad moved it,
     /// or an end let go of it).
     Scrolled(Vec<ScrollReport>),
@@ -298,6 +299,7 @@ pub(crate) struct Opened {
     pub(crate) text_rendering: TextRendering,
     pub(crate) surface_id: Option<u32>,
     pub(crate) display: Option<Bounds<Pixels>>,
+    pub(crate) refresh_mhz: u32,
     pub(crate) pointer: Arc<PointerPlace>,
     /// Its `size` stands in for the compositor's, not yet given
     /// (`PlatformWindow::awaits_size`): nothing is laid out or drawn
@@ -371,6 +373,7 @@ enum Wheel {
     Nobody,
 }
 
+#[derive(Default)]
 struct Showing {
     commit: Option<Commit>,
     scrollers: FxHashMap<u64, Scroller>,
@@ -394,6 +397,36 @@ struct Showing {
     /// Sight watches marked in commits not drawn yet: told right before
     /// the next frame drawn is committed.
     marks: Vec<u64>,
+}
+
+impl Showing {
+    /// Accumulate damage and tell Stage whether to place or hide external pictures.
+    fn update_damage(&mut self, commit: &Commit) -> bool {
+        let before = self.commit.as_ref();
+        let placement_changed = before.map_or(!commit.externals.is_empty(), |old| old.externals != commit.externals);
+        if let Some(old) = before
+            && !commit.everything
+            && old.scale == commit.scale
+            && old.size == commit.size
+        {
+            // Dirty with no rectangles already means a full repaint.
+            if !self.dirty || !self.damage.is_empty() {
+                damage(old, commit, &self.scrollers, &mut self.damage);
+                self.dirty |= !self.damage.is_empty();
+            }
+        } else {
+            self.dirty = true;
+            self.damage.clear();
+        }
+        // Wayland applies a subsurface change on the parent's next commit.
+        // Replacing a page in the same place or hiding the last picture can
+        // leave the parent unchanged. A sight mark also needs a commit.
+        if !self.dirty && (placement_changed || !commit.marks.is_empty()) {
+            self.dirty = true;
+            self.damage.push(Bounds { origin: point(ScaledPixels(0.0), ScaledPixels(0.0)), size: size(ScaledPixels(1.0), ScaledPixels(1.0)) });
+        }
+        placement_changed
+    }
 }
 
 impl FrameRegion {
@@ -443,8 +476,6 @@ pub(crate) struct Stage {
     /// How app_server held the window, as the looper was last told.
     state: Cell<WindowState>,
     closed: Cell<bool>,
-    /// Where other programs' pictures were last placed.
-    externals: RefCell<Vec<(u64, Bounds<Pixels>)>>,
     pace: Arc<FramePace>,
     /// When the looper was last asked for what it kept for a frame
     /// (`OLO_FRAME_PHASES` says how long its answer took to draw).
@@ -497,6 +528,7 @@ impl Stage {
             text_rendering: window.text_rendering(),
             surface_id: window.surface_id(),
             display: window.display().map(|d| d.bounds()),
+            refresh_mhz: window.refresh_mhz(),
             awaits_size,
         };
         let waker = window.frame_waker();
@@ -504,20 +536,7 @@ impl Stage {
             id,
             window: RefCell::new(None),
             link,
-            showing: RefCell::new(Showing {
-                commit: None,
-                scrollers: FxHashMap::default(),
-                dirty: false,
-                missed: false,
-                work: Duration::ZERO,
-                damage: Vec::new(),
-                size,
-                scale,
-                resized_at: Some(Instant::now()),
-                stats: FrameStats::default(),
-                scene: Scene::default(),
-                marks: Vec::new(),
-            }),
+            showing: RefCell::new(Showing { size, scale, resized_at: Some(Instant::now()), ..Default::default() }),
             waker: RefCell::new(waker),
             motion: RefCell::new(Latest::new()),
             inside: RefCell::new(None),
@@ -526,7 +545,6 @@ impl Stage {
             scrolled: Latest::new(),
             state: Cell::new(WindowState::default()),
             closed: Cell::new(false),
-            externals: RefCell::default(),
             pace,
             asked: Cell::new(None),
             passed_over: Cell::new(0),
@@ -549,11 +567,11 @@ impl Stage {
             let weak = weak.clone();
             move |options| weak.upgrade().is_some_and(|stage| stage.frame(options))
         }));
-        window.on_input(Box::new({
+        window.on_input_with_keycode(Box::new({
             let weak = weak.clone();
-            move |input| {
+            move |input, keycode| {
                 if let Some(stage) = weak.upgrade() {
-                    stage.input(input)
+                    stage.input(input, keycode)
                 }
             }
         }));
@@ -595,9 +613,9 @@ impl Stage {
         window.on_moved(on(|stage| {
             stage.tell_state();
             stage.link.send(WindowEvent::Moved);
-            let display = stage.window.borrow().as_ref().map(|w| w.display().map(|d| d.bounds()));
-            if let Some(display) = display {
-                stage.link.send(WindowEvent::Display(display));
+            let display = stage.window.borrow().as_ref().map(|w| (w.display().map(|d| d.bounds()), w.refresh_mhz()));
+            if let Some((display, refresh_mhz)) = display {
+                stage.link.send(WindowEvent::Display(display, refresh_mhz));
             }
         }));
         window.on_should_close(Box::new({
@@ -755,7 +773,7 @@ impl Stage {
         matters
     }
 
-    fn input(&self, input: PlatformInput) {
+    fn input(&self, input: PlatformInput, keycode: Option<u32>) {
         let id = self.id;
         // (This thread heard the keys: as they are now is as they were
         // when this was made.)
@@ -775,7 +793,7 @@ impl Stage {
                 let number = self.input_sent();
                 self.pointer.set(event.position, number);
                 let motion = self.motion.borrow().clone();
-                motion.put(&self.link.looper, (input, number, command), move |looper, (input, number, command)| crate::window::deliver(looper, id, WindowEvent::Input(input, number, command)));
+                motion.put(&self.link.looper, (input, number, command), move |looper, (input, number, command)| crate::window::deliver(looper, id, WindowEvent::Input(input, number, command, None)));
             }
             // The wheel and the touchpad scroll here, at once: the
             // looper hears where things got to. What nothing here
@@ -803,14 +821,14 @@ impl Stage {
                             window.hold_wheel();
                         }
                     }
-                    self.send_input(PlatformInput::ScrollWheel(event), command);
+                    self.send_input(PlatformInput::ScrollWheel(event), command, None);
                 }
             }
-            other => self.send_input(other, command),
+            other => self.send_input(other, command, keycode),
         }
     }
 
-    fn send_input(&self, input: PlatformInput, command: bool) {
+    fn send_input(&self, input: PlatformInput, command: bool, keycode: Option<u32>) {
         use crate::FileDropEvent;
         self.break_motion();
         let number = self.input_sent();
@@ -826,7 +844,7 @@ impl Stage {
         ) {
             self.pace.targeted.store(number, Ordering::Release);
         }
-        self.link.send(WindowEvent::Input(input, number, command));
+        self.link.send(WindowEvent::Input(input, number, command, keycode));
     }
 
     /// Scrolls what's under the pointer, if something there scrolls;
@@ -943,12 +961,6 @@ impl Stage {
         if self.closed.get() {
             return;
         }
-        // Other programs' pictures: placed (or hidden) when where they
-        // show changed, with the frame this commit draws.
-        if *self.externals.borrow() != commit.externals {
-            self.with_window(|window| window.place_externals(&commit.externals));
-            *self.externals.borrow_mut() = commit.externals.clone();
-        }
         self.answered.set(self.answered.get().max(commit.answered));
         let fresh_damage;
         {
@@ -988,34 +1000,13 @@ impl Stage {
             if told {
                 self.report(&showing.scrollers);
             }
-            match (&showing.commit, commit.everything) {
-                (Some(before), false) if before.scale == commit.scale && before.size == commit.size => {
-                    let all = showing.dirty && showing.damage.is_empty();
-                    if !all {
-                        damage(before, &commit, &showing.scrollers, &mut showing.damage);
-                        showing.dirty |= !showing.damage.is_empty();
-                    }
-                    // (A scroller the looper moved: the next frame finds
-                    // where it shows now, and draws its view.)
-                }
-                _ => {
-                    showing.dirty = true;
-                    showing.damage.clear();
-                }
+            if showing.update_damage(&commit) {
+                self.with_window(|window| window.place_externals(&commit.externals));
             }
-            // Sight watches marked: the next frame drawn is theirs (a
-            // commit drawn over before its frame hands its marks on), and
-            // there is one though nothing in it changed: a device pixel
-            // drawn again, the same.
-            if !commit.marks.is_empty() {
-                for watch in &commit.marks {
-                    if !showing.marks.contains(watch) {
-                        showing.marks.push(*watch);
-                    }
-                }
-                let pixel = Bounds { origin: point(ScaledPixels(0.0), ScaledPixels(0.0)), size: size(ScaledPixels(1.0), ScaledPixels(1.0)) };
-                if !showing.dirty {
-                    add_damage(&mut showing.dirty, &mut showing.damage, pixel);
+            // A commit replaced before its frame passes its sight marks on.
+            for watch in &commit.marks {
+                if !showing.marks.contains(watch) {
+                    showing.marks.push(*watch);
                 }
             }
             if commit.size == showing.size && commit.scale == showing.scale {
@@ -1581,6 +1572,31 @@ mod tests {
         let mut into = Vec::new();
         damage(before, now, &FxHashMap::default(), &mut into);
         into
+    }
+
+    #[test]
+    fn changing_a_subsurface_commits_an_unchanged_parent_once() {
+        let parent = card(rect(8., 8., 80., 32.), 0.5);
+        let mut showing = Showing { commit: Some(commit(vec![item(&parent)])), ..Default::default() };
+        let mut next = commit(vec![item(&parent)]);
+        let place = Bounds { origin: point(px(12.), px(50.)), size: size(px(400.), px(300.)) };
+        let moved = Bounds { origin: point(px(12.), px(98.)), ..place };
+        for pictures in [vec![(1, place)], vec![(2, place)], vec![(2, moved)], vec![]] {
+            next.externals = pictures;
+            assert!(showing.update_damage(&next));
+            assert!(showing.dirty);
+            assert_eq!(showing.damage, [rect(0., 0., 1., 1.)]);
+
+            showing.dirty = false;
+            showing.damage.clear();
+            showing.commit.as_mut().unwrap().externals.clone_from(&next.externals);
+            assert!(!showing.update_damage(&next));
+            assert!(!showing.dirty);
+        }
+        next.externals.push((3, place));
+        next.items[0] = item(&card(rect(8., 8., 80., 32.), 0.7));
+        assert!(showing.update_damage(&next));
+        assert_eq!(showing.damage, [rect(8., 8., 80., 32.)]);
     }
 
     /// A view whose body ran and painted what it had (a small one: a

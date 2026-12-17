@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Keys</title>
+<link rel="icon" href="/icon.svg">
+<style>
+:root { color-scheme:light dark }
+body{margin:0;font:16px/1.45 system-ui;background:light-dark(#f9f7f0,#14233c);color:light-dark(#172c50,#f9f7f0)}
+main{margin:32px 48px;max-width:740px}
+h1{font-size:30px;margin:12px 0}
+nav{display:flex;flex-wrap:wrap;gap:8px}
+button,input{font:inherit;border:1px solid #758193;padding:6px 12px;min-width:120px}
+button{background:light-dark(#f0e8d4,#243d60);cursor:pointer}
+label,output{display:block;margin:18px 0}
+output{font-weight:bold}
+small{letter-spacing:.08em}
+</style>
+<main>
+<small>AMBER OBSERVATORY</small>
+<h1>Test a passkey</h1>
+<p>This server checks the challenge, origin, credential and signature on this computer.</p>
+<nav>
+<button id=register>Create</button>
+<button id=sign>Sign in</button>
+<button id=cancel>Cancel</button>
+<button id=wrong>Wrong site</button>
+<button id=duplicate>Exclude key</button>
+</nav>
+<label>Account <input autocomplete="username webauthn" name="member"></label>
+<nav><button id=conditional>Use account field</button><button id=abort>Abort</button></nav>
+<output aria-live="polite" id=result>Waiting for a test</output>
+</main>
+<script>
+const id = key => document.getElementById(key);
+const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const decode = bytes => Uint8Array.from(atob(bytes), c => c.charCodeAt(0));
+let current;
+function report(text) { document.title = id("result").textContent = text; }
+async function request(mode) {
+  const ctl = new AbortController();
+  current?.abort();
+  current = ctl;
+  try {
+    const create = mode === "register" || mode === "duplicate";
+    const {challenge, credential} = await (await fetch("/challenge?"+(create?"register":"sign"),{cache:"no-store"})).json();
+    const publicKey = {challenge:decode(challenge)};
+    if (create) {
+      Object.assign(publicKey, {
+        rp:{name:"Amber Observatory",id:"localhost"},
+        user:{name:"dana@example.org",displayName:"Dana",id:new TextEncoder().encode("test-user")},
+        pubKeyCredParams:[{type:"public-key",alg:-7}],
+        authenticatorSelection:{residentKey:"required",userVerification:"required"}
+      });
+      if (mode === "duplicate" && credential)
+        publicKey.excludeCredentials = [{type:"public-key",id:decode(credential)}];
+    } else {
+      publicKey.userVerification = "required";
+      if (mode === "wrong") publicKey.rpId = "example.org";
+      if (credential && mode === "sign")
+        publicKey.allowCredentials = [{type:"public-key",id:decode(credential)}];
+    }
+    const options = {publicKey, signal:ctl.signal};
+    if (mode === "conditional") options.mediation = "conditional";
+    report(mode === "conditional" ? "Focus account field" : "Waiting for approval");
+    const pending = create ? navigator.credentials.create(options) : navigator.credentials.get(options);
+    if (mode === "cancel") setTimeout(()=>ctl.abort(),800);
+    const key = await pending;
+    const response = key.response;
+    const body = {client:encode(response.clientDataJSON), id:encode(key.rawId)};
+    if (create) Object.assign(body,{attestation:encode(response.attestationObject),publicKey:encode(response.getPublicKey())});
+    else Object.assign(body,{auth:encode(response.authenticatorData),signature:encode(response.signature),
+                             user:response.userHandle ? encode(response.userHandle):""});
+    const checked = await fetch("/verify",{method:"POST",headers:{"Content-Type":"application/json"},
+                          body:JSON.stringify(body)});
+    report(await checked.text());
+  } catch (e) { if (ctl === current) report(e.name); }
+}
+for (const mode of ["register","sign","cancel","wrong","duplicate","conditional"])
+  id(mode).onclick = ()=>request(mode);
+id("abort").onclick = ()=>current?.abort();
+</script>
+</html>

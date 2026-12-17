@@ -1,0 +1,86 @@
+#!/usr/bin/python3
+"""Measure one cold launch and its warm repeat in a fresh Linux guest."""
+
+import argparse
+from contextlib import ExitStack
+import ctypes
+import json
+import mmap
+import os
+from pathlib import Path
+import runpy
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+launch = runpy.run_path(HERE / "launch-check")
+memory = launch["memory"]
+desktop = launch["desktop"]
+clock = time.monotonic
+
+
+def resident_pages(root):
+    """Check the files before reading a digest or starting Browser."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    pages = 0
+    for folder in ("bin", "lib", "libexec"):
+        for path in (root / folder).iterdir():
+            with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_COPY) as data:
+                state = (ctypes.c_ubyte * ((len(data) + mmap.PAGESIZE - 1) // mmap.PAGESIZE))()
+                address = ctypes.addressof(ctypes.c_char.from_buffer(data))
+                if libc.mincore(ctypes.c_void_p(address), ctypes.c_size_t(len(data)), state):
+                    raise OSError(ctypes.get_errno(), f"Cannot check file cache for {path.name}")
+                pages += sum(page & 1 for page in state)
+    return pages
+
+
+def article(desk, binary):
+    family = runpy.run_path(HERE / "fault-check")["Family"]
+    with memory["origins"](1) as (site,), ExitStack() as stack:
+        url = f"http://127.0.0.1:{site.server_port}/night"
+        started = clock()
+        launch["launch"](desk, binary, url)
+        with site.cond:
+            if not site.cond.wait_for(lambda: site.present, 45):
+                raise RuntimeError("Night watch did not load its image and run its script")
+        window = desktop["until"](lambda: desk.mapped(desk.window()))
+        # The article reports its second animation frame before the software
+        # output necessarily shows it. Include capture time in the upper bound.
+        desk.wait_picture(desk.directory / "article.png",
+                          lambda image: image.getpixel((12, image.height // 2))[:3] == (249, 247, 240))
+        visible = clock()
+        desk.wait_title("Night watch")
+        if site.loads != 1:
+            raise RuntimeError(f"Expected a single load, got {site.loads}")
+        family(desk, window["pid"], stack).close()
+        return dict(script_ms=round((site.present[0] - started) * 1000, 2),
+                    pixels_by_ms=round((visible - started) * 1000, 2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("case", choices=("start", "article"))
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    if os.environ.get("TSESSION_PROFILE") != "release" or args.output.exists():
+        parser.error("Use TSESSION_PROFILE=release and a new output file")
+    root = Path(os.environ["OLO_BROWSER_ENGINE"]).resolve(strict=True)
+    record = dict(case=args.case, boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip())
+    run = launch["start_page"] if args.case == "start" else article
+    with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as cache:
+        os.environ["MESA_SHADER_CACHE_DIR"] = cache
+        for state in ("cold", "warm"):
+            with desktop["private"]("1920x1080") as desk:
+                count = resident_pages(root)
+                if (count == 0) != (state == "cold"):
+                    raise RuntimeError(f"Expected a {state} launch, found {count} pages in the file cache")
+                record[state] = dict(resident_pages=count, load=os.getloadavg(),
+                                     **run(desk, root / "bin/olo-browser"))
+    record["inputs"] = dict(memory["inputs"](root), launch=memory["digest"](HERE / "launch-check"),
+                            boot_check=memory["digest"](Path(__file__)))
+    with args.output.open("x") as out:
+        print(json.dumps(record, sort_keys=True), file=out)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,170 @@
+#!/usr/bin/python3
+"""Tile a real WebContent surface and check both corners after each resize."""
+
+import argparse
+import contextlib
+from http.server import ThreadingHTTPServer
+import io
+from pathlib import Path
+import runpy
+import threading
+import time
+from urllib.parse import urlsplit
+
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+helpers = runpy.run_path(HERE / "desktop.py")
+until = helpers["until"]
+fixture = runpy.run_path(HERE / "fixture-site")
+
+# The two marks move independently. The outer frame can settle before
+# Ladybird delivers its first buffer for the new size.
+MARKS = b"""
+<div aria-hidden="true" id="end" style="position:fixed;left:0;bottom:0;width:6px;height:6px;background:#158290"></div>
+<div aria-hidden="true" id="edge" style="position:fixed;right:20px;top:0;width:6px;height:6px;background:#a63716"></div>
+<script>
+function sendSize() {
+  let x = document.querySelector('#edge').getBoundingClientRect().left;
+  fetch('/size/' + [innerWidth, innerHeight, x, devicePixelRatio].join('/'));
+}
+addEventListener('resize', sendSize);
+addEventListener('load', sendSize);
+</script>
+"""
+
+SCALES = (1, 1.25, 1.5, 1.75, 2)
+TILES = {
+    "zoomed": (0, 0, 1, 1),
+    "half": (0, 0, .5, 1),
+    "wide": (0, 0, 1, .5),
+    "quarter": (0, 0, .5, .5),
+    "third": (0, 0, 1/3, 1),
+    "short": (0, 2/3, 1, 1/3),
+}
+
+
+class Site(fixture["Site"]):
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path.startswith("/size/"):
+            self.server.measured = tuple(map(float, path.split("/")[2:]))
+            self.send(b"")
+        elif path == "/night":
+            self.send((fixture["FIXTURES"] / "night.html").read_bytes() + MARKS)
+        else:
+            super().do_GET()
+
+
+def arrange(desk, part):
+    x, y, w, h = part
+    area = desk.ipc("arrangement")["area"]
+    gap = desk.ipc("get_settings")["settings"]["tiling"]["gap"]
+    width_expected = w * area["width"] - (gap // 2 if w < 1 else 0)
+    height_expected = h * area["height"] - (gap // 2 if h < 1 else 0)
+    active = desk.window()["id"]
+    result = desk.ipc("arrange", windows=[dict(id=active, x=x, y=y, w=w, h=h)])
+    if result["type"] != "ok":
+        raise RuntimeError(result)
+
+    def placed():
+        window = desk.window()
+        if not window or window["id"] != active or window.get("settling"):
+            return
+        frame = window["frame"]
+        if abs(frame["width"] - width_expected) <= 2 and abs(frame["height"] - height_expected) <= 2:
+            return window
+
+    return desk.drawn(until(placed))
+
+
+def photograph(desk, server, path, scale, part):
+    window = arrange(desk, part)
+    frame, content = window["frame"], window["content"]
+    limit = time.monotonic() + 12
+    last = None
+    while time.monotonic() < limit:
+        time.sleep(.12)
+        page = next((n for n in desk.nodes() if n["role"] == "Document"), None)
+        if not page or not server.measured:
+            continue
+        width, height, edge, ratio = server.measured
+        last = width, height, ratio, page
+        if abs(ratio - scale) > .01 or abs(page["width"] - width) > 1 or abs(page["height"] - height) > 1:
+            continue
+        with contextlib.redirect_stdout(io.StringIO()):
+            desk.ts["shot"](desk.name, str(path), [frame[k] for k in ("x", "y", "width", "height")])
+        with Image.open(path) as shot:
+            def sample(x, y):
+                px = round((content["x"] - frame["x"] + page["x"] + x) * scale)
+                py = round((content["y"] - frame["y"] + page["y"] + y) * scale)
+                return shot.getpixel((px, py))[:3]
+
+            last = sample(3, height - 3), sample(edge + 3, 3)
+            if last != ((21, 130, 144), (166, 55, 22)):
+                continue
+            # Night watch has a gold disc in its tab icon. A scale that
+            # falls back to Browser's generic icon loses that disc.
+            strip = shot.crop((0, 0, round(128 * scale), round(100 * scale))).convert("RGB")
+            if not any(color == (255, 214, 150) for _, color in strip.getcolors(strip.width * strip.height)):
+                last = "no site icon"
+                continue
+        with contextlib.redirect_stdout(io.StringIO()) as report:
+            desk.ts["review"](desk.name)
+        findings = report.getvalue()
+        path.with_suffix(".log").write_text(findings)
+        if "0 findings" not in findings or f" at {scale:g}×)" not in findings:
+            print(findings)
+            return False
+        return True
+    print(path, "did not present the expected viewport", last)
+    return False
+
+
+def exercise(desk, server, args, scale, language):
+    server.measured = ()
+    settings = desk.ipc("get_settings")["settings"]
+    settings["language"] = language
+    assert desk.ipc("set_settings", settings=settings)["type"] == "ok"
+    desk.launch(f"http://127.0.0.1:{server.server_port}/night")
+    desk.wait_title("Night watch")
+    until(lambda: server.measured)
+    issues = 0
+    for mode in args.themes:
+        settings = desk.ipc("get_settings")["settings"]
+        settings["appearance"]["theme"] = "light" if mode == "light" else "dark"
+        settings["appearance"]["night_light"]["mode"] = "on" if mode == "night" else "off"
+        assert desk.ipc("set_settings", settings=settings)["type"] == "ok"
+        desk.wait_appearance(mode, scale)
+        for name in args.layouts:
+            path = args.destination / f"{language}-{mode}-{scale:g}-{name}.png"
+            issues += not photograph(desk, server, path, scale, TILES[name])
+        print(language, mode, scale, "checked", len(args.layouts), "layouts,", issues, "failures so far")
+    return issues
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--scales", type=float, nargs="+", default=SCALES, choices=(*SCALES, 1.125, 2.25))
+    parser.add_argument("--languages", nargs="+", default=["en", "de"])
+    parser.add_argument("--themes", nargs="+", default=["light", "dark", "night"])
+    parser.add_argument("--layouts", nargs="+", default=list(TILES), choices=TILES)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    failures = 0
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as site:
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        try:
+            for lang in args.languages:
+                for scale in args.scales:
+                    size = f"{round(1280 * scale)}x{round(800 * scale)}"
+                    with helpers["private"](size, "--scale", str(scale)) as desk:
+                        failures += exercise(desk, site, args, scale, lang)
+        finally:
+            site.shutdown()
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

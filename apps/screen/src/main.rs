@@ -72,6 +72,9 @@ usage: olo-screen                         open Agent Screens (watch, take contro
        olo-screen stats [NAME] [--json]   when each screen was started and last used, how long it
                                              ran and was in use, its actions by kind, its programs
        olo-screen env NAME                its environment, for a shell (eval \"$(…)\")
+       olo-screen browser NAME [--engine chrome|browser] [URL…] [--quick]
+                                             open HTTP or HTTPS pages. This screen remembers
+                                             the engine you choose. It starts with Chrome.
        olo-screen run NAME [--quick] [--] PROGRAM [ARGS…]
                                              start a program on it; prints its pid and, under
                                              after, the screen once it shows (a window opens or
@@ -325,7 +328,11 @@ fn cli(args: &[String]) -> Option<Result<(), String>> {
     if history::ACTIONS.contains(&command.as_str())
         && let Some(name) = name.filter(|n| is_a_screen(n))
     {
-        let args = if named.is_some() { norm_rest[1..].to_vec() } else { norm_rest.clone() };
+        let mut args = if named.is_some() { norm_rest[1..].to_vec() } else { norm_rest.clone() };
+        if command == "browser" {
+            // Keep URLs and any credentials in their query strings out of history.
+            args.retain(|s| matches!(s.as_str(), "--engine" | "chrome" | "browser"));
+        }
         let action = history::Action { at, ms: history::now_ms().saturating_sub(at), kind: command, args, result: answer, error: result.as_ref().err().cloned(), ..Default::default() };
         history::record(&name, &action);
         // (Its frames kept too, if what kept them has gone.)
@@ -1321,6 +1328,42 @@ fn run_command(args: &[String]) -> Option<Result<(), String>> {
             print_json(&v);
             if outcome.went.is_empty() { Err(stayed_why(&outcome)) } else { Ok(()) }
         }),
+        "browser" => screen().and_then(|s| {
+            let (choice, pages) = match &rest[1..] {
+                [flag, engine, pages @ ..] if flag == "--engine" => {
+                    let browser = match engine.as_str() {
+                        "chrome" => false,
+                        "browser" => true,
+                        _ => return Err("choose --engine chrome or --engine browser".into()),
+                    };
+                    (Some(browser), pages)
+                }
+                pages => (None, pages),
+            };
+            for page in pages {
+                let authority = page.strip_prefix("https://").or_else(|| page.strip_prefix("http://")).and_then(|s| s.split(['/', '?', '#']).next());
+                if authority.is_none_or(|s| s.is_empty() || s.contains('@')) || page.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                    return Err("give an HTTP or HTTPS URL without login details".into());
+                }
+            }
+            let browser = match choice {
+                Some(browser) => browser,
+                None => history::uses_browser(&s.name)?,
+            };
+            let mut argv = vec![String::from(if browser { "olo-browser" } else { "olo-chrome" })];
+            argv.extend_from_slice(pages);
+            let before = (!quick).then(|| seen(&s).map(|v| v.key).unwrap_or_default());
+            let pid = s.run(&argv)?;
+            if choice.is_some() {
+                history::choose_browser(&s.name, browser)?;
+            }
+            let mut v = json!({ "pid": pid, "engine": if browser { "browser" } else { "chrome" } });
+            if let Some(before) = before {
+                v["after"] = json!(afterwards(&s, false, Some(&before)));
+            }
+            print_json(&v);
+            Ok(())
+        }),
         "run" => screen().and_then(|s| {
             // (What it shows is waited for: a window that opens, or the
             // focused one changing, as Chrome's given a page in a tab.)
@@ -1637,9 +1680,12 @@ fn run_command(args: &[String]) -> Option<Result<(), String>> {
             let w = app_window(&s, target)?;
             if invoke_in(&w, target.is_some(), &command)? {
                 if !quick {
-                    print_json(&json!({ "invoked": command, "after": afterwards(&s, false, None) }));
+                    print_json(&json!({ "invoked": commands::page_key(&command).unwrap_or(&command), "after": afterwards(&s, false, None) }));
                 }
                 return Ok(());
+            }
+            if w.app_id == "olo.browser" && commands::page_key(&command).is_some() {
+                return Err("Browser declined the action. Check the current page and control.".into());
             }
             // Why not, and what there is like it.
             let entries = menus_of(&w, target.is_some())?.map(|m| m.entries).unwrap_or_default();
@@ -1717,6 +1763,10 @@ fn run_command(args: &[String]) -> Option<Result<(), String>> {
             let (x, y, matched) = match find::Query::from_args(rest)? {
                 Some(q) => {
                     let f = find::find(&s, &q)?;
+                    if web_action(&s, &q, rest, &f, "click", "")? {
+                        print_json(&json!({ "matched": f, "after": afterwards(&s, quick, None) }));
+                        return Ok(());
+                    }
                     // (With no place to click, what a click on it does,
                     // invoked: Chrome's tabs, whose strip Chrome draws.)
                     if let Some(command) = click_command(&f) {
@@ -1833,7 +1883,12 @@ fn run_command(args: &[String]) -> Option<Result<(), String>> {
             let s = screen()?;
             let q = find::Query::from_args(rest)?.ok_or("set needs the field: --name, --role or --match")?;
             let text = positionals(rest).get(1).cloned().ok_or("set needs the text to put in the field")?;
-            let f = into_view(&s, &q, find::find(&s, &q)?)?;
+            let f = find::find(&s, &q)?;
+            if web_action(&s, &q, rest, &f, "set", &text)? {
+                print_json(&json!({ "field": f, "after": afterwards(&s, quick, None) }));
+                return Ok(());
+            }
+            let f = into_view(&s, &q, f)?;
             // Into the field (once more if the first click went astray:
             // the keys below would edit whatever has the focus).
             let into = |s: &screens::Screen| find::after(s).focused.is_some_and(|now| find::focus_in(&now, &f));
@@ -1875,7 +1930,14 @@ fn run_command(args: &[String]) -> Option<Result<(), String>> {
             let s = screen()?;
             let q = find::Query::from_args(rest)?.ok_or("select needs the dropdown: --name, --role or --match")?;
             let item = positionals(rest).get(1).cloned().ok_or("select needs the item to choose")?;
-            let field = into_view(&s, &q, find::find(&s, &q)?)?;
+            let field = find::find(&s, &q)?;
+            if web_target(&field) {
+                let value = find::option_meant(&field.options, &item).map_err(|e| e.to_string())?;
+                web_action(&s, &q, rest, &field, "select", value)?;
+                print_json(&json!({ "field": field, "after": afterwards(&s, quick, None) }));
+                return Ok(());
+            }
+            let field = into_view(&s, &q, field)?;
             // A dropdown that says what it offers and draws its menu
             // itself (a web page's <select>: the browser's menu, whose
             // items are no things of their own on the screen): chosen by
@@ -2005,6 +2067,12 @@ fn run_command(args: &[String]) -> Option<Result<(), String>> {
                     Ok::<_, String>((x.trim().parse::<f64>().map_err(|_| "--at is X,Y")?, y.trim().parse::<f64>().map_err(|_| "--at is X,Y")?))
                 })
                 .transpose()?;
+            if let Some(f) = find::pick(find::matches(&trees(&s, q.window)?, &q), q.index)
+                && web_action(&s, &q, rest, &f, "scroll", "")?
+            {
+                print_json(&json!({ "found": f, "after": afterwards(&s, quick, None) }));
+                return Ok(());
+            }
             let f = scroll_to(&s, &q, at, None)?;
             let mut v = json!({ "found": f });
             if !quick {
@@ -2226,6 +2294,35 @@ fn crop_picture(s: &screens::Screen, out: &std::path::Path, window: Option<u64>,
     encoder.write_header().and_then(|mut w| w.write_image_data(&data)).map_err(|e| e.to_string())
 }
 
+fn web_target(f: &find::Found) -> bool {
+    f.command.as_deref().is_some_and(|s| s.starts_with("web "))
+}
+
+/// A Browser page command identifies the window, tab, frame, document and
+/// node. Never fall back to the old point if the page or focus changed.
+fn web_action(s: &screens::Screen, q: &find::Query, args: &[String], target: &find::Found, operation: &str, value: &str) -> Result<bool, String> {
+    if !web_target(target) {
+        return Ok(false);
+    }
+    let current = trees(s, q.window)?;
+    let found = find::again(&current, q, target)?;
+    if option(args, "--index").is_none() && find::matches(&current, q).iter().any(|f| f.role == found.role && f.name == found.name && (f.window != found.window || f.command != found.command)) {
+        return Err("Several controls match. Choose a window or give --index.".into());
+    }
+    if found.under_popup || found.role == "PasswordInput" || (operation != "scroll" && !in_view(s, &found)) {
+        return Err("Browser cannot use this hidden or protected control.".into());
+    }
+    if operation == "click" && (button(args) != screens::LEFT || has(args, "--double")) {
+        return Err("Page commands take a single primary click.".into());
+    }
+    let w = s.windows()?.into_iter().find(|w| w.id == found.window && w.focused && w.app_id == "olo.browser").ok_or("Bring the Browser window to the front first.")?;
+    let key = found.command.as_deref().ok_or("The page control is gone.")?;
+    if !invoke_in(&w, true, &format!("{key}\t{operation}\t{value}"))? {
+        return Err("Browser declined the action. Check the current page and control.".into());
+    }
+    Ok(true)
+}
+
 fn click_command(f: &find::Found) -> Option<String> {
     f.command.as_ref().filter(|_| !f.offscreen && f.covered.is_none() && (f.width == 0.0 || f.height == 0.0)).cloned()
 }
@@ -2445,13 +2542,15 @@ fn invoke_in(w: &WindowInfo, explicit: bool, command: &str) -> Result<bool, Stri
     // (Not named: the app's command, asked as it always was, of its window
     // in front: asked of one window first, an app from before such asks
     // never heard it at all; Astra's review, 2026-11-28.)
-    if !explicit {
+    let page = w.app_id == "olo.browser" && commands::page_key(command).is_some();
+    if !explicit && !page {
         return Ok(commands::invoke(pid, command));
     }
     let Some(surface) = w.surface else { return Err(untargetable(w)) };
     match commands::invoke_window(pid, surface, command) {
         commands::InWindow::Done(taken) => Ok(taken),
         commands::InWindow::Unscoped => Err(whole_program(w)),
+        commands::InWindow::Unanswered if page => Err("Browser did not confirm the action. Check the page before trying again.".into()),
         commands::InWindow::Unanswered => Err(older(w)),
     }
 }

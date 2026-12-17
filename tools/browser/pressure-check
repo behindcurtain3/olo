@@ -1,0 +1,164 @@
+#!/usr/bin/python3
+"""Exercise Browser's real pressure policy on independent loopback sites.
+
+Only a development build accepts a lower memory allowance. The fixture
+limits its own allocations as well, even if the environment is ignored.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import runpy
+
+HERE = Path(__file__).resolve().parent
+memory = runpy.run_path(HERE / "memory-check")
+desktop = memory["helper"]
+until = desktop["until"]
+
+
+class Station(memory["Article"]):
+    def do_GET(self):
+        if self.path == "/field":
+            self.server.loads += 1
+        if self.path != "/samples":
+            return super().do_GET()
+        self.server.loads += 1
+        number = int(self.server.server_address[0].split(".")[-1])
+        self.send(f"""<!doctype html><meta charset=utf-8>
+            <style>body{{margin:5%;font:1.2em/1.6 system-ui;color:#204065}}</style>
+            <h1>Station {number}</h1>
+            <p>Each reading includes a full day of temperature samples.</p>
+            <script>
+            const samples = new Uint8Array(16 * 1024 * 1024).fill({number})
+            addEventListener('load', () => requestAnimationFrame(() => {{
+                document.title = 'Station ' + samples.at(-1)
+                fetch('/visible', {{method:'POST'}})
+            }}))
+            </script>""".encode())
+
+
+def exercise(desk, sites, args):
+    paths = ["/field"] + ["/samples"] * (len(sites) - 1)
+    urls = [f"http://{s.server_address[0]}:{s.server_port}{p}" for s, p in zip(sites, paths)]
+    binary = Path(os.environ["OLO_BROWSER_ENGINE"]) / "bin/olo-browser"
+    desk.command("run", f"OLO_BROWSER_MEMORY_MIB={args.limit}", binary, *urls)
+    desk.wait_title("Field notes", 45)
+    pid = desk.window()["pid"]
+    group = memory["content_cgroup"](pid)
+    delegated = group is not None and group.is_dir()
+    print("Allowance", args.limit, "MiB.", "Content group" if delegated else "Process accounting")
+
+    def tabs():
+        return [e["label"] for e in desk.ask(menus=True)["entries"] if e["command"].startswith("tab:")]
+
+    def released():
+        return [i for i, name in enumerate(tabs()) if "Discarded" in name and sites[i].present]
+
+    def measure(step):
+        stats = desk.sample(pid)
+        stats.pop("tree")
+        if delegated:
+            for name in ["current", "peak", "high", "max"]:
+                stats[name] = memory["memory_file"](group, "memory." + name)
+        names = tabs()
+        if any("Discarded" in name for name in names[:2]):
+            raise RuntimeError(f"Browser discarded a protected page {names[:2]}")
+        row = dict(step=step, tabs=names, **stats)
+        with (args.destination / "samples.jsonl").open("a") as log:
+            print(json.dumps(row), file=log)
+        print(step, stats["pss_kib"], "KiB PSS,", len(released()), "discarded")
+
+    def choose(index):
+        entries = [e["command"] for e in desk.ask(menus=True)["entries"] if e["command"].startswith("tab:")]
+        if len(entries) != len(sites) or not desk.ask(invoke=entries[index])["ok"]:
+            raise RuntimeError(f"Could not select tab {index + 1}")
+
+    desk.point(330, 377)
+    desk.type_ascii("A winter walk")
+    desk.point(199, 520)
+    desk.wait_title("Field notes (3)")
+    for index, site in enumerate(sites[1:], 1):
+        choose(index)
+        until(lambda: site.present, 25)
+        desk.wait_title(f"Station {index + 1}")
+        if index == 1:
+            if not desk.ask(invoke="keep")["ok"]:
+                raise RuntimeError("Could not keep the second tab awake")
+        until(lambda: desk.control("Reload"))
+        measure(index + 1)
+        if len(released()) >= 2:
+            break
+    until(lambda: len(released()) >= 2, 20)
+    # The tab can say Discarded while its renderer is still exiting.
+    # Attempt recovery as soon as the family is below the low watermark.
+    def reclaimed():
+        sample = desk.sample(pid)
+        used = sample["pss_kib"] * 1024
+        if delegated:
+            used = memory["memory_file"](group, "memory.current") + sample["tree"][pid]["pss"] * 1024
+        return used < args.limit * 1024 * 1024 * 65 // 100
+
+    until(reclaimed, 30)
+    measure("settled")
+    names = tabs()
+    if not names[index].endswith(" · Active") or not desk.window()["title"].startswith(f"Station {index + 1} ·"):
+        raise RuntimeError("The selected page was lost")
+    evicted = released()[0]
+    desk.shot(args.destination / "saved-draft.png")
+    desk.command("review")
+    before = len(sites[evicted].present)
+    choose(evicted)
+    try:
+        until(lambda: len(sites[evicted].present) > before, 25)
+    except TimeoutError:
+        desk.shot(args.destination / "restore-failure.png")
+        print("Requested tab", evicted + 1, desk.window()["title"], tabs())
+        print("Requests and executions", [(site.loads, len(site.present)) for site in sites])
+        raise
+    desk.wait_title(f"Station {evicted + 1}")
+    # The window title can arrive before the tab strip has scrolled back.
+    # Wait for the draft to appear in the strip before switching away.
+    choose(0)
+    desk.wait_title("Field notes (3)")
+    until(lambda: any(t["name"].startswith("Field notes (3),") and "Visible" in t["name"]
+                      for t in desk.tabs()))
+    choose(1)
+    desk.wait_title("Station 2")
+    until(lambda: any(t["name"].startswith("Field notes (3),") and "Unsaved changes" in t["name"]
+                      for t in desk.tabs()))
+    if not any(e["command"] == "keep" and e["checked"] for e in desk.ask(menus=True)["entries"]):
+        raise RuntimeError("The second tab lost Keep Awake")
+    choose(0)
+    desk.wait_title("Field notes (3)")
+    desk.point(330, 377)
+    desk.key(107)
+    desk.type_ascii(" tonight")
+    desk.point(199, 520)
+    desk.wait_title("Field notes (4)")
+    if sites[0].loads != 1 or len(sites[1].present) != 1 or desk.window()["pid"] != pid:
+        raise RuntimeError("One of the protected pages restarted")
+    measure("restored")
+    desk.shot(args.destination / "after-pressure.png")
+    desk.command("review")
+    print("The draft remained editable. Keep Awake kept its document. The selected discarded page ran again.")
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("destination", type=Path)
+    cli.add_argument("--limit", type=int, default=704, choices=range(512, 1025, 64))
+    args = cli.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=False)
+    with memory["origins"](20, Station) as sites, desktop["private"]() as desk:
+        try:
+            exercise(desk, sites, args)
+        except Exception:
+            if desk.window():
+                print([t["name"] for t in desk.tabs()])
+                desk.shot(args.destination / "failure.png")
+            raise
+
+
+if __name__ == "__main__":
+    main()

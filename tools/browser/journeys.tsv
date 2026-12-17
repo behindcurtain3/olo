@@ -1,0 +1,201 @@
+id	priority	driver	journey
+account-code	essential	account	Choose a saved account, fill its password and submit a fresh code to the test server.
+passkey-create	essential	account	Create a passkey and verify the first assertion with its public key.
+passkey-scope	normal	account	Ask for an unrelated relying party and check that registration fails.
+passkey-cancel	normal	account	Cancel registration and confirm the page sees the cancellation.
+passkey-exclude	normal	account	Try to register the same excluded credential twice.
+passkey-conditional	essential	account	Focus a conditional sign-in field and verify the selected credential’s new signature.
+account-focus	normal	account	Move focus during account selection and check that Browser cancels it.
+account-frame	normal	account	Ask for a parent site’s login from another origin and check that no account opens.
+account-enrol	normal	account	Accept a save offer for a new login in Passwords.
+account-revise	normal	account	Accept an update for a changed password.
+account-known	normal	account	Submit an unchanged password and check that no save offer opens.
+account-replaced	normal	account	Replace the form before submission and check that Passwords receives no save offer.
+agent-edit	essential	agent	Choose Browser for a screen, edit a field and a list, and check the submitted reading.
+agent-frame	normal	agent	Calibrate the embedded station on another site.
+agent-delay	normal	agent	Wait for the page to replace its button and activate its successor.
+agent-covered	normal	agent	Try covered, disabled and offscreen controls and check that the page receives no click.
+agent-hidden	essential	agent	Read the form tree and check that the password and access code stay hidden.
+agent-twins	normal	agent	Edit two identically titled windows, then return to the first and check its value.
+agent-profile	normal	agent	Open the page in a second Agent Screen and check that its site data starts empty.
+agent-stale	essential	agent	Navigate through 100 documents and try the last button after each navigation.
+reader-edit	essential	reader	Select two words with AT-SPI and count them in the page.
+reader-orca	normal	reader	Move focus to Count words and check that Orca announces it.
+reader-private	normal	reader	Focus a credential field and check that Browser withdraws the window before typing.
+camera-hide	normal	permission	Minimize the camera prompt and check that restoring the window cannot approve it.
+camera-block	normal	permission	Block a site’s camera request, try again, then reset its permissions.
+camera-stop	essential	permission	Start a test camera and stop the active track from Browser.
+microphone-stop	essential	permission	Start a test microphone and verify the page sees its track end.
+clipboard-local	normal	permission	Ask for clipboard text on a nonlocal display and check that access fails.
+notice-local	normal	permission	Ask for notifications on a nonlocal display and check that access stays undecided.
+upload-file	essential	permission	Select a text file in the picker and read its exact contents from the page.
+display-activation	normal	display	Request a screen without a gesture and check the page’s error.
+display-constraints	normal	display	Request an invalid minimum width and check that the picker stays closed.
+display-policy	normal	display	Ask for sharing on a page with display capture disabled.
+display-deny	normal	display	Decline the picker and check that Browser opens no stream.
+display-multiple	normal	display	Return multiple sources to a single-source request and close the session.
+display-navigate	normal	display	Leave a page with its chooser open and verify the portal session ends.
+share-monitor	essential	display	Read the calibration card from a shared screen and stop both video tracks in Browser.
+share-window	essential	display	Read the card from a shared window and stop both tracks from the portal.
+position-once	essential	location	Grant location to one page, then check the next page needs its own prompt.
+position-invalid	normal	location	Supply an invalid latitude and check that the page receives no position.
+position-deny	normal	location	Decline the system location request and check that the page sees denial.
+position-pending	normal	location	Leave the page before the location service answers and check that the session closes.
+position-watch	normal	location	Leave an active watch by navigating to another page.
+position-stop	normal	location	Stop an active watch from Browser and check the page’s error and portal closure.
+site-notice	normal	notice	Replace a site notification, then use Show to return to the originating tab.
+certificate-direct	essential	tls	Open a site with an untrusted certificate and close its warning without sending an HTTP request.
+certificate-redirect	normal	tls	Follow a redirect to a rejected site and go back to the previous page.
+shield-block	essential	shield	Load a page with direct, frame and redirect requests and check what reached the server.
+shield-except	normal	shield	Disable the shield on one site, return to it and restore blocking.
+shield-partition	normal	shield	Save cookies and storage for an embedded site under two top-level sites.
+shield-cancel	normal	shield	Cancel Clear Data and check the top-level site and frame kept their records.
+shield-clear	essential	shield	Clear one station’s data, then reopen it and verify that the other station kept its records.
+private-close	essential	private	Close a private window and check for remaining helpers and private state.
+private-window	normal	private	Interrupt the private window process and check for private files.
+private-adapter	normal	private	Interrupt the private adapter and check that its helpers and temporary files go away.
+private-both	normal	private	Interrupt the window and adapter together and verify the ordinary site’s records survive.
+pref-camera	essential	preferences	Block the camera in Preferences during capture, then try to start it again.
+pref-history	normal	preferences	Turn off history and check the previous page stays in History while the next one stays out.
+pref-suggest	normal	preferences	Disable suggestions and try a phrase from the previous visit.
+bookmark-folder	normal	places	Save a page to an Astronomy folder and find it in Bookmarks.
+history-filter	normal	places	Clear one site’s history and check the bookmark and other site’s history.
+history-delete	normal	places	Remove a suggestion with Shift and Delete without navigating.
+spell-unicode	normal	spelling	Correct a word after an emoji and check the other occurrence stays intact.
+open-files	essential	open	Open three local documents and match their paths, tab titles and painted colors.
+download-conflict	normal	download	Save two charts with the same name and keep both files private.
+download-resume	essential	download	Pause a survey, resume at the reported offset and verify every block.
+download-revision	normal	download	Replace a paused download on the server and check the file contains only the new version.
+download-cancel	normal	download	Cancel a transfer and look for a partial or completed file.
+download-drop	normal	download	Break the connection during a download and check the destination directory.
+print-report	essential	print	Print a two-page illustrated report, keeping the link and section break.
+print-table	normal	print	Print a long table and check that no row splits across pages.
+print-text	normal	print	Extract accented, Greek and Cyrillic names from the saved PDF.
+print-current	normal	print	Change a field in the page and check the PDF contains its latest value.
+print-viewer	normal	print	Open the two-page PDF in Viewer and go to its second page.
+print-retry	normal	print	Refill a test printer, retry and check that the printer receives the same PDF.
+inspect-local	normal	inspector	Try opening Web Inspector through the commands socket, then open it with the keyboard.
+inspect-console	normal	inspector	Set a title in the console, reload the page from Network and close the inspector.
+player-priority	normal	player	Select a second video in a constrained grid and move playback back to the first.
+player-return	essential	player	Move video into Picture in Picture and return to its tab.
+player-stop	normal	player	Stop playback in the floating player and check that the decoder retires.
+grid-gallery	essential	grid	Open a 28-video gallery, play a second video, hide the gallery and return.
+grid-large	normal	grid	Open 40 large videos, select one and verify that only one decoder runs.
+pressure-draft	essential	pressure	Apply memory pressure, reopen a discarded page and keep typing in the unsaved draft.
+pressure-awake	normal	pressure	Pin a page in memory with Keep Awake and check that its document survives pressure.
+lifecycle-transfer	normal	lifecycle	Complete a background upload and check the bytes before letting the tab sleep.
+lifecycle-worker	normal	lifecycle	Finish a worker task behind another tab and read the result.
+lifecycle-timer	normal	lifecycle	Wake a page with a timer and confirm it can run after suspension.
+restore-lazy	essential	session	Reopen 30 tabs and check only the selected page fetches before selection.
+restore-private	normal	session	Upgrade with a private window open and check the new session contains no private page.
+restore-titles	normal	session	Visit each page and upgrade again to check all 30 saved titles.
+recover-renderer	essential	fault	Interrupt the renderer and reload the affected article.
+recover-compositor	normal	fault	Restart after compositor loss and check the article in the same Browser process.
+recover-network	normal	fault	Interrupt the network service and reopen the article.
+recover-hub	normal	fault	Interrupt Hub and recover the selected page.
+recover-post	essential	fault	Interrupt a submitted form and check the server receives no duplicate submission.
+recover-adapter	normal	fault	Recover the page in the same window after losing the adapter.
+recover-stall	normal	fault	Stop unresponsive script and reload the article.
+page-find	essential	navigation	Find a repeated phrase, visit the next and previous occurrences, then return to the page.
+page-zoom	normal	navigation	Change zoom from the keyboard, switch tabs and verify each tab kept its zoom.
+page-reopen	normal	navigation	Pin a tab, close the other tabs and reopen the last closed page.
+mail-inbox	essential	mail	Load a mailbox through a worker and open its unread weather report.
+mail-search	normal	mail	Search the local message index with an accented sender’s name and follow the result.
+mail-pin	normal	mail	Mark the report for follow-up and verify the flag after reading it from the server again.
+mail-folder	normal	mail	Archive a thread and restore it from the archive.
+mail-reply	essential	mail	Type a reply under the original subject and save it without sending.
+mail-draft	essential	mail	Reload the mailbox and reopen the reply from IndexedDB.
+mail-attachment	normal	mail	Add a text attachment and read its contents from the saved draft.
+mail-send	essential	mail	Send the reopened reply and verify the recipient, attachment and body in Sent.
+mail-delete	normal	mail	Move the report to Trash and verify the inbox count and remaining thread.
+mail-signout	essential	mail	Sign out, reopen the mailbox and check that the inbox stays closed.
+chat-stream	essential	chat	Open a channel and receive two lines split across network chunks.
+chat-send	essential	chat	Type a message and verify that the channel acknowledges it once.
+chat-reaction	normal	chat	Add a reaction and read the updated total in a second view.
+chat-mention	normal	chat	Insert a mention at the caret without changing the rest of a message.
+chat-reply	normal	chat	Reply in a thread and follow the reply back to its parent.
+chat-edit	normal	chat	Correct a posted message and check its revision in the transcript.
+chat-mark	normal	chat	Scroll to the unread divider and mark the visible items read.
+chat-preview	normal	chat	Unfurl an image link and check that the picture decodes at its natural size.
+chat-reconnect	normal	chat	Resume a disconnected feed at its last event without duplicating messages.
+chat-mute	normal	chat	Mute the channel and check that later deliveries update the transcript quietly.
+edit-type	essential	editor	Type a paragraph into an editable document and check its text and cursor.
+edit-undo	normal	editor	Undo a keyboard edit and redo it without dropping earlier text.
+edit-range	normal	editor	Select a word across inline elements and replace only the selection.
+edit-strong	normal	editor	Apply emphasis to one range and recover it from saved HTML.
+edit-list	normal	editor	Move a task to the top of a list while preserving its checked state.
+edit-link	normal	editor	Insert a relative link in a paragraph and resolve it against the document base.
+edit-quote	normal	editor	Copy a selection into a quotation and check the original text.
+edit-shadow	normal	editor	Edit a field in a custom element and read its composed input event from the host.
+edit-export	normal	editor	Export a document as a UTF-8 blob and read it through a file reader.
+edit-save	normal	editor	Save an edited page to the local server and reopen its text and formatting.
+order-choose	normal	order	Pick a shirt size and color and check the form data for both choices.
+order-count	normal	order	Change the order quantity and check the total in cents.
+order-coupon	normal	order	Submit a discount code and apply the returned discount once.
+order-required	normal	order	Try to submit an order with a missing postal code and focus the invalid field.
+order-country	normal	order	Change shipping country and fill the new address fields.
+order-quote	normal	order	Replace an outdated delivery quote after an address change.
+order-date	normal	order	Set the collection date and verify the day on the order form.
+order-submit	essential	order	Submit a simulated payment with a test token and read the receipt identifier.
+order-repeat	normal	order	Reload the receipt and check that the server still has a single order.
+order-refund	normal	order	Cancel the test order and check the updated balance.
+route-relative	normal	route	Follow a relative link through a nested base URL.
+route-query	normal	route	Submit a GET form with spaces, punctuation and two values under one name.
+route-redirect	normal	route	Follow a relative redirect chain and read the final path.
+route-post	normal	route	Change a POST to a receipt GET through a 303 response.
+route-replay	normal	route	Follow a 307 response and check that the method and request body reach the destination.
+route-anchor	normal	route	Jump to a section and check its heading in the visible area.
+route-history	normal	route	Visit two client routes and return to the first using Back.
+route-forward	normal	route	Go forward and check the selected item in the restored history state.
+route-frame	normal	route	Replace a child frame’s URL and receive its new origin and title.
+route-popup	normal	route	Resolve a named link in a sibling frame and leave the original document in place.
+net-headers	normal	network	Read an article variant selected by a request header.
+net-zip	normal	network	Download a compressed report and verify the decoded text.
+net-range	normal	network	Fetch two byte ranges and reconstruct the requested part of a document.
+net-upload	normal	network	Send form fields and a binary attachment in one multipart request.
+net-xhr	normal	network	Upload a paragraph through XMLHttpRequest and read the server’s JSON acknowledgment.
+net-cancel	normal	network	Cancel an outstanding fetch, then request a second document.
+net-charset	normal	network	Open a legacy encoded catalog in a frame and read its accented text.
+net-cors	normal	network	Read a permitted cross-origin response with an exposed header.
+net-worker	normal	network	Compute the average of transferred measurements in a dedicated worker.
+net-module	normal	network	Load a module with a relative import and render its calculated total.
+offline-cache	normal	offline	Save a field guide to Cache Storage and read it back without a network request.
+offline-version	normal	offline	Replace the cached guide and check that only its new version opens.
+offline-list	normal	offline	Write three notes to IndexedDB and list them in index order.
+offline-abort	normal	offline	Interrupt a multi-record edit and check that the old records remain intact.
+offline-upgrade	normal	offline	Reopen the notes database after adding an index and find a prior record.
+offline-storage	normal	offline	Change a saved preference in another frame and apply its storage event.
+offline-session	normal	offline	Reload a frame and check that the session selection survives.
+offline-draft	normal	offline	Queue an edit when the test service is unavailable.
+offline-sync	essential	offline	Restore the service and send the queued edit once.
+offline-clear	normal	offline	Remove a downloaded notebook and check that unrelated preferences remain.
+draw-canvas	normal	drawing	Paint an annotated chart, read back two colors and check the background.
+draw-png	normal	drawing	Save the chart as PNG and decode it into a second canvas.
+draw-svg	normal	drawing	Scale a vector map and check the position of its marked station.
+draw-clip	normal	drawing	Crop an image with a canvas clip and inspect the pixels on each side.
+draw-blend	normal	drawing	Blend overlapping layers and verify the color in their intersection.
+draw-webgl	normal	drawing	Clear a WebGL scene and read the rendered pixel.
+draw-scissor	normal	drawing	Limit a WebGL update to one tile and check both regions.
+draw-grid	normal	drawing	Reflow a grid of charts into one column in a narrow viewport.
+draw-sticky	normal	drawing	Scroll a list of measurements while keeping its header in view.
+draw-animation	normal	drawing	Advance a transform animation to its midpoint, pause it and inspect the displayed position.
+text-roundtrip	normal	language	Save a multilingual note and compare the retrieved code points.
+text-direction	normal	language	Display Arabic and Latin names together and check their text direction.
+text-ranges	normal	language	Select a phrase across a line break and check its rectangles.
+text-grapheme	normal	language	Move through a name containing combining marks and an emoji by grapheme.
+text-sort	normal	language	Sort German station names with a locale-aware collator.
+text-date	normal	language	Display one observation time in Tokyo and London on opposite sides of midnight.
+text-number	normal	language	Format a measured value in two locales and check the decimal marks.
+text-vertical	normal	language	Open a vertical Japanese legend and verify the glyphs progress down the page.
+text-font	normal	language	Wait for font layout and check that the same label fits the chart and its caption.
+text-form	normal	language	Give a text field a visible label and move focus to it through the label.
+call-audio	essential	meeting	Mix a test tone through Web Audio and check the audible and muted segments.
+call-level	normal	meeting	Measure the peak of a microphone test tone without opening a device.
+call-channel	normal	meeting	Send a meeting note between two local WebRTC data channels and check the reply.
+call-binary	normal	meeting	Transfer an image between meeting peers and verify its bytes.
+call-track	normal	meeting	Capture a changing canvas and inspect its live video track.
+call-video	essential	meeting	Connect two local peers and check the color received by a remote video element.
+call-replace	normal	meeting	Switch the outgoing test pattern without starting a second meeting.
+call-stats	normal	meeting	Check received video statistics after the pattern changes.
+call-stop	normal	meeting	Stop the presentation and check that its local track ends.
+call-leave	normal	meeting	Hang up and verify that neither peer retains a live connection.

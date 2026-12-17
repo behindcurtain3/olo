@@ -1,0 +1,162 @@
+#!/usr/bin/python3
+"""Fill three HTTP caches across a restart and reopen an offline notebook."""
+
+from http.server import BaseHTTPRequestHandler
+import os
+from pathlib import Path
+import re
+import runpy
+import select
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+origins = runpy.run_path(HERE / "memory-check")["origins"]
+MIB = 1024 * 1024
+PAGE = b"""<!doctype html><meta charset=utf-8><title>Reading maps</title>
+<link rel=icon href="data:,">
+<h1>East ridge survey</h1>
+<script>
+async function read(index) {
+  const response = await fetch('/tile/' + index)
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  if (bytes.length !== 8388608 || bytes[0] !== index || bytes.at(-1) !== index) throw Error('Incomplete map')
+}
+async function notebook(write) {
+  const book = await new Promise((resolve, reject) => {
+    const open = indexedDB.open('journal', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('pages')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => resolve(open.result)
+  })
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = book.transaction('pages', write ? 'readwrite' : 'readonly')
+      const pages = tx.objectStore('pages')
+      if (write) pages.put('High tide', 1)
+      const note = pages.get(1)
+      tx.oncomplete = () => note.result === 'High tide' ? resolve() : reject(Error('Missing note'))
+      tx.onabort = () => reject(tx.error)
+    })
+  } finally {
+    book.close()
+  }
+}
+async function visit() {
+  if (location.pathname === '/reopen') {
+    await notebook(false)
+    if (localStorage.marker !== '07:30') throw Error('Missing time')
+    document.title = 'Notebook intact at ' + location.hostname
+    return
+  }
+  if (location.pathname === '/check') {
+    await read(13)
+    document.title = 'Last map read'
+    return
+  }
+  await notebook(true)
+  const book = await caches.open('observations')
+  await book.put('/saved', new Response('High tide'))
+  addEventListener('keydown', async e => {
+    if (e.code !== 'KeyV') return
+    const note = await book.match('/saved')
+    document.title = note && await note.text() === 'High tide' ? 'Guide available' : 'Guide missing'
+  })
+  localStorage.marker = '07:30'
+  for (let i = 0; i < 14; i++) await read(i)
+  document.title = 'Maps from ' + location.hostname
+}
+visit().catch(e => document.title = 'Error ' + e.message)
+</script>"""
+
+
+class Survey(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path in ("/", "/reopen", "/check"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(PAGE)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(PAGE)
+        elif match := re.fullmatch(r"/tile/([0-9]|1[0-3])", self.path):
+            self.server.loads += 1
+            chunk = bytes([int(match[1])]) * (MIB // 4)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(8 * MIB))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            for _ in range(32):
+                self.wfile.write(chunk)
+        else:
+            self.send_error(404)
+
+
+def cached(desk):
+    total = 0
+    for folder in desk.directory.rglob("Cache"):
+        if folder.is_symlink() or not folder.is_dir() or not (folder / "INDEX.db").is_file():
+            continue
+        for entry in folder.iterdir():
+            if re.fullmatch("[0-9a-f]{32}", entry.name):
+                try:
+                    total += entry.stat().st_size
+                except FileNotFoundError:
+                    pass
+    return total
+
+
+def close(desk):
+    window = desk.window()
+    fd = os.pidfd_open(window["pid"])
+    try:
+        assert desk.ipc("close", id=window["id"])["type"] == "ok"
+        if not select.select([fd], [], [], 45)[0]:
+            raise RuntimeError("Browser did not exit")
+    finally:
+        os.close(fd)
+    desktop["until"](lambda: not desk.windows())
+
+
+def exercise(desk, sites):
+    urls = [f"http://{s.server_address[0]}:{s.server_port}/" for s in sites]
+
+    def loaded(index):
+        desk.wait_title("Maps from " + sites[index].server_address[0], 75)
+        assert sites[index].loads == 14
+        print("Site", index + 1, "read 112 MiB. HTTP cache files total", cached(desk), "bytes")
+
+    desk.launch(*urls[:2])
+    loaded(0)
+    desk.next_tab()
+    loaded(1)
+    close(desk)
+    before = cached(desk)
+    if not 224 * MIB <= before <= 256 * MIB:
+        raise RuntimeError(f"Expected two saved map sets, found {before} bytes")
+    desk.launch(urls[2])
+    loaded(2)
+    try:
+        desktop["until"](lambda: 112 * MIB <= cached(desk) <= 256 * MIB, 25)
+    except TimeoutError:
+        raise RuntimeError(f"Cache did not settle under 256 MiB. Found {cached(desk)} bytes") from None
+    print("After eviction", cached(desk), "bytes")
+    desk.key(47)
+    desk.wait_title("Guide available")
+    close(desk)
+    desk.launch(urls[2] + "check", *(url + "reopen" for url in urls))
+    desk.wait_title("Last map read", 45)
+    assert sites[2].loads == 14, "A fresh map was fetched again after restart"
+    for site in sites:
+        desk.next_tab()
+        desk.wait_title("Notebook intact at " + site.server_address[0], 45)
+    print("The newest map opened from disk. All three sites kept their offline notes.")
+    close(desk)
+
+
+if __name__ == "__main__":
+    with origins(3, Survey) as sites, desktop["private"]() as desk:
+        exercise(desk, sites)

@@ -1,0 +1,166 @@
+#!/usr/bin/python3
+"""Read one Browser candidate's local results. Never merge retries or print page data."""
+
+import argparse
+from collections import Counter
+from hashlib import sha256
+import json
+from math import sqrt
+from pathlib import Path
+import re
+import runpy
+import sys
+
+HERE = Path(__file__).resolve().parent
+
+
+def driver_results(folder, manifest, others):
+    runs = [(folder, manifest)]
+    runs.extend((p, json.loads((p / "run.json").read_bytes())) for p in others)
+    seen = set()
+    files = {}
+    inputs = {}
+    for directory, run in runs:
+        if others:
+            for key in ("set", "browser", "base", "os", "kernel", "machine", "seed"):
+                if run[key] != manifest[key]:
+                    raise ValueError(f"Journey groups disagree on {key}")
+            for key in ("chrome", "media"):
+                if key in run and inputs.setdefault(key, run[key]) != run[key]:
+                    raise ValueError(f"Journey groups disagree on {key}")
+            for path, digest in run["files"].items():
+                if files.setdefault(path, digest) != digest:
+                    raise ValueError("Journey groups used different versions of a shared file")
+            if "browser/journeys.tsv" not in run["files"]:
+                raise ValueError("A journey group has no case list")
+
+        # Reserve the entire plan. A stopped run cannot borrow a driver's
+        # missing results from a retry.
+        pending = set()
+        for name, app in run["plan"]:
+            if (name, app) in seen:
+                raise ValueError("A driver was scheduled twice for the same browser")
+            seen.add((name, app))
+            pending.add((name, app))
+        with (directory / "results.jsonl").open() as results:
+            for line in results:
+                entry = json.loads(line)
+                pair = (entry["driver"], entry["browser"])
+                if pair not in pending:
+                    raise ValueError("Unexpected or duplicate driver result")
+                pending.remove(pair)
+                yield entry
+
+
+def journeys(folder, manifest, others=()):
+    check = runpy.run_path(HERE / "journey-check")
+    rows, groups = check["catalog"]()
+    if manifest["files"]["browser/journeys.tsv"] != check["digest"](check["LIST"]):
+        raise ValueError("Use the journey list that produced this run")
+    web = check["WEB"]["DRIVERS"]
+    state = {"browser": {row["id"]: "untested" for row in rows},
+             "chrome": {row["id"]: "untested" for row in rows if row["driver"] in web}}
+    essential = {row["id"] for row in rows if row["priority"] == "essential"}
+    stopped = []
+    for entry in driver_results(folder, manifest, others):
+        name, app = entry["driver"], entry["browser"]
+        if name not in groups or app not in state:
+            raise ValueError("Unknown driver or browser")
+        if entry["error"]:
+            stopped.append(f"{app}/{name}")
+        for case, outcome in entry["results"].items():
+            if case not in groups[name] or case not in state[app] or outcome["status"] not in ("passed", "failed"):
+                raise ValueError("A driver returned an unknown outcome")
+            state[app][case] = outcome["status"]
+    summary = {"stopped": stopped}
+    for app, cases in state.items():
+        summary[app] = dict(total=len(cases), passed=sum(v == "passed" for v in cases.values()),
+                            essential=len(essential.intersection(cases)),
+                            essential_passed=sum(cases.get(i) == "passed" for i in essential),
+                            failed=[i for i, v in cases.items() if v == "failed"],
+                            untested=[i for i, v in cases.items() if v == "untested"])
+    return summary
+
+
+def platform(folder, package):
+    run = json.loads((folder / "run.json").read_bytes())
+    if run["set"] != package:
+        raise ValueError("Platform and journey checks used different Browser packages")
+    driver = HERE / "platform-check"
+    check = runpy.run_path(driver)
+    pin = re.search(r"^LADYBIRD_COMMIT=(\w+)$", (HERE / "revisions").read_text(), re.M)[1]
+    if (run["groups"] != list(check["GROUPS"]) or run["selection"] != []
+            or run["revision"] != pin or run["viewport"] != list(check["VIEWPORT"])
+            or run["driver"] != sha256(driver.read_bytes()).hexdigest()):
+        raise ValueError("Use the complete pinned platform suite at its default viewport")
+    page_counts = check["page_counts"]
+    totals = Counter()
+    with (folder / "results.jsonl").open() as pages:
+        for expected, line in zip(run["pages"], pages, strict=True):
+            row = json.loads(line)
+            if row["page"] != expected:
+                raise ValueError("A platform result does not match the scheduled page")
+            totals.update(page_counts(row["delta"], row["report"]))
+    if not totals["pages"] or totals != Counter(json.loads((folder / "summary.json").read_bytes())):
+        raise ValueError("The platform totals do not match the individual reports")
+    return dict(totals, skipped=len(run["skipped"]))
+
+
+def cohort(path, package):
+    # A volunteer coordinator supplies counts only. Account for every
+    # eligible launch, including any for which the outcome is unknown.
+    counts = json.loads(path.read_bytes())
+    if not isinstance(counts, dict) or counts.pop("set", None) != package:
+        raise ValueError("The cohort used a different package")
+    if set(counts) != {"days", "launches", "normal", "unexpected", "injected"} or any(
+            type(value) is not int or not 0 <= value <= 2**53 for value in counts.values()):
+        raise ValueError("Expected nonnegative whole counts and no other fields")
+    n = counts["launches"] - counts["injected"]
+    good = counts["normal"]
+    unknown = n - good - counts["unexpected"]
+    if unknown < 0 or (counts["launches"] and not counts["days"]):
+        raise ValueError("The session counts do not add up")
+    result = dict(counts, eligible=n, unresolved=unknown)
+    if n and not unknown:
+        # Wilson score interval for the fraction of crash-free sessions.
+        p, z = good / n, 1.959963984540054
+        mid = (good + z*z / 2) / (n + z*z)
+        half = z * sqrt(n*p*(1-p) + z*z / 4) / (n + z*z)
+        result.update(crash_free=p, interval_95=[max(0, mid - half), min(1, mid + half)])
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("journeys", type=Path)
+    parser.add_argument("--group", action="append", type=Path, default=[],
+                        help="Include another set of drivers from the same build and host. Repeat for each group.")
+    parser.add_argument("--platform", type=Path)
+    parser.add_argument("--cohort", type=Path)
+    args = parser.parse_args()
+    manifest = json.loads((args.journeys / "run.json").read_bytes())
+    package = manifest.get("set", "")
+    if not re.fullmatch("[0-9a-f]{64}", package):
+        parser.error("The journey run needs a Browser package")
+    summary = journeys(args.journeys, manifest, args.group)
+    browser = summary["browser"]
+    output = dict(set=package, journeys=summary, platform=None, cohort=None,
+                  journey_target=not browser["untested"] and browser["passed"] >= 196
+                  and browser["essential_passed"] == 40
+                  and not any(item.startswith("browser/") for item in summary["stopped"]))
+    if args.group:
+        output["journey_groups"] = 1 + len(args.group)
+    if args.platform:
+        output["platform"] = platform(args.platform, package)
+    if args.cohort:
+        output["cohort"] = cohort(args.cohort, package)
+    print(json.dumps(output, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyError, TypeError, OSError, AttributeError, json.JSONDecodeError):
+        sys.exit("Cannot read the qualification records. Check their format and location.")
+    except ValueError as error:
+        sys.exit(f"Cannot use these qualification records. {error}")

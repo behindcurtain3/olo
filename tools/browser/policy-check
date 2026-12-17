@@ -1,0 +1,83 @@
+#!/usr/bin/python3 -I
+"""Load two loopback sites and inspect the Linux restrictions of this Browser's helpers."""
+
+from collections import Counter
+from contextlib import ExitStack
+from pathlib import Path
+import argparse
+import os
+import runpy
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+origins = runpy.run_path(HERE / "memory-check")["origins"]
+Family = runpy.run_path(HERE / "fault-check")["Family"]
+HELPERS = {"ladybird-net", "ladybird-gpu", "ladybird-render"}
+
+
+def flags(path):
+    fields = dict(line.split(":", 1) for line in (path / "status").read_text().splitlines())
+    return (int(fields["NoNewPrivs"]), int(fields["Seccomp"]),
+            int(fields["Seccomp_filters"]), int(fields["CapEff"], 16))
+
+
+def inspect(desk, root, broker):
+    tree = desk.sample(root)["tree"]
+    hubs = [pid for pid, row in tree.items() if row["name"] == "ladybird-hub"]
+    if len(hubs) != 1:
+        raise RuntimeError("Expected a single Hub for both sites")
+    inherited = flags(Path("/proc", str(hubs[0])))[2]
+    workers = {pid for pid, row in tree.items() if row["name"] in HELPERS}
+    counts = Counter(tree[pid]["name"] for pid in workers)
+    if set(counts) != HELPERS or counts["ladybird-render"] < 2:
+        raise RuntimeError(f"Incomplete service set {counts}")
+    brokers = Counter(row["parent"] for row in tree.values() if row["name"] == "FileBroker")
+    if broker and brokers != Counter(workers):
+        raise RuntimeError(f"Expected a broker for each of {len(workers)} helpers, found {brokers.total()}")
+    if not broker and brokers:
+        raise RuntimeError("The ordinary run used a file broker. Check the kernel and filesystem.")
+    threads = Counter()
+    for pid, row in tree.items():
+        role = row["name"]
+        if pid not in workers and role != "FileBroker":
+            continue
+        directory = Path("/proc", str(pid))
+        identity = row["parent"], row["born"]
+        if desk.measure["state"](directory)[1:3] != identity:
+            raise RuntimeError(f"{role} changed before inspection")
+        seen = 0
+        for thread in (directory / "task").iterdir():
+            try:
+                fixed, mode, filters, caps = flags(thread)
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            if fixed != 1 or mode != 2 or filters <= inherited or caps != 0:
+                raise RuntimeError(f"{role} lacks its own seccomp filter, has privileges or can gain them")
+            seen += 1
+        if not seen or desk.measure["state"](directory)[1:3] != identity:
+            raise RuntimeError(f"Could not inspect {role} through both samples")
+        threads[role] += seen
+    print("Hub filters", inherited, "helpers", dict(counts), "brokers", brokers.total())
+    print("Threads with NoNewPrivs, additional seccomp filters and no effective capabilities", dict(threads))
+
+
+def exercise(broker):
+    program = Path(os.environ["OLO_BROWSER_ENGINE"]) / "bin/olo-browser"
+    with origins(2) as sites, desktop["private"]() as desk, ExitStack() as stack:
+        urls = [f"http://127.0.0.{i + 1}:{site.server_port}/night" for i, site in enumerate(sites)]
+        desk.command("run", "OLO_BROWSER_TEST_FILES=" + ("broker" if broker else ""), program, *urls)
+        for i, site in enumerate(sites):
+            if i:
+                desk.next_tab()
+            desktop["until"](lambda: bool(site.present), 35)
+        root = desk.window()["pid"]
+        family = Family(desk, root, stack)
+        inspect(desk, root, broker)
+        family.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--broker", action="store_true",
+                        help="Require Ladybird's fallback on a debug build in the disposable test desktop")
+    exercise(parser.parse_args().broker)

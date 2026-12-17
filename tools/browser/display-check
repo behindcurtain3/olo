@@ -1,0 +1,301 @@
+#!/usr/bin/python3
+"""Check a site sharing a disposable Olo screen and window through PipeWire.
+
+Build olo-portal and Browser in dev. The test portal answers only on this
+session's private bus. It offers real pictures from olo-portal stream-test.
+tools/dev/share-check drives the system portal frontend and Olo's picker.
+"""
+
+import argparse
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import runpy
+import select
+import socket
+import subprocess
+import threading
+
+from gi.repository import Gio, GLib
+
+desktop = runpy.run_path(Path(__file__).with_name("desktop.py"))
+until = desktop["until"]
+ROOT = desktop["ROOT"]
+SCREENCAST = "org.freedesktop.portal.ScreenCast"
+SESSION = "org.freedesktop.portal.Session"
+REQUEST = "org.freedesktop.portal.Request"
+SERVICE = "org.olo.Browser.TestScreenCast"
+PATH = "/org/freedesktop/portal/desktop"
+V = GLib.Variant
+
+
+class Site(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        if self.path == "/policy":
+            self.send_header("Permissions-Policy", "display-capture=()")
+        self.end_headers()
+        self.wfile.write(b"""<!doctype html><title>Observatory</title>
+<style>
+body {margin: 40px 60px; background: #172a3a; color: white; font: 17px sans-serif}
+small {letter-spacing: 2px; color: #aee7dc}
+h1 {font: bold 34px sans-serif; margin: 20px 0}
+button {font: bold 16px sans-serif; padding: 12px 22px; border: 0; border-radius: 6px;
+        background: #99e7d6; color: #132336}
+video {display: block; width: 440px; height: 256px; background: #0a1721; border-radius:8px}
+section {display:flex; align-items: center; gap: 38px; margin-top: 24px}
+#key {width: 240px; height: 128px; background: rgb(248, 96, 43); border-radius:5px}
+</style>
+<small>RIDGE OBSERVATORY &nbsp; / &nbsp; VIDEO LINK</small>
+<h1>Field briefing</h1>
+<button id="send">Share view</button> <span id="status"></span>
+<section><video muted autoplay playsinline></video>
+<div><div id="key"></div><p>Calibration card</p></div></section>
+<script>
+const show = s => { document.title = document.querySelector('#status').textContent = s };
+const video = document.querySelector('video');
+const display = opts => navigator.mediaDevices.getDisplayMedia(opts);
+const mode = location.pathname.slice(1);
+display({video:true}).then(() => show("Unexpected grant"), e => show(e.name));
+document.querySelector('#send').onclick = async () => {
+  try {
+    show("Choosing");
+    if (mode === 'invalid') return await display({video:{width:{min:500}}});
+    const stream = await display({video:{width:{max:960},height:{max:600}}, audio:true});
+    const [track] = stream.getVideoTracks();
+    const copy = track.clone();
+    window.tracks = [track, copy];
+    let ended = 0;
+    for (const item of window.tracks) item.onended = () => {
+      if (++ended === 2 && window.tracks.every(t => t.readyState === "ended")) show("Ended");
+      else if (ended === 1 && track.readyState === "live") show("Clone ended early");
+    };
+    const s = track.getSettings();
+    if (s.width > 960 || s.height > 600 || stream.getTracks().length !== 1)
+      return show("Invalid source");
+    video.srcObject = stream;
+    window.current = track;
+    const card = document.createElement("canvas");
+    card.width = 160; card.height = 100;
+    const pen = card.getContext("2d");
+    function sample() {
+      pen.drawImage(video, 0, 0, 160, 100);
+      const pixels = pen.getImageData(0, 0, 160, 100).data;
+      let orange = 0;
+      for (let k=0; k<pixels.length; k+=4)
+        if (pixels[k]>195 && pixels[k+1]<145 && pixels[k+2]<80) orange++;
+      if (copy.readyState !== "live") return show("Clone ended early");
+      if (orange > 60) show("Sharing " + s.displaySurface);
+      else video.requestVideoFrameCallback(sample);
+    }
+    video.requestVideoFrameCallback(sample);
+  } catch(e) { show(e.name) }
+};
+</script>""")
+
+
+class Portal:
+    def __init__(self, env):
+        self.env = env
+        self.loop = GLib.MainLoop()
+        self.bus = Gio.DBusConnection.new_for_address_sync(
+            env["DBUS_SESSION_BUS_ADDRESS"], Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT |
+            Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+        reply = self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                   "org.freedesktop.DBus", "RequestName",
+                                   V("(su)", (SERVICE, 4)), None, 0, 3000, None)
+        assert reply.unpack() == (1,)
+        xml = f"""<node><interface name="{SCREENCAST}">
+            <method name="CreateSession"><arg type="a{{sv}}" direction="in"/>
+            <arg type="o" direction="out"/></method>
+            <method name="SelectSources"><arg type="o" direction="in"/>
+            <arg type="a{{sv}}" direction="in"/><arg type="o" direction="out"/></method>
+            <method name="Start"><arg type="o" direction="in"/><arg type="s" direction="in"/>
+            <arg type="a{{sv}}" direction="in"/><arg type="o" direction="out"/></method>
+            <method name="OpenPipeWireRemote"><arg type="o" direction="in"/>
+            <arg type="a{{sv}}" direction="in"/><arg type="h" direction="out"/></method>
+            </interface><interface name="{SESSION}"><method name="Close"/></interface></node>"""
+        self.interfaces = Gio.DBusNodeInfo.new_for_xml(xml).interfaces
+        self.bus.register_object(PATH, self.interfaces[0], self.handle)
+        self.bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus",
+                                  "NameOwnerChanged", "/org/freedesktop/DBus",
+                                  None, 0, self.owner_changed)
+        self.active = {}
+        self.mode = ""
+        self.calls = []
+        self.opened = []
+        self.thread = threading.Thread(target=self.loop.run, daemon=True)
+        self.thread.start()
+
+    def owner_changed(self, bus, sender, path, interface, member, params):
+        name, old, new = params.unpack()
+        if not new:
+            self.active.pop(name, None)
+
+    def handle(self, bus, sender, path, interface, method, params, reply):
+        args = params.unpack()
+        key = sender[1:].replace(".", "_")
+        if method == "Close":
+            assert self.active.pop(sender) == path
+            return reply.return_value(None)
+        opts = args[-1]
+        if method != "CreateSession":
+            assert self.active[sender] == args[0]
+        if method == "OpenPipeWireRemote":
+            assert self.mode in ("monitor", "window")
+            self.opened.append(self.mode)
+            with socket.socket(socket.AF_UNIX) as remote:
+                remote.connect(str(Path(self.env["PIPEWIRE_RUNTIME_DIR"]) / "pipewire-0"))
+                handles = Gio.UnixFDList.new()
+                descriptor = handles.append(remote.fileno())
+                return reply.return_value_with_unix_fd_list(V("(h)", (descriptor,)), handles)
+        request = f"{PATH}/request/{key}/{opts['handle_token']}"
+        fields = {}
+        if method == "CreateSession":
+            session = f"{PATH}/session/{key}/{opts['session_handle_token']}"
+            bus.register_object(session, self.interfaces[1], self.handle)
+            self.active[sender] = session
+            fields["session_handle"] = V("s", session)
+        elif method == "SelectSources":
+            assert opts["types"] == 3 and opts["cursor_mode"] == 2
+            assert not opts["multiple"] and opts["persist_mode"] == 0 and "restore_token" not in opts
+        elif method == "Start":
+            self.calls.append(self.mode)
+            if self.mode == "pending":
+                return reply.return_value(V("(o)", (request,)))
+            if self.mode != "deny":
+                source = 2 if self.mode == "window" else 1
+                entry = (77 if self.mode == "multiple" else self.node, {"source_type": V("u", source)})
+                fields["streams"] = V("a(ua{sv})", [entry] * (2 if self.mode == "multiple" else 1))
+        code = int(method == "Start" and self.mode == "deny")
+        bus.emit_signal(sender, request, REQUEST, "Response", V("(ua{sv})", (code, fields)))
+        reply.return_value(V("(o)", (request,)))
+
+    def end(self):
+        (sender, path), = self.active.items()
+        self.bus.emit_signal(sender, path, SESSION, "Closed", V("(a{sv})", ({},)))
+
+    def close(self):
+        self.loop.quit()
+        self.thread.join(5)
+        self.bus.close_sync()
+
+
+@contextmanager
+def stream(desk, service, window):
+    source = f"window:{desk.window()['id']}" if window else "-"
+    portal = ROOT / "target/debug/olo-portal"
+    proc = subprocess.Popen([portal, "stream-test", source, "60", "--cursor", "embedded"],
+                            env=service.env, text=True, stdout=subprocess.PIPE)
+    try:
+        if not select.select([proc.stdout], [], [], 15)[0]:
+            raise RuntimeError("No stream from olo-portal")
+        line = proc.stdout.readline()
+        if not line.startswith("node "):
+            raise RuntimeError("No PipeWire node")
+        print(line.strip())
+        service.node = int(line.split()[1])
+        yield
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+        proc.wait(10)
+
+
+def exercise(desk, service, origin, dest):
+    def request(mode):
+        service.mode = mode
+        count = len(service.calls)
+        desk.point(122, 268)
+        desk.wait_prompt(dest / f"ask-display-{mode}.png")
+        assert len(service.calls) == count
+        desk.point(691, 425)
+        until(lambda: len(service.calls) == count + 1)
+        until(lambda: desk.ask(tree=True))
+
+    desk.launch(origin + "/invalid", env={"OLO_BROWSER_SYNTHETIC_INPUTS": "1",
+                                         "PIPEWIRE_RUNTIME_DIR": service.env["PIPEWIRE_RUNTIME_DIR"]})
+    desk.wait_title("InvalidStateError")
+    desk.point(122, 268)
+    desk.wait_title("TypeError")
+    desk.navigate(origin + "/policy")
+    desk.wait_title("InvalidStateError")
+    desk.point(122, 268)
+    desk.wait_title("NotAllowedError")
+    assert not service.calls
+    print("A gesture, valid constraints and the page policy were all required")
+    desk.navigate(origin + "/call")
+    desk.wait_title("InvalidStateError")
+    for mode in ("deny", "multiple"):
+        request(mode)
+        desk.wait_title("NotAllowedError")
+        until(lambda: not service.active)
+        assert not service.opened
+    request("pending")
+    desk.navigate(origin + "/again")
+    desk.wait_title("InvalidStateError")
+    until(lambda: not service.active)
+    assert not service.opened
+    print("Denial, multiple sources and navigation while choosing opened no stream")
+    for mode in ("monitor", "window"):
+        with stream(desk, service, mode == "window"):
+            request(mode)
+            desk.wait_title("Sharing " + mode)
+            until(lambda: desk.control("Stop Capture"))
+            desk.command("review")
+            desk.shot(dest / ("share-" + mode + ".png"))
+            if mode == "monitor":
+                desk.button("Stop Capture")
+            else:
+                service.end()
+            desk.wait_title("Ended")
+            until(lambda: not service.active and not desk.control("Stop Capture"))
+            print(mode, "delivered the calibration card. The site observed both tracks end")
+    assert service.opened == ["monitor", "window"]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    dest = args.destination
+    dest.mkdir(parents=True, exist_ok=False)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as server, desktop["private"]() as desk:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        env = desk.ts["client_env"](desk.name)
+        if env["DBUS_SESSION_BUS_ADDRESS"] != f"unix:path={desk.directory / 'bus'}":
+            raise RuntimeError("Screen sharing needs an isolated session bus")
+        pw = desk.directory / "pw"
+        sandbox = ROOT / "tools/dev/pw-sandbox"
+        env = dict(os.environ) | {k: v for k, v in env.items() if isinstance(v, str)}
+        env["PIPEWIRE_RUNTIME_DIR"] = str(pw / "run")
+        for var in ("DISPLAY", "PIPEWIRE_REMOTE", "PULSE_SERVER"):
+            env.pop(var, None)
+        try:
+            subprocess.run([sandbox, pw, "start"], env=env, check=True)
+            service = Portal(env)
+            try:
+                exercise(desk, service, f"http://127.0.0.1:{server.server_port}", dest)
+            except Exception:
+                print("Picker calls", service.calls, "streams", service.opened)
+                print([w["title"] for w in desk.windows()])
+                desk.ts["shot"](desk.name, str(dest / "failure.png"), (0, 0, 1280, 800))
+                log = desk.directory / "olo-browser.log"
+                if log.exists():
+                    print(log.read_text(errors="replace")[-1000:])
+                raise
+            finally:
+                service.close()
+        finally:
+            subprocess.run([sandbox, pw, "stop"], env=env, check=True)
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

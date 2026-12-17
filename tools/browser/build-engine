@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Build the engine in a checkout reserved for this command. Olo's Cargo
+# workspace does not fetch or compile Ladybird.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(cd "$here/../.." && pwd -P)
+source "$here/revisions"
+src=${OLO_LADYBIRD_SRC:-"${TMPDIR:?Set TMPDIR to a build folder}/ladybird"}
+case "$src" in
+    /*) ;;
+    *) echo "OLO_LADYBIRD_SRC must be an absolute path" >&2; exit 2 ;;
+esac
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$root/target}
+if [[ $CARGO_TARGET_DIR != /* ]]; then
+    CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR"
+fi
+rev=$LADYBIRD_COMMIT
+version="-DLADYBIRD_VERSION=$LADYBIRD_TAG"
+if [[ ${1:-} == --previous ]]; then
+    rev=$LADYBIRD_PREVIOUS
+    version=-ULADYBIRD_VERSION
+    src=$src-previous
+    shift
+fi
+if [[ ! -d $src/.git ]]; then
+    git clone --depth 1 --no-checkout --single-branch --branch "$LADYBIRD_TAG" https://github.com/LadybirdBrowser/ladybird.git "$src"
+    if ! git -C "$src" cat-file -e "$rev^{commit}" 2>/dev/null; then
+        git -C "$src" fetch --depth 1 origin "$rev"
+    fi
+    git -C "$src" checkout --detach "$rev"
+fi
+cd "$src"
+[[ $(git rev-parse HEAD) == "$rev" ]] || { echo "Expected Ladybird $rev in $src" >&2; exit 1; }
+for patch in "$here"/patches/*.patch; do
+    if ! git apply --reverse --check "$patch" 2>/dev/null; then
+        git apply "$patch"
+    fi
+done
+actual=$(cat Services/Hub/{HubClient,HubServer}.ipc | sha256sum)
+[[ ${actual%% *} == "$HUB_SHA256" ]] || { echo "Review the Hub protocol before building this adapter" >&2; exit 1; }
+export LADYBIRD_SOURCE_DIR="$src" VCPKG_ROOT="$src/Build/vcpkg" VCPKG_DISABLE_METRICS=1
+build=$src/Build/olo
+mkdir -p "$src/Build/caches/vcpkg-binary-cache"
+
+# Use a private copy of the crate pinned by Ladybird. Other Cargo builds share the registry.
+archive="Build/$WEBRTC_CRATE.crate"
+if [[ ! -f $archive ]]; then
+    curl --fail --location --show-error --proto '=https' \
+        "https://static.crates.io/crates/webrtc/$WEBRTC_CRATE.crate" -o "$archive.part"
+    echo "$WEBRTC_SHA256  $archive.part" | sha256sum -c -
+    mv "$archive.part" "$archive"
+fi
+echo "$WEBRTC_SHA256  $archive" | sha256sum -c -
+if [[ ! -d Build/$WEBRTC_CRATE ]]; then
+    tar -xf "$archive" -C Build
+fi
+rtc_patch="$here/patches/$WEBRTC_CRATE.diff"
+if ! git apply --directory="Build/$WEBRTC_CRATE" --reverse --check "$rtc_patch" 2>/dev/null; then
+    git apply --directory="Build/$WEBRTC_CRATE" "$rtc_patch"
+fi
+
+if [[ ! -d $VCPKG_ROOT/.git ]]; then
+    git clone https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+    git -C "$VCPKG_ROOT" checkout --detach "$VCPKG_COMMIT"
+fi
+[[ $(git -C "$VCPKG_ROOT" rev-parse HEAD) == "$VCPKG_COMMIT" ]] || { echo "Expected vcpkg $VCPKG_COMMIT" >&2; exit 1; }
+if [[ ! -x $VCPKG_ROOT/vcpkg ]]; then
+    "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+fi
+export CC=${CC:-clang} CXX=${CXX:-clang++}
+cmake -S "$src" -B "$build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DLADYBIRD_VCPKG_TYPE=distribution -DBUILD_SHARED_LIBS=OFF \
+    -DBUILD_TESTING=OFF -DENABLE_GUI_TARGETS=ON -DENABLE_VAAPI=ON \
+    -DLADYBIRD_BUILD_QT=OFF -DLADYBIRD_ENABLE_UPDATE_CHECK=OFF \
+    -DLADYBIRD_BASELINE_CPU_TARGET=ON "$version" \
+    -DENABLE_INSTALL_FREEDESKTOP_FILES=OFF -DENABLE_INSTALL_HEADERS=OFF \
+    -DOLO_ADAPTER="$here/adapter" -DOLO_CARGO_TARGET="$CARGO_TARGET_DIR" \
+    -DRUST_CARGO="$here/engine-cargo" -DOLO_LADYBIRD_REVISION="$rev" \
+    -DLAGOM_LINK_POOL_SIZE=2 "$@"
+cmake --build "$build" --target ladybird -- -k 10

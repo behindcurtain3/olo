@@ -1,0 +1,237 @@
+#!/usr/bin/python3
+"""Hide tabs with an upload, a worker, a draft and a timer on separate sites.
+
+The server holds the upload open past the sleep deadline. It releases
+the transfer and the worker independently. With --discard, wait for the
+ordinary twenty-minute background deadline as well.
+"""
+
+import argparse
+from collections import Counter
+from http.server import ThreadingHTTPServer
+import os
+from pathlib import Path
+import runpy
+import threading
+import time
+from contextlib import ExitStack
+
+HERE = Path(__file__).resolve().parent
+fixture = runpy.run_path(HERE / "fixture-site")
+helpers = runpy.run_path(HERE / "desktop.py")
+until = helpers["until"]
+SIZE = 8 * 1024 * 1024
+
+PAGES = {
+    "/submit": """<title>Sending</title>
+      <h1>Observations</h1><p>Sending a set of measurements to the archive.</p>
+      <script>
+      fetch('/readings', {method:'POST', body:new Uint8Array(8388608)})
+        .then(r => r.text()).then(text => document.title = text)
+      </script>""",
+    "/analyse": """<title>Analysis</title>
+      <h1>Checking measurements</h1><p>A worker is waiting for the reference file.</p>
+      <script>
+      const worker = new Worker('/compare.js');
+      worker.onmessage = () => document.title = 'Checked'
+      </script>""",
+    "/clock": """<title>Timer</title>
+      <h1 style="color:#244d87">Station clock</h1><p>The clock should pause when this tab sleeps.</p>
+      <script>
+      fetch('/started', {method:'POST'})
+      setTimeout(() => {
+         document.title = 'Alarm'
+         fetch('/alarm', {method:'POST'})
+      }, 75000)
+      </script>""",
+}
+
+
+class Site(fixture["Site"]):
+    def do_GET(self):
+        server = self.server
+        server.visits[self.path] += 1
+        if self.path in PAGES:
+            self.send(("<!doctype html>" + PAGES[self.path]).encode())
+        elif self.path == "/compare.js":
+            self.send(b"fetch('/reference').then(r=>r.text()).then(text=>{postMessage(text);close()})",
+                      "text/javascript")
+        elif self.path == "/reference":
+            server.holding.set()
+            if not server.release.wait(160):
+                return self.send_error(504)
+            self.send(b"Comparison complete", "text/plain")
+        else:
+            super().do_GET()
+
+    def do_POST(self):
+        if self.path == "/started":
+            self.server.visits["/started"] += 1
+            return self.send(b"")
+        if self.path == "/alarm":
+            self.server.alarm.set()
+            return self.send(b"")
+        if self.path != "/readings" or self.headers.get("Content-Length") != str(SIZE):
+            return self.send_error(400)
+        received = 0
+        while received < SIZE:
+            block = self.rfile.read(32768)
+            if not block or any(block):
+                return self.send_error(400)
+            received += len(block)
+            self.server.holding.set()
+            if received < SIZE:
+                self.server.release.wait(.7)
+        self.server.received.set()
+        self.send(b"Uploaded", "text/plain")
+
+
+def stations(stack):
+    servers = []
+    urls = []
+    for index, path in enumerate(("/submit", "/analyse", "/field", "/clock", "/night"), 1):
+        server = stack.enter_context(ThreadingHTTPServer((f"127.0.0.{index}", 0), Site))
+        server.release = threading.Event()
+        server.holding = threading.Event()
+        server.received = threading.Event()
+        server.alarm = threading.Event()
+        server.visits = Counter()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        stack.callback(server.shutdown)
+        stack.callback(server.release.set)
+        servers.append(server)
+        urls.append(f"http://{server.server_address[0]}:{server.server_port}{path}")
+    return servers, urls
+
+
+def exercise(desk, servers, urls, args):
+    upload, worker, draft, clock, night = servers
+    settings = desk.ipc("get_settings")["settings"]
+    settings["browser"].update(sleep="one_minute", release_sleepers=True)
+    assert desk.ipc("set_settings", settings=settings)["type"] == "ok"
+    binary = Path(os.environ["OLO_BROWSER_ENGINE"]) / "bin/olo-browser"
+    desk.command("run", binary, *urls)
+    desk.wait_title("Sending", 40)
+    pid = desk.window()["pid"]
+
+    def advance(expected):
+        desk.next_tab()
+        desk.wait_title(expected)
+        until(lambda: desk.control("Reload"))
+
+    def states():
+        return [node["name"] for node in desk.tabs()]
+
+    def stage(name):
+        sample = desk.sample(pid)
+        sample.pop("tree")
+        print(name, states(), sample, flush=True)
+        desk.shot(args.destination / f"lifecycle-{name}.png")
+        desk.ts["review"](desk.name)
+
+    def expect(index, text, seconds=15):
+        def matches():
+            names = states()
+            return len(names) == 5 and text in names[index]
+        try:
+            until(matches, seconds)
+        except TimeoutError:
+            raise RuntimeError(f"Expected {text!r} on tab {index + 1}. Found {states()}") from None
+
+    if not upload.holding.wait(15):
+        raise RuntimeError("No upload reached the test server")
+    advance("Analysis")
+    if not worker.holding.wait(15):
+        raise RuntimeError("The worker did not request its reference")
+    advance("Field notes")
+    desk.point(330, 377)
+    desk.command("type", "A winter walk")
+    desk.point(199, 520)
+    desk.wait_title("Field notes (3)")
+    # A resumed script can change the title even when the page is blank.
+    # Match the painted heading before the alarm has a chance to redraw it.
+    def heading(frame):
+        area = frame.crop((0, 132, 355, 215)).convert("RGB")
+        colors = {color: count for count, color in area.getcolors(area.width * area.height)}
+        return area.tobytes() if colors.get((36, 77, 135), 0) > 100 else None
+
+    advance("Timer")
+    original = desk.wait_picture(args.destination / "clock.png", heading)
+    advance("Night watch")
+    hidden = time.monotonic()
+    expect(3, "Throttled")
+    stage("throttled")
+    time.sleep(max(0, hidden + 61 - time.monotonic()))
+    expect(0, "Transferring data")
+    expect(1, "Running a worker")
+    expect(2, "Unsaved changes")
+    expect(3, "Sleeping")
+    assert not upload.received.is_set()
+    stage("protected")
+    upload.release.set()
+    assert upload.received.wait(15), "The upload did not finish"
+    expect(0, "Sleeping")
+    expect(1, "Running a worker")
+    worker.release.set()
+    expect(1, "Sleeping")
+    time.sleep(max(0, hidden + 79 - time.monotonic()))
+    assert clock.visits["/started"] == 1
+    assert not clock.alarm.is_set(), "The sleeping timer fired"
+    stage("sleeping")
+    if args.discard:
+        time.sleep(max(0, hidden + 1201 - time.monotonic()))
+        for index in (0, 1, 3):
+            expect(index, "Discarded", 30)
+        expect(2, "Unsaved changes")
+        assert not clock.alarm.is_set()
+        stage("discarded")
+        # Select the draft directly. Reopening the first tab would
+        # start another upload, since that is what its test page does.
+        tab = desk.tabs()[2]
+        desk.point(tab["x"] + tab["width"] // 2, tab["y"] + tab["height"] // 2)
+        desk.wait_title("Field notes (3)")
+    else:
+        advance("Uploaded")
+        advance("Checked")
+        advance("Field notes (3)")
+    desk.point(330, 377)
+    desk.key(107)
+    desk.command("type", " tonight")
+    desk.point(199, 520)
+    desk.wait_title("Field notes (4)")
+    assert draft.visits["/field"] == 1
+    advance("Timer")
+    desk.wait_picture(args.destination / "clock-return.png", lambda frame: heading(frame) == original)
+    if args.discard:
+        # A cache hit can load a fresh document without another HTTP GET.
+        until(lambda: clock.visits["/started"] >= 2)
+        print("Timer requests and executions", clock.visits, flush=True)
+        assert clock.visits["/started"] == 2 and 1 <= clock.visits["/clock"] <= 2
+    else:
+        assert clock.alarm.wait(22), "The timer never resumed"
+        desk.wait_title("Alarm")
+        assert clock.visits["/started"] == clock.visits["/clock"] == 1
+    assert upload.visits["/submit"] == worker.visits["/analyse"] == night.visits["/night"] == 1
+    stage("resumed")
+    print("The upload arrived intact, the worker finished and the original draft remained editable.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--discard", action="store_true")
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with ExitStack() as stack:
+        servers, urls = stations(stack)
+        with helpers["private"]() as desk:
+            try:
+                exercise(desk, servers, urls, args)
+            except Exception:
+                if desk.window():
+                    desk.shot(args.destination / "lifecycle-problem.png")
+                raise
+
+
+if __name__ == "__main__":
+    main()

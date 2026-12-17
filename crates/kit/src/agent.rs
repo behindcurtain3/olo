@@ -6,7 +6,10 @@
 //! answers from it: each window's looper is asked, and says what it has.
 //! Its frame times too, and the menu commands the app takes.
 
-use std::{path::PathBuf, time::{Duration, Instant}};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use olo_interface::{Bounds, Pixels, SharedString, WindowCx, px};
 use olo_kit_base::commands::{self, FieldLabel, FrameMark, FrameTimes, Menus, Query, UiNode, WindowReview, WindowTree};
@@ -16,6 +19,8 @@ pub use olo_interface::agent::Node;
 /// How long a window's looper has to answer (one that's busy is left
 /// out: an agent isn't kept waiting on it).
 const WAIT: Duration = Duration::from_millis(1000);
+
+type ExtendTree = std::rc::Rc<dyn Fn(&mut WindowCx, TreeReply)>;
 
 /// What the kit keeps with a window for agents.
 #[derive(Default)]
@@ -27,6 +32,36 @@ struct Shown {
     /// What it says of itself for an assistant, asked for when wanted
     /// ([`about_from`]).
     about: Option<std::rc::Rc<dyn Fn(&mut WindowCx) -> Option<String>>>,
+    extend: Option<ExtendTree>,
+    reply: Option<std::sync::mpsc::Sender<bool>>,
+}
+
+/// Keep a window off the commands socket while it shows private data.
+/// A popup shares its owner's flag. If opened while protected, it stays
+/// protected until it closes, even if its owner changes documents.
+#[derive(Default, Clone)]
+pub(crate) struct Privacy {
+    owner: std::rc::Rc<std::cell::Cell<bool>>,
+    epoch: std::rc::Rc<std::cell::Cell<u64>>,
+    inherited: bool,
+}
+
+pub fn protect(cx: &mut WindowCx, protected: bool) {
+    let privacy = cx.window_state::<Privacy>();
+    if privacy.owner.replace(protected) != protected {
+        privacy.epoch.set(privacy.epoch.get().wrapping_add(1));
+    }
+}
+
+fn protected(cx: &mut WindowCx) -> bool {
+    let privacy = cx.window_state::<Privacy>();
+    privacy.inherited || privacy.owner.get()
+}
+
+pub(crate) fn popup_privacy(cx: &mut WindowCx) -> Privacy {
+    let mut privacy = cx.window_state::<Privacy>().clone();
+    privacy.inherited |= privacy.owner.get();
+    privacy
 }
 
 /// Says a part of a drawing is something (a key of a drawn keypad), for
@@ -66,8 +101,45 @@ pub fn has_about(cx: &mut WindowCx) -> bool {
     cx.window_state::<Shown>().about.is_some()
 }
 
-/// The window's tree, as agents read it.
-pub(crate) fn tree(cx: &mut WindowCx) -> WindowTree {
+/// Supply extra nodes from an embedded document on request. The owner
+/// can ask a worker for the nodes and finish on a later looper turn.
+/// The socket has a deadline. Dropping the reply omits this window.
+pub fn tree_from(cx: &mut WindowCx, extend: impl Fn(&mut WindowCx, TreeReply) + 'static) {
+    cx.window_state::<Shown>().extend = Some(std::rc::Rc::new(extend));
+}
+
+pub struct TreeReply {
+    tree: WindowTree,
+    send: std::sync::mpsc::Sender<WindowTree>,
+    privacy: Privacy,
+    epoch: u64,
+}
+
+impl TreeReply {
+    pub fn nodes(&mut self) -> &mut Vec<UiNode> {
+        &mut self.tree.nodes
+    }
+
+    /// Discard an answer if the owner showed private data in the meantime.
+    pub fn finish(mut self, cx: &mut WindowCx) {
+        if !protected(cx) && std::rc::Rc::ptr_eq(&cx.window_state::<Privacy>().owner, &self.privacy.owner) && self.epoch == self.privacy.epoch.get() {
+            for node in &mut self.tree.nodes {
+                if node.role == "PasswordInput" {
+                    node.value = None;
+                    node.options.clear();
+                }
+            }
+            let _ = self.send.send(self.tree);
+        }
+    }
+}
+
+/// Read the window's native controls after drawing. A protected window
+/// returns an empty tree. The owner can attach a document separately.
+pub fn tree(cx: &mut WindowCx) -> WindowTree {
+    if protected(cx) {
+        return WindowTree::default();
+    }
     let size = cx.viewport_size();
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let title = cx.window_title().to_string();
@@ -84,13 +156,22 @@ pub(crate) fn tree(cx: &mut WindowCx) -> WindowTree {
         let shown = n.clip.map_or(at, |c| at.intersect(&c));
         let offscreen = n.bounds.size.width > px(0.0) && n.bounds.size.height > px(0.0) && (shown.size.width <= px(0.0) || shown.size.height <= px(0.0));
         let b = if offscreen { at } else { shown };
-        let name = whole_name(text(&n.name), at, &mut cuts);
+        // A clipped password must not come back as a separate full label.
+        let password = n.role == "PasswordInput";
+        let name = if password {
+            for (_, _, named) in cuts.iter_mut().filter(|(b, ..)| b.intersects(&at)) {
+                *named = true;
+            }
+            text(&n.name)
+        } else {
+            whole_name(text(&n.name), at, &mut cuts)
+        };
         nodes.push(UiNode {
             id: i as u64 + 2,
             parent: Some(1),
             role: n.role.into(),
             name,
-            value: text(&n.value),
+            value: if password { None } else { text(&n.value) },
             x: f32::from(b.origin.x),
             y: f32::from(b.origin.y),
             width: f32::from(b.size.width),
@@ -153,7 +234,15 @@ fn trees() -> Vec<WindowTree> {
 fn trees_within(wait: Duration) -> Vec<WindowTree> {
     olo_interface::ask_windows_with(wait, |cx, reply| {
         cx.flush_then(move |cx| {
-            let _ = reply.send(tree(cx));
+            if !protected(cx) {
+                let tree = tree(cx);
+                if let Some(extend) = cx.window_state::<Shown>().extend.clone() {
+                    let privacy = cx.window_state::<Privacy>().clone();
+                    extend(cx, TreeReply { tree, send: reply, epoch: privacy.epoch.get(), privacy });
+                } else {
+                    let _ = reply.send(tree);
+                }
+            }
         });
     })
 }
@@ -162,7 +251,7 @@ fn field_labels(surface: u32) -> Option<Vec<FieldLabel>> {
     olo_interface::ask_windows_with(WAIT, move |cx, reply| {
         if cx.surface_id() == Some(surface) {
             cx.flush_then(move |cx| {
-                if !cx.is_window_active() || cx.surface_id() != Some(surface) {
+                if protected(cx) || !cx.is_window_active() || cx.surface_id() != Some(surface) {
                     return;
                 }
                 let viewport = Bounds { origin: olo_interface::point(px(0.), px(0.)), size: cx.viewport_size() };
@@ -189,7 +278,7 @@ fn field_labels(surface: u32) -> Option<Vec<FieldLabel>> {
 fn frames() -> Vec<FrameTimes> {
     // (Through each window's looper, so how long the answer takes is how
     // long the app would keep a person waiting.)
-    let titles = olo_interface::ask_windows(WAIT, |cx| Some((cx.window_id(), cx.window_title().to_string())));
+    let titles = olo_interface::ask_windows(WAIT, |cx| (!protected(cx)).then(|| (cx.window_id(), cx.window_title().to_string())));
     olo_interface::take_frame_stats()
         .into_iter()
         .map(|w| {
@@ -219,10 +308,13 @@ pub(crate) fn reviews(menus: bool) -> Vec<WindowReview> {
     let dark = crate::theme::palette().mode != olo_theme::ThemeMode::Light;
     olo_interface::ask_windows_with(Duration::from_millis(3000), move |cx, reply| {
         let menu = cx.window_state::<crate::review::NotReviewed>().0;
-        if menu && !menus {
+        if protected(cx) || (menu && !menus) {
             return;
         }
         crate::review::when_drawn(cx, move |cx, parts| {
+            if protected(cx) {
+                return;
+            }
             let mut review = crate::review::review_parts(cx, dark, parts).0;
             // (A menu is a list along its window's edges, which sets its own insets (its pad,
             // `menu.rs`), as the window-edge check leaves a list's be: Telegram's More, its
@@ -270,7 +362,7 @@ fn answer(query: Query) {
         }
         Query::About(surface, reply) => {
             let found = olo_interface::ask_windows(WAIT, move |cx| {
-                (cx.surface_id() == Some(surface)).then(|| {
+                (cx.surface_id() == Some(surface) && !protected(cx)).then(|| {
                     let about = cx.window_state::<Shown>().about.clone();
                     about.and_then(|f| f(cx))
                 })
@@ -278,7 +370,7 @@ fn answer(query: Query) {
             let _ = reply.send(found.into_iter().flatten().next());
         }
         Query::Path(surface, reply) => {
-            let found = olo_interface::ask_windows(WAIT, move |cx| (cx.surface_id() == Some(surface)).then(|| cx.window_state::<Shown>().path.clone())).into_iter().next().flatten();
+            let found = olo_interface::ask_windows(WAIT, move |cx| (cx.surface_id() == Some(surface) && !protected(cx)).then(|| cx.window_state::<Shown>().path.clone())).into_iter().next().flatten();
             let _ = reply.send(found);
         }
         // The menus of the window with the keyboard (else the first that
@@ -290,10 +382,14 @@ fn answer(query: Query) {
             let _ = reply.send(menus(Some(surface)));
         }
         Query::Invoke(command, reply) => {
-            let _ = reply.send(invoke(command, None));
+            if let Some(result) = invoke(command, None) {
+                let _ = reply.send(result);
+            }
         }
         Query::InvokeIn(ask, reply) => {
-            let _ = reply.send(invoke(ask.command, Some(ask.surface)));
+            if let Some(result) = invoke(ask.command, Some(ask.surface)) {
+                let _ = reply.send(result);
+            }
         }
         // A test of a driver reset (debug builds only): the device is
         // marked lost.
@@ -340,7 +436,7 @@ fn answer(query: Query) {
 fn focus_node(cx: &mut WindowCx, node: u64) -> bool {
     // A press can change what this index names. Decline a held request
     // instead of applying it later to a different field.
-    node >= 2 && cx.flush_now() && cx.focus_agent_node((node - 2) as usize)
+    node >= 2 && !protected(cx) && cx.flush_now() && !protected(cx) && cx.focus_agent_node((node - 2) as usize)
 }
 
 /// A window's menus, flattened for the command palette: the window
@@ -351,6 +447,9 @@ fn menus(surface: Option<u32>) -> Menus {
     let mut found = olo_interface::ask_windows(WAIT, move |cx| {
         if surface.is_some_and(|s| cx.surface_id() != Some(s)) {
             return None;
+        }
+        if protected(cx) {
+            return Some((cx.is_window_active(), Vec::new()));
         }
         let menus = crate::menu::window_menus(cx);
         (!menus.is_empty()).then(|| (cx.is_window_active(), menus))
@@ -374,24 +473,33 @@ fn taker<W>(mut windows: Vec<(bool, W, Option<u32>)>, surface: Option<u32>) -> O
 }
 
 /// Gives `command` to the window that takes it ([`taker`]).
-fn invoke(command: String, surface: Option<u32>) -> bool {
+fn invoke(command: String, surface: Option<u32>) -> Option<bool> {
     // Skip menu popups (`NotReviewed`): a popup is active while open, so
     // targeting it instead of its owner attaches any opened alert/dialog to
     // the popup, which then closes the alert when the popup dismisses.
     let windows = olo_interface::ask_windows(WAIT, |cx| (!cx.window_state::<crate::review::NotReviewed>().0).then(|| (cx.is_window_active(), cx.window_id(), cx.surface_id())));
-    let Some(id) = taker(windows, surface) else { return false };
-    olo_interface::ask_windows(WAIT, move |cx| {
-        (cx.window_id() == id).then(|| {
+    let Some(id) = taker(windows, surface) else { return Some(false) };
+    let page = commands::page_key(&command).is_some();
+    let wait = if page { commands::PAGE_ACTION_WAIT } else { WAIT };
+    let deadline = page.then(|| Instant::now() + wait);
+    olo_interface::ask_windows_with(wait, move |cx, reply| {
+        if cx.window_id() == id {
+            if protected(cx) || deadline.is_some_and(|due| Instant::now() >= due) {
+                let _ = reply.send(false);
+                return;
+            }
+            cx.window_state::<Shown>().reply = Some(reply);
             INVOKING.with(|i| i.set(true));
             // (About, Keyboard Shortcuts, a settings item: the kit's own.)
             let taken = crate::app_menu::run(&command, cx) || cx.command(&command);
             INVOKING.with(|i| i.set(false));
-            taken
-        })
+            if let Some(reply) = cx.window_state::<Shown>().reply.take() {
+                let _ = reply.send(taken);
+            }
+        }
     })
     .into_iter()
     .next()
-    .unwrap_or(false)
 }
 
 thread_local! {
@@ -410,6 +518,13 @@ pub fn invoking() -> bool {
     INVOKING.with(|i| i.get())
 }
 
+/// Take responsibility for the result of this socket command. Return the
+/// worker's answer through this sender before the caller's timeout. A
+/// dropped sender leaves a page action unconfirmed. The looper never waits.
+pub fn defer_invocation(cx: &mut WindowCx) -> Option<std::sync::mpsc::Sender<bool>> {
+    cx.window_state::<Shown>().reply.take()
+}
+
 /// Starts answering on the app's socket.
 pub(crate) fn init() {
     // (Kept for as long as the program runs: dropping it removes the
@@ -423,6 +538,79 @@ pub(crate) fn init() {
 mod tests {
     use super::*;
     use olo_interface::{point, size};
+
+    #[cfg(feature = "lint")]
+    #[test]
+    fn an_open_menu_follows_its_window_off_the_commands_socket() {
+        use crate::{
+            Child, Cx, Element, InteractiveElement as _, Menu, MenuBar, ParentElement as _, Styled as _, View, WindowOptions, div,
+            lint::{Lint, on},
+            widgets::{TextControl, TextField, text_field},
+        };
+
+        struct Form(Child<TextField>);
+
+        impl View for Form {
+            type Message = ();
+
+            fn command(&mut self, command: &str, _: &mut Cx<Self>) -> bool {
+                command == "show-ticket"
+            }
+
+            fn body(&mut self, cx: &mut Cx<Self>) -> Element {
+                let bar = MenuBar::of(self, cx, |_, _| vec![Menu::new("Tickets").item("Show Ticket", "show-ticket")]);
+                div().size_full().flex().flex_col().child(bar).child(TextControl::new(cx, &self.0)).child(div().h(px(25.)).agent("PasswordInput", "Passcode").agent_value("private test value"))
+            }
+        }
+
+        let _program = Lint::new();
+        let window = crate::open_window(WindowOptions::new("Travel plans", 400., 280.), |cx| Form(text_field(cx, |f| f.name("Destination").with_text("Canberra"))));
+        let visible = |title: &str| trees().iter().any(|t| t.title == title);
+        on(&window, |cx| {
+            cx.headless_active(true);
+            tree_from(cx, |cx, mut reply| {
+                reply.nodes().push(UiNode { id: 100, role: "Label".into(), name: Some("Gate 3".to_owned()), ..Default::default() });
+                reply.nodes().push(UiNode { id: 101, role: "PasswordInput".into(), value: Some("secret field".to_owned()), ..Default::default() });
+                reply.finish(cx);
+            });
+        })
+        .unwrap();
+        let shown = trees().into_iter().find(|t| t.title == "Travel plans").unwrap();
+        assert!(shown.nodes.iter().any(|n| n.name.as_deref() == Some("Gate 3")));
+        let passwords: Vec<_> = shown.nodes.iter().filter(|n| n.role == "PasswordInput").collect();
+        assert_eq!(passwords.len(), 2);
+        assert!(passwords.iter().all(|n| n.value.is_none()));
+        assert!(on(&window, |cx| tree(cx).nodes.iter().all(|n| n.role != "PasswordInput" || n.value.is_none())).unwrap());
+        let field = shown.nodes.iter().find(|n| n.name.as_deref() == Some("Destination")).unwrap().id;
+        assert_eq!(on(&window, move |cx| focus_node(cx, field)), Some(true));
+        assert_eq!(invoke("show-ticket".into(), None), Some(true));
+        assert!(!menus(None).entries.is_empty());
+
+        let popup = on(&window, |cx| {
+            let menu = Menu::new("Trip options").item("Show Ticket", "show-ticket");
+            crate::menu::context_menu(cx, menu, point(px(30.), px(40.)), |_, _| {}).map(|popup| popup.id())
+        })
+        .flatten()
+        .unwrap();
+        assert!(visible("Trip options"));
+        assert!(reviews(true).iter().any(|r| r.title == "Trip options"));
+
+        on(&window, |cx| protect(cx, true)).unwrap();
+        assert!(!visible("Travel plans") && !visible("Trip options"));
+        let text = serde_json::to_string(&trees()).unwrap();
+        assert!(!text.contains("Canberra") && !text.contains("Destination") && !text.contains("Gate 3"));
+        assert!(menus(None).entries.is_empty());
+        assert!(!reviews(true).iter().any(|r| matches!(r.title.as_str(), "Trip options" | "Travel plans")));
+        assert!(!frames().iter().any(|f| matches!(f.title.as_str(), "Trip options" | "Travel plans")));
+        assert_eq!(on(&window, move |cx| focus_node(cx, field)), Some(false));
+        assert_eq!(invoke("show-ticket".into(), None), Some(false));
+
+        olo_interface::ask_windows(WAIT, move |cx| (cx.window_id() == popup).then(|| cx.close_window()));
+        on(&window, |cx| protect(cx, false)).unwrap();
+        assert!(visible("Travel plans"));
+        assert_eq!(invoke("show-ticket".into(), None), Some(true));
+        window.close();
+    }
 
     /// A node named by what shows of a cut text reads whole; one named
     /// whole already marks the cut named; a cut no node names is left

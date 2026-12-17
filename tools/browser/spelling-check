@@ -1,0 +1,70 @@
+#!/usr/bin/python3
+"""Correct a word after a surrogate pair using the browser's native menu."""
+
+import argparse
+from http.server import ThreadingHTTPServer
+import os
+from pathlib import Path
+import runpy
+import tempfile
+import threading
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+site = runpy.run_path(HERE / "fixture-site")
+
+
+def exercise(desk, url, directory, dest):
+    dictionary = directory / "hunspell"
+    dictionary.mkdir()
+    (dictionary / "en_US.aff").write_text("SET UTF-8\nTRY abcdefghijklmnopqrstuvwxyz\n")
+    (dictionary / "en_US.dic").write_text("2\nnight\nsky\n")
+    desk.launch(url, env={"XDG_DATA_DIRS": f"{directory}:/usr/local/share:/usr/share"})
+    desk.wait_title("Sky journal")
+    desktop["until"](lambda: desk.control("Reload"))
+    desk.point(155, 318)
+    desk.key(107)
+    desk.command("type", "nigt sky")
+    desk.wait_title("Ready to check")
+    def underline(frame):
+        # The spell checker answers after the page receives the input.
+        error = frame.crop((110, 320, 245, 360)).convert("RGB")
+        return any(r > max(g, b) + 50 for _, (r, g, b) in error.getcolors(135 * 40))
+
+    desk.wait_picture(dest / "spelling-error.png", underline)
+    content = desk.window()["content"]
+    desk.click(content["x"] + 164, content["y"] + 317, right=True)
+    desktop["until"](lambda: any(w.get("popups") for w in desk.windows()))
+    desk.ts["shot"](desk.name, str(dest / "spelling-menu.png"), None)
+    desk.key(108)
+    desk.key(28)
+    desk.wait_title("Correction saved")
+    desk.command("review")
+    def corrected(frame):
+        receipt = frame.crop((80, 450, 315, 490)).convert("L")
+        return sum(receipt.histogram()[:150]) > 20 and not underline(frame)
+
+    desk.wait_picture(dest / "spelling-corrected.png", corrected)
+    print("The page received the correction after the moon. The other word stayed intact.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, ThreadingHTTPServer(("127.0.0.1", 0), site["Site"]) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with desktop["private"]() as desk:
+                try:
+                    exercise(desk, f"http://127.0.0.1:{server.server_port}/spelling", Path(root), args.destination)
+                except Exception:
+                    desk.ts["shot"](desk.name, str(args.destination / "spelling-failure.png"), None)
+                    raise
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

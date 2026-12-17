@@ -137,6 +137,7 @@ pub(crate) struct WindowCore {
     pub(crate) surface_id: Option<u32>,
     /// The display it's on, in points, if that's known.
     pub(crate) display: Option<Bounds<Pixels>>,
+    pub(crate) refresh_mhz: u32,
     pub(crate) dirty_views: Vec<ViewId>,
     pub(crate) paint_queue: Vec<NodeId>,
     /// Texts measured anew in the layout under way: drawn again.
@@ -237,6 +238,7 @@ pub(crate) struct WindowCore {
     /// The number of the input `mouse` came with (0: one the looper made
     /// itself, `click_at`).
     pub(crate) mouse_from: u64,
+    input_keycode: Option<u32>,
     /// Where the pointer last moved, kept by the stage: moves that
     /// mattered nowhere weren't sent (`pointer_at`).
     pub(crate) pointer: Arc<PointerPlace>,
@@ -258,6 +260,7 @@ pub(crate) struct WindowCore {
     /// What a button went down on, until it's let go.
     pub(crate) pressed: Vec<(NodeId, MouseDownEvent)>,
     pub(crate) focus: Option<NodeId>,
+    pub(crate) ime_surrounding: Option<Arc<crate::ImeSurrounding>>,
     /// A view to be given the keyboard once it's in the tree.
     pub(crate) pending_focus: Option<ViewId>,
     /// An element (by its focus handle) to be given it once it is.
@@ -714,6 +717,7 @@ impl WindowCore {
             title,
             surface_id: opened.surface_id,
             display: opened.display,
+            refresh_mhz: opened.refresh_mhz,
             dirty_views: Vec::new(),
             paint_queue: Vec::new(),
             remeasured: Vec::new(),
@@ -752,6 +756,7 @@ impl WindowCore {
             guarding: Default::default(),
             mouse: Point::default(),
             mouse_from: 0,
+            input_keycode: None,
             pointer: opened.pointer,
             pointer_in: false,
             modifiers: Modifiers::default(),
@@ -761,6 +766,7 @@ impl WindowCore {
             drop_accept_sent: None,
             pressed: Vec::new(),
             focus: None,
+            ime_surrounding: None,
             pending_focus: None,
             pending_focus_handle: None,
             lost_focus: None,
@@ -1463,14 +1469,16 @@ impl<'a> WindowCx<'a> {
     fn handle(&mut self, event: WindowEvent) {
         self.core.started.get_or_insert_with(Instant::now);
         match event {
-            WindowEvent::Input(input, number, command) => {
+            WindowEvent::Input(input, number, command, keycode) => {
                 self.core.answered = self.core.answered.max(number);
                 use crate::PlatformInput as I;
                 if matches!(input, I::MouseMove(_) | I::PointerArrived(_) | I::MouseDown(_) | I::MouseUp(_) | I::MouseExited(_) | I::ScrollWheel(_) | I::Pinch(_) | I::FileDrop(_)) {
                     self.core.mouse_from = number;
                 }
                 crate::platform::taking_input(command);
-                self.dispatch_input(input)
+                self.core.input_keycode = keycode;
+                self.dispatch_input(input);
+                self.core.input_keycode = None;
             }
             WindowEvent::Ime(ime) => self.dispatch_ime(ime),
             WindowEvent::Drawn(drawn) => self.offscreen_drawn(drawn),
@@ -1493,10 +1501,11 @@ impl<'a> WindowCx<'a> {
                 }
             }
             WindowEvent::Moved => {}
-            WindowEvent::Display(display) => {
+            WindowEvent::Display(display, refresh_mhz) => {
+                let changed = std::mem::replace(&mut self.core.refresh_mhz, refresh_mhz) != refresh_mhz;
                 // (On another display: the window's first view lays out by
                 // it, a kit's frame fitting the room there.)
-                if std::mem::replace(&mut self.core.display, display) != display
+                if (std::mem::replace(&mut self.core.display, display) != display || changed)
                     && let Some(root) = self.core.root_view
                 {
                     self.core.invalidate_view(root);
@@ -2305,6 +2314,13 @@ impl<'a> WindowCx<'a> {
         self.core.window_listeners.iter().any(|id| self.core.nodes.get(*id).and_then(|n| n.inter.as_ref()).is_some_and(|i| i.default_key && !i.disabled) && self.core.is_attached(*id))
     }
 
+    /// The evdev key number during a Wayland key event. Use it for a
+    /// physical key position such as a web page's KeyboardEvent.code.
+    /// Input method commits and synthetic kit events have no hardware key.
+    pub fn physical_keycode(&self) -> Option<u32> {
+        self.core.input_keycode
+    }
+
     /// Tells the input method where the text being typed is (its caret,
     /// in the window): its window opens beside it.
     pub fn set_ime_position(&mut self, bounds: Bounds<Pixels>) {
@@ -2329,8 +2345,22 @@ impl<'a> WindowCx<'a> {
         while !text.is_char_boundary(end) {
             end -= 1;
         }
-        let (around, at, anchor) = (text[start..end].to_owned(), caret - start, anchor.clamp(start, end) - start);
-        self.on_display(move |window| window.update_ime_surrounding(around, at, anchor));
+        self.set_ime_surrounding_text(Some((&text[start..end], caret - start, anchor.clamp(start, end) - start)));
+    }
+
+    /// Offers the input method the text around the caret, excluding any
+    /// preedit. Cursor and anchor are byte offsets in this UTF-8 slice.
+    /// Wayland accepts at most 4000 bytes. Pass None for a protected field
+    /// or a view that cannot replace surrounding text. A change of focus
+    /// clears the offer.
+    pub fn set_ime_surrounding_text(&mut self, context: Option<(&str, usize, usize)>) {
+        let context = context.filter(|&(text, cursor, anchor)| text.len() <= 4000 && text.is_char_boundary(cursor) && text.is_char_boundary(anchor) && !text.contains('\0'));
+        if self.core.ime_surrounding.as_ref().map(|c| (c.text.as_str(), c.cursor, c.anchor)) == context {
+            return;
+        }
+        let next = context.map(|(text, cursor, anchor)| Arc::new(crate::ImeSurrounding { text: text.to_owned(), cursor, anchor }));
+        self.core.ime_surrounding = next.clone();
+        self.on_display(move |window| window.update_ime_surrounding(next));
     }
 
     // ---- Windows on this looper ----
@@ -2726,7 +2756,7 @@ impl<'a> WindowCx<'a> {
             crate::PlatformInput::MouseDown(crate::MouseDownEvent { button, position: at, modifiers, click_count: 1, first_mouse: false }),
             crate::PlatformInput::MouseUp(crate::MouseUpEvent { button, position: at, modifiers, click_count: 1 }),
         ] {
-            self.looper.defer(move |looper| deliver(looper, id, WindowEvent::Input(input, 0, false)));
+            self.looper.defer(move |looper| deliver(looper, id, WindowEvent::Input(input, 0, false, None)));
         }
     }
 
@@ -2904,6 +2934,12 @@ impl<'a> WindowCx<'a> {
     /// with it. None lets `key` go with its buffers.
     pub fn set_external_buffer(&self, key: u64, buffer: Option<crate::ExternalBuffer>) {
         self.on_display(move |window| window.set_external_buffer(key, buffer));
+    }
+
+    /// Show a checked bitmap or dma-buf where `Painter::place_external`
+    /// placed it. Use `set_external_buffer(key, None)` to retire the surface.
+    pub fn present_external(&self, key: u64, frame: crate::ExternalFrame) {
+        self.on_display(move |window| window.present_external(key, frame));
     }
 
     /// Stops a timer (`Cx::every`, `Cx::after_do`): it doesn't fire
@@ -3261,6 +3297,11 @@ impl<'a> WindowCx<'a> {
     /// The display the window is on, in points (None until it's known).
     pub fn display_bounds(&self) -> Option<Bounds<Pixels>> {
         self.core.display
+    }
+
+    /// The refresh rate of this window's output, when the display reports one.
+    pub fn display_refresh_hz(&self) -> Option<f64> {
+        (self.core.refresh_mhz >= 10_000).then(|| f64::from(self.core.refresh_mhz) / 1000.)
     }
 
     /// Whether the window is a surface of the desktop's own (a layer's,

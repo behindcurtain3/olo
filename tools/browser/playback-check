@@ -1,0 +1,445 @@
+#!/usr/bin/python3
+"""Check a 60 fps WebM against sound from a private PipeWire speaker."""
+
+import argparse
+import ctypes as c
+import hashlib
+from http.server import ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import runpy
+import select
+import socket
+import statistics
+import subprocess
+import threading
+import time
+
+PLAYBACK_HANG_GUARD = 75
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+benchmark = runpy.run_path(HERE / "benchmark.py")
+site = runpy.run_path(HERE / "fixture-site")
+PAGE = b"""<!doctype html><meta charset="utf-8"><title>Loading film</title>
+<style>body {margin:0;background:black} video {width:100vw;height:100vh}</style>
+<video preload=auto src="/playback.webm"></video>
+<script>
+const video = document.querySelector('video');
+const samples = [];
+function frame(now, meta) {
+    samples.push([meta.mediaTime, performance.timeOrigin + meta.presentationTime,
+                  now, video.currentTime, meta.presentedFrames]);
+    video.requestVideoFrameCallback(frame);
+}
+function failed() {
+    document.title = "Playback failed";
+    fetch("/error", {method:"POST"});
+}
+video.onerror = failed;
+video.oncanplay = window.onresize = () => {
+    if (video.paused && video.readyState >= 3) document.title = "Ready " + innerWidth + "x" + innerHeight;
+};
+document.onclick = () => {
+    document.onclick = video.oncanplay = window.onresize = null;
+    video.requestVideoFrameCallback(frame);
+    video.play().catch(failed);
+};
+const seeks = [682, 1365, 30];
+document.onkeydown = event => {
+    if (event.key !== "s" || event.repeat || !seeks.length) return;
+    const frame = seeks.shift();
+    video.onseeked = () => { document.title = "Sought " + frame; };
+    video.currentTime = (frame + 0.35) / 60;
+};
+video.onended = async () => {
+    const quality = video.getVideoPlaybackQuality();
+    const result = {samples, total:quality.totalVideoFrames, dropped:quality.droppedVideoFrames,
+                    viewport:[innerWidth, innerHeight], decoded:[video.videoWidth, video.videoHeight],
+                    origin:performance.timeOrigin, end:performance.now(), wall:Date.now(),
+                    rate:video.playbackRate, duration:video.duration};
+    await fetch("/report", {method:"POST",body:JSON.stringify(result)});
+};
+</script>"""
+
+
+MUTE_PAGE = b"""<!doctype html><title>Loading</title>
+<video width="640" height="360" muted playsinline src="/playback.webm"></video>
+<script>
+const video = document.querySelector("video");
+const states = [video.muted];
+const samples = [];
+const changes = [
+    () => video.removeAttribute("muted"),
+    () => video.defaultMuted = true,
+    () => { video.muted = true; video.defaultMuted = false; },
+    () => video.muted = false,
+    () => video.defaultMuted = true
+];
+let origin;
+function frame(now, meta) {
+    const shown = performance.timeOrigin + meta.presentationTime;
+    origin ??= shown - meta.mediaTime * 1000;
+    samples.push([meta.mediaTime, shown, now, video.currentTime]);
+    if (meta.mediaTime >= states.length) {
+        if (states.length > changes.length) {
+            video.pause();
+            fetch("/report", {method:"POST", body:JSON.stringify({origin, states, samples})});
+            return;
+        }
+        changes[states.length - 1]();
+        states.push(video.muted);
+    }
+    video.requestVideoFrameCallback(frame);
+}
+function failed() { fetch("/error", {method:"POST"}); }
+video.oncanplay = () => document.title = "Ready";
+video.onerror = failed;
+document.onclick = () => {
+    document.onclick = null;
+    video.requestVideoFrameCallback(frame);
+    video.play().catch(failed);
+};
+</script>"""
+
+
+class Film(site["Site"]):
+    def do_GET(self):
+        if self.path == "/":
+            return self.send(self.server.page)
+        if self.path == "/playback.webm":
+            return self.send(self.server.clip, "video/webm")
+        self.send_error(404)
+
+    def do_POST(self):
+        if self.path == "/error":
+            self.server.finished.sendall(b"x")
+            return self.send(b"OK", "text/plain")
+        size = int(self.headers.get("Content-Length", 0))
+        if self.path != "/report" or not 0 < size < 1024 * 1024:
+            return self.send_error(400)
+        self.server.report = json.loads(self.rfile.read(size))
+        self.send(b"OK", "text/plain")
+        self.server.finished.sendall(b"x")
+
+
+class SampleSpec(c.Structure):
+    _fields_ = [("format", c.c_int), ("rate", c.c_uint32), ("channels", c.c_uint8)]
+
+
+def listen(address, ready, tones, errors, stop):
+    # Read only this test sink's monitor. Explicitly passing the socket
+    # keeps the recorder off the desktop even if the private server fails.
+    try:
+        pa = c.CDLL("libpulse-simple.so.0")
+        pa.pa_simple_new.argtypes = [c.c_char_p, c.c_char_p, c.c_int, c.c_char_p, c.c_char_p,
+                                      c.POINTER(SampleSpec), c.c_void_p, c.c_void_p, c.c_void_p]
+        pa.pa_simple_new.restype = c.c_void_p
+        pa.pa_simple_read.argtypes = [c.c_void_p, c.c_void_p, c.c_size_t, c.c_void_p]
+        pa.pa_simple_get_latency.argtypes = [c.c_void_p, c.c_void_p]
+        pa.pa_simple_get_latency.restype = c.c_uint64
+        pa.pa_simple_free.argtypes = [c.c_void_p]
+        spec = SampleSpec(3, 48000, 1)  # PA_SAMPLE_S16LE
+        data = (c.c_int16 * 480)()
+        attr = (c.c_uint32 * 5)(-1, -1, -1, -1, c.sizeof(data))
+        stream = pa.pa_simple_new(address.encode(), b"Browser test", 2, b"speakers.monitor",
+                                  b"Read film markers", c.byref(spec), None, attr, None)
+        if not stream:
+            raise RuntimeError("Cannot open the test speaker's monitor")
+        try:
+            ready.set()
+            while len(tones) < 30 and not stop.is_set():
+                if pa.pa_simple_read(stream, data, c.sizeof(data), None) < 0:
+                    raise RuntimeError("Lost the test speaker")
+                usec = pa.pa_simple_get_latency(stream, None)
+                end = time.time_ns() / 1e6
+                monotonic_ms = time.monotonic_ns() / 1e6
+                if usec == 2**64 - 1:
+                    raise RuntimeError("Test speaker has no latency estimate")
+                for index, value in enumerate(data):
+                    if abs(value) > 2048:
+                        at = end - usec / 1000 - (len(data) - index) / 48
+                        if not tones or at > tones[-1][0] + 400:
+                            tones.append((at, usec, monotonic_ms - (end - at)))
+                        break
+        finally:
+            pa.pa_simple_free(stream)
+    except Exception as error:
+        errors.append(str(error))
+        ready.set()
+
+
+def clock_step(samples):
+    # Compare the player's clock with elapsed time across the same
+    # callbacks. A skipped callback alone advances both clocks equally.
+    step = None
+    for previous, current in zip(samples, samples[1:]):
+        advance = (current[3] - previous[3]) * 1000
+        elapsed = current[2] - previous[2]
+        delta = round(advance - elapsed, 3)
+        if step is None or abs(delta) > abs(step["delta_ms"]):
+            step = dict(delta_ms=delta, elapsed_ms=round(elapsed, 3),
+                        from_frame=round(previous[0] * 60), to_frame=round(current[0] * 60))
+    return step
+
+
+def summarize(result, tones, paints):
+    assert result["viewport"] == result["decoded"] == [1920, 1080], result["viewport"]
+    assert result["rate"] == 1 and abs(result["duration"] - 30) < .05
+    assert abs(result["end"] + result["origin"] - result["wall"]) < 10, "Unexpected clock offset"
+    samples = result["samples"]
+    assert samples and len(tones) == 30, (len(samples), len(tones))
+    # A callback can skip pictures. For each flash, keep the nearest
+    # picture's timestamp and record how far it was from the flash.
+    drift, gaps = [], []
+    for second, (heard, _, _) in enumerate(tones):
+        marker = second + .5
+        media, shown, *_ = min(samples, key=lambda row: abs(row[0] - marker))
+        gaps.append(round((media - marker) * 1000, 3))
+        drift.append(round(shown - heard - gaps[-1], 3))
+    lost = result["dropped"] + max(0, 1800 - result["total"])
+    return dict(callbacks=len(samples), output_changes=len(paints), largest_clock_step=clock_step(samples),
+                total=result["total"], dropped=result["dropped"],
+                loss_percent=round(lost / 18, 3), marker_gap_ms=gaps, video_minus_audio_ms=drift,
+                median_ms=statistics.median(drift), max_abs_ms=max(map(abs, drift)))
+
+
+def film_delivery(rows, feedback, start, before_seek, tones):
+    # Each film row belongs to one use of a bitmap, even after the
+    # compositor releases it and Browser reuses it for another picture.
+    markers = {ticket: number for _, phase, number, ticket in rows if phase == "film"}
+    shown = {ticket: at for at, phase, _, ticket in feedback if phase != "discarded"}
+    received = {number for at, phase, number, _ in rows if phase == "film" and start <= at < before_seek}
+    submitted = set()
+    pictures = []
+    lead = None
+    invalid = 0
+    for at, phase, _, ticket in rows:
+        if phase != "submitted" or at >= before_seek:
+            continue
+        number = markers.get(ticket)
+        if at >= start and number is not None:
+            submitted.add(number)
+        if ticket not in shown:
+            continue
+        if at < start:
+            lead = number
+        elif number is None:
+            invalid += 1
+        else:
+            pictures.append((shown[ticket], number))
+    # Frame zero can be visible before Play. Only count it when its
+    # submission had a number and received positive display feedback.
+    pictures.sort()
+    distinct = {0} if lead == 0 else set()
+    latest = -1
+    reversals = repeats = 0
+    for _, number in pictures:
+        reversals += number < latest
+        repeats += number in distinct
+        latest = number
+        distinct.add(number)
+    if not pictures:
+        raise RuntimeError("No numbered bitmap reached the compositor. Check the development build and output format.")
+    drift, gaps = [], []
+    for second, (_, _, heard_ms) in enumerate(tones):
+        expected = 60 * second + 30
+        at, number = min(pictures, key=lambda row: abs(row[1] - expected))
+        gaps.append(number - expected)
+        drift.append(round(at * 1000 - heard_ms - gaps[-1] * 1000 / 60, 3))
+    # Classify a missing picture by the furthest it got, even if it appeared
+    # in several commits or a buffer reached Browser before Play.
+    missing = set(range(1800)) - distinct
+    return dict(distinct=len(distinct), missing=sorted(missing),
+                missing_before_browser=len(missing - received - submitted),
+                missing_before_submit=len((missing & received) - submitted),
+                missing_at_display=len(missing & submitted),
+                repeats=repeats, reversals=reversals, unreadable=invalid, first_before_play=lead == 0,
+                marker_gap_frames=gaps, video_minus_audio_ms=drift, max_abs_ms=max(map(abs, drift)))
+
+
+def check_mute(server, desk, destination, inputs, tones, errors):
+    desk.wait_title("Ready")
+    desk.point(250, 261)
+    if not select.select([server.signal], [], [], 30)[0] or not server.report or errors:
+        raise RuntimeError(f"Could not read the muted clip. {errors}")
+    report = server.report
+    offsets = [round(at - report["origin"], 2) for at, _, _ in tones]
+    print("Muted by second", report["states"], "audible markers in ms", offsets)
+    result = dict(inputs=inputs, page=report, audible_ms=offsets, largest_clock_step=clock_step(report["samples"]))
+    print("Largest clock step", result["largest_clock_step"])
+    (destination / "mute.json").write_text(json.dumps(result) + "\n")
+    # A marker plays halfway through each second. Allow for the delay
+    # between the first picture and sound reaching the test speaker.
+    assert report["states"] == [True, False, True, True, False, False]
+    assert len(offsets) == 3 and all(abs(t - expected) < 200 for t, expected in zip(offsets, (1500, 4500, 5500)))
+
+
+def exercise(server, desk, destination, pw, inputs):
+    address = "unix:" + str(pw / "run/pulse/native")
+    ready, tones, errors = threading.Event(), [], []
+    stop = threading.Event()
+    reader = threading.Thread(target=listen, args=(address, ready, tones, errors, stop), daemon=True)
+    reader.start()
+    if not ready.wait(15) or errors:
+        raise RuntimeError(f"Test monitor did not start. {errors}")
+    env = {"PULSE_SERVER": address}
+    trace = destination.resolve() / "frames.csv"
+    if inputs["trace"]:
+        env["OLO_BROWSER_FRAME_TRACE"] = str(trace)
+        if inputs["numbered"]:
+            env["OLO_BROWSER_NUMBERED_FILM"] = "1"
+    window = desk.launch(f"http://127.0.0.1:{server.server_port}/", env=env)
+    if inputs["mute"]:
+        try:
+            return check_mute(server, desk, destination, inputs, tones, errors)
+        finally:
+            stop.set()
+            reader.join(timeout=1)
+    # Leave Browser's controls in place and fit the document to the film.
+    page = desktop["until"](lambda: next((n for n in desk.nodes() if n["role"] == "Document"), None))
+    frame = window["frame"].copy()
+    frame["width"] += 1920 - round(page["width"])
+    frame["height"] += 1080 - round(page["height"])
+    assert desk.ipc("place", id=window["id"], frame=frame)["type"] == "ok"
+    desk.wait_title("Ready 1920x1080", 30)
+    def check_frame(expected):
+        # Read the eleven squares that video-fixture writes into each picture.
+        # At frame zero also check the moving white bar to rule out an empty page.
+        node = next(n for n in desk.nodes() if n["role"] == "Document")
+        x, y = round(node["x"]), round(node["y"])
+
+        def visible(picture):
+            row = picture.crop((x, y + 886, x + 1920, y + 887)).convert("L")
+            number = sum(1 << i for i in range(11) if row.getpixel((154 + 150 * i, 0)) > 128)
+            return number == expected and (expected != 0 or row.getpixel((50, 0)) > 180)
+
+        desk.wait_picture(destination / f"frame-{expected}.png", visible)
+
+    check_frame(0)
+    # Count changes at app_server independently of what the decoder
+    # reports. A callback can run even if a later picture replaces that
+    # frame before the output changes.
+    paints = []
+    counter = desk.measure["PaintCounter"](desk.name)
+    try:
+        counter.take()
+        if inputs["draw_timings"]:
+            desk.ipc("timings", quiet=True)
+        start = time.monotonic()
+        desk.point(360, 311)
+        deadline = time.monotonic() + PLAYBACK_HANG_GUARD
+        while (left := deadline - time.monotonic()) > 0:
+            active, _, _ = select.select([counter.socket, server.signal], [], [], left)
+            if counter.socket in active:
+                paints.extend([time.time_ns() / 1e6] * counter.take())
+            if server.signal in active or errors:
+                break
+    finally:
+        end = time.monotonic()
+        counter.close()
+    if inputs["draw_timings"]:
+        # Take the totals before the screenshot and seeks can add more draws.
+        phases = desk.ipc("timings", quiet=True)["timings"]
+        (destination / "timing.json").write_text(json.dumps(dict(start=start, end=end, phases=phases)) + "\n")
+        for output in phases["outputs"]:
+            count = output["frames"]
+            if count:
+                print(output["output"], count, "draws, mean", round(output["total_us"] / count),
+                      "us, longest", output["slowest_us"], "us")
+    reader.join(3)
+    (destination / "samples.json").write_text(json.dumps(dict(inputs=inputs, page=server.report,
+                                                               tones=tones, paints=paints, start=start, end=end, errors=errors)) + "\n")
+    if errors or server.report is None:
+        raise RuntimeError(f"Playback did not finish. {len(tones)} tones. {errors}")
+    summary = summarize(server.report, tones, paints)
+    check_frame(1799)
+    before_seek = time.monotonic()
+    for target in (682, 1365, 30):
+        desk.key(31)
+        desk.wait_title(f"Sought {target}")
+        check_frame(target)
+    print("The first and last pictures and all three seeks showed the requested frames.")
+    if inputs["trace"]:
+        if not desk.ask(invoke="new-tab")["ok"]:
+            raise RuntimeError("Could not hide the video")
+        desktop["until"](lambda: len(desk.tabs()) == 2)
+        desk.drawn()
+        rows, feedback = runpy.run_path(HERE / "frames.py")["read_trace"](trace, desktop["until"])
+        # The last frame can reach the display after the page reports
+        # completion. Count the commits made while the film was playing.
+        commits = {ticket for at, phase, _, ticket in rows if phase == "submitted" and start <= at <= end}
+        outcomes = [phase for _, phase, _, ticket in feedback if ticket in commits]
+        summary.update(submitted=len(commits), discarded=outcomes.count("discarded"),
+                       hardware=outcomes.count("hardware"), presented=len(commits) - outcomes.count("discarded"))
+        if inputs["numbered"]:
+            summary["film"] = film_delivery(rows, feedback, start, before_seek, tones)
+            summary["before_seek"] = before_seek
+    print(json.dumps(summary))
+    (destination / "result.json").write_text(json.dumps(summary) + "\n")
+    if inputs["numbered"]:
+        film = summary["film"]
+        if film["reversals"] or film["distinct"] <= .99 * 1800:
+            raise SystemExit("Numbered film pictures fell short of the display target")
+        if film["max_abs_ms"] >= 80 or max(map(abs, film["marker_gap_frames"])) > 3:
+            raise SystemExit("Numbered pictures missed the audio sync target")
+    if summary["loss_percent"] >= 1 or summary["max_abs_ms"] >= 80 or max(map(abs, summary["marker_gap_ms"])) > 50:
+        raise SystemExit("Playback missed the frame or sync target")
+    if len(paints) <= .99 * 1800:
+        raise SystemExit("The output changed too few times for 99% of the frames to have reached it")
+    if inputs["trace"] and summary["presented"] <= .99 * 1800:
+        raise SystemExit("The compositor showed too few page frames")
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("destination", type=Path)
+    cli.add_argument("--video", required=True, type=Path)
+    cli.add_argument("--hz", type=int, choices=(60, 120), default=60)
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--mute", action="store_true", help="Check the sound of a video as the page changes its mute settings")
+    mode.add_argument("--trace", action="store_true", help="Match commits to display feedback on a development build")
+    cli.add_argument("--numbered", action="store_true", help="Match the film's frame numbers to display feedback on a bitmap output")
+    cli.add_argument("--draw-timings", action="store_true", help="Record app_server's output draws during playback")
+    args = cli.parse_args()
+    if args.mute and args.draw_timings:
+        cli.error("--draw-timings needs a full playback run")
+    if args.numbered and not args.trace:
+        cli.error("--numbered needs --trace")
+    if os.environ.get("TSESSION_PROFILE") != "release":
+        cli.error("Use TSESSION_PROFILE=release")
+    args.destination.mkdir(parents=True, exist_ok=False)
+    inputs = benchmark["describe"](Path(os.environ["OLO_BROWSER_ENGINE"]), __file__)
+    page = MUTE_PAGE if args.mute else PAGE
+    inputs.update(screen="2048x1344", hz=args.hz, rust_log=os.environ.get("RUST_LOG"),
+                  trace=args.trace, numbered=args.numbered, draw_timings=args.draw_timings, mute=args.mute, page=hashlib.sha256(page).hexdigest(),
+                  frames=benchmark["digest"](HERE / "frames.py"),
+                  clip=benchmark["digest"](args.video), fixture=benchmark["digest"](HERE / "video-fixture.cpp"))
+    signal, finished = socket.socketpair()
+    with signal, finished, ThreadingHTTPServer(("127.0.0.1", 0), Film) as server, desktop["private"]("2048x1344") as desk:
+        desk.command("hz", args.hz)
+        modes = [o["current_mode"] for o in desk.ipc("outputs")["outputs"]]
+        assert modes and all(m["refresh"] == args.hz * 1000 for m in modes), modes
+        server.signal, server.finished = signal, finished
+        server.page = page
+        server.clip = args.video.read_bytes()
+        server.report = None
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        pw = Path(os.environ["TSESSION_DIR"]) / "sound"
+        sandbox = HERE.parent / "dev/pw-sandbox"
+        try:
+            subprocess.run([sandbox, pw, "start"], check=True)
+            exercise(server, desk, args.destination, pw, inputs)
+        except BaseException:
+            print([w["title"] for w in desk.windows()])
+            log = desk.directory / "olo-browser.log"
+            if log.exists():
+                print(log.read_text(errors="replace")[-1500:])
+            raise
+        finally:
+            subprocess.run([sandbox, pw, "stop"], check=True)
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

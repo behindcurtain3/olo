@@ -3900,6 +3900,8 @@ impl PasskeyAsk {
         let radios = if choices.is_empty() { 0.0 } else { m::SPACING + choices.len() as f32 * (m::CONTROL_HEIGHT + m::TIGHT) };
         let height = alert::alert_height(&message, width) + radios;
         olo_kit::open_window(WindowOptions::alert("Passwords", width, height), move |cx| {
+            // Keep the account list and approval buttons inside this window.
+            olo_kit::agent::protect(cx, true);
             cx.activate_window();
             let focus = FocusHandle::new();
             focus.focus(cx);

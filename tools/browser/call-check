@@ -1,0 +1,263 @@
+#!/usr/bin/python3
+"""Exercise a two-way WebRTC call between private desktops on this host."""
+
+import argparse
+from contextlib import ExitStack
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import queue
+import runpy
+import threading
+import time
+
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+until = desktop["until"]
+PAGE = (HERE / "fixtures/call.html").read_bytes()
+FINISH = b'{"finished":true}'
+
+
+class Station(BaseHTTPRequestHandler):
+    # The two sites exchange their session descriptions in memory.
+    def log_message(self, *args):
+        pass
+
+    def reply(self, data, mime="application/json"):
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path == "/" + self.server.side:
+            return self.reply(PAGE, "text/html; charset=utf-8")
+        if self.path != "/relay":
+            return self.send_error(404)
+        try:
+            data = self.server.incoming.get(timeout=60)
+        except queue.Empty:
+            return self.send_error(408)
+        self.reply(data)
+
+    def do_POST(self):
+        size = int(self.headers.get("Content-Length", "0"))
+        origin = f"http://127.0.0.1:{self.server.server_port}"
+        if self.path != "/relay" or self.headers.get("Origin") != origin or not 0 < size <= 65536:
+            return self.send_error(400)
+        self.server.outgoing.put_nowait(self.rfile.read(size))
+        self.reply(b"{}")
+
+
+def start(desk, server, folder):
+    url = f"http://127.0.0.1:{server.server_port}/{server.side}"
+    desk.launch(url, env={"OLO_BROWSER_SYNTHETIC_INPUTS": "1", **server.engine})
+    desk.wait_title("Ready for the call")
+    desk.point(384, 247)
+    for key, title, y in [(47, "Camera", 437), (30, "Microphone", 425)]:
+        desk.key(key)
+        desk.wait_prompt(folder / f"{server.side}-{title}.png", y)
+        desk.point(692, y)
+        desk.wait_title(title + " on")
+    until(lambda: desk.control("Stop Capture"))
+    print(server.side, "has both synthetic inputs", flush=True)
+
+
+PROGRESS = ("audio_bytes", "video_bytes", "decoded", "presented", "callbacks")
+
+
+def read(desk, number, *, next_picture=False):
+    prefix = f"Reading {number} "
+    desk.key(49 if next_picture else 48)
+
+    def counters():
+        title = (desk.window() or {}).get("title", "")
+        if title.startswith("Incoming tone lost"):
+            raise RuntimeError("The remote microphone stopped during the call")
+        if title.startswith(prefix):
+            return title[len(prefix):].split(" ·")[0]
+    values = until(counters)
+    if "-" in values:
+        raise RuntimeError(f"Incomplete receiver statistics {values}")
+    fields = (*PROGRESS, "dropped", "rtp", "received_ms", "clock_ms", "picture_ms", "age_ms", "gap_ms")
+    row = dict(zip(fields, map(int, values.split()), strict=True))
+    usage = desk.sample(desk.window()["pid"])
+    usage.pop("tree")
+    return dict(**row, **usage)
+
+
+def camera_pause(peers, folder, sequence):
+    (caller, _), (receiver, _) = peers
+    caller.key(25)
+    caller.wait_title("Camera paused")
+    # Drain any pictures already on their way. A disabled camera sends
+    # black video at one frame per second. Wait for that change in cadence.
+    first = read(receiver, sequence + 1)
+    for step in range(sequence + 2, sequence + 12):
+        second = read(receiver, step, next_picture=True)
+        if second["received_ms"] - first["received_ms"] > 500:
+            break
+        first = second
+    else:
+        return f"Camera continued at full rate after pause, last reading {first}"
+    # The assembler completes a frame when the next one arrives. The
+    # first long wait ends on black but begins on the last live picture.
+    # Compare the timestamps of two consecutive black pictures.
+    boundary = first
+    first = second
+    paused = folder / "south-paused.png"
+    receiver.still(paused)
+    step += 1
+    second = read(receiver, step, next_picture=True)
+    caller.key(25)
+    caller.wait_title("Camera resumed")
+    resumed = read(receiver, step + 1, next_picture=True)
+    live = folder / "south-resumed.png"
+    receiver.still(live)
+    elapsed = second["received_ms"] - first["received_ms"]
+    rtp_ms = ((second["rtp"] - first["rtp"]) % (1 << 32)) / 90
+
+    # The two private desktops use the same 1x layout. Check the video
+    # rectangle itself so a frozen picture cannot pass on packet counts.
+    def brightest(path):
+        with Image.open(path) as image:
+            region = image.crop((80, 280, 430, 530)).convert("RGB")
+            return max(high for _, high in region.getextrema())
+
+    report = dict(boundary=boundary, first=first, second=second, resumed=resumed, arrival_ms=elapsed,
+                  rtp_ms=round(rtp_ms, 3), paused_peak=brightest(paused), resumed_peak=brightest(live))
+    (folder / "camera.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Camera pause at the receiver measured {elapsed} ms by arrival, {rtp_ms:.3f} ms by RTP")
+    if report["paused_peak"] > 16 or report["resumed_peak"] < 128 or resumed["callbacks"] <= second["callbacks"]:
+        return f"Expected black video followed by the camera pattern, got {report}"
+    if not 500 < elapsed < 1500 or abs(elapsed - rtp_ms) > 150:
+        return f"Black video lost the capture interval, got {report}"
+
+
+def exercise(peers, folder, seconds, pause_camera):
+    for desk, server in peers:
+        start(desk, server, folder)
+    # Arm the answering peer before the offer.
+    for desk, server in reversed(peers):
+        desk.key(46)
+    for desk, server in peers:
+        desk.wait_title("On the call", 45)
+        server.incoming.put_nowait(FINISH)
+        desk.still(folder / f"{server.side}-live.png")
+    started = time.monotonic()
+    prior = {}
+    first = {}
+    error = None
+    sequence = 0
+    with (folder / "samples.jsonl").open("x") as stream:
+        while True:
+            sequence += 1
+            for desk, server in peers:
+                current = read(desk, sequence)
+                previous = prior.get(server.side)
+                if previous and any(current[key] <= previous[key] for key in PROGRESS):
+                    error = error or f"{server.side} stopped advancing from {previous} to {current}"
+                prior[server.side] = current
+                # A 90 kHz timestamp wraps after about 13 hours. Compare
+                # adjacent readings and carry the difference through wrap.
+                if previous:
+                    elapsed = (current["rtp"] - previous["rtp"] + (1 << 31)) % (1 << 32) - (1 << 31)
+                    current["rtp_ticks"] = previous["rtp_ticks"] + elapsed
+                else:
+                    current["rtp_ticks"] = 0
+                origin = first.setdefault(server.side, current["received_ms"])
+                current["drift_ms"] = round(current["rtp_ticks"] / 90 - (current["received_ms"] - origin), 3)
+                record = dict(side=server.side, second=round(time.monotonic() - started, 2), **current)
+                print(json.dumps(record), file=stream, flush=True)
+                print(record, flush=True)
+            remaining = started + seconds - time.monotonic()
+            if error or remaining <= 0:
+                break
+            # A final reading a few milliseconds after the last one
+            # can see the same picture even on a healthy call.
+            time.sleep(remaining if remaining < 6 else 5)
+    if pause_camera and not error:
+        try:
+            error = camera_pause(peers, folder, sequence)
+        except (TimeoutError, RuntimeError) as failure:
+            error = f"Camera pause failed. {failure}"
+    for desk, server in peers:
+        desk.button("Stop Capture")
+        desk.wait_title("Capture stopped")
+        until(lambda: not desk.control("Stop Capture"))
+        desk.still(folder / f"{server.side}-stopped.png")
+    for desk, server in peers:
+        desk.point(384, 247)
+        desk.key(31)
+    for desk, server in peers:
+        desk.wait_title("Remote microphone quiet")
+    for desk, server in peers:
+        desk.key(16)
+        desk.wait_title("Call finished")
+    print("Both pages saw both tracks end. The tone stopped at both receivers before hangup.")
+    if error:
+        raise RuntimeError(error)
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("destination", type=Path)
+    cli.add_argument("--seconds", type=int, default=10, help="active call time in seconds (default 10)")
+    cli.add_argument("--pause-camera", action="store_true",
+                     help="Disable the caller's video, check the black frames and enable it again before Stop")
+    cli.add_argument("--north", nargs=2, metavar=("FOLDER", "PUBLIC_KEY"),
+                     help="Use a different signed development set for the caller")
+    args = cli.parse_args()
+    if not 5 <= args.seconds <= 90:
+        cli.error("Use 5 to 90 seconds for the active call")
+
+    def identify(root):
+        meta = json.loads((root / "share/Browser/build.json").read_text())
+        if not meta["development"] or meta["profile"] != "debug":
+            cli.error("The stand-in devices require the development desktop set")
+        return sha256((root / "Browser.json").read_bytes()).hexdigest()
+
+    package = identify(Path(os.environ["OLO_BROWSER_ENGINE"]))
+    north = {}
+    caller = package
+    if args.north:
+        root = Path(args.north[0]).resolve(strict=True)
+        caller = identify(root)
+        north = dict(OLO_BROWSER_ENGINE=str(root), OLO_BROWSER_ENGINE_DEV_KEY=args.north[1])
+    args.destination.mkdir(parents=True)
+    manifest = dict(package=package, north=caller, south=package,
+                    seconds=args.seconds, pause_camera=args.pause_camera, page=sha256(PAGE).hexdigest(), machines=1, synthetic=True)
+    (args.destination / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    ports = [queue.Queue(64), queue.Queue(64)]
+    peers = []
+    with ExitStack() as stack:
+        first = stack.enter_context(desktop["private"]())
+        second = desktop["Desktop"]("south")
+        second.command("start", "1280x800", "--light", "--scale", 1)
+        stack.callback(second.command, "stop")
+        for i, (desk, side) in enumerate([(first, "north"), (second, "south")]):
+            server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Station))
+            server.side = side
+            server.engine = north if side == "north" else {}
+            server.incoming, server.outgoing = ports[i], ports[1 - i]
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            stack.callback(server.shutdown)
+            peers.append((desk, server))
+        try:
+            exercise(peers, args.destination, args.seconds, args.pause_camera)
+        except Exception:
+            for desk, server in peers:
+                print(server.side, (desk.window() or {}).get("title"))
+                if desk.window():
+                    desk.shot(args.destination / f"{server.side}-failure.png")
+            raise
+
+
+if __name__ == "__main__":
+    main()

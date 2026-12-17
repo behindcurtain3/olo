@@ -1,0 +1,359 @@
+#!/usr/bin/python3
+"""Check Find, zoom, pinned tabs, reading settings and the page left after Stop or Cancel."""
+
+import argparse
+from contextlib import ExitStack, redirect_stdout
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import StringIO
+import json
+import os
+from pathlib import Path
+from PIL import Image
+import runpy
+import threading
+import time
+
+desktop = runpy.run_path(Path(__file__).with_name("desktop.py"))
+until = desktop["until"]
+COLOURS = {"North": (36, 77, 135), "Lake": (23, 75, 52)}
+
+
+class Article(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send_page(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        if self.path.removeprefix("/") in COLOURS:
+            self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        name = self.path.removeprefix("/")
+        if name in COLOURS:
+            self.server.visits[name] = self.server.visits.get(name, 0) + 1
+            self.send_page(f"<!doctype html><title>{name}</title><body style='background:rgb{COLOURS[name]};color:white'><h1>{name}</h1>".encode())
+            return
+        if self.path == "/slow":
+            self.server.requested.set()
+            self.server.release.wait(45)
+            return
+        if self.path in ("/notes", "/map"):
+            return self.send_page(b"""<!doctype html><title>Field book</title>
+<style>textarea {position:absolute;left:20px;top:20px;width:480px;height:96px;font:18px system-ui}</style>
+<textarea aria-label="Observations"></textarea>
+<script>
+const note = document.querySelector("textarea");
+note.oninput = () => {
+    if (note.value === "rid") history.pushState({}, "", "/map");
+    if (note.value === "ridge") {
+        location.hash = "ridge";
+        window.onbeforeunload = event => {
+            event.preventDefault();
+            event.returnValue = "";
+        };
+    }
+    document.title = "Notes " + note.value;
+};
+</script>""")
+        title = {"/": "North ridge", "/creek": "Mill Creek", "/trail": "Summit trail", "/reading": "Reading the stars"}.get(self.path)
+        if not title:
+            self.send_error(404)
+            return
+        reading = """
+<style>html { font-size: 16px } body { width: min(36em, 90%) }
+p { font: 16px/24px sans-serif } h1 { margin-bottom: .25em }</style>
+<article><small>FIELD GUIDE</small><h1>Reading the stars</h1>
+<p>Stand in the shadow of the old shelter. When the light fades, look for a row of three stars above the ridge.</p>
+<p>The brightest one marks the start of the trail. Turn toward the creek and look for the next two across the water.</p>
+</article>
+<script>
+const line = document.querySelector("p");
+new ResizeObserver(() => {
+    const style = getComputedStyle(line);
+    document.title = (location.hostname.endsWith(".2") ? "West " : "Guide ") + style.fontFamily + " " + style.fontSize + " " + style.lineHeight;
+}).observe(line);
+</script>"""
+        trail = f"""
+<section><small>ROUTE NOTES</small><h1>{title}</h1>
+<p>Follow the pine marten tracks to the edge of the snow.</p></section>
+<section><h2>The old shelter</h2><p>Watch for pine marten tracks west of the trail.</p></section>"""
+        body = f"""<!doctype html><title>{title}</title>
+<style>body {{ margin: 4em auto; width: 36em; color: #233844; font: 17px/1.5 sans-serif }}
+section {{ height: 110vh }} small {{ color: #37685b; font-weight: bold }}</style>
+{reading if self.path == "/reading" else trail}""".encode()
+        self.send_page(body)
+
+
+def put_to_sleep(desk, index):
+    tab = desk.tabs()[index]
+    box = desk.window()["content"]
+    desk.click(round(box["x"] + tab["x"] + tab["width"] / 2),
+               round(box["y"] + tab["y"] + tab["height"] / 2), right=True)
+    menu = until(lambda: next((p for w in desk.windows() for p in w.get("popups", []) if p["width"]), None))
+    sleep = until(lambda: next((n for w in desk.ask(tree=True) if w["title"] == "Tabs" for n in w["nodes"]
+                                if n.get("name") == "Sleep Tab" and n.get("enabled")), None))
+    desk.click(round(menu["x"] + sleep["x"] + sleep["width"] / 2),
+               round(menu["y"] + sleep["y"] + sleep["height"] / 2))
+    until(lambda: "Sleeping" in desk.tabs()[index]["name"] and (w := desk.window()) and not w.get("popups"))
+
+
+def wake(desk, base, site, folder, method):
+    def visible(name):
+        desk.wait_title(name, 45)
+        until(lambda: desk.control("Reload"))
+        desk.wait_picture(folder / f"{name}.png", lambda image: image.getpixel((541, 320))[:3] == COLOURS[name])
+
+    frame_script = Path(__file__).with_name("frames.py")
+    read_trace = runpy.run_path(frame_script)["read_trace"]
+    benchmark = runpy.run_path(Path(__file__).with_name("benchmark.py"))
+    package = Path(os.environ["OLO_BROWSER_ENGINE"]).resolve(strict=True)
+    inputs = dict(benchmark["describe"](package, __file__), screen="1280x800", method=method,
+                  frames=benchmark["digest"](frame_script))
+    (folder / "run.json").write_text(json.dumps(inputs, indent=2))
+    trace = folder / "frames.csv"
+    names = list(COLOURS)
+    desk.launch(*(base + "/" + name for name in names), env={"OLO_BROWSER_FRAME_TRACE": trace.resolve()})
+    visible(names[0])
+    desk.next_tab()
+    visible(names[1])
+    intervals = []
+    for i in range(100):
+        index = i % 2
+        put_to_sleep(desk, index)
+        tab = desk.tabs()[index]
+        start = time.monotonic()
+        if method == "click":
+            desk.point(round(tab["x"] + tab["width"] / 2), round(tab["y"] + tab["height"] / 2))
+        elif index:
+            keys = [29, 42, 15]
+            desk.synth(*(dict(type="key", key=k, pressed=down)
+                         for down, order in [(True, keys), (False, reversed(keys))] for k in order))
+        else:
+            desk.next_tab()
+        visible(names[index])
+        intervals.append((start, time.monotonic()))
+        assert site.visits == dict.fromkeys(names, 1), "A sleeping tab reloaded"
+
+    # The Start Page releases the last buffer. Wait for the final switch
+    # to appear in the trace, even if a prior batch already balanced.
+    desk.key(125, 20)
+    until(lambda: len(desk.tabs()) == 3)
+    rows, feedback = read_trace(trace, until, through=intervals[-1][0])
+    received = {ticket: at for at, phase, _, ticket in rows if phase == "received"}
+    ready = {ticket: at for at, phase, _, ticket in rows if phase == "ready"}
+    samples = []
+    for start, seen in intervals:
+        shown = [(at, ticket) for at, phase, _, ticket in feedback
+                 if phase != "discarded" and start <= received[ticket] <= ready[ticket] <= seen]
+        if not shown:
+            raise RuntimeError(f"No displayed page frame for switch {len(samples) + 1}")
+        at, ticket = min(shown)
+        samples.append(dict(start=start, ticket=ticket, displayed_ms=round((at - start) * 1000, 3)))
+    durations = sorted(row["displayed_ms"] for row in samples)
+    report = dict(method=method, visits=site.visits, p95_ms=durations[94], max_ms=durations[-1],
+                  within_150_ms=durations[94] <= 150)
+    (folder / "switches.json").write_text(json.dumps(dict(report, samples=samples), indent=2))
+    print(len(samples), "switches", report)
+
+
+def exercise(desk, base, second, dest):
+    def find(index):
+        until(lambda: any(n.get("name") == f"{index} / 2" for n in desk.nodes()))
+
+    def painted_match(name, expected):
+        # The result counter can update before the page scrolls to the
+        # second match. Only that match enters the lower half of the window.
+        image = dest / name
+        with redirect_stdout(StringIO()):
+            desk.shot(image)
+        with Image.open(image) as frame:
+            page = frame.crop((0, frame.height // 2, frame.width, frame.height)).convert("RGB")
+            highlighted = any(count > 100 and color == (255, 255, 0)
+                              for count, color in page.getcolors(page.width * page.height))
+        return highlighted == expected
+
+    def zoom():
+        return next((n["name"] for n in desk.nodes() if n.get("name", "").endswith("%")
+                     and n.get("clickable")), None)
+
+    def tab(number):
+        node = desk.tabs()[number]
+        desk.point(round(node["x"] + node["width"] / 2), round(node["y"] + node["height"] / 2))
+
+    def open_tab(url, title):
+        desk.key(125, 20)
+        until(lambda: desk.window() and any(n.get("name") == "Address" for n in desk.nodes()))
+        desk.navigate(url)
+        desk.wait_title(title)
+        until(lambda: desk.control("Reload"))
+
+    desk.launch(base + "/")
+    desk.wait_title("North ridge")
+    until(lambda: desk.control("Reload"))
+    desk.key(125, 33)
+    until(lambda: desk.control("Close Find"))
+    desk.type_ascii("pine marten")
+    find(1)
+    desk.key(125, 34)
+    find(2)
+    desk.command("review")
+    until(lambda: painted_match("find.png", True))
+    desk.key(125, 42, 34)
+    find(1)
+    desk.type_ascii("x")
+    until(lambda: any(n.get("name") == "No matches" for n in desk.nodes()))
+    assert not desk.control("Next") and not desk.control("Previous")
+    desk.command("review")
+    until(lambda: painted_match("find-empty.png", False))
+    desk.key(1)
+    until(lambda: not desk.control("Close Find"))
+    print("Find visited both matches and returned to the first.")
+    desk.key(125, 13)
+    enlarged = until(zoom)
+    assert int(enlarged[:-1]) > 100
+    open_tab(second + "/creek", "Mill Creek")
+    assert not zoom()
+    desk.key(125, 12)
+    reduced = until(zoom)
+    assert int(reduced[:-1]) < 100
+    # Open the background tab's menu while the page has keyboard focus.
+    # Ctrl+Tab must still reach Browser once the menu closes.
+    put_to_sleep(desk, 0)
+    desk.next_tab()
+    desk.wait_title("North ridge")
+    print("Ctrl+Tab woke North ridge after Sleep Tab.")
+    until(lambda: zoom() == enlarged)
+    tab(1)
+    desk.wait_title("Mill Creek")
+    until(lambda: zoom() == reduced)
+    desk.key(125, 11)
+    until(lambda: not zoom())
+    print("The two tabs kept their own zoom. Actual Size reset the second.")
+    assert desk.ask(invoke="pin")["ok"]
+    until(lambda: desk.tabs()[0]["name"].startswith("Mill Creek"))
+    open_tab(base + "/trail", "Summit trail")
+    assert desk.ask(invoke="others")["ok"]
+    until(lambda: len(desk.tabs()) == 2)
+    assert desk.tabs()[0]["name"].startswith("Mill Creek")
+    desk.key(125, 42, 20)
+    desk.wait_title("North ridge")
+    until(lambda: len(desk.tabs()) == 3 and desk.control("Reload"))
+    desk.command("review")
+    desk.shot(dest / "reopen.png")
+    print("Close Other Tabs kept the pinned tab. Reopen brought back North ridge.")
+
+    normal = "Guide sans-serif 16px 24px"
+    enlarged = "Guide serif 20px 37px"
+    open_tab(base + "/reading", normal)
+    for command in ("reading-serif", "reading-larger", "reading-spacing"):
+        assert desk.ask(invoke=command)["ok"]
+    desk.wait_title(enlarged)
+    desk.command("review")
+    desk.shot(dest / "reading.png")
+    desk.navigate(second + "/reading")
+    desk.wait_title("West serif 20px 37px")
+    until(lambda: desk.control("Reload"))
+    desk.key(125, 17)
+    until(lambda: len(desk.tabs()) == 3)
+    desk.key(125, 42, 20)
+    desk.wait_title("West serif 20px 37px")
+    until(lambda: desk.control("Reload"))
+    assert desk.ask(invoke="reading-reset")["ok"]
+    desk.wait_title("West sans-serif 16px 24px")
+    print("The page measured the chosen font, size and line spacing after reopening. Reset restored its styles.")
+
+
+def cancel_navigation(desk, base, second, delayed, folder):
+    def address():
+        return next(n["value"] for n in desk.nodes() if n.get("name") == "Address")
+
+    def stop():
+        delayed.requested.clear()
+        desk.navigate(second + "/slow")
+        assert delayed.requested.wait(25), "The second site did not receive the navigation"
+        desk.key(1)
+        until(lambda: desk.control("Reload"))
+
+    count = len(desk.tabs())
+    desk.key(125, 20)
+    until(lambda: len(desk.tabs()) == count + 1)
+    try:
+        stop()
+        until(lambda: any(n.get("name") == "You stopped this page." for n in desk.nodes()))
+        desk.navigate(base + "/notes")
+        desk.wait_title("Field book")
+        until(lambda: desk.control("Reload"))
+        desk.point(125, 151)
+        desk.type_ascii("snow")
+        desk.wait_title("Notes snow")
+        stop()
+        desk.wait_title("Notes snow")
+        desk.shot(folder / "stayed.png")
+        assert address() == base + "/notes", "Stop left the new site above the old page"
+        desk.button("Reload")
+        desk.wait_title("Field book")
+        until(lambda: desk.control("Reload"))
+        assert address() == base + "/notes"
+    finally:
+        delayed.release.set()
+
+    desk.point(125, 151)
+    desk.type_ascii("rid")
+    desk.wait_title("Notes rid")
+    until(lambda: address() == base + "/map")
+    desk.type_ascii("ge")
+    desk.wait_title("Notes ridge")
+    here = base + "/map#ridge"
+    until(lambda: address() == here)
+    desk.navigate(second + "/creek")
+    until(lambda: desk.control("Leave Page"))
+    assert address() == here
+    desk.button("Cancel")
+    until(lambda: not desk.control("Leave Page") and desk.control("Reload"))
+    assert address() == here, "Cancel left the new address above the draft"
+    desk.point(125, 151)
+    desk.key(107)
+    desk.type_ascii(" camp")
+    desk.wait_title("Notes ridge camp")
+    assert address() == here
+    print("Stop and Cancel kept the current address. Reload requested that page and the draft stayed editable after Cancel.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--wake", choices=["click", "keyboard"], help="measure 100 switches to sleeping tabs")
+    args = parser.parse_args()
+    if args.wake and os.environ.get("TSESSION_PROFILE") != "release":
+        parser.error("Use TSESSION_PROFILE=release for wake times")
+    args.destination.mkdir(parents=True)
+    with ExitStack() as stack:
+        desk = stack.enter_context(desktop["private"]())
+        sites = []
+        for host in ["127.0.0.1", "127.0.0.2"]:
+            site = stack.enter_context(ThreadingHTTPServer((host, 0), Article))
+            site.visits = {}
+            site.requested = threading.Event()
+            site.release = threading.Event()
+            threading.Thread(target=site.serve_forever, daemon=True).start()
+            stack.callback(site.shutdown)
+            sites.append(site)
+        first, second = (f"http://{s.server_address[0]}:{s.server_port}" for s in sites)
+        try:
+            if args.wake:
+                return wake(desk, first, sites[0], args.destination, args.wake)
+            exercise(desk, first, second, args.destination)
+            cancel_navigation(desk, first, second, sites[1], args.destination)
+        except Exception:
+            if desk.window():
+                print([n.get("name") for n in desk.nodes()][-26:])
+                desk.shot(args.destination / "failure.png")
+            raise
+
+
+if __name__ == "__main__":
+    main()

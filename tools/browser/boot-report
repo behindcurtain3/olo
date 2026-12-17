@@ -1,0 +1,84 @@
+#!/usr/bin/python3
+"""Summarize a pair of launches from each fresh boot, including slow trials."""
+
+import argparse
+from collections import defaultdict
+import json
+from math import ceil, isfinite
+from pathlib import Path
+from statistics import median
+from uuid import UUID
+
+METRICS = {"start": ("visible_ms", "editable_ms", "pss_kib"), "article": ("script_ms", "pixels_by_ms")}
+
+
+def report(paths):
+    inputs, boots, memory = None, set(), []
+    values = defaultdict(list)
+    for path in paths:
+        trial = json.loads(path.read_text())
+        boot, case = UUID(trial["boot"]), trial["case"]
+        if boot in boots:
+            raise ValueError(f"{path.name} repeats a boot")
+        boots.add(boot)
+        current = trial["inputs"]
+        # Linux reserves a few more or fewer pages at each boot.
+        ram, unit = current.pop("ram").split()
+        memory.append(int(ram))
+        if unit != "kB" or max(memory) - min(memory) > 1024:
+            raise ValueError(f"Check the memory configuration for {path.name}")
+        if inputs is None:
+            inputs = current
+        if current != inputs or current["profile"] != "release":
+            raise ValueError(f"Check the build, tools and machine for {path.name}")
+        if trial["cold"]["resident_pages"] != 0 or trial["warm"]["resident_pages"] <= 0:
+            raise ValueError(f"Unexpected page cache state in {path.name}")
+        for state in ("cold", "warm"):
+            sample = trial[state]
+            if case == "start" and sample["services"] != {"olo-browser": 1}:
+                raise ValueError(f"Extra processes on the Start Page in {path.name}")
+            for metric in METRICS[case]:
+                value = sample[metric]
+                if not isfinite(value) or value <= 0:
+                    raise ValueError(f"Missing or invalid {metric} in {path.name}")
+                values[case, state, metric].append(value)
+            first, last = METRICS[case][:2]
+            if sample[last] < sample[first]:
+                raise ValueError(f"Out of order times in {path.name}")
+
+    result = {"inputs": inputs, "boots": len(boots), "ram_kib": [min(memory), max(memory)]}
+    passed = True
+    for case, metrics in METRICS.items():
+        count = len(values[case, "cold", metrics[0]])
+        if count < 30:
+            raise ValueError(f"Expected 30 or more {case} trials, found {count}")
+        result[case] = {"trials": count}
+        for state in ("cold", "warm"):
+            row = result[case][state] = {}
+            for metric in metrics:
+                times = sorted(values[case, state, metric])
+                row[metric] = dict(median=median(times), p95=times[ceil(.95 * count) - 1], maximum=times[-1])
+            if case == "start":
+                passed &= row["editable_ms"]["p95"] <= (800 if state == "cold" else 250)
+                passed &= row["pss_kib"]["maximum"] <= 96 * 1024
+            elif state == "cold":
+                passed &= row["pixels_by_ms"]["p95"] <= 1500
+    result["within_budget"] = passed
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("files", type=Path, nargs="+", help="JSON outputs from boot-check")
+    args = parser.parse_args()
+    try:
+        summary = report(args.files)
+    except (KeyError, TypeError, ValueError) as error:
+        parser.error(str(error))
+    print(json.dumps(summary, indent=2))
+    if not summary["within_budget"]:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

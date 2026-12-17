@@ -1,0 +1,132 @@
+#!/usr/bin/python3
+"""Check decoder limits and presented frames on a real WebM grid."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import runpy
+import time
+
+helpers = runpy.run_path(Path(__file__).with_name("desktop.py"))
+until = helpers["until"]
+
+
+def check(args, desk):
+    directory = args.destination
+    directory.mkdir(parents=True, exist_ok=True)
+    label = f"grid-{args.count}" + ("-large" if args.large else "")
+    start = time.monotonic()
+    url = f"http://127.0.0.1:{args.port}/grid/{args.count}" + ("/large" if args.large else "")
+    window = desk.launch(url + "?grid", env={"OLO_BROWSER_MEDIA_TRACE": 1})
+    log = desk.directory / "olo-browser.log"
+    samples = []
+    results = []
+    errors = []
+    loaded = False
+
+    def sample():
+        nonlocal loaded
+        row = desk.sample(window["pid"])
+        tree = row.pop("tree")
+        loaded |= any(p["name"] == "ladybird-media" for p in tree.values())
+        row["seconds"] = round(time.monotonic() - start, 3)
+        row["services"] = [[p["pid"], p["name"], p["pss"], p["rss"]] for p in tree.values()]
+        samples.append(row)
+
+    def sample_for(seconds):
+        end = time.monotonic() + seconds
+        while True:
+            sample()
+            if time.monotonic() >= end:
+                return
+            time.sleep(.17)
+
+    def await_title(pattern):
+        def check_title():
+            sample()
+            return re.match(pattern, (desk.window() or {}).get("title", ""))
+        try:
+            return until(check_title, 60)
+        except TimeoutError:
+            desk.shot(directory / f"{label}-stalled.png")
+            raise RuntimeError(f"Expected {pattern!r} in {desk.window()['title']!r}") from None
+
+    def report(state):
+        desk.point(76, 160)
+        number = len(results) + 1
+        match = await_title(rf"{args.count} cameras? / (none|[0-9,]+) / (\d+) / {number} ·")
+        desk.shot(directory / f"{label}-{state}.png")
+        moving = [] if match[1] == "none" else list(map(int, match[1].split(",")))
+        results.append(dict(state=state, presenting=moving, failed=int(match[2])))
+        if int(match[2]):
+            errors.append(f"{state} reported media errors")
+        return moving
+
+    try:
+        await_title(rf"{args.count} cameras? ready ·")
+        sample_for(args.settle)
+        if not loaded:
+            errors.append("MediaServer never started")
+        moving = report("autoplay")
+        if len(moving) != (0 if args.large else 1):
+            errors.append("Unexpected number of moving previews")
+        if args.count > 1:
+            desk.point(224, 160)
+            sample_for(2)
+            moving = report("selected")
+            if 2 not in moving or len(moving) > (1 if args.large else 2):
+                errors.append("Selected camera did not take priority")
+        desk.point(341, 160)
+        sample_for(2)
+        released_at_two = log.read_text(errors="replace")
+        if released_at_two.count("OloVideo acquire") != released_at_two.count("OloVideo release"):
+            errors.append("Invisible video kept a grant for more than two seconds")
+        if report("hidden"):
+            errors.append("An invisible camera presented frames")
+        desk.point(341, 160)
+        sample_for(2)
+        resumed = report("resumed")
+        if args.count > 1 and 2 not in resumed:
+            errors.append("Selected camera did not resume")
+        if args.large and resumed != ([2] if args.count > 1 else []):
+            errors.append("A high-resolution preview started without a choice")
+        if not args.large and not resumed:
+            errors.append("No frames after showing the grid")
+        desk.command("review")
+    finally:
+        lines = log.read_text(errors="replace").splitlines()
+        trace = [s for s in lines if s.startswith("Video ") or "OloVideo " in s]
+        (directory / f"{label}.trace").write_text("\n".join(trace) + "\n")
+        events = re.findall(r"OloVideo ([^\n]+)", "\n".join(trace))
+        held = peak = 0
+        for event in events:
+            if event == "acquire":
+                held += 1
+            elif event == "release":
+                held -= 1
+            if held < 0 or held > (1 if args.large else 2):
+                errors.append("Unbalanced or excessive decoder grants")
+            peak = max(peak, held)
+        if (args.count > 1 or not args.large) and (not peak or not any(e.startswith("codec=") for e in events)):
+            errors.append("No codec trace")
+        peak_pss = max((row["pss_kib"] for row in samples), default=0)
+        if peak_pss > 1024 * 1024:
+            errors.append("Process tree exceeded 1 GiB PSS")
+        summary = dict(grid=label, peak_pss_kib=peak_pss, peak_rss_kib=max((r["rss_kib"] for r in samples), default=0),
+                       decoder_peak=peak, results=results, errors=errors)
+        (directory / f"{label}.json").write_text(json.dumps(dict(summary=summary, samples=samples, events=events), indent=2))
+        print(json.dumps(summary), flush=True)
+    return bool(errors)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("port", type=int)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--count", type=int, choices=[1, 2, 28, 40], default=28)
+    parser.add_argument("--large", action="store_true")
+    parser.add_argument("--settle", type=float, default=5)
+    args = parser.parse_args()
+    with helpers["private"]() as display:
+        raise SystemExit(check(args, display))

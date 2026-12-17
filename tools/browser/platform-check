@@ -1,0 +1,272 @@
+#!/usr/bin/python3
+"""Compare Browser with the web-platform results in the pinned Ladybird checkout."""
+
+import argparse
+from collections import Counter
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import mimetypes
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import threading
+from urllib.parse import unquote, urlsplit
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+GROUPS = (
+    "css/cssom-view", "css/css-writing-modes", "dom/ranges", "selection", "FileAPI",
+    "html/semantics/embedded-content/media-elements",
+    "html/canvas/element/drawing-images-to-the-canvas",
+    "html/canvas/element/pixel-manipulation",
+    "html/interaction/focus", "uievents", "dom/events",
+    "html/semantics/forms/the-input-element",
+)
+VIEWPORT = (800, 600)
+PLAYBACK = "html/semantics/embedded-content/media-elements/playing-the-media-resource/loop-from-ended.tentative.html"
+CUES = "html/semantics/embedded-content/media-elements/interfaces/TextTrack/cues.html"
+PLAY_GESTURES = {
+    CUES: "TextTrack.cues",
+    PLAYBACK: "play() with loop set to true after playback ended",
+}
+SIZE_PAGE = b"""<!doctype html><title>Measuring</title><script>
+function measure() { document.title = 'Viewport ' + innerWidth + 'x' + innerHeight }
+addEventListener('resize', measure)
+measure()
+</script>"""
+STATUS = r"(?:Pass|Fail|Timeout|Not Run|Optional Feature Unsupported)"
+BASELINE = re.compile(rf"^({STATUS})\t(.*?)(?=\n{STATUS}\t|\Z)", re.M | re.S)
+REPORT = b"""
+if (window === window.top) {
+    setup({output: false});
+    add_completion_callback(async (tests, status) => {
+        const report = {
+            page: decodeURIComponent(location.pathname).slice(1),
+            status: status.format_status(),
+            activated: navigator.userActivation.hasBeenActive,
+            tests: tests.map(t => [t.format_status(), t.name, t.message])
+        };
+        const reply = await fetch('/__results', {method: 'POST', body: JSON.stringify(report)});
+        if (reply.ok) {
+            const next = await reply.text();
+            if (next) location.replace(next);
+        }
+    });
+}
+"""
+
+
+def suite(source, groups, selection):
+    pin = re.search(r"^LADYBIRD_COMMIT=(\w+)$", (HERE / "revisions").read_text(), re.M)[1]
+    actual = subprocess.check_output(["git", "-C", source, "rev-parse", "HEAD"], text=True).strip()
+    if actual != pin:
+        raise SystemExit("Use the Ladybird checkout named in tools/browser/revisions")
+    root = source / "Tests/LibWeb/Text"
+    inputs = root / "input/wpt-import"
+    expected = root / "expected/wpt-import"
+    subprocess.run(["git", "-C", source, "diff", "--quiet", "HEAD", "--", inputs, expected], check=True)
+    pages, skipped = {}, {}
+    paths = subprocess.check_output(["git", "-C", inputs, "ls-files", "-z", "--", *groups]).decode()
+    for name in sorted(paths.split("\0")):
+        if not name.endswith(".html") or (selection and name not in selection):
+            continue
+        html = (inputs / name).read_bytes()
+        if b"testharnessreport.js" not in html:
+            continue
+        baseline = expected / Path(name).with_suffix(".txt")
+        if b"testdriver" in html or b"test_driver" in html:
+            skipped[name] = "Needs a WebDriver session"
+        elif not baseline.is_file():
+            skipped[name] = "Missing upstream baseline"
+        else:
+            text = baseline.read_text()
+            # Ladybird keeps embedded line breaks in the original test names.
+            tests = BASELINE.findall(text.removesuffix("\n"))
+            if not tests or f"Found {len(tests)} tests" not in text or not text.startswith("Harness status: OK"):
+                skipped[name] = "No complete baseline"
+            else:
+                pages[name] = tests
+    unavailable = set(selection) - pages.keys()
+    if unavailable:
+        raise SystemExit(f"Cannot run these pages in this selection: {sorted(unavailable)}")
+    if not pages:
+        raise SystemExit("No runnable tests in this selection")
+    return inputs, pages, dict(revision=pin, groups=groups, selection=selection, viewport=VIEWPORT,
+                               skipped=skipped,
+                               pages=list(pages), clicked=[page for page in PLAY_GESTURES if page in pages])
+
+
+class Site(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError):
+            # Media clients can cancel a read and ask for a different range.
+            pass
+
+    def reply(self, body, kind="text/plain", status=200, headers=None):
+        self.send_response(status)
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        name = unquote(urlsplit(self.path).path).lstrip("/")
+        if name == "__viewport":
+            return self.reply(SIZE_PAGE, "text/html")
+        file = (self.server.inputs / name).resolve()
+        if not file.is_relative_to(self.server.inputs) or not file.is_file():
+            return self.send_error(404)
+        data = file.read_bytes()
+        if name == "resources/testharnessreport.js":
+            # The cues test calls play() in its next inline script.
+            if self.server.queue[:1] == [CUES] and not self.server.activated[CUES].wait(35):
+                return self.send_error(408)
+            data += REPORT
+        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        if not name.startswith("media/"):
+            return self.reply(data, mime)
+        if self.server.queue[:1] == [PLAYBACK] and not self.server.activated[PLAYBACK].wait(35):
+            return self.send_error(408)
+        size = len(data)
+        headers = {"Accept-Ranges": "bytes"}
+        span = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        if not span:
+            return self.reply(data, mime, headers=headers)
+        start = int(span[1])
+        end = min(int(span[2] or size - 1), size - 1)
+        if start > end:
+            return self.reply(b"", mime, 416, {"Content-Range": f"bytes */{size}"})
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        self.reply(data[start:end + 1], mime, 206, headers)
+
+    def do_POST(self):
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size <= 4 * 1024 * 1024:
+            return self.send_error(400)
+        if self.path == "/FileAPI/file/resources/echo-content-escaped.py":
+            # The FileAPI forms compare raw multipart bytes. Keep CRLF between fields.
+            body = self.rfile.read(size).replace(b"\\", b"\\\\")
+            data = re.sub(rb"[^\x20-\x7e]", lambda m: b"\\x%02x" % m[0][0], body)
+            return self.reply(data.replace(b"\\x0d\\x0a", b"\r\n"), "text/plain; charset=UTF-8")
+        if self.path != "/__results":
+            return self.send_error(404)
+        result = json.loads(self.rfile.read(size))
+        with self.server.progress:
+            if not self.server.queue or self.server.queue[0] != result["page"]:
+                return self.send_error(409)
+            self.server.results[result["page"]] = result
+            self.server.queue.pop(0)
+            self.server.progress.notify_all()
+            following = ("/" + self.server.queue[0]) if self.server.queue else ""
+        self.reply(following.encode())
+
+
+def compare(expected, result):
+    if not result:
+        return {"missing": len(expected), "problem": "No report from page"}
+    actual = Counter((status, name) for status, name, _ in result["tests"])
+    prior = Counter((status, name) for status, name in expected)
+    before = Counter(name for _, name in expected)
+    now = Counter(name for _, name, _ in result["tests"])
+    lost = [name for (status, name) in (prior - actual).elements() if status == "Pass"]
+    gained = [name for (status, name) in (actual - prior).elements() if status == "Pass"]
+    return dict(missing=sum((before - now).values()), extra=sum((now - before).values()),
+                problem="" if result["status"] == "OK" else result["status"],
+                lost=lost, gained=gained)
+
+
+def page_counts(delta, result):
+    counts = Counter(status for status, _, _ in result["tests"]) if result else Counter()
+    if any(not re.fullmatch(STATUS, status) for status in counts):
+        raise ValueError("Unknown web platform status")
+    counts.update(pages=1, lost=len(delta.get("lost", [])), gained=len(delta.get("gained", [])),
+                  missing=delta["missing"], extra=delta.get("extra", 0), errors=int(bool(delta["problem"])))
+    return counts
+
+
+def exercise(desk, server, pages, dest):
+    origin = f"http://127.0.0.1:{server.server_port}/"
+    total = Counter()
+    # Match test-web's content area, including any space used by Browser's bars.
+    desk.launch(origin + "__viewport")
+    measured = desktop["until"](lambda: re.match(r"Viewport (\d+)x(\d+) ·", (desk.window() or {}).get("title", "")))
+    width, height = map(int, measured.groups())
+    window = desk.window()
+    frame = window["frame"]
+    frame["width"] += VIEWPORT[0] - width
+    frame["height"] += VIEWPORT[1] - height
+    desk.ipc("place", id=window["id"], frame=frame)
+    desk.wait_title("Viewport %dx%d" % VIEWPORT)
+    desk.navigate(origin + server.queue[0])
+    with (dest / "results.jsonl").open("x") as output:
+        for name, expected in pages.items():
+            if name in PLAY_GESTURES:
+                # test-web allows audible playback. Click the document before
+                # sending the script or media that leads to its play() call.
+                desk.wait_title(PLAY_GESTURES[name])
+                desk.point(640, 420)
+                server.activated[name].set()
+            following = None
+            with server.progress:
+                if not server.progress.wait_for(lambda: name in server.results, 35):
+                    assert server.queue.pop(0) == name
+                    if server.queue:
+                        following = server.queue[0]
+                result = server.results.pop(name, None)
+            if following:
+                desk.navigate(origin + following)
+            delta = compare(expected, result)
+            if name in PLAY_GESTURES and result and not result["activated"]:
+                delta["problem"] = "Playback page did not receive the click"
+            total.update(page_counts(delta, result))
+            print(json.dumps(dict(page=name, delta=delta, report=result)), file=output, flush=True)
+            if any(delta.values()):
+                print(name, str(delta)[:280], flush=True)
+            if total["pages"] % 25 == 0:
+                print(dict(total), flush=True)
+    print("Compared", dict(total))
+    (dest / "summary.json").write_text(json.dumps(total, indent=2) + "\n")
+    return any(total[key] for key in ("lost", "missing", "extra", "errors"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--groups", nargs="+", choices=GROUPS, default=GROUPS)
+    parser.add_argument("--page", action="append", default=[], help="Repeat a page listed in run.json")
+    args = parser.parse_args()
+    source = Path(os.environ.get("OLO_LADYBIRD_SRC") or Path(os.environ["TMPDIR"]) / "ladybird")
+    inputs, pages, manifest = suite(source, args.groups, args.page)
+    package = Path(os.environ["OLO_BROWSER_ENGINE"])
+    manifest["set"] = sha256((package / "Browser.json").read_bytes()).hexdigest()
+    manifest["driver"] = sha256(Path(__file__).read_bytes()).hexdigest()
+    args.destination.mkdir(parents=True)
+    (args.destination / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(len(pages), "pages,", len(manifest["skipped"]), "skipped", flush=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as server:
+        server.progress = threading.Condition()
+        server.activated = {page: threading.Event() for page in PLAY_GESTURES}
+        server.results = {}
+        server.queue = list(pages)
+        server.inputs = inputs.resolve()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with desktop["private"]("1600x1000") as desk:
+                return exercise(desk, server, pages, args.destination)
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

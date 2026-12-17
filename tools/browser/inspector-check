@@ -1,0 +1,94 @@
+#!/usr/bin/python3
+"""Inspect the field notebook locally and check who can issue commands."""
+
+import argparse
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import runpy
+import threading
+
+HERE = Path(__file__).resolve().parent
+helpers = runpy.run_path(HERE / "desktop.py")
+until = helpers["until"]
+fixture = runpy.run_path(HERE / "fixture-site")
+
+
+def exercise(desk, base, dest):
+    def inspector():
+        return next((w for w in desk.windows() if w["title"] == "Web Inspector" and desk.mapped(w)), None)
+
+    def capture(panel):
+        # Inspector hides its tree. Look for output in the columns that
+        # distinguish each panel in this 1x window, below the headings.
+        def populated(frame):
+            def ink(x, y, width, height=16):
+                box = frame.crop((x, y, x + width, y + height)).convert("L")
+                return sum(box.histogram()[:140]) > 12
+
+            if panel == "dom":
+                return ink(840, 132, 90, 42) and ink(38, 200, 155, 90)
+            if panel == "css":
+                return ink(310, 202, 176, 70) and ink(38, 200, 146, 70)
+            if panel == "console":
+                return ink(117, 172, 123, 30) and not ink(38, 217, 146, 55)
+            if panel == "network":
+                return ink(117, 117, 162, 27) and ink(660, 117, 78, 27)
+            return all(ink(620, y, 115) and ink(930, y, 50) for y in (117, 135, 153))
+
+        assert desk.window()["id"] == inspector()["id"]
+        desk.wait_picture(dest / ("inspect-" + panel + ".png"), populated)
+        for key in ("tree", "review"):
+            assert all("Web Inspector" != w.get("title") for w in desk.ask(**{key: True}))
+
+    page = desk.launch(base + "/field")
+    desk.wait_title("Field notes")
+    assert not desk.ask(invoke="inspector")["ok"]
+    assert not inspector()
+    desk.key(88)
+    until(inspector)
+    capture("dom")
+    desk.point(138, 158)
+    capture("css")
+    desk.point(204, 56)
+    desk.command("type", "document.title='Inspector test'")
+    desk.key(28)
+    until(lambda: any(w["id"] == page["id"] and w["title"].startswith("Inspector test ·") for w in desk.windows()))
+    desk.command("type", "console.log(document.querySelector('h1').textContent)")
+    desk.key(28)
+    capture("console")
+    print("Only a local command could open the Inspector and change the page title")
+    desk.point(296, 56)
+    rect = inspector()["content"]
+    desk.point(rect["width"] - 170, rect["height"] - 43)
+    until(lambda: any(w["id"] == page["id"] and w["title"].startswith("Field notes ·") for w in desk.windows()))
+    capture("network")
+    desk.point(405, 56)
+    capture("performance")
+    desk.key(125, 17)
+    until(lambda: not inspector() and desk.window())
+    desk.navigate(base + "/night")
+    desk.wait_title("Night watch")
+    print("Reload restored the original title. Closing the Inspector left the page usable.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), fixture["Site"]) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with helpers["private"]("1600x1000") as desk:
+                try:
+                    exercise(desk, f"http://127.0.0.1:{server.server_port}", args.destination)
+                except Exception:
+                    desk.ts["shot"](desk.name, str(args.destination / "inspect-failure.png"), None)
+                    print([(w["title"], w["frame"]) for w in desk.windows()])
+                    raise
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

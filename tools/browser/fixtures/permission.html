@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Equipment</title>
+<style>body{font:16px/1.55 system-ui;max-width:42rem;margin:3rem auto;padding:0 6%;background:#f9f7f0;color:#162a49}
+button{font:inherit;margin:.3rem}video{display:block;max-width:100%;max-height:280px}</style>
+<a href="/night">Amber Observatory</a><h1>Equipment</h1>
+<button onclick="capture('video')">Camera</button>
+<button onclick="capture('audio')">Microphone</button>
+<button onclick="capture('screen')">Screen</button>
+<button onclick="end()">Stop</button>
+<button onclick="navigator.geolocation.getCurrentPosition(()=>statusText('Located'),()=>statusText('Denied'))">Location</button>
+<button onclick="Notification.requestPermission().then(statusText)">Notifications</button>
+<button onclick="navigator.clipboard.readText().then(()=>statusText('Read'),()=>statusText('Denied'))">Clipboard</button>
+<p><label>Upload <input type="file" multiple accept=".txt,text/plain" onchange="verify(this.files)"></label></p>
+<output aria-live="polite"></output><video muted autoplay playsinline></video>
+<script>
+const preview=document.querySelector("video");
+function statusText(text){document.querySelector("output").value=text;document.title="Equipment "+text;}
+async function verify(files) {
+  if(!files.length) return;
+  const text=await files[0].text();
+  statusText(text==="Observatory report" ? "file verified" : "unexpected file");
+}
+function end(){preview.onplaying=null;preview.srcObject?.getTracks().forEach(track=>track.stop());preview.srcObject=null;statusText("Stopped");}
+async function capture(type){
+  end();
+  try {
+    statusText("Request");
+    preview.srcObject = type==="screen" ? await navigator.mediaDevices.getDisplayMedia() :
+        await navigator.mediaDevices.getUserMedia({[type]:true});
+    const track=preview.srcObject.getTracks()[0];
+    track.onended=()=>statusText("Ended");
+    if(type==="video") {
+      preview.onplaying=()=>statusText("Live video");
+    } else statusText("Live "+type);
+  } catch(e){statusText(e.name);}
+}
+</script>
+</html>

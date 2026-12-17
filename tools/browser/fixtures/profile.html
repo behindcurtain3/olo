@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Join the observatory</title>
+<link rel="icon" href="/icon.svg">
+<style>
+body{font:16px/1.55 system-ui;max-width:30rem;margin:3rem auto;padding:0 6%;background:#f9f7f0;color:#162a49}
+label,input,output{display:block;margin:.5rem 0 1rem}input{width:95%;padding:.45rem;font:inherit}
+button{font:inherit}
+input[name="member"],input[name="code"]{-webkit-text-security:disc}
+</style>
+<a href="/night">Amber Observatory</a>
+<h1>Join the observatory</h1>
+<p>Choose a password for your test account.</p>
+<form method="post" action="/enrol">
+<label>Email <input name="member" autocomplete="username" type="email" required></label>
+<label>Password <input name="password" autocomplete="new-password" type="password" required></label>
+<label>Confirm password <input name="again" autocomplete="new-password" type="password" required></label>
+<button>Join</button>
+</form>
+<script>
+const form=document.querySelector("form");
+const action=location.search.slice(1);
+if(action==="update" || action==="known") {
+  document.title = "Change password";
+  document.querySelector("h1").textContent = "Change password";
+  form.action = "/"+action;
+  form.querySelector("button").textContent = "Submit";
+} else if (action==="script") {
+  form.action = "/script";
+  form.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      form.querySelector("button").click();
+    }
+  });
+} else if (action==="replace") {
+  form.onsubmit = () => { form.password.value = form.again.value = "script-edit"; };
+  form.action = "/replace";
+}
+</script>
+</html>

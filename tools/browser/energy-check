@@ -1,0 +1,207 @@
+#!/usr/bin/python3
+"""Run a matched article and video pair. Only --battery measures discharge."""
+
+import argparse
+import os
+from pathlib import Path
+import random
+import runpy
+import time
+
+HERE = Path(__file__).resolve().parent
+memory = runpy.run_path(HERE / "memory-check")
+digest = memory["digest"]
+clock = time.monotonic
+APPS = ("browser", "chrome")
+PAIRS = 10
+OBSERVE = b"""
+<script>
+function report(event) { fetch('/sample/' + event, {method:'POST'}) }
+addEventListener('keydown', e => {
+  if (e.repeat || document.hidden) return
+  if (e.code === 'PageDown' || e.code === 'PageUp') {
+    const start = scrollY
+    addEventListener('scroll', () => {
+      report(scrollY > start ? 'down' : scrollY < start ? 'up' : 'unchanged')
+    }, { once: true })
+    return
+  }
+  const v = document.querySelector('video')
+  if (!v) return
+  const frame = () => v.requestVideoFrameCallback(() => report('frame'))
+  if (e.code === 'KeyF' && !v.paused) frame()
+  if (e.code !== 'Space') return
+  e.preventDefault()
+  if (v.paused) v.play().then(frame, () => report('failed'))
+  else { v.pause(); report('paused') }
+})
+</script>"""
+FILM = b"""
+<video muted playsinline loop preload="none" src="/film"
+ style="position:fixed;left:12%;width:76%;top:10%;max-height:80%"></video>"""
+
+
+class Page(memory["Article"]):
+    def do_GET(self):
+        if self.path == "/night":
+            self.server.loads += 1
+            video = FILM if self.server.film else b""
+            return self.send(memory["ARTICLE"].replace(b"</html>", video + OBSERVE + b"</html>"))
+        if self.path == "/film" and self.server.film:
+            return self.send(self.server.film, "video/webm")
+        super().do_GET()
+
+    def do_POST(self):
+        if self.path.startswith("/sample/"):
+            with self.server.cond:
+                self.server.samples.append(self.path.removeprefix("/sample/"))
+                self.server.cond.notify_all()
+            return self.send(b"")
+        super().do_POST()
+
+
+def read_power():
+    # A mouse can have a battery too. Use only the computer's energy
+    # counters. A percentage or a charge in microamp-hours cannot replace one.
+    energy = {}
+    for supply in Path("/sys/class/power_supply").glob("*"):
+        if (supply / "type").read_text().strip() != "Battery":
+            continue
+        if (supply / "scope").exists() and (supply / "scope").read_text().strip() == "Device":
+            continue
+        if (supply / "present").exists() and not int((supply / "present").read_text()):
+            continue
+        if (supply / "status").read_text().strip() != "Discharging" or not (supply / "energy_now").exists():
+            raise RuntimeError("Each system battery must be discharging and report energy_now")
+        energy[supply.name] = int((supply / "energy_now").read_text())
+    if not energy:
+        raise RuntimeError("No system battery to measure. Use --practice to check the workload.")
+    settings = dict(backlights={d.name: int((d / "actual_brightness").read_text())
+                                for d in Path("/sys/class/backlight").glob("*")},
+                    radios=sorted([(d / field).read_text().strip() for field in ("type", "soft", "hard")]
+                                  for d in Path("/sys/class/rfkill").glob("rfkill*")),
+                    batteries=sorted(energy))
+    if not settings["backlights"]:
+        raise RuntimeError("Cannot record the display brightness")
+    return settings, energy
+
+
+def exercise(run, length, settings):
+    scale = length / 1200
+
+    def sample():
+        if settings is None:
+            return
+        conditions, energy = read_power()
+        if settings != conditions:
+            raise RuntimeError("Brightness, radio state or battery changed")
+        run.write("battery", energy_uwh=energy, boot_seconds=time.clock_gettime(time.CLOCK_BOOTTIME))
+        return sum(energy.values())
+
+    def checkpoint(second):
+        # Absolute offsets give both browsers the same twenty minutes,
+        # including process launch. Never move a slow step into the next one.
+        remaining = run.start + second * scale - clock()
+        if scale < 1:
+            remaining = max(0.25, remaining)
+        if remaining <= 0:
+            raise RuntimeError(f"Workload overran the step at {second} s")
+        time.sleep(remaining)
+        return sample()
+
+    def press(site, key, expected):
+        before = len(site.samples)
+        run.desk.key(key)
+        with site.cond:
+            if not site.cond.wait_for(lambda: len(site.samples) > before, timeout=20):
+                raise RuntimeError(f"No response to key {key}")
+        value = site.samples[before]
+        if value != expected:
+            raise RuntimeError(f"Expected {expected}, got {value}")
+        run.write("observed", value=value)
+
+    run.start = clock()
+    before = sample()
+    run.launch()
+    try:
+        workload(run, checkpoint, press, length)
+        after = checkpoint(1200)
+        duration = clock() - run.start
+    finally:
+        run.close()
+    if settings is not None and before <= after:
+        raise RuntimeError("The battery gauge recorded no discharge")
+    run.write("result", elapsed=duration, used_uwh=None if settings is None else before - after)
+
+
+def workload(run, checkpoint, press, length):
+    article, movie = run.sites
+    run.select(0, initial=True)
+    for offset in (0, 600):
+        for step in range(10):
+            checkpoint(offset + 20 + step * 10)
+            down = step % 2 == 0
+            press(article, 109 if down else 104, "down" if down else "up")
+            checkpoint(offset + 25 + step * 10)
+        checkpoint(offset + 120)
+        run.select(1)
+        checkpoint(offset + 140)
+        press(movie, 57, "frame")
+        for when in range(170, 320, 30):
+            checkpoint(offset + when)
+            press(movie, 33, "frame")
+        checkpoint(offset + 320)
+        press(movie, 57, "paused")
+        checkpoint(offset + 510)
+        if not run.chrome and length == 1200 and run.states() != ["Sleeping", "Active"]:
+            raise RuntimeError("The article did not sleep behind the movie")
+        run.select(0)
+        if any(site.loads != 1 or any(site.new_document[1:]) for site in run.sites):
+            raise RuntimeError("A tab reloaded during the workload")
+        print(run.label, "returned to the original article", offset + 510, flush=True)
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--practice", action="store_true", help="Exercise both browsers in two short runs")
+    mode.add_argument("--rehearse", action="store_true", help="Run both 20-minute workloads without a battery")
+    mode.add_argument("--battery", action="store_true", help="Measure one pair on a dedicated laptop")
+    parser.add_argument("--pair", type=int, choices=range(1, PAIRS + 1), default=1)
+    parser.add_argument("--video", type=Path, required=True, help="The large.webm fixture")
+    parser.add_argument("--chrome-data", type=Path, required=True)
+    args = parser.parse_args()
+    if os.environ.get("TSESSION_PROFILE") != "release":
+        parser.error("Set TSESSION_PROFILE=release")
+    memory["helper"]["test_chrome"](parser, args.chrome_data)
+    try:
+        settings = read_power()[0] if args.battery else None
+    except (OSError, ValueError, RuntimeError) as error:
+        parser.error(str(error))
+    root = Path(os.environ["OLO_BROWSER_ENGINE"])
+    target = memory["benchmark"]["TARGET"]
+    length = 60 if args.practice else 1200
+    args.quick_sleep = args.graphics = False
+    args.destination.mkdir(exist_ok=True, parents=True)
+    # Give each browser five first turns without running them in blocks.
+    reverse = [False, True] * (PAIRS // 2)
+    random.Random(503).shuffle(reverse)
+    order = list(APPS)
+    if reverse[args.pair - 1]:
+        order.reverse()
+    film = args.video.read_bytes()
+    for browser in order:
+        path = args.destination / f"{args.pair:02d}-{browser}.jsonl"
+        with path.open("x") as log, memory["origins"](2, Page) as sites, memory["helper"]["private"]("1920x1080") as desk:
+            run = memory["Run"](args, browser, args.pair, desk, sites, log)
+            for site in sites:
+                site.samples = []
+                site.film = film if site == sites[1] else None
+            run.write("trial", **memory["inputs"](root), energy_check=digest(Path(__file__)), clip=digest(args.video),
+                      launcher=digest(target / "olo-chrome"), chrome_binary=digest(args.chrome_data / "olo/chrome/current/chrome"),
+                      conditions=settings, length=length, pair=args.pair, order=order, application=browser, started=time.time())
+            exercise(run, length, settings)
+
+
+if __name__ == "__main__":
+    main()

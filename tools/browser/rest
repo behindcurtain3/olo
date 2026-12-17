@@ -1,0 +1,178 @@
+#!/usr/bin/python3
+"""The Browser case of tools/dev/rest-check. Run on a private display."""
+
+import argparse
+from http.server import ThreadingHTTPServer
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import threading
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+Site = runpy.run_path(HERE / "fixture-site")["Site"]
+
+
+class Counted(Site):
+    def do_GET(self):
+        with self.server.lock:
+            self.server.requests += 1
+        super().do_GET()
+
+    do_HEAD = do_GET
+
+
+def wait_until(predicate, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if result := predicate():
+            return result
+        time.sleep(0.25)
+    raise RuntimeError("Browser did not reach the requested state")
+
+
+def run(args, work, server):
+    os.environ.update(TSESSION_DIR=str(work), TSESSION_TREE_ONLY="1", TSESSION_OWNER="none")
+    for name in ("WAYLAND_DISPLAY", "OLO_SOCKET", "OLO_SESSION", "OLO_SESSION_PID"):
+        os.environ.pop(name, None)
+    measures = runpy.run_path(HERE / "measure")
+    ipc = measures["ipc"]
+    desk = "rb"
+
+    def ts(command, *argv):
+        subprocess.run(["/usr/bin/python3", ROOT / "tools/dev/tsession", command, desk, *argv],
+                       check=True, timeout=75)
+
+    def loaded():
+        for window in ipc(desk, {"type": "list_windows"})["windows"]:
+            if window["app_id"] == "olo.browser" and window["title"].startswith("Night watch"):
+                return window
+
+    def guarded_sample(unrelated=False):
+        if not loaded():
+            raise RuntimeError("The article closed before measurement")
+        tree = measures["sample"](window["pid"])
+        processes = {row["name"] for row in tree.values()}
+        missing = {"olo-browser", "olo-browser-eng", "ladybird-hub", "ladybird-render",
+                   "ladybird-net", "ladybird-gpu"} - processes
+        if missing:
+            raise RuntimeError(f"Missing Browser processes: {sorted(missing)}")
+        return measures["measure"](desk, args.seconds, traffic=lambda: server.requests, unrelated=unrelated, paints=paints)
+
+    def nodes(role):
+        windows = measures["ask"](window["pid"], {"tree": True})
+        return [node for row in windows for node in row["nodes"] if node["role"] == role]
+
+    def tab_status():
+        return [node["name"] for node in nodes("Tab")]
+
+    def page_surfaces():
+        tree = measures["sample"](window["pid"])
+        sample = buffers(measures["state"], tree)
+        if not sample or not any(row["name"] == "ladybird-gpu" for row in tree.values()):
+            raise RuntimeError("Could not count compositor surfaces")
+        return dict(sample["compositor_memfd_sizes"]).get(page_bytes, 0)
+
+    paints = None
+    bad = False
+    try:
+        ts("start", "1280x800", "--scale", "1", "--light")
+        # Subscribe before the first frame. The server's timings also count
+        # routine looks at an idle output that found no change.
+        paints = measures["PaintCounter"](desk)
+        engine = os.getenv("OLO_BROWSER_ENGINE")
+        shell = str(Path(engine) / "bin/olo-browser") if engine else "olo-browser"
+        ts("run", shell, f"http://127.0.0.1:{server.server_port}/night")
+        window = wait_until(loaded, 45)
+        wait_until(lambda: server.requests >= 2, 20)
+        # Let the startup work, idle collection and short network leases finish.
+        time.sleep(args.settle)
+        if not (args.sleep_only or args.unrelated_only):
+            print("Static article", flush=True)
+            for _ in range(args.windows):
+                bad |= guarded_sample()
+        if not args.static_only:
+            # This window has one static document. On the shared memory path
+            # its scale is 1 and the whole picture uses four bytes per pixel.
+            buffers = runpy.run_path(HERE / "memory-check")["buffers"]
+            document, = nodes("Document")
+            page_bytes = int(document["width"]) * int(document["height"]) * 4
+            visible = page_surfaces()
+            print("Waiting for the hidden tab to sleep", flush=True)
+            result = ipc(desk, {"type": "minimize", "id": window["id"]})
+            if result["type"] != "ok":
+                raise RuntimeError(result)
+            time.sleep(6)
+            print(tab_status(), flush=True)
+            time.sleep(295)
+            wait_until(lambda: any("Sleeping" in status for status in tab_status()), 25)
+            time.sleep(args.settle)
+            if not args.unrelated_only:
+                print("All tabs sleeping", flush=True)
+                for _ in range(args.windows):
+                    bad |= guarded_sample()
+            if not args.sleep_only:
+                # Redraw another application's text and window title. The desktop
+                # must present frames during this case and Browser must stay still.
+                spin = work / "change-title.py"
+                spin.write_text("import time\nn=0\nwhile True:\n"
+                                "    print(f'\\x1b]0;Work {n}\\x07\\rWork {n}', end='', flush=True)\n"
+                                "    time.sleep(.1)\n    n+=1\n")
+                ts("run", "olo-terminal", "-w", str(work), "-e", "/usr/bin/python3", str(spin))
+
+                def activity():
+                    return next((w for w in ipc(desk, {"type": "list_windows"})["windows"]
+                                 if w["app_id"] == "olo.terminal" and "Work " in w["title"]), None)
+
+                wait_until(activity, 30)
+                time.sleep(4)
+                print("Browser sleeping while Terminal works", flush=True)
+                for _ in range(args.windows):
+                    before = activity()["title"]
+                    bad |= guarded_sample(unrelated=True)
+                    if before == activity()["title"]:
+                        raise RuntimeError("Terminal stopped updating during the sample")
+            if not any("Sleeping" in status for status in tab_status()):
+                raise RuntimeError("The tab woke during measurement")
+            if visible:
+                sleeping = page_surfaces()
+                print("Shared page surfaces before and after sleep", visible, sleeping, flush=True)
+                if sleeping:
+                    raise RuntimeError("The sleeping article kept a page surface")
+        return bad
+    finally:
+        if paints:
+            paints.close()
+        ts("stop")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", action="store_true")
+    parser.add_argument("--seconds", type=float, default=60)
+    parser.add_argument("--windows", type=int, default=3)
+    parser.add_argument("--settle", type=float, default=95)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--static-only", action="store_true")
+    group.add_argument("--sleep-only", action="store_true")
+    group.add_argument("--unrelated-only", action="store_true")
+    args = parser.parse_args()
+    if args.seconds <= 0 or args.windows < 1 or args.settle < 0:
+        parser.error("Use a positive number of windows and duration")
+    with tempfile.TemporaryDirectory(prefix="rb", dir=os.environ["TMPDIR"]) as scratch:
+        with ThreadingHTTPServer(("127.0.0.1", 0), Counted) as server:
+            server.lock = threading.Lock()
+            server.clip = None
+            server.requests = 0
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                return run(args, Path(scratch), server)
+            finally:
+                server.shutdown()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

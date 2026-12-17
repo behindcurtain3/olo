@@ -25,6 +25,7 @@ pub const ACTIONS: &[&str] = &[
     "start",
     "stop",
     "run",
+    "browser",
     "take",
     "give",
     "click",
@@ -292,6 +293,33 @@ pub fn dir_checked(name: &str) -> Result<PathBuf, String> {
 /// should prefer [`dir_checked`]).
 pub fn dir(name: &str) -> PathBuf {
     if crate::screens::valid_name(name) { root_dir().join(name) } else { root_dir().join("__invalid__") }
+}
+
+/// Chrome stays the default until this screen chooses Browser.
+pub fn uses_browser(name: &str) -> Result<bool, String> {
+    let dfd = ensure_screen_dir_fd(&root_dir(), name)?;
+    match openat_regular(&dfd, "use-browser", libc::O_RDONLY, 0) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("couldn’t read the browser choice for {name}. {e}")),
+    }
+}
+
+pub fn choose_browser(name: &str, browser: bool) -> Result<(), String> {
+    let dfd = ensure_screen_dir_fd(&root_dir(), name)?;
+    let failed = |e| format!("couldn’t save the browser choice for {name}. {e}");
+    if browser {
+        openat_regular(&dfd, "use-browser", libc::O_RDONLY | libc::O_CREAT, 0o600).map_err(failed)?;
+    } else {
+        // SAFETY: dfd is open and the single component is NUL-terminated.
+        if unsafe { libc::unlinkat(dfd.as_raw_fd(), c"use-browser".as_ptr(), 0) } != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return Err(failed(error));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Screen `name` was archived (stopped, out of the list until View ▸

@@ -8,6 +8,7 @@ pub const OUR_APPS: &[(&str, &str, &str)] = &[
     ("olo-armada", "Olo Agent Armada", "agent-armada"),
     ("olo-rex", "Olo Rex Client", "rex"),
     ("olo-chrome", "Google Chrome", "google-chrome"),
+    ("olo-browser", "Browser", "browser"),
     ("olo-styled-edit", "StyledEdit", "styled-edit"),
     ("olo-passwords", "Passwords", "passwords"),
     ("olo-deskcalc", "DeskCalc", "calculator"),
@@ -143,6 +144,7 @@ pub const PREFERENCE_PANELS: &[(&str, &str, &str)] = &[
 /// panels has no pane: its Preferences… opens that panel.
 pub const APP_PANES: &[(&str, &str, &str)] = &[
     ("screens", "Agent Screens", "agent-screens"),
+    ("browser", "Browser", "browser"),
     ("calendar", "Calendar", "calendar"),
     ("camera", "Camera", "camera"),
     ("chrome", "Google Chrome", "google-chrome"),

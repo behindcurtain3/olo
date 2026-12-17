@@ -112,6 +112,7 @@ PANES = {
     "rex": ["General", "Appearance", "Agents", "Hosts", "Ports", "Remote Access", "Diagnostics"],
     "terminal": ["General", "Appearance", "Coding Agents", "GitHub"],
     "tracker": ["Windows", "Default Apps"],
+    "browser": ["General", "Tabs and Memory", "Privacy", "Site Permissions", "Downloads"],
     "chrome": ["General", "Default Apps"],
     "mail": ["Accounts", "Assistant"],
     "calendar": ["Accounts", "Assistant"],
@@ -145,6 +146,8 @@ def apps(home):
         # (Made up: never the person's kache, its service or its files.)
         # (Its demo calendars, on a server of its own in the process, on a
         # day of its own: no account, the same picture every day.)
+        # Browser opens its native Start Page without an engine install.
+        ("Browser", ["olo-browser"], {}, False),
         ("Calendar", ["olo-calendar"], {"OLO_CALENDAR_DEMO": "1", "OLO_CALENDAR_NOW": "2026-11-18T10:30"}, False),
         # (The stand-in camera: never the computer's, whose light would
         # come on.)

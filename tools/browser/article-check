@@ -1,0 +1,58 @@
+#!/usr/bin/python3
+"""Measure Browser opening one local article or selecting the first three of a group."""
+
+import argparse
+import os
+from pathlib import Path
+import runpy
+import time
+
+driver = runpy.run_path(Path(__file__).with_name("memory-check"))
+
+
+class Arrival(driver["Article"]):
+    def do_GET(self):
+        if self.path == "/night":
+            self.server.requested_at = time.monotonic()
+        super().do_GET()
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("destination", type=Path)
+    cli.add_argument("--tabs", type=int, choices=(1, 10), default=10)
+    cli.add_argument("--trials", type=int, choices=(1, 2, 3), default=2)
+    args = cli.parse_args()
+    if os.environ.get("TSESSION_PROFILE") != "release":
+        cli.error("Set TSESSION_PROFILE=release")
+    args.graphics = args.quick_sleep = False
+    root = Path(os.environ["OLO_BROWSER_ENGINE"])
+    args.destination.mkdir(parents=True, exist_ok=True)
+    verify = driver["watch_inputs"](root, None)
+    meta = driver["inputs"](root)
+    meta["article_check"] = driver["digest"](Path(__file__))
+    for trial in range(1, args.trials + 1):
+        verify()
+        path = args.destination / f"{trial:02}.jsonl"
+        with path.open("x") as log, driver["origins"](args.tabs, Arrival) as sites, driver["helper"]["private"]("1920x1080") as desk:
+            run = driver["Run"](args, "browser", trial, desk, sites, log)
+            run.write("trial", **meta, tabs=args.tabs, load=os.getloadavg(), started=time.time())
+            run.launch()
+            for index in range(min(3, args.tabs)):
+                shown = run.select(index, initial=index == 0)
+                counts = [site.loads for site in sites]
+                expected = [1] * (index + 1) + [0] * (len(sites) - index - 1)
+                assert counts == expected, counts
+                # The article reports two animation frames after loading its image.
+                site = sites[index]
+                response = round(1000 * (site.present[0] - site.requested_at), 2)
+                request = round(shown - response, 2)
+                run.write("article", index=index, request_ms=request, shown_ms=shown, response_ms=response, counts=counts)
+                print(f"Trial {trial}, tab {index + 1}, request at {request} ms, article at {shown} ms, loads {counts}")
+            run.close()
+            assert [site.loads for site in sites] == expected, "Closing loaded an unselected tab"
+        verify()
+
+
+if __name__ == "__main__":
+    main()

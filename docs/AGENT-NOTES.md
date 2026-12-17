@@ -17,6 +17,99 @@ Each note: what to do, then why (what happened), then how to apply it.
   `/usr/bin/python3` may not exist. Invoke `python3 tools/dev/ui-lint`;
   the lint starts `tsession` with that same interpreter.
 
+- **Check the age of Olo Chrome's test copy before a memory run.**
+  [The launcher](../apps/chrome/src/main.rs) checks for an update once
+  [the stamp](../apps/chrome/src/install.rs) is a day old. Chrome's
+  `--disable-background-networking` flag has no effect on that check.
+  A copy made with `cp -a` inherited the stamp and switched from
+  159.0.8154.58 to 159.0.8154.107 during a paired trial. Keep the
+  original version and hash with each result. On a fresh disposable
+  copy under `TMPDIR`, verify the binary and reset the copy's
+  `olo/chrome/.checked` timestamp before starting. Leave the original
+  alone. Reserve enough time to finish within a day. If either program
+  changes, exclude the affected pair and keep the two versions apart.
+- **Send a shortcut's press and release together on the test desktop.**
+  In a long [Browser session](../tools/browser/session-check), a pause
+  between pressing and releasing Close Tab closed the next article too.
+  Browser now ignores repeats of that shortcut. The driver holds it for
+  650 ms in the first round to catch a recurrence. Use `Desktop.synth`
+  to send both events in one message when testing a single key press.
+  When checking how a menu command handles a stalled process, invoke
+  the command directly. Typing an address while the Hub was suspended
+  brought up Wait because the Hub still owed a key reply. Invoking
+  Reload with no keyboard input exposed the missing navigation reply.
+  The [fault check](../tools/browser/fault-check) covers that case.
+- **Check where the compositor waits when video stops moving.**
+  In a headless 120 Hz run, Browser missed two seconds of output
+  while the page kept reporting frames. During the gaps we sampled
+  the wait channel of the test desktop's app_server in
+  `/proc/PID/wchan`. All 98 samples showed it waiting on Btrfs.
+  Even one log line per skipped frame can hold up drawing.
+  Headless app_server now logs those skips at debug level.
+  To see them on a private desktop, set
+  `RUST_LOG=info,app_server::headless=debug` before starting
+  `tsession`. Keep that setting out of performance runs.
+- **Keep the Browser window with the engine you staged.** A rebuild
+  can replace `target/debug/olo-browser` while a long check is running.
+  Browser compares its own executable to the signed manifest before
+  starting Hub. [The desktop driver](../tools/browser/desktop.py) starts
+  `bin/olo-browser` from the set named by `OLO_BROWSER_ENGINE` and
+  keeps the test desktop in its own directory under `TMPDIR`. Keep that
+  set until the last test using it exits.
+- **Include both Terminal programs in the Browser test image.**
+  [The idle check](../tools/browser/rest) watches Terminal update its
+  title while Browser sleeps. Copy `olo-termd` beside `olo-terminal`.
+  Without it the window can open but the script never runs. After
+  adding it, use `--unrelated-only` to repeat that part of the check.
+- **Check the graphics driver inside the Browser test image.**
+  The loader resolved every symbol on Fedora Cloud 44 with Mesa
+  26.0.3, but LLVM 22.1.1 stopped on `X86ISD::MGATHER` before the
+  Browser window appeared. On the same guest, installing Fedora's
+  signed updates for Mesa, LLVM and their dependencies let the same
+  Browser set open a page. Record the driver version and run
+  [installed-check](../tools/browser/installed-check) before measuring
+  launches. The software path needs the Wayland server library too.
+- **Wait for the control that the Browser test will use.** The outer
+  title can change before Browser has drawn its tab strip. With 20
+  tabs open, a quick switch back to the second tab sometimes left
+  the first one outside the strip. The [pressure check](../tools/browser/pressure-check)
+  waits for the first tab's visible state before switching away and
+  checking the reason it stayed awake. When testing loss of sight,
+  wait for the protected prompt to close before restoring the window.
+  A minimize and restore in one compositor frame can leave the prompt
+  visible throughout. A panel can also publish its controls before
+  Wayland has a surface to receive clicks. In Browser Preferences the
+  Camera checkbox was ready while the compositor still reported a
+  0 × 0 content area. Check that `list_windows` has cleared `settling`
+  and assigned the window a content size before clicking.
+  In [the account check](../tools/browser/account-check), Get Code
+  and Fill Code share a position. The kit treats a quick second press
+  at the same spot as a double-click on Get Code. Wait for the new
+  label and move the pointer to it.
+- **Check the first database query during a Browser update.** If the
+  old Hub is still closing its database, even the journal mode query
+  can return `database is locked`. The browsing database needs its
+  busy timeout before that query. [The update check](../tools/browser/update-check)
+  uses the file's open event to overlap the two connections.
+- **Use a PID file descriptor to follow Browser through an upgrade.**
+  The old window can still be mapped while the process replaces its
+  executable. A single lookup of `/proc/PID/exe` can fail then.
+  [The session check](../tools/browser/session-check) watches the
+  descriptor for exit, waits for the new page to report and verifies
+  the executable and window on the original PID.
+- **Check what the page did after restoring a tab.** In the timer
+  fixture the second document ran from cache. Counting requests for
+  its HTML missed the second run. The page sends a separate startup
+  event each time it runs. [The lifecycle check](../tools/browser/lifecycle-check)
+  records both counts.
+- **Check both copies of FFmpeg.** Fedora 44 supplied libavcodec 62
+  here. Ladybird built its own libavcodec 63 without H.264. A check
+  limited to VP9 and AV1 missed a failure to install the H.264 picture
+  allocator. Run `TestLibMedia` from Ladybird's `Tests/LibMedia`
+  directory so it finds the clips. Check the output for skipped codecs.
+  [Browser's media checks](BROWSER.md#evidence-for-a-decision) also
+  exercise playback through the window.
+
 - **Use `Sidebar::sections()` for a list of pages.** In Olo Doctor
   Preferences the tree gave the whole Russian name for Performance even
   when the row ended in an ellipsis. The kit allows that for a list of

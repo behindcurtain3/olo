@@ -1,0 +1,123 @@
+#!/usr/bin/python3
+"""Open 29 articles, close them and measure the surviving tab in the same process."""
+
+import argparse
+from collections import Counter
+import os
+from pathlib import Path
+import runpy
+import time
+
+HERE = Path(__file__).resolve().parent
+memory = runpy.run_path(HERE / "memory-check")
+until = memory["until"]
+
+
+def graphics(run):
+    if not run.args.graphics:
+        return
+    tree = run.desk.sample(run.pid)["tree"]
+    for pid, row in tree.items():
+        if row["name"] != "ladybird-gpu":
+            continue
+        groups = Counter()
+        sizes = Counter()
+        for line in Path(f"/proc/{pid}/smaps").read_text().splitlines():
+            fields = line.split(maxsplit=5)
+            if "-" in fields[0] and len(fields) >= 5:
+                key = Path(fields[5]).name if len(fields) == 6 else "anonymous"
+                if "memfd" in key:
+                    key = "memfd"
+            elif fields[0] == "Pss:":
+                pss = int(fields[1])
+                groups[key] += pss
+                if pss >= 256:
+                    sizes[(key, pss)] += 1
+        totals = {}
+        for line in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines():
+            key, _, amount = line.partition(":")
+            if key in ("LazyFree", "Pss_Anon", "Pss_File", "Pss_Shmem"):
+                totals[key] = int(amount.split()[0])
+        run.write("graphics", pid=pid, groups=groups.most_common(15), rollup_kib=totals,
+                  largest=sorted(sizes.items(), key=lambda pair: pair[0][1]*pair[1], reverse=True)[:20])
+
+
+def exercise(run, sites, cycles):
+    root = Path(os.environ["OLO_BROWSER_ENGINE"])
+    run.write("trial", **memory["inputs"](root), reclaim=memory["digest"](Path(__file__)),
+              cycles=cycles, site_count=len(sites), started=time.time(), load_average=os.getloadavg())
+    run.launch()
+    run.select(0, initial=True)
+    baseline = run.settle(60)
+    run.write("baseline", **baseline)
+    graphics(run)
+    print("One article", baseline, flush=True)
+    failed = 0
+    peaks = []
+    handles = []
+    for cycle in range(1, cycles + 1):
+        for index, site in enumerate(sites[1:], 1):
+            before = len(site.present)
+            if not run.desk.ask(invoke="new-tab")["ok"]:
+                raise RuntimeError("Browser rejected New Tab")
+            until(lambda: len(run.states()) == index + 1)
+            run.desk.key(125, 38)
+            run.desk.type_ascii(f"http://{site.server_address[0]}:{site.server_port}/night\n")
+            with site.cond:
+                if not site.cond.wait_for(lambda: len(site.present) > before, timeout=30):
+                    raise RuntimeError(f"Article {index + 1} failed to display")
+        run.sites = sites
+        run.select(0)
+        run.sample("full")
+        graphics(run)
+        if len(run.states()) != len(sites):
+            raise RuntimeError("A tab closed early")
+        start = time.monotonic()
+        if not run.desk.ask(invoke="others")["ok"]:
+            raise RuntimeError("Browser rejected Close Other Tabs")
+        until(lambda: len(run.states()) == 1, 20)
+        elapsed = time.monotonic() - start
+        for interval in (1, 5, 15, 30):
+            time.sleep(max(0, start + interval - time.monotonic()))
+            snap = run.sample("trim")
+        graphics(run)
+        if run.states() != ["Active"] or sites[0].loads != 1:
+            raise RuntimeError("Closing the other tabs disrupted the remaining page")
+        growth = snap["pss_kib"] - baseline["pss_kib"]
+        failed += growth > 32 * 1024
+        peaks.append(snap["pss_kib"])
+        if snap["fds"] is None:
+            raise RuntimeError("An incomplete descriptor count cannot verify handle use")
+        handles.append(snap["fds"])
+        run.write("cycle", cycle=cycle, close_ms=round(1000 * elapsed, 1), growth_kib=growth, **snap)
+        print("Cycle", cycle, "growth", growth, "KiB", snap, flush=True)
+    def rising(values):
+        return len(values) >= 3 and all(a < b for a, b in zip(values, values[1:]))
+
+    run.close()
+    monotonic = rising(peaks) or rising(handles)
+    run.write("result", cycles=cycles, missed=failed, peak=run.peak, monotonic=monotonic,
+              loads=dict(Counter(site.loads for site in sites)))
+    return failed != 0 or monotonic
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("output", type=Path)
+    cli.add_argument("--cycles", type=int, default=100)
+    cli.add_argument("--graphics", action="store_true", help="Record the largest compositor mappings")
+    args = cli.parse_args()
+    if os.environ.get("TSESSION_PROFILE") != "release" or args.cycles < 1:
+        cli.error("Use TSESSION_PROFILE=release and at least one cycle")
+    args.quick_sleep = False
+    with args.output.open("x") as log, memory["origins"](30) as sites, memory["helper"]["private"]("1920x1080") as desk:
+        run = memory["Run"](args, "browser", 1, desk, sites[:1], log)
+        try:
+            return exercise(run, sites, args.cycles)
+        except Exception:
+            desk.ts["shot"](desk.name, str(args.output.with_suffix(".png")), None)
+            raise
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

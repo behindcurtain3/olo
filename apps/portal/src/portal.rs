@@ -228,14 +228,17 @@ impl Shared {
         let all = crate::shareables();
         let kind = |window: bool| if window { WINDOW } else { MONITOR };
         let known = |k: &String| all.iter().any(|s| &s.key == k && (types & kind(s.window)) != 0);
-        // Without asking: a screen this app chose before (still there), or
-        // the one it chose moments ago in another session. (Never to
-        // control: that is asked every time.)
-        let repeat = self.last.lock().unwrap().as_ref().filter(|(a, at, _)| *a == app && at.elapsed() < REPEAT).map(|(_, _, c)| c.clone());
-        // (The one chosen moments ago only where it is of a kind asked for
-        // now, and still there: a screen asked for just after a window was
-        // shared is asked about.)
-        let unasked = if control != 0 { None } else { restore.filter(known).map(|o| vec![o]).or(repeat.filter(|c| c.iter().all(known))) };
+        // Two sites can have the same app ID. A one-time share must
+        // neither reuse a choice nor leave one for the next request.
+        let remember = control == 0 && matches!(persist, 1 | 2);
+        let unasked = if remember {
+            restore
+                .filter(known)
+                .map(|o| vec![o])
+                .or_else(|| self.last.lock().unwrap().as_ref().filter(|(a, at, c)| *a == app && at.elapsed() < REPEAT && c.iter().all(known)).map(|(_, _, c)| c.clone()))
+        } else {
+            None
+        };
         let chosen = match unasked {
             Some(c) => Some(c),
             None => lifetime
@@ -246,9 +249,6 @@ impl Shared {
         let Some(chosen) = chosen.filter(|c| !c.is_empty()) else { return Err(CANCELLED) };
         // What each is (gone since it was chosen: the share fails).
         let Some(picked) = chosen.iter().map(|k| all.iter().find(|s| &s.key == k)).collect::<Option<Vec<_>>>() else { return Err(FAILED) };
-        if control == 0 {
-            *self.last.lock().unwrap() = Some((app, Instant::now(), chosen.clone()));
-        }
         // The streams, each on its own thread (PipeWire's start can take a
         // moment: off the bus's executor).
         let cursor = if cursor & METADATA != 0 {
@@ -296,12 +296,12 @@ impl Shared {
             })
             .collect();
         let mut results = HashMap::from([("streams".to_owned(), value(streams))]);
-        if persist != 0
-            && control == 0
-            && let [output] = chosen.as_slice()
-        {
-            results.insert("persist_mode".into(), value(persist.min(2)));
-            results.insert("restore_data".into(), restore_data(output));
+        if remember {
+            *self.last.lock().unwrap() = Some((app, Instant::now(), chosen.clone()));
+            if let [output] = chosen.as_slice() {
+                results.insert("persist_mode".into(), value(persist));
+                results.insert("restore_data".into(), restore_data(output));
+            }
         }
         let mut sessions = self.sessions.lock().unwrap();
         match sessions.get_mut(&session_handle).filter(|s| s.lifetime.same(&lifetime)) {

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Loading observation log</title>
+<style>
+:root { color-scheme: light dark; font: 16px/1.6 system-ui; }
+body { margin: 36px auto; max-width: 740px; padding: 0 20px }
+h1 {font: bold 2rem/1.2 serif; margin: 8px 0 16px }
+p { margin: 0 0 1em }
+small {color: light-dark(#426250, #acd4b3); letter-spacing: 1px }
+iframe { width: 100%; height: 110px; border: 1px solid #85998b; margin: 8px 0 18px }
+a { color: light-dark(#17568e, #94c7fa); }
+</style>
+<small>AMBER OBSERVATORY · FIELD SEASON</small>
+<h1>Observation log</h1>
+<p>Two stations use the same notebook service. Each station should see only its own notes.</p>
+<iframe title="Shared notebook service"></iframe>
+<p id="results">Checking the log…</p>
+<a id="swap">Visit the other station</a>
+<script>
+const port = location.port;
+const station = location.hostname.split(".").at(-1);
+const tracker = "http://127.0.0.245:" + port;
+const service = "http://127.0.0.4:" + port;
+document.querySelector("#swap").href = "http://127.0.0." + (station === "1" ? 3 : 1) + ":" + port + "/";
+const frame = document.querySelector("iframe");
+const notebook = new Promise(resolve => {
+    addEventListener("message", e => {
+        if (e.source === frame.contentWindow && e.origin === service)
+            resolve(e.data);
+    });
+    frame.src = service + "/notebook";
+});
+async function load(url) {
+    try {
+        await fetch(url, {mode:"no-cors", cache:"no-store"});
+        return 1;
+    } catch {
+        return 0;
+    }
+}
+(async () => {
+    const saved = [
+        localStorage.getItem("station") || "-",
+        sessionStorage.getItem("station") || "-",
+        document.cookie.match(/(?:^|; )station=(\d+)/)?.[1] || "-"
+    ];
+    localStorage.setItem("station", station);
+    sessionStorage.setItem("station", station);
+    document.cookie = "station=" + station + "; Path=/; SameSite=Lax";
+    const [notes, direct, second, bounce] = await Promise.all([
+        notebook, load(tracker + "/direct"), load(tracker + "/again"), load("/redirect")
+    ]);
+    const seen = direct + second + bounce + notes.frame;
+    document.querySelector("#results").textContent = seen + " of 4 tracking requests reached the test service.";
+    document.title = ["Station", station, notes.storage, notes.db, seen, ...saved].join(" ");
+})();
+</script>
+</html>

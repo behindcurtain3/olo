@@ -53,19 +53,22 @@ fn opts(pairs: &[(&str, Value<'static>)]) -> HashMap<String, OwnedValue> {
     pairs.iter().map(|(k, v)| ((*k).to_owned(), OwnedValue::try_from(v.clone()).unwrap())).collect()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum ShareMode {
+    Once,
+    Remember,
+    Restore,
+}
+
 /// Ask as an app does: `cursor` is the portal's cursor mode (1 hidden, 2
 /// drawn in, 4 apart as metadata); None asks as Chrome does, for the
 /// pointer apart where the portal offers it, else drawn in.
-pub fn share_test(out: &str, bus: Option<&str>, hold: u64, types: u32, cursor: Option<u32>, modifiers: Option<Vec<u64>>) -> Result<(), String> {
+pub fn share_test(out: &str, bus: Option<&str>, hold: u64, types: u32, cursor: Option<u32>, modifiers: Option<Vec<u64>>, mode: ShareMode) -> Result<(), String> {
     let conn = match bus {
         Some(a) => zbus::blocking::connection::Builder::address(a).and_then(|b| b.build()),
         None => zbus::blocking::Connection::session(),
     }
     .map_err(|e| format!("no D-Bus: {e}"))?;
-    let results = call(&conn, "CreateSession", "olo1", &(opts(&[("handle_token", "olo1".into()), ("session_handle_token", "olos".into())]),))?;
-    let session: String = results.get("session_handle").and_then(|v| String::try_from(v.try_clone().ok()?).ok()).ok_or("no session")?;
-    let session = OwnedObjectPath::try_from(session).map_err(|e| e.to_string())?;
-    println!("session {}", session.as_str());
     let cursor = match cursor {
         Some(mode) => mode,
         None => {
@@ -75,44 +78,61 @@ pub fn share_test(out: &str, bus: Option<&str>, hold: u64, types: u32, cursor: O
         }
     };
     println!("cursor mode {cursor}");
-    // (As Chrome: one source, remembered for as long as the app runs.)
-    call(
-        &conn,
-        "SelectSources",
-        "olo2",
-        &(&session, opts(&[("handle_token", "olo2".into()), ("types", types.into()), ("multiple", false.into()), ("cursor_mode", cursor.into()), ("persist_mode", 1u32.into())])),
-    )?;
-    let results = call(&conn, "Start", "olo3", &(&session, "", opts(&[("handle_token", "olo3".into())])))?;
-    let streams = results.get("streams").ok_or("no streams")?;
-    let streams: Vec<(u32, HashMap<String, OwnedValue>)> = streams.try_clone().map_err(|e| e.to_string())?.try_into().map_err(|e: zbus::zvariant::Error| e.to_string())?;
-    let (node, props) = streams.first().ok_or("no streams")?;
-    println!("stream: node {node}, {props:?}");
-    let portal = zbus::blocking::Proxy::new(&conn, DESKTOP, PATH, SCREENCAST).map_err(|e| e.to_string())?;
-    let fd: zbus::zvariant::OwnedFd = portal.call("OpenPipeWireRemote", &(&session, HashMap::<String, OwnedValue>::new())).map_err(|e| format!("OpenPipeWireRemote: {e}"))?;
-    // Kept open (as an app sharing is) for `hold` seconds after the first
-    // frame, or until the portal closes it (Stop Sharing).
-    let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    if hold > 0 {
-        let sess = zbus::blocking::Proxy::new(&conn, DESKTOP, session.as_str(), "org.freedesktop.portal.Session").map_err(|e| e.to_string())?;
-        let mut signals = sess.receive_signal("Closed").map_err(|e| e.to_string())?;
-        let closed = closed.clone();
-        std::thread::spawn(move || {
-            if signals.next().is_some() {
-                closed.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-        });
-    }
-    let frame = read_frames(Some(OwnedFd::from(fd)), *node, std::time::Duration::from_secs(hold), closed.clone(), modifiers.as_deref())?;
-    write_png(out, frame.0, frame.1, frame.2, &frame.3)?;
-    println!("wrote {out} ({}×{})", frame.0, frame.1);
-    if hold > 0 {
-        if closed.load(std::sync::atomic::Ordering::Relaxed) {
-            println!("the portal closed the session");
-        } else {
-            println!("held for {hold} s");
+    // Browser asks once per site request. Chrome can ask the portal
+    // to remember a choice while the app runs.
+    let mut options =
+        opts(&[("handle_token", "olo2".into()), ("types", types.into()), ("multiple", false.into()), ("cursor_mode", cursor.into()), ("persist_mode", u32::from(mode != ShareMode::Once).into())]);
+    let mut restoring = false;
+    loop {
+        let name = if restoring { "olorestore" } else { "olos" };
+        let results = call(&conn, "CreateSession", "olo1", &(opts(&[("handle_token", "olo1".into()), ("session_handle_token", name.into())]),))?;
+        let session: String = results.get("session_handle").and_then(|v| String::try_from(v.try_clone().ok()?).ok()).ok_or("no session")?;
+        let session = OwnedObjectPath::try_from(session).map_err(|e| e.to_string())?;
+        println!("session {}", session.as_str());
+        call(&conn, "SelectSources", "olo2", &(&session, &options))?;
+        let mut results = call(&conn, "Start", "olo3", &(&session, "", opts(&[("handle_token", "olo3".into())])))?;
+        if mode == ShareMode::Once && results.contains_key("restore_token") {
+            return Err("The portal remembered a one-time share.".into());
         }
+        let streams = results.get("streams").ok_or("no streams")?;
+        let streams: Vec<(u32, HashMap<String, OwnedValue>)> = streams.try_clone().map_err(|e| e.to_string())?.try_into().map_err(|e: zbus::zvariant::Error| e.to_string())?;
+        let (node, props) = streams.first().ok_or("no streams")?;
+        println!("stream: node {node}, {props:?}");
+        let portal = zbus::blocking::Proxy::new(&conn, DESKTOP, PATH, SCREENCAST).map_err(|e| e.to_string())?;
+        let fd: zbus::zvariant::OwnedFd = portal.call("OpenPipeWireRemote", &(&session, HashMap::<String, OwnedValue>::new())).map_err(|e| format!("OpenPipeWireRemote: {e}"))?;
+        // Kept open (as an app sharing is) for `hold` seconds after the first
+        // frame, or until the portal closes it (Stop Sharing).
+        let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if hold > 0 {
+            let sess = zbus::blocking::Proxy::new(&conn, DESKTOP, session.as_str(), "org.freedesktop.portal.Session").map_err(|e| e.to_string())?;
+            let mut signals = sess.receive_signal("Closed").map_err(|e| e.to_string())?;
+            let closed = closed.clone();
+            std::thread::spawn(move || {
+                if signals.next().is_some() {
+                    closed.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
+        }
+        let seconds = if restoring { 0 } else { hold };
+        let frame = read_frames(Some(OwnedFd::from(fd)), *node, std::time::Duration::from_secs(seconds), closed.clone(), modifiers.as_deref())?;
+        write_png(out, frame.0, frame.1, frame.2, &frame.3)?;
+        println!("wrote {out} ({}×{})", frame.0, frame.1);
+        if seconds > 0 {
+            if closed.load(std::sync::atomic::Ordering::Relaxed) {
+                println!("the portal closed the session");
+            } else {
+                println!("held for {hold} s");
+            }
+        }
+        if mode != ShareMode::Restore || restoring {
+            return Ok(());
+        }
+        let token = results.remove("restore_token").ok_or("The portal did not return a restore token.")?;
+        let previous = zbus::blocking::Proxy::new(&conn, DESKTOP, session.as_str(), "org.freedesktop.portal.Session").map_err(|e| e.to_string())?;
+        previous.call::<_, _, ()>("Close", &()).map_err(|e| format!("Close: {e}"))?;
+        options.insert("restore_token".to_owned(), token);
+        restoring = true;
     }
-    Ok(())
 }
 
 /// Read `node`'s frames from this computer's PipeWire, as an app does:

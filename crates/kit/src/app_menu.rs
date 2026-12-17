@@ -280,12 +280,28 @@ impl Menu {
     }
 }
 
+type AboutHandler = std::rc::Rc<dyn Fn(&mut WindowCx)>;
+
+#[derive(Default)]
+struct About(Option<AboutHandler>);
+
+/// Replaces the standard About alert for this window. The menu, command
+/// palette and agent all call the same handler on the window's looper.
+pub fn on_about(cx: &mut WindowCx, handler: impl Fn(&mut WindowCx) + 'static) {
+    cx.window_state::<About>().0 = Some(std::rc::Rc::new(handler));
+}
+
 /// Runs `command` if it's one of the kit's (About, Keyboard Shortcuts, a
 /// Preferences panel), in the window it was chosen in: whether it was.
 pub fn run(command: &str, cx: &mut WindowCx) -> bool {
     match command {
         ABOUT => {
-            about(cx);
+            let handler = cx.window_state::<About>().0.clone();
+            if let Some(handler) = handler {
+                handler(cx);
+            } else {
+                about(cx);
+            }
             true
         }
         SHORTCUTS => {
@@ -484,6 +500,48 @@ pub fn review(menus: &[Menu]) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "lint")]
+    #[test]
+    fn about_uses_the_chosen_window_and_keeps_the_default_alert_for_others() {
+        use crate::{
+            Cx, Element, View, WindowOptions,
+            lint::{Lint, on},
+        };
+
+        struct Page;
+        impl View for Page {
+            type Message = ();
+            fn body(&mut self, _: &mut Cx<Self>) -> Element {
+                crate::div()
+            }
+        }
+
+        let _program = Lint::new();
+        let custom = crate::open_window(WindowOptions::new("Log", 360., 240.), |_| Page);
+        let ordinary = crate::open_window(WindowOptions::new("Notes", 360., 240.), |_| Page);
+        let alerts = || {
+            olo_interface::ask_windows_with(std::time::Duration::from_secs(5), |cx, reply| {
+                cx.flush_then(move |cx| {
+                    let generic = crate::agent::tree(cx).nodes.iter().any(|node| node.name.as_deref() == Some(crate::words::tr("About Olo Desktop…")));
+                    if generic {
+                        cx.close_window();
+                    }
+                    let _ = reply.send(generic);
+                });
+            })
+            .into_iter()
+            .filter(|shown| *shown)
+            .count()
+        };
+        on(&custom, |cx| on_about(cx, |cx| cx.set_window_title("About Log"))).unwrap();
+        assert_eq!(on(&custom, |cx| run(ABOUT, cx) && cx.window_title().as_ref() == "About Log"), Some(true));
+        assert_eq!(alerts(), 0);
+        assert_eq!(on(&ordinary, |cx| run(ABOUT, cx)), Some(true));
+        assert_eq!(alerts(), 1);
+        custom.close();
+        ordinary.close();
+    }
 
     fn standard() -> Vec<Menu> {
         vec![

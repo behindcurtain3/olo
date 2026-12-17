@@ -1,5 +1,5 @@
-//! Websites' notifications, through Chrome (or Chromium), made to look
-//! like their own apps' rather than the browser's. Chrome sends a site's
+//! Olo Browser sends the site's host and port in the source hint.
+//! Chrome and Chromium send a site's
 //! `new Notification(…)` as its own (its name, its desktop entry) with
 //! the site as a link heading the body, the page's icon as the picture,
 //! and critical urgency for `requireInteraction`. Here the site becomes
@@ -79,9 +79,48 @@ fn site(host: &str) -> Option<&'static (&'static str, &'static str, [u8; 3], Not
     SITES.iter().find(|(end, ..)| host == *end || host.strip_suffix(end).is_some_and(|h| h.ends_with('.')))
 }
 
-/// Make a browser's note the site's own (nothing changes for anyone
-/// else's).
+// Hub sends a serialized host and optional port. Keep an explicit port
+// in the name so a service on another port cannot borrow a site's badge.
+fn browser_site(note: &mut Note) {
+    let Some(source) = note.look.source.as_deref() else { return };
+    let valid = if source.starts_with('[') {
+        source.parse::<std::net::SocketAddrV6>().is_ok() || source.strip_prefix('[').and_then(|s| s.strip_suffix(']')).is_some_and(|ip| ip.parse::<std::net::Ipv6Addr>().is_ok())
+    } else {
+        let name = match source.split_once(':') {
+            Some((name, port)) if port.parse::<u16>().is_ok_and(|n| n.to_string() == port) => name,
+            Some(_) => return,
+            None => source,
+        };
+        name.len() <= 254
+            && name
+                .strip_suffix('.')
+                .unwrap_or(name)
+                .split('.')
+                .all(|part| (1..=63).contains(&part.len()) && !part.starts_with('-') && !part.ends_with('-') && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+    };
+    if !valid {
+        return;
+    }
+    if let Some((_, name, accent, style)) = site(source) {
+        note.app_name = (*name).to_owned();
+        note.look.accent = Some(*accent);
+        note.look.style = *style;
+    } else {
+        note.app_name = note.look.source.take().unwrap();
+    }
+    note.via = Some("Browser".into());
+    if note.urgent {
+        note.urgent = false;
+        note.timeout = None;
+    }
+}
+
+/// Group website notifications by site and keep the browser as the fallback for preferences.
 pub fn adopt(note: &mut Note) {
+    if note.app_name == "Browser" && matches!(note.desktop_entry.as_deref(), Some("olo-browser" | "olo-browser.desktop")) {
+        browser_site(note);
+        return;
+    }
     let Some(browser) = browser(&note.app_name, note.desktop_entry.as_deref()) else { return };
     // The site heads the body as a link, then a blank line.
     let Some(first) = note.body.first() else { return };
@@ -160,6 +199,41 @@ mod tests {
         let mut h = hints.clone();
         h.insert("desktop-entry".into(), OwnedValue::try_from(zbus::zvariant::Value::from("google-chrome")).unwrap());
         server::note(1, false, "Google Chrome".into(), "".into(), "Ann".into(), body.into(), vec!["default".into(), "".into(), "settings".into(), "Settings".into()], &h, -1)
+    }
+
+    #[test]
+    fn browser_uses_the_source_for_site_preferences_and_keeps_the_message_intact() {
+        use olo_protocol::notifications::hint;
+        use zbus::zvariant::Value;
+
+        let from = |app: &str, entry: &str, source: &str| {
+            let hints = HashMap::from([
+                ("desktop-entry".into(), OwnedValue::try_from(Value::from(entry)).unwrap()),
+                (hint::SOURCE.into(), OwnedValue::try_from(Value::from(source)).unwrap()),
+                ("urgency".into(), OwnedValue::from(2u8)),
+            ]);
+            server::note(1, false, app.into(), "".into(), "Ann".into(), "See you at 6?".into(), vec![], &hints, -1)
+        };
+        let n = from("Browser", "olo-browser", "web.whatsapp.com");
+        assert_eq!(n.app_name, "WhatsApp");
+        assert_eq!(n.via.as_deref(), Some("Browser"));
+        assert_eq!(n.look.source.as_deref(), Some("web.whatsapp.com"));
+        assert_eq!(n.look.style, NoteStyle::Message);
+        assert_eq!(n.look.accent, Some([0x25, 0xd3, 0x66]));
+        assert_eq!(markup::plain(&n.body), "See you at 6?");
+        assert!(!n.urgent && n.timeout.is_none());
+
+        for source in ["[2001:db8::20]:8443", "[::1]", "github.com:8443", "evilgithub.com", "github.com.example.org"] {
+            let n = from("Browser", "olo-browser.desktop", source);
+            assert_eq!(n.app_name, source);
+            assert_eq!(n.via.as_deref(), Some("Browser"));
+            assert_eq!(n.look.accent, None);
+        }
+        for source in ["user@github.com", "github.com:invalid", "evil.org/.github.com", "https://github.com", ""] {
+            assert!(from("Browser", "olo-browser", source).via.is_none());
+        }
+        assert!(from("Mail", "olo-browser", "github.com").via.is_none());
+        assert!(from("Browser", "other", "github.com").via.is_none());
     }
 
     #[test]

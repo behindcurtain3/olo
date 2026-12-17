@@ -1,0 +1,111 @@
+#!/usr/bin/python3
+"""Check that an element can take the screen and give it back to its tab."""
+
+import argparse
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import runpy
+import threading
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+until = desktop["until"]
+PAGE = b"""<!doctype html><meta charset=utf-8><title>Trail map</title>
+<style>
+  body { margin:0; background:#12233e; }
+  figure { cursor:zoom-in; margin:0; display:flex; height:100vh; flex-direction:column; background:#12233e; }
+  figure:fullscreen { cursor:zoom-out; }
+  img { min-height:0; flex:1; object-fit:contain; }
+  figcaption { color:#f5ede0; padding:1em 2em; font:17px system-ui; text-align:center }
+</style>
+<figure>
+  <img src="/ridge.svg" alt="A telescope above the valley at dusk">
+  <figcaption>Looking west from the lower trail. Illustration by Ana.</figcaption>
+</figure>
+<script>
+const picture = document.querySelector('figure');
+picture.requestFullscreen().then(
+    () => { document.title = "Entered without a click" },
+    () => { document.title = "Lower trail" }
+);
+picture.onclick = async () => {
+    document.title = 'Waiting';
+    try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await picture.requestFullscreen();
+    } catch (error) { document.title = error.name; }
+};
+document.onfullscreenchange = () => {
+    document.title = document.fullscreenElement === picture ? 'Above the valley' : 'Lower trail';
+};
+</script>"""
+
+
+class Trail(runpy.run_path(HERE / "fixture-site")["Site"]):
+    def do_GET(self):
+        if self.path == "/trail":
+            return self.send(PAGE)
+        super().do_GET()
+
+
+def exercise(desk, url, folder):
+    window = desk.launch(url + "/trail", url + "/night")
+    desk.wait_title("Lower trail")
+    original = window["frame"]
+
+    def document():
+        return next((node for node in desk.nodes() if node["role"] == "Document"), None)
+
+    def enter():
+        desk.drawn()
+        desk.point(360, 275)
+        desk.wait_title("Above the valley", 10)
+        until(lambda: (desk.window() or {}).get("content", {}).get("width") == 1280 and desk.control("Exit Full Screen"))
+        until(lambda: (doc := document()) and doc["width"] == 1280 and doc["height"] > 700)
+        assert desk.control("Reload") and desk.control("Address")
+        assert {"Back", "Forward"} <= {n.get("name") for n in desk.nodes()}
+        desk.drawn()
+
+    def back():
+        desk.wait_title("Lower trail", 10)
+        until(lambda: (desk.window() or {}).get("frame") == original and desk.control("All Tabs"))
+        assert not desk.control("Exit Full Screen")
+
+    enter()
+    desk.ts["shot"](desk.name, str(folder / "expanded.png"), None)
+    desk.key(1)
+    back()
+    desk.still(folder / "restored.png")
+    enter()
+    desk.point(360, 275)
+    back()
+    enter()
+    desk.button("Exit Full Screen")
+    back()
+    enter()
+    desk.key(29, 56, 14)  # Ask app_server to restore the window.
+    back()
+    enter()
+    desk.next_tab()
+    desk.wait_title("Night watch")
+    until(lambda: (desk.window() or {}).get("frame") == original)
+    desk.next_tab()
+    back()
+    print("Escape, the page, the Browser button, Restore and changing tabs each restored the original window.")
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("destination", type=Path)
+    args = cli.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Trail) as server, desktop["private"]() as desk:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            exercise(desk, f"http://127.0.0.1:{server.server_port}", args.destination)
+        except BaseException:
+            print(desk.windows())
+            desk.shot(args.destination / "failure.png")
+            raise
+        finally:
+            server.shutdown()

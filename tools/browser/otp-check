@@ -1,0 +1,124 @@
+#!/usr/bin/python3
+"""Offer a local setup code to the scratch Passwords vault without recording the QR."""
+
+import argparse
+import base64
+import ctypes
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import runpy
+import secrets
+import threading
+import time
+
+accounts = runpy.run_path(Path(__file__).with_name("account-check"))
+until = accounts["until"]
+vault_button = accounts["vault_button"]
+passwords_window = accounts["passwords_window"]
+
+
+def qr_svg(text):
+    """Build the synthetic site's image in memory with libqrencode."""
+    class QR(ctypes.Structure):
+        _fields_ = [("version", ctypes.c_int), ("width", ctypes.c_int),
+                    ("data", ctypes.POINTER(ctypes.c_ubyte))]
+
+    lib = ctypes.CDLL("libqrencode.so.4")
+    encode = lib.QRcode_encodeString8bit
+    encode.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
+    encode.restype = ctypes.POINTER(QR)
+    lib.QRcode_free.argtypes = [ctypes.POINTER(QR)]
+    lib.QRcode_free.restype = None
+    code = encode(text.encode(), 0, 1)
+    assert code
+    try:
+        size = code.contents.width
+        data = code.contents.data
+        side = size + 8
+        path = "".join(f"M{x+4} {y+4}h1v1h-1Z" for y in range(size) for x in range(size)
+                       if data[y*size+x] & 1)
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side} {side}"'
+                f' width="{side*5}" height="{side*5}"><rect width="100%" height="100%" fill="white"/>'
+                f'<path d="{path}"/></svg>').encode()
+    finally:
+        lib.QRcode_free(code)
+
+
+class Setup(accounts["fixture"]["Site"]):
+    def do_GET(self):
+        path = self.path[1:]
+        if path in self.server.images:
+            return self.send(self.server.images[path], "image/svg+xml", {"Cache-Control": "no-store"})
+        if path in ("first", "again", "new", "known", "unrelated"):
+            name = dict(first="first", again="first", new="new", known="new", unrelated="link")[path]
+            return self.send(f"""<!doctype html><meta charset=utf-8><title>Setup {path}</title>
+                <h1>Set up the authenticator app</h1>
+                <p>Scan the QR code to add this account.</p>
+                <img alt="Authenticator setup" src="/{name}.svg">""".encode())
+        super().do_GET()
+
+
+def setup_flow(desk, server, destination):
+    url = f"http://localhost:{server.server_port}"
+    env = {"OLO_KEYCHAIN_SOCKET": str(desk.directory / "test.sock")}
+    accounts["setup"](desk, url, env, night_user="l...e")
+    desk.launch(url + "/night", env=env)
+    accounts["title"](desk, "Night watch")
+
+    def visit(step):
+        desk.navigate(url + "/" + step)
+        accounts["title"](desk, "Setup " + step, 10)
+        until(lambda: not desk.ask(tree=True), 8)
+
+    def respond(step, label, choice):
+        visit(step)
+        until(lambda: vault_button(desk, label, False), 6)
+        window = desk.drawn(passwords_window(desk))
+        trees = desk.measure["ask"](window["pid"], dict(tree=True))
+        assert any("Observatory Night Shift" in n.get("name", "") for tree in trees for n in tree["nodes"])
+        # Capture only the Passwords prompt. No part of the page or its QR is saved.
+        r = window["content"]
+        desk.ts["shot"](desk.name, str(destination / (step + ".png")), (r["x"], r["y"], r["width"], r["height"]))
+        assert vault_button(desk, choice)
+        until(lambda: desk.window() is not None, 6)
+        print("Passwords offered", label, "and the user chose", choice)
+
+    respond("first", "Add", "Cancel")
+    respond("again", "Add", "Add")
+    respond("new", "Replace", "Replace")
+    for step in ("known", "unrelated"):
+        visit(step)
+        # Give Passwords longer than a prompt takes after receiving the picture.
+        until_time = time.monotonic() + 1.5
+        while time.monotonic() < until_time:
+            assert not passwords_window(desk), "Unexpected setup prompt"
+            time.sleep(.05)
+        print("No request to change the login for", step)
+    desk.navigate(url + "/night")
+    accounts["title"](desk, "Night watch")
+    until(lambda: desk.ask(tree=True))
+    for path in desk.directory.glob("*.log"):
+        log = path.read_bytes()
+        assert not any(seed.encode() in log for seed in server.seeds)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    dest = parser.parse_args().destination
+    dest.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Setup) as server:
+        server.seeds = [base64.b32encode(secrets.token_bytes(20)).decode() for _ in range(2)]
+        server.images = {"link.svg": qr_svg("https://example.org/observatory")}
+        for name, seed in zip(("first", "new"), server.seeds):
+            server.images[name + ".svg"] = qr_svg(f"otpauth://totp/Observatory:l...e@example.org?secret={seed}&issuer=Observatory")
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with accounts["helpers"]["private"]("1600x1000") as desk:
+                setup_flow(desk, server, dest)
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

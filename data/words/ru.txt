@@ -6298,6 +6298,9 @@ Everything else's brightness
 Everything it needs looked for, in {}.
 Проверено наличие всех нужных данных в {}.
 
+Exit Full Screen
+Выйти из полноэкранного режима
+
 Exit code
 Код выхода
 
@@ -31122,6 +31125,1068 @@ Workspaces and pages follow your fingers.
 
 Fingers to the right bring in the next workspace and go forward.
 Пальцы вправо открывают следующее рабочее пространство и переходят вперёд.
+
+About Browser
+О Browser
+
+About Olo Desktop…
+Об Olo Desktop…
+
+Add Bookmark
+Добавить закладку
+
+Add Bookmark…
+Добавить закладку…
+
+Add pages I visit to History
+Добавлять посещённые страницы в историю
+
+Address Bar
+Адресная строка
+
+Agent is working
+Агент работает
+
+All Tabs
+Все вкладки
+
+All files
+Все файлы
+
+All sites
+Все сайты
+
+Allow notifications from this site for this visit?
+Разрешить уведомления с этого сайта на время посещения?
+
+Allow this site to use your camera for this call?
+Разрешить сайту использовать камеру на время звонка?
+
+Allow this site to use your microphone for this call?
+Разрешить сайту использовать микрофон на время звонка?
+
+Allowed
+Разрешено
+
+Allowed once
+Разрешено один раз
+
+Ask to save or update passwords
+Предлагать сохранять и обновлять пароли
+
+Audio
+Звук
+
+Autofill
+Автозаполнение
+
+Autofill Card
+Заполнить данные карты
+
+Autofill Card ({})
+Заполнить данные карты ({})
+
+Autofill with Passwords
+Заполнить через Passwords
+
+Back to Tab
+Вернуться к вкладке
+
+Bing
+Bing
+
+Block
+Заблокировать
+
+Block on All Sites
+Запретить на всех сайтах
+
+Bluetooth is unavailable. Connect and touch your security key.
+Bluetooth недоступен. Подключите ключ безопасности и коснитесь его.
+
+Bookmark
+Закладка
+
+Bookmarks
+Закладки
+
+Brave Search
+Brave Search
+
+Browser
+Browser
+
+Browser (Private)
+Browser (приватное окно)
+
+Browser Task Manager
+Диспетчер задач Browser
+
+Browser and Ladybird update together.
+Browser и Ladybird обновляются вместе.
+
+Browser and services
+Browser и службы
+
+Browser asks where to save each file. The file panel starts in your Downloads folder.
+Browser спрашивает, куда сохранить каждый файл. Сначала в окне выбора открывается папка загрузок.
+
+Browser cancelled the request because the window was not visible.
+Browser отменил запрос, так как окно не было видно.
+
+Browser cannot grant this permission.
+Browser не может дать это разрешение.
+
+Browser can’t save bookmarks, history or tabs.
+Browser не может сохранить закладки, историю и вкладки.
+
+Browser cleared this site’s data.
+Browser удалил данные этого сайта.
+
+Browser closed unexpectedly
+Browser неожиданно закрылся
+
+Browser could not display the page bitmap.
+Browser не удалось показать изображение страницы.
+
+Browser could not open the page.
+Browser не удалось открыть страницу.
+
+Browser couldn’t clear all site data.
+Browser не удалось удалить все данные сайта.
+
+Browser couldn’t open the selected files.
+Browser не удалось открыть выбранные файлы.
+
+Browser couldn’t prepare a PDF of this page.
+Browser не удалось подготовить PDF этой страницы.
+
+Browser couldn’t read the document tree.
+Browser не удалось прочитать дерево документа.
+
+Browser couldn’t verify Ladybird. Reinstall Browser, then check again.
+Browser не удалось проверить Ladybird. Установите Browser заново и повторите проверку.
+
+Browser couldn’t verify the site’s certificate.
+Browser не удалось проверить сертификат сайта.
+
+Browser doesn’t trust the issuer of this certificate.
+Browser не доверяет издателю этого сертификата.
+
+Browser is using the camera and microphone. Click to stop both.
+Browser использует камеру и микрофон. Нажмите, чтобы отключить оба устройства.
+
+Browser is using the camera. Click to stop it.
+Browser использует камеру. Нажмите, чтобы отключить её.
+
+Browser is using the microphone. Click to stop it.
+Browser использует микрофон. Нажмите, чтобы отключить его.
+
+Browser reloads these pages when you return. If memory runs low, it can free sleeping tabs sooner.
+Когда вы вернётесь, Browser загрузит эти страницы заново. Если памяти мало, Browser может раньше выгрузить спящие вкладки.
+
+Browser sends what you type to this provider only when you choose Search.
+Browser отправит введённый текст этой службе, только когда вы выберете «Поиск».
+
+Browser will forget your visits when you close the last private window. Files you save will stay.
+Когда вы закроете последнее приватное окно, Browser удалит историю посещений. Сохранённые файлы останутся.
+
+Browser will remove cookies and stored data for this site and its embedded content. You may be signed out.
+Browser удалит файлы cookie и сохранённые данные сайта и его встроенного содержимого. Возможно, придётся войти заново.
+
+Browser will remove your recent pages and history suggestions. Bookmarks will stay.
+Browser удалит недавние страницы и подсказки из истории. Закладки останутся.
+
+CPU (s)
+ЦП (с)
+
+Camera and microphone in use
+Камера и микрофон включены
+
+Camera in use
+Камера включена
+
+Cannot restore this page
+Не удалось восстановить страницу
+
+Capturing media
+Идёт запись
+
+Card
+Карта
+
+Certificate error
+Ошибка сертификата
+
+Choose Files
+Выбрать файлы
+
+Choose Search to send these words to the search provider.
+Выберите «Поиск», чтобы отправить эти слова поисковой службе.
+
+Choose a passkey in Passwords to sign in.
+Чтобы войти, выберите ключ доступа в Passwords.
+
+Choose a saved passkey to use on this page.
+Выберите сохранённый ключ доступа для этой страницы.
+
+Choose a username to fill.
+Выберите имя пользователя для подстановки.
+
+Choose a window or screen to share with this site.
+Выберите окно или экран, к которому хотите открыть доступ сайту.
+
+Choose how to use a passkey.
+Выберите способ использования ключа доступа.
+
+Choose pages from 1 to {}.
+Выберите страницы с 1 по {}.
+
+Choose the account that needs a one-time code.
+Выберите учётную запись, для которой нужен одноразовый код.
+
+Choose the account whose password you want to fill.
+Выберите учётную запись, пароль которой нужно подставить.
+
+Choose the account you want to use.
+Выберите учётную запись для входа.
+
+Choose up to {} files at a time.
+За один раз можно выбрать до {} файлов.
+
+Clear Data
+Удалить данные
+
+Clear Site Data…
+Удалить данные сайта…
+
+Clear browsing history?
+Очистить историю посещений?
+
+Clear site data?
+Удалить данные сайта?
+
+Clearing a block lets sites ask for permission. To change one site’s access, open Site Permissions in Browser.
+Если снять запрет, сайты снова смогут запрашивать разрешение. Чтобы изменить доступ для одного сайта, откройте «Разрешения сайта» в Browser.
+
+Clipboard access
+Доступ к буферу обмена
+
+Close Find
+Закрыть поиск
+
+Close another tab to free memory, then reload this page.
+Закройте другую вкладку, чтобы освободить память, затем обновите эту страницу.
+
+Close “{}”? Any work you haven’t saved may be lost. Other tabs that share its process will stay open.
+Закрыть вкладку «{}»? Несохранённые изменения могут пропасть. Другие вкладки в том же процессе останутся открыты.
+
+Closing Browser now will stop unfinished downloads.
+Если закрыть Browser сейчас, незавершённые загрузки остановятся.
+
+Complete
+Готово
+
+Compositor
+Композитор
+
+Computed value
+Вычисленное значение
+
+Connect and touch a security key to create the passkey.
+Чтобы создать ключ доступа, подключите ключ безопасности и коснитесь его.
+
+Connect and touch your security key to sign in.
+Чтобы войти, подключите ключ безопасности и коснитесь его.
+
+Connecting to your phone…
+Подключение к телефону…
+
+Console
+Консоль
+
+Content peak
+Пик памяти страниц
+
+Couldn’t change the paper size.
+Не удалось изменить размер бумаги.
+
+Couldn’t open Passwords.
+Не удалось открыть Passwords.
+
+Couldn’t open the Save panel.
+Не удалось открыть окно сохранения.
+
+Couldn’t print on {}. {}
+Не удалось напечатать на принтере «{}». {}
+
+Couldn’t save the PDF. {}
+Не удалось сохранить PDF. {}
+
+Couldn’t start printing this page.
+Не удалось начать печать страницы.
+
+Create Passkey
+Создать ключ доступа
+
+Create a passkey for “{}”?
+Создать ключ доступа для «{}»?
+
+DNS {} · Connect {} · Wait {} · Receive {} ms
+DNS {} · Подключение {} · Ожидание {} · Приём {} мс
+
+DOM
+DOM
+
+Default camera
+Камера по умолчанию
+
+Default microphone
+Микрофон по умолчанию
+
+Discarded
+Выгружена
+
+Download complete
+Загрузка завершена
+
+Download failed
+Ошибка загрузки
+
+DuckDuckGo
+DuckDuckGo
+
+Duplicate Tab
+Дублировать вкладку
+
+Embedded in {}
+Встроено в {}
+
+End Tab
+Завершить вкладку
+
+End Tab…
+Завершить вкладку…
+
+Engine adapter
+Адаптер движка
+
+Enter an address or search
+Введите адрес или поисковый запрос
+
+Enter the PIN for your security key.
+Введите PIN-код ключа безопасности.
+
+Evaluate in this page
+Выполнить на этой странице
+
+Extra Line Spacing
+Широкий межстрочный интервал
+
+FPS
+FPS
+
+Fill Again
+Подставить снова
+
+Fill Code
+Подставить код
+
+Fill Password
+Подставить пароль
+
+Fill Username
+Подставить имя пользователя
+
+Fill this field with the password you generated on this page?
+Подставить в это поле пароль, созданный на этой странице?
+
+Find on this page
+Найти на странице
+
+Finish on your phone.
+Завершите действие на телефоне.
+
+Free memory after 20 minutes in the background
+Освобождать память через 20 минут в фоне
+
+From your last session
+Из прошлого сеанса
+
+Generate Password
+Создать пароль
+
+Generate a 24-character password and fill this field?
+Создать пароль из 24 символов и подставить его в это поле?
+
+Get Code
+Получить код
+
+HTTPS connection
+Соединение HTTPS
+
+Handles
+Дескрипторы
+
+Hidden for {} min
+Скрыта {} мин
+
+Hidden for {} s
+Скрыта {} с
+
+High resolution · 256 MiB
+Высокое разрешение · 256 МиБ
+
+Image decoder
+Декодер изображений
+
+Inactive Tabs
+Неактивные вкладки
+
+Includes renderers shared with other tabs.
+Включает процессы отрисовки, общие с другими вкладками.
+
+Keep Awake
+Не усыплять
+
+Large Text
+Крупный текст
+
+Last hour
+Последний час
+
+Leave Page
+Покинуть страницу
+
+Leave this page?
+Покинуть страницу?
+
+Loading…
+Загрузка…
+
+Local matches
+Совпадения на устройстве
+
+Log
+Журнал
+
+Loop
+Повторять
+
+Make the window larger to review this request.
+Увеличьте окно, чтобы просмотреть запрос.
+
+Measuring…
+Измерение…
+
+Media
+Медиа
+
+Memory is low. Save your work before closing a tab.
+Не хватает памяти. Сохраните изменения перед закрытием вкладки.
+
+Memory limit
+Лимит памяти
+
+Memory pressure
+Нехватка памяти
+
+Message from this page
+Сообщение со страницы
+
+Microphone
+Микрофон
+
+Microphone in use
+Микрофон включён
+
+More Accounts…
+Другие учётные записи…
+
+More Cards…
+Другие карты…
+
+Mute Tab
+Выключить звук вкладки
+
+New Private Window
+Новое приватное окно
+
+No bookmarks yet.
+Закладок пока нет.
+
+No cgroup
+Нет cgroup
+
+No downloads yet.
+Загрузок пока нет.
+
+No matching passkey was found.
+Подходящий ключ доступа не найден.
+
+No recent pages.
+Нет недавних страниц.
+
+No renderer
+Нет процесса отрисовки
+
+No saved account has a one-time code for this site.
+Ни у одной сохранённой учётной записи нет одноразового кода для этого сайта.
+
+Node
+Узел
+
+Not Now
+Не сейчас
+
+Notify me when a download finishes
+Уведомлять о завершении загрузки
+
+Off for {}
+Выключено для {}
+
+Offer saved logins and verification codes
+Предлагать данные для входа и коды подтверждения
+
+On for {}
+Включено для {}
+
+Open Link in New Tab
+Открыть ссылку в новой вкладке
+
+Open Page
+Открыть страницу
+
+Open Page…
+Открыть страницу…
+
+Open Passwords
+Открыть Passwords
+
+Open in Chrome
+Открыть в Chrome
+
+Open in Chrome…
+Открыть в Chrome…
+
+Open in Viewer…
+Открыть в Viewer…
+
+Open tab
+Открытая вкладка
+
+Open tabs stay in your session. Private windows leave no history or session.
+Открытые вкладки сохраняются в сеансе. Приватные окна не попадают в историю и сеанс.
+
+Open this address in Chrome?
+Открыть этот адрес в Chrome?
+
+Other Device…
+Другое устройство…
+
+PID
+PID
+
+PIN
+PIN
+
+PSS
+PSS
+
+PSS unavailable
+PSS недоступен
+
+PSS · PSI
+PSS · PSI
+
+Page
+Страница
+
+Page Font
+Шрифт страницы
+
+Page did not respond
+Страница не ответила
+
+Page is busy
+Страница занята
+
+Pages
+Страницы
+
+Parent
+Родительский узел
+
+Passwords couldn’t complete this request.
+Passwords не удалось выполнить запрос.
+
+Passwords couldn’t save this login.
+Passwords не удалось сохранить данные для входа.
+
+Passwords didn’t respond.
+Passwords не отвечает.
+
+Passwords has no matching passkey for this site.
+В Passwords нет подходящего ключа доступа для этого сайта.
+
+Passwords has no saved login for this site.
+В Passwords нет данных для входа на этот сайт.
+
+Passwords saved this login.
+Passwords сохранил данные для входа.
+
+Passwords…
+Passwords…
+
+Picture in Picture
+Картинка в картинке
+
+Pin Tab
+Закрепить вкладку
+
+Playing audio
+Воспроизводится звук
+
+Preparing pages…
+Подготовка страниц…
+
+Print Preview
+Просмотр перед печатью
+
+Print preview
+Просмотр перед печатью
+
+Privacy
+Конфиденциальность
+
+Privacy Shield
+Защита от отслеживания
+
+Privacy Shield is unavailable for this page.
+Защита от отслеживания недоступна на этой странице.
+
+Private
+Приватный режим
+
+Private Window
+Приватное окно
+
+Property
+Свойство
+
+Protected page
+Защищённая страница
+
+Put tabs to sleep after
+Усыплять вкладки через
+
+RSS
+RSS
+
+RSS counts shared pages in every process.
+При подсчёте RSS общие страницы учитываются в каждом процессе.
+
+Read the clipboard?
+Прочитать буфер обмена?
+
+Reading Style
+Стиль чтения
+
+Reading memory use…
+Проверка расхода памяти…
+
+Refresh to read this document.
+Обновите, чтобы прочитать документ.
+
+Reinstall Browser to restore the missing engine.
+Установите Browser заново, чтобы восстановить недостающий движок.
+
+Reload Page
+Обновить страницу
+
+Reload Without Cache
+Обновить без кеша
+
+Reload on selection
+Загрузить заново при выборе
+
+Reload the page to see its requests.
+Обновите страницу, чтобы увидеть её запросы.
+
+Remove Bookmark
+Удалить закладку
+
+Renderer processes and page frames sent to the display.
+Процессы отрисовки и кадры страницы, отправленные на экран.
+
+Replace the password for “{}” in “{}”?
+Заменить пароль для «{}» в «{}»?
+
+Request from the frame at {}
+Запрос из фрейма по адресу {}
+
+Requested files
+Запрошенные файлы
+
+Reset Permissions
+Сбросить разрешения
+
+Reset Reading Style
+Сбросить стиль чтения
+
+Restore Session…
+Восстановить сеанс…
+
+Restore Windows
+Восстановить окна
+
+Review Tabs…
+Проверить вкладки…
+
+Run
+Выполнить
+
+Running a worker
+Работает фоновый поток
+
+Sans Serif
+Без засечек
+
+Save Download
+Сохранить файл
+
+Save Login
+Сохранить данные для входа
+
+Save and Open in Viewer
+Сохранить и открыть в Viewer
+
+Save as PDF
+Сохранить в PDF
+
+Save as PDF…
+Сохранить в PDF…
+
+Save the login for “{}” in Passwords?
+Сохранить данные для входа в «{}» в Passwords?
+
+Saved password
+Сохранённый пароль
+
+Saved the PDF.
+PDF сохранён.
+
+Saved the PDF. Viewer couldn’t open it. {}
+PDF сохранён. Viewer не удалось его открыть. {}
+
+Scan the code with your phone or touch your security key.
+Отсканируйте код телефоном или коснитесь ключа безопасности.
+
+Screen sharing
+Демонстрация экрана
+
+Search provider
+Поисковая служба
+
+Search {} for “{}”
+Искать в {} запрос «{}»
+
+Select a printer.
+Выберите принтер.
+
+Select an element in DOM.
+Выберите элемент в DOM.
+
+Selecting the tab will wake it.
+При выборе вкладка проснётся.
+
+Sending the document…
+Отправка документа…
+
+Sent job {} to {}.
+Задание {} отправлено на принтер «{}».
+
+Serif
+С засечками
+
+Set up Passwords on this computer first.
+Сначала настройте Passwords на этом компьютере.
+
+Share files with {}
+Поделиться файлами с {}
+
+Share your location until you stop or leave this page?
+Делиться местоположением, пока вы не остановите передачу или не покинете страницу?
+
+Shared bitmap
+Общая растровая карта
+
+Sharing a screen
+Идёт показ экрана
+
+Sharing a window
+Идёт показ окна
+
+Sharing location. Click to stop.
+Идёт передача местоположения. Нажмите, чтобы остановить.
+
+Show Bookmarks
+Показать закладки
+
+Show DOM
+Показать DOM
+
+Show Downloads when a transfer starts
+Показывать загрузки при начале передачи
+
+Show Suggestions
+Показать подсказки
+
+Show or Hide Controls
+Показать или скрыть элементы управления
+
+Sign In with Passkey
+Войти с ключом доступа
+
+Sign In with Passkey ({})
+Войти с ключом доступа ({})
+
+Site Permissions
+Разрешения сайта
+
+Sleep Tab
+Усыпить вкладку
+
+Start Page
+Начальная страница
+
+Stop Capture
+Остановить запись
+
+Stop Downloads
+Остановить загрузки
+
+Stop Looping
+Не повторять
+
+Stop Page
+Остановить страницу
+
+Stop the downloads?
+Остановить загрузки?
+
+Stopping the page will lose any unsaved changes.
+Если остановить страницу, несохранённые изменения пропадут.
+
+Subtitles
+Субтитры
+
+Suggest tabs, bookmarks and history as I type
+При вводе предлагать вкладки, закладки и историю
+
+Tabs and Memory
+Вкладки и память
+
+Tabs and memory
+Вкладки и память
+
+Tabs with sound, a camera or unsaved changes stay awake. You can also choose Keep Awake from the Tabs menu.
+Вкладки со звуком, активной камерой или несохранёнными изменениями не засыпают. В меню «Вкладки» можно выбрать «Не усыплять».
+
+Task Manager
+Диспетчер задач
+
+Test device
+Тестовое устройство
+
+The certificate belongs to another site.
+Сертификат выдан другому сайту.
+
+The certificate has expired.
+Срок действия сертификата истёк.
+
+The certificate is not valid yet.
+Срок действия сертификата ещё не начался.
+
+The code expires in {n} seconds.
+one: Код истекает через {n} секунду.
+few: Код истекает через {n} секунды.
+many: Код истекает через {n} секунд.
+other: Код истекает через {n} секунды.
+
+The computer has blocked this device.
+Компьютер заблокировал это устройство.
+
+The installed engine matches this Browser build.
+Установленный движок соответствует этой сборке Browser.
+
+The page changed. Inspect it again.
+Страница изменилась. Проверьте её заново.
+
+The page hasn’t logged a message.
+Страница ещё не записала сообщений в журнал.
+
+The page is not responding.
+Страница не отвечает.
+
+The page sent too many messages. Some are missing.
+Страница отправила слишком много сообщений. Часть из них пропущена.
+
+The phone already has a passkey for this account.
+На телефоне уже есть ключ доступа для этой учётной записи.
+
+The phone has no passkey for this site.
+На телефоне нет ключа доступа для этого сайта.
+
+The process showing this page stopped.
+Процесс, показывавший страницу, остановился.
+
+The security key has blocked PIN entry.
+Ключ безопасности заблокировал ввод PIN-кода.
+
+The security key has no passkey for this site.
+На ключе безопасности нет ключа доступа для этого сайта.
+
+The security key rejected that PIN. Try again.
+Ключ безопасности отклонил PIN-код. Повторите ввод.
+
+These files are no longer downloading.
+Эти файлы больше не загружаются.
+
+This connection is not encrypted.
+Соединение не зашифровано.
+
+This library needs a newer version of Browser.
+Для этой библиотеки нужна более новая версия Browser.
+
+This page ran out of memory.
+Этой странице не хватило памяти.
+
+This phone cannot complete the request.
+Этот телефон не может выполнить запрос.
+
+This reply is too large to display.
+Ответ слишком велик для показа.
+
+This security key already has a passkey for this account.
+На этом ключе безопасности уже есть ключ доступа для этой учётной записи.
+
+This security key cannot complete the request.
+Этот ключ безопасности не может выполнить запрос.
+
+This site wants to read the text you copied.
+Сайт хочет прочитать скопированный вами текст.
+
+Transferring data
+Передача данных
+
+Turn Off for This Site
+Выключить на этом сайте
+
+Turn On for This Site
+Включить на этом сайте
+
+Turn on Bluetooth to use a phone, or touch your security key.
+Чтобы использовать телефон, включите Bluetooth. Если у вас ключ безопасности, коснитесь его.
+
+Type an address above. Choose Search to send words to the web.
+Введите адрес вверху. Чтобы отправить слова в интернет, выберите «Поиск».
+
+Under 1 MiB
+Меньше 1 МиБ
+
+Unlock Passwords to check whether you already saved this login.
+Разблокируйте Passwords, чтобы проверить, сохранены ли эти данные для входа.
+
+Unlock Passwords to see your accounts for this site.
+Разблокируйте Passwords, чтобы увидеть учётные записи для этого сайта.
+
+Unlock Passwords…
+Разблокировать Passwords…
+
+Unsaved changes
+Несохранённые изменения
+
+Update Password
+Обновить пароль
+
+Update the password for “{}”?
+Обновить пароль для «{}»?
+
+Use Code from Mail
+Вставить код из Mail
+
+Use Code from Messages
+Вставить код из сообщений
+
+Use Privacy Shield
+Включить защиту от отслеживания
+
+Use Strong Password
+Использовать надёжный пароль
+
+Use this field for your username on this site?
+Вводить имя пользователя на этом сайте в это поле?
+
+Using location
+Определение местоположения
+
+Video (Private)
+Видео (приватное окно)
+
+Video decoder
+Видеодекодер
+
+Viewer…
+Viewer…
+
+Visible
+На экране
+
+Wait
+Ждать
+
+Waiting for the page
+Ожидание страницы
+
+Warning
+Предупреждение
+
+Web Inspector
+Веб-инспектор
+
+Whole browser
+Весь браузер
+
+You may lose changes you made on this page.
+Изменения на этой странице могут пропасть.
+
+You stopped this page.
+Вы остановили эту страницу.
+
+{n} nodes
+one: {n} узел
+few: {n} узла
+many: {n} узлов
+other: {n} узла
+
+{n} requests blocked
+one: Заблокирован {n} запрос
+few: Заблокировано {n} запроса
+many: Заблокировано {n} запросов
+other: Заблокировано {n} запроса
+
+{n} tabs
+one: {n} вкладка
+few: {n} вкладки
+many: {n} вкладок
+other: {n} вкладки
+
+{n} tabs. Select a tab to load its page.
+one: {n} вкладка. Выберите вкладку, чтобы загрузить страницу.
+few: {n} вкладки. Выберите вкладку, чтобы загрузить страницу.
+many: {n} вкладок. Выберите вкладку, чтобы загрузить страницу.
+other: {n} вкладки. Выберите вкладку, чтобы загрузить страницу.
 
 MCPs & Skills
 MCP и навыки

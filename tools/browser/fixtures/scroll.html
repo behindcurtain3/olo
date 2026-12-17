@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Scroll journal</title>
+<link rel="icon" href="/icon.svg">
+<style>
+  :root { color-scheme: light dark }
+  body { margin: 0; background: #f9f7f0; color: #162a49; font: 17px/1.5 system-ui, sans-serif }
+  main { margin: 0 auto; max-width: 48rem; padding: 0 5% }
+  article { padding: 24px 0; border-bottom: 1px solid #9ea8af; display: grid; gap: 1em; grid-template-columns: 25% 1fr }
+  h2 { font-size: 1.15em; margin: 0 }
+  img { width: 100%; height: auto }
+  p { margin: .35em 0 0 }
+  header, canvas { position: fixed; top: 0; left: 0; right: 0; background:#162a49; color:#f9f7f0 }
+  header { text-align: center; padding: 12px }
+  canvas { margin: auto; box-shadow: 0 2px 5px #0004 }
+  li { padding: 6px; font-variant-numeric: tabular-nums }
+  time { color: #8f390e; font-variant-numeric: tabular-nums }
+  @media (prefers-color-scheme: dark) {
+    body { background:#15212e; color: #f9f7f0 }
+    time { color: #ffbe72 }
+  }
+</style>
+<main></main>
+<script>
+const entries = [
+  ['The ridge is clear', 'Look southwest for the crescent Moon. The brightest point just above the horizon is Venus.'],
+  ['Wind at the summit', 'The anemometer recorded gusts of 35 km/h. We closed the dome and moved downstairs to check the charts.'],
+  ['The valley at dusk', 'The clouds have settled below the ridge. From the south deck you can see the lights at Amber Pass.'],
+  ['The evening shift', 'Our first guests reached the station on foot. We dimmed the lights to give everyone time to adjust.']
+];
+const main = document.querySelector('main');
+const workload = location.search.slice(1);
+if (workload === 'list') {
+  const list = document.createElement('ol');
+  for (let n = 0; n < 5000; n++) {
+    const row = document.createElement('li');
+    row.textContent = entries[n % entries.length][0] + ' · ' + (n * 7 % 50) + ' km/h';
+    list.appendChild(row);
+  }
+  main.appendChild(list);
+} else for (let n = 0; n < 120; ++n) {
+  const [heading, text] = entries[n % entries.length];
+  const item = document.createElement('article');
+  item.innerHTML = '<img src="/ridge.svg" alt="Observatory at sunset"><div><time>Night ' + (n+1) +
+    '</time><h2>' + heading + '</h2><p>' + text + '</p></div>';
+  main.appendChild(item);
+}
+if (workload === 'header') {
+  const header = document.createElement('header');
+  header.textContent = 'Amber Observatory · Notes from the ridge';
+  main.prepend(header);
+}
+if (workload === 'canvas') {
+  const chart = document.createElement('canvas');
+  chart.width = 640;
+  chart.height = 92;
+  chart.setAttribute('aria-label', 'Wind speeds along the ridge');
+  main.prepend(chart);
+  const ctx = chart.getContext('2d');
+  // Tie the animation to movement so a stationary page stays quiet.
+  addEventListener('scroll', () => {
+    ctx.clearRect(0, 0, chart.width, chart.height);
+    ctx.fillStyle = '#ffbe72';
+    for (let x = 0; x < chart.width; x += 5) {
+      const h = 44 + 21 * Math.sin((x + scrollY) / 34) + 12 * Math.cos((x + scrollY) / 19);
+      ctx.fillRect(x, chart.height - h, 3, h);
+    }
+  });
+}
+if (workload === 'busy') {
+  const field = new Float64Array(32768);
+  addEventListener('scroll', () => {
+    const angle = scrollY / 200;
+    for (let i = 0; i < field.length; i++)
+      field[i] = Math.sin(angle + i / 45) * Math.cos(angle - i / 70);
+    main.dataset.peak = field.reduce((a, b) => Math.max(a, b));
+  });
+}
+let count = 0;
+addEventListener('keydown', e => {
+  if (e.key === 'b') document.title = 'Sample ' + (++count) + ' ' + scrollY;
+  if (e.key === 'v' && !e.repeat) {
+    const flag = document.createElement('div');
+    flag.style.cssText = 'position:fixed;top:8px;left:8px;width:24px;height:24px;background:#9a4010';
+    document.body.append(flag);
+    addEventListener('scroll', () => { flag.style.background = '#13715f'; }, {once: true});
+  }
+});
+addEventListener('load', () => {
+  scrollTo(0, 3200);
+  requestAnimationFrame(() => requestAnimationFrame(() => document.title = 'Ridge journal'));
+});
+</script>
+</html>

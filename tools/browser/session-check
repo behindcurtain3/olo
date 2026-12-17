@@ -1,0 +1,313 @@
+#!/usr/bin/python3
+"""Exercise real tab restore, input and video through a kit binary replacement."""
+
+import argparse
+from collections import Counter
+from http.server import ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import runpy
+import select
+import shutil
+import signal
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+helper = runpy.run_path(HERE / "desktop.py")
+until = helper["until"]
+site = runpy.run_path(HERE / "fixture-site")
+
+
+class Archive(site["Site"]):
+    def send_header(self, key, value):
+        super().send_header(key, "no-store" if key.lower() == "cache-control" else value)
+
+    def do_POST(self):
+        if self.path == "/shown":
+            with self.server.lock:
+                self.server.visits[self.path] += 1
+            return self.send(b"")
+        super().do_POST()
+
+    def do_GET(self):
+        with self.server.lock:
+            self.server.visits[self.path] += 1
+        if self.path == "/night":
+            # Count a JS acknowledgement so that a restored tab title or
+            # an HTTP cache hit cannot stand in for the article running.
+            article = (HERE / "fixtures/night.html").read_bytes()
+            return self.send(article + b"""<script>
+                fetch('/shown',{method:'POST'});
+                addEventListener('scroll', () => document.title = scrollY > 0 ? 'Reading' : 'Night watch');
+                </script>""")
+        if self.path == "/field":
+            field = (HERE / "fixtures/field.html").read_bytes()
+            return self.send(field + b"""<script>
+                const draft = document.querySelector('textarea');
+                draft.onfocus = () => document.title = 'Editing';
+                draft.oninput = () => document.title = 'Draft ' + draft.value;
+                requestAnimationFrame(() => requestAnimationFrame(() => document.title = 'Ready for notes'));
+                </script>""")
+        if self.path == "/private-session":
+            return self.send(b"<!doctype html><title>Private station</title><h1>Private station</h1>")
+        if self.path.startswith("/observation/") and self.path.rsplit("/", 1)[1].isdecimal():
+            number = int(self.path.rsplit("/", 1)[1])
+            return self.send(f"<!doctype html><title>Entry {number}</title><h1>Observation {number}</h1>".encode())
+        super().do_GET()
+
+    do_HEAD = do_GET
+
+
+def exercise(desk, server, args):
+    started = time.monotonic()
+    base = f"http://127.0.0.1:{server.server_port}"
+    originals = ["/night"] + [f"/observation/{n}" for n in range(1, 30)]
+    package = Path(os.environ["OLO_BROWSER_ENGINE"]).resolve(strict=True)
+    source = package / "bin/olo-browser"
+    binary = desk.directory / "olo-browser"
+    # Replace only the test executable. SIGURG is how olo-session asks a
+    # running kit window to check the new inode and hand over its state.
+    shutil.copy2(source, binary)
+    trace = args.destination / "frames.csv"
+    options = [f"OLO_BROWSER_FRAME_TRACE={trace.resolve()}"] if args.trace else []
+    desk.command("run", "OLO_SESSION=1", *options, binary, *[base + path for path in originals])
+    desk.wait_title("Night watch", 45)
+    pid = desk.window()["pid"]
+    executable = Path(f"/proc/{pid}/exe")
+    handle = os.pidfd_open(pid)
+    results = args.destination
+    samples = results / "processes.jsonl"
+    changes = 0
+
+    def visits():
+        with server.lock:
+            return server.visits.copy()
+
+    def entry(index):
+        number = f"/observation/{index}"
+        count = visits()[number]
+        desk.next_tab()
+        desk.wait_title(f"Entry {index}")
+        if visits()[number] != count + 1:
+            raise RuntimeError(f"Tab {index} did not fetch exactly once on demand")
+
+    def record(step, **details):
+        sample = desk.sample(pid)
+        tree = sample.pop("tree")
+        sample["window_fds"] = tree[pid]["fds"]
+        sample.update(**details, step=step, elapsed=round(time.monotonic() - started, 2), upgrades=changes,
+                      services=dict(Counter(p["name"] for p in tree.values())))
+        with samples.open("a") as stream:
+            stream.write(json.dumps(sample) + "\n")
+        return sample
+
+    def listed():
+        return [row for row in desk.ask(menus=True)["entries"] if row["command"].startswith("tab:")]
+
+    def replace():
+        nonlocal changes
+        assert executable.samefile(binary) and desk.window()["pid"] == pid
+        if not changes:
+            response = desk.ipc("rename_window", id=desk.window()["id"], name="Field archive", emoji="🔭")
+            assert response["type"] == "ok", response
+        assert len(listed()) == 30, "The full list must include tabs outside the visible strip"
+        private_views = visits()["/private-session"]
+        if args.private:
+            desk.key(125, 42, 49)
+            # Wait for the first attached surface. A toplevel can already
+            # have a title while the compositor still has no frame to raise.
+            new = until(lambda: next((w for w in desk.windows() if w["title"] == "Browser (Private)"
+                                      and w["frame"]["width"] > 0 and w["frame"]["height"] > 0), None))
+            if not new["focused"]:
+                assert desk.ipc("activate", id=new["id"])["type"] == "ok"
+            until(lambda: (desk.window() or {}).get("id") == new["id"])
+            if new.get("name") or new.get("emoji"):
+                raise RuntimeError("The private window inherited the ordinary window’s name")
+            desk.navigate(base + "/private-session")
+            until(lambda: visits()["/private-session"] == private_views + 1, 30)
+            private_views += 1
+            assert (desk.window() or {}).get("id") == new["id"], "The ordinary window took focus during entry"
+            assert not any("Private station" in str(row) for row in desk.ask(tree=True))
+        old = {p["pid"] for p in desk.sample(pid)["tree"].values() if p["pid"] != pid}
+        count = visits()["/shown"]
+        replacement = binary.with_suffix(".new")
+        shutil.copy2(source, replacement)
+        os.replace(replacement, binary)
+        signal.pidfd_send_signal(handle, signal.SIGURG)
+        # Check the executable after the new page reports in. The procfs
+        # link can disappear while the same process is replacing its image.
+        def reopened():
+            if select.select([handle], [], [], 0)[0]:
+                raise RuntimeError("Browser exited during the kit upgrade")
+            return visits()["/shown"] > count
+
+        until(reopened, 45)
+        desk.wait_title("Night watch")
+        restored = desk.window()
+        if restored["pid"] != pid or not executable.samefile(binary):
+            raise RuntimeError("The restored window did not use the replacement executable")
+        if restored.get("name") != "Field archive" or restored.get("emoji") != "🔭":
+            raise RuntimeError("The ordinary window lost its login name or emoji during replacement")
+        until(lambda: all(not Path(f"/proc/{child}").exists() for child in old), 20)
+        changes += 1
+        until(lambda: len(desk.windows()) == 1 and len(listed()) == 30)
+        if (len(desk.windows()) != 1 or visits()["/shown"] != count + 1 or len(listed()) != 30
+                or visits()["/private-session"] != private_views):
+            raise RuntimeError("Unexpected windows or an extra navigation after upgrade")
+
+    def cycle(number):
+        # Leave a draft in a second tab and return to it after watching a clip.
+        desk.key(125, 20)
+        until(lambda: (desk.window() or {}).get("title") == "Browser")
+        desk.navigate(base + "/field")
+        desk.wait_title("Ready for notes")
+        desk.point(330, 377)
+        desk.wait_title("Editing")
+        text = f"Ridge record {number}"
+        desk.type_ascii(text)
+        desk.wait_title("Draft " + text)
+        desk.point(199, 520)
+        desk.wait_title("Field notes (3)")
+        desk.key(125, 20)
+        until(lambda: (desk.window() or {}).get("title") == "Browser")
+        desk.navigate(base + "/grid/2?session")
+        desk.wait_title("2 cameras playing")
+        desk.point(76, 160)
+
+        def measurement():
+            title = (desk.window() or {}).get("title", "").partition(" · ")[0]
+            return title if title.startswith("2 cameras / ") else None
+
+        result = until(measurement, 25)
+        if result not in ("2 cameras / 1 / 0", "2 cameras / 2 / 0"):
+            raise RuntimeError(f"Expected one playing camera and no errors, saw {result}")
+        record("play", camera=int(result.split(" / ")[1]))
+        desk.key(125, 17)
+        desk.wait_title("Field notes (3)")
+        desk.point(330, 377)
+        desk.wait_title("Editing")
+        desk.key(107)
+        desk.type_ascii(" resumed")
+        desk.wait_title("Draft " + text + " resumed")
+        desk.point(199, 520)
+        desk.wait_title("Field notes (4)")
+        if number == 1:
+            # Hold Close Tab until the key repeats over the next article.
+            desk.synth(dict(type="key", key=125, pressed=True), dict(type="key", key=17, pressed=True))
+            try:
+                time.sleep(.65)
+            finally:
+                desk.synth(dict(type="key", key=17, pressed=False), dict(type="key", key=125, pressed=False))
+            until(lambda: len(listed()) <= 30)
+            assert len(listed()) == 30, "Holding Close Tab closed another page"
+        else:
+            desk.key(125, 17)
+        desk.wait_title("Night watch")
+        desk.key(109)
+        desk.wait_title("Reading")
+        desk.key(102)
+        desk.wait_title("Night watch")
+        return record("read")
+
+    def article(name):
+        # The page can send /shown before the illustration paints. Look
+        # for the crescent moon from ridge.svg on the 1× test desktop.
+        def painted(image):
+            return any(image.getpixel((x, y))[:3] == (255, 229, 169)
+                       for y in range(0, image.height, 8) for x in range(0, image.width, 8))
+
+        desk.wait_picture(results / name, painted)
+
+    try:
+        until(lambda: visits()["/shown"] == 1)
+        if any(visits()[p] for p in originals[1:]):
+            raise RuntimeError("A background address made a request on launch")
+        print("30 tabs opened. Only the selected article fetched.", record("open"), flush=True)
+        article("session-start.png")
+        midpoint = started + args.duration * .5
+        deadline = started + args.duration
+        cycle_number = 0
+        while time.monotonic() < deadline:
+            cycle_number += 1
+            sample = cycle(cycle_number)
+            print("Round", cycle_number, sample, flush=True)
+            if time.monotonic() >= midpoint and changes == 0 and args.upgrades:
+                replace()
+                print("After mid-session reload", record("upgrade"), flush=True)
+            time.sleep(max(0, min(args.rest, deadline - time.monotonic())))
+        for _ in range(changes, args.upgrades):
+            replace()
+            record("upgrade")
+        if any(visits()[p] for p in originals[1:]):
+            raise RuntimeError("Restoring loaded a background tab")
+        article("session-reopened.png")
+        for index in range(1, len(originals)):
+            entry(index)
+        desk.next_tab()
+        desk.wait_title("Night watch")
+        article("session-returned.png")
+        print("All 29 background tabs loaded on selection.", record("selected"), flush=True)
+        if args.trace:
+            assert desk.ask(invoke="new-tab")["ok"]
+            until(lambda: len(listed()) == 31)
+            desk.drawn()
+            _, outcomes = runpy.run_path(HERE / "frames.py")["read_trace"](trace, until)
+            print("Every one of", len(outcomes), "submitted frames was released.")
+        if args.upgrades:
+            replace()
+            titles = [row["label"].split(" · ")[0] for row in listed()]
+            assert titles == ["Night watch"] + [f"Entry {n}" for n in range(1, 30)], titles
+            assert all(visits()[path] == 1 for path in originals[1:])
+            assert any(row["name"].startswith("Entry 1,") for row in desk.tabs())
+            article("session-titles.png")
+            print("Reopened with all 30 titles and no extra background requests.", record("titles"), flush=True)
+    except Exception:
+        print("Document requests", {k: v for k, v in visits().items() if k in originals or k == "/shown"})
+        print("Open tabs", len(listed()))
+        print("Window state", [(w["id"], w["focused"], w["frame"], w["title"]) for w in desk.windows()])
+        trace = desk.directory / "olo-browser.log"
+        if trace.is_file():
+            shutil.copyfile(trace, results / "failure.log")
+        if desk.window():
+            desk.shot(results / "session-problem.png")
+            print("Focused window", desk.window()["title"])
+        raise
+    finally:
+        os.close(handle)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--duration", type=int, default=0, help="seconds to mix editing and playback before checking all tabs")
+    parser.add_argument("--rest", type=int, default=3)
+    parser.add_argument("--upgrades", type=int, choices=(0, 1, 2), default=1)
+    parser.add_argument("--video", type=Path)
+    parser.add_argument("--trace", action="store_true", help="Check all submitted buffers on a single process run")
+    parser.add_argument("--private", action="store_true", help="Leave a private window open during each upgrade")
+    args = parser.parse_args()
+    if not 0 <= args.duration <= 90 or args.rest < 0:
+        parser.error("Use 0 to 90 seconds for playback and a non-negative rest interval")
+    if args.trace and args.upgrades:
+        parser.error("Use --upgrades 0 for a single complete buffer trace")
+    if args.duration and not args.video:
+        parser.error("Run build-fixtures and supply --video with the path to ridge.webm")
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Archive) as server:
+        server.visits = Counter()
+        server.lock = threading.Lock()
+        server.clip = None
+        if args.video:
+            server.clip = {"ridge": args.video.read_bytes(), "poster": args.video.with_suffix(".png").read_bytes()}
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with helper["private"]() as desk:
+                exercise(desk, server, args)
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

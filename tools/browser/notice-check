@@ -1,0 +1,130 @@
+#!/usr/bin/python3
+"""Check the attribution, replacement and activation of a site's notification."""
+
+import argparse
+from contextlib import redirect_stdout
+from io import StringIO
+from http.server import ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import threading
+
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+until = desktop["until"]
+fixture = runpy.run_path(HERE / "fixture-site")
+
+
+class Meridian(fixture["Site"]):
+    def do_GET(self):
+        if self.path != "/report":
+            return super().do_GET()
+        self.send(b"""<!doctype html><meta charset="utf-8"><title>Meridian</title>
+            <style>
+            body {margin:4em;background:#f8f4ec;color:#18334c;font:18px system-ui}
+            small {letter-spacing:.12em;color:#305d5c}
+            h1 {font-size:2.25em}
+            </style>
+            <small>MERIDIAN OBSERVATORY</small>
+            <h1>Sky report</h1>
+            <p>Tonight's cloud cover will clear before midnight.</p>
+            <p id="message">Checking the forecast.</p>
+            <script>
+            const message = document.querySelector("#message");
+            function state(s) { document.title = s; message.textContent = s }
+            let current;
+            function send(text, onshow) {
+                current = new Notification("Night watch", {
+                    tag: "forecast", requireInteraction: true, body: text
+                });
+                current.onshow = onshow;
+                current.onerror = () => state("Delivery failed");
+                current.onclick = () => state("Reading the forecast");
+            }
+            if (Notification.permission !== "granted") state("No permission");
+            else send("Cloud cover", () => send("Clear at midnight", () => state("Forecast sent")));
+            </script>""")
+
+
+def exercise(desk, server, destination):
+    address = f"http://127.0.0.1:{server.server_port}"
+    env = desk.ts["client_env"](desk.name)
+    bus = f"unix:path={desk.directory / 'bus'}"
+    data = Path(env["XDG_DATA_HOME"])
+    if env["DBUS_SESSION_BUS_ADDRESS"] != bus or not data.resolve().is_relative_to(desk.directory.resolve()):
+        raise RuntimeError("This test needs a disposable profile and session bus")
+    # The permission test exercises denial on a remote display. Start with
+    # a previous decision here so no prompt needs a local seat.
+    config = data / "olo/Browser/Profile/config"
+    config.mkdir(parents=True, mode=0o700)
+    grant = dict(origin=address, permission="notifications", decision="allow")
+    (config / "Permissions.json").write_text(json.dumps(dict(version=1, decisions=[grant])))
+    tool = Path(os.environ["CARGO_TARGET_DIR"]) / os.environ.get("TSESSION_PROFILE", "debug") / "olo-notifications"
+    desk.command("run", tool, "--bus", bus)
+    client = {**os.environ, **{k: v for k, v in env.items() if isinstance(v, str)}}
+    client["XDG_RUNTIME_DIR"] = str(desk.ts["RUNTIME"])
+
+    def call(*args):
+        return subprocess.run([tool, "--bus", bus, *args], env=client, timeout=5,
+                              capture_output=True, text=True)
+
+    def listing():
+        reply = call("--list", "--json")
+        return None if reply.returncode else json.loads(reply.stdout)
+
+    until(listing)
+    desk.launch(address + "/report")
+    try:
+        desk.wait_title("Forecast sent")
+        entries = listing()["notifications"]
+        assert len(entries) == 1, entries
+        note, = entries
+        assert note["app"] == address.split("//")[1] and note["via"] == "Browser", note
+        assert note["text"] == "Clear at midnight" and note["summary"] == "Night watch", note
+        assert note["stays"] and note["unread"], note
+        until(lambda: any(n["id"] == note["id"] and n["shown"] for n in listing()["notifications"]))
+        desk.command("review", "--all")
+        def banner():
+            path = destination / "forecast.png"
+            with redirect_stdout(StringIO()):
+                desk.ts["shot"](desk.name, str(path))
+            with Image.open(path) as picture:
+                # At rest the banner covers the blue desktop here.
+                r, _, b = picture.getpixel((1150, 735))[:3]
+                return r > 140 and b - r < 55
+
+        until(banner)
+        desk.key(125, 20)
+        until(lambda: len(desk.tabs()) == 2)
+        assert call("--invoke", str(note["id"]), "default").returncode == 0
+        desk.wait_title("Reading the forecast")
+        assert len(desk.tabs()) == 2
+        desk.shot(destination / "forecast-read.png")
+        print("The site replaced its own forecast. Show brought the original tab to the front.")
+    except Exception:
+        print([w["title"] for w in desk.windows()], listing())
+        desk.ts["shot"](desk.name, str(destination / "delivery-failed.png"))
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=False)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Meridian) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with desktop["private"]() as desk:
+                exercise(desk, server, args.destination)
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,355 @@
+#!/usr/bin/python3
+"""Drop files across two private displays and check exactly what the site can read."""
+
+import argparse
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import runpy
+import threading
+
+helpers = runpy.run_path(Path(__file__).with_name("desktop.py"))
+until = helpers["until"]
+
+PAGE = """<!doctype html><meta charset=utf-8><title>Field archive</title>
+<style>
+body { margin:36px 56px; font:16px/1.5 sans-serif; background:#faf9f5; color:#223538 }
+h1 { font:34px/1.2 serif; margin:0 }
+p { margin:10px 0 22px }
+section { border:2px dashed #497d75; background:#edf4f1; padding:36px; text-align:center; color:#275951 }
+input { margin:24px 0 16px; display:block; font-size:16px }
+button { padding:6px 12px }
+</style>
+<h1>Field archive</h1>
+<p>Add your notes from the ridge. You can check them here before filing.</p>
+<section id=box>Drop your reports here</section>
+<input type=file multiple id=chooser aria-label="Choose a report">
+<button id=read>Read reports</button>
+<p id=result></p>
+<script>
+const seen = [];
+let reports = [], error = "", frame, droppedFiles;
+const reject = message => { error = document.title = message; };
+const status = title => document.title = title;
+function editAttachments() {
+  const data = new DataTransfer();
+  const files = data.files;
+  const first = new File(["water"], "lake.txt");
+  const last = new File(["rock"], "ridge.txt");
+  data.items.add("notes", "text/plain");
+  data.items.add(first);
+  data.items.add("notes", "text/html");
+  data.items.add(last);
+  if (files !== data.files || files.length !== 2 || files[0] !== first || files[1] !== last)
+    return reject("A new file did not reach the attachment list");
+  data.items.remove(1);
+  data.clearData();
+  const field = document.createElement("input");
+  field.type = "file";
+  field.files = files;
+  if (field.files !== data.files || files.length !== 1 || files[0] !== last)
+    return reject("Removing an attachment changed the wrong file");
+  data.items.clear();
+  if (field.files.length) reject("The file input kept a cleared attachment");
+}
+editAttachments();
+for (const type of ["dragenter", "dragover", "drop"])
+  box.addEventListener(type, event => {
+    event.preventDefault();
+    if (!event.isTrusted) return reject("Untrusted drag");
+    seen.push(type);
+    if (type !== "drop") {
+      if (event.dataTransfer.files.length) reject("Premature transfer");
+      return;
+    }
+    droppedFiles = event.dataTransfer.files;
+    reports = [...droppedFiles];
+    if (droppedFiles !== event.dataTransfer.files || reports[0] !== event.dataTransfer.files[0])
+      return reject("The drop returned different files");
+    if (seen.join(" ") !== "dragenter dragover drop") return status(seen.join(" "));
+    status(error || "Dropped " + reports.length);
+  });
+chooser.onchange = () => {
+  reports = [...chooser.files];
+  status("Chosen " + reports.length);
+};
+read.onclick = async () => {
+  if (error) return status(error);
+  if (droppedFiles?.length) return reject("The transfer still lists files after the drop");
+  if (frame) return frame.contentWindow.postMessage("check", "*");
+  if (!reports.length) return status(seen.length ? "Unexpected drag" : "No files");
+  const summary = [];
+  for (const file of reports) {
+    if (file.webkitRelativePath) return status("Unexpected folder");
+    if (file.type !== "text/plain") return status("Unexpected type " + file.type);
+    if (reports.length === 2 && file.lastModified !== 1720000000000)
+      return status("Unexpected date " + file.lastModified);
+    summary.push(file.name + " " + await file.text());
+  }
+  result.textContent = summary.sort().join(", ");
+  status(result.textContent);
+};
+fetch("/cover").then(reply => {
+  if (!reply.ok) return;
+  frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.style = "display:block;width:100%;height:98px;border:0";
+  frame.src = "/frame";
+  window.onmessage = event => {
+    if (event.source !== frame.contentWindow) return;
+    if (event.data === "ready") return status("Frame ready");
+    status(!event.data && seen.length === 3 ? "Frame empty" : "Unexpected drop");
+  };
+  box.replaceChildren(frame);
+  box.style.padding = "0";
+});
+fetch("/leave").then(reply => { if (reply.ok) location.replace("/later") });
+</script>""".encode()
+
+
+class Site(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path in ("/cover", "/leave", "/swap", "/move"):
+            self.send_response(204 if getattr(self.server, self.path[1:]).wait(75) else 408)
+            self.end_headers()
+            return
+        if self.path == "/":
+            data = PAGE
+        elif self.path == "/embedded":
+            data = b"""<!doctype html><title>Filing desk</title>
+<style>body{margin:0}iframe{width:600px;height:140px;border:0;display:block}</style>
+<iframe id=guest></iframe>
+<button id=check>Check both forms</button>
+<input type=file id=outer>
+<script>
+onmessage = event => {
+  if (event.source !== guest.contentWindow) return;
+  document.title = outer.files.length ? 'Unexpected parent file' : event.data;
+};
+check.onclick = () => guest.contentWindow.postMessage('check', '*');
+guest.src = 'http://127.0.0.2:PORT/guest';
+fetch('/swap').then(reply => { if (reply.ok) guest.src = '/replacement' });
+</script>""".replace(b"PORT", str(self.server.peer).encode())
+        elif self.path in ("/guest", "/replacement"):
+            data = b"""<!doctype html><title>Guest</title>
+<style>body{margin:30px}input{display:block;font:16px sans-serif}</style>
+<input type=file id=report aria-label="Attach report">
+<script>
+const send = status => parent.postMessage(status, '*');
+const input = document.querySelector('#report');
+input.onclick = () => input.value = '';
+input.onchange = async () => send('Read ' + await input.files[0].text());
+onmessage = () => {
+  const received = input.files.length;
+  if (input.ownerDocument !== document) {
+    document.body.prepend(input);
+    document.querySelector('iframe').remove();
+  }
+  requestAnimationFrame(() => send(received ? 'Unexpected frame file' : 'Both forms empty'));
+};
+if (location.pathname === '/guest') {
+  fetch('/move').then(reply => {
+    if (!reply.ok) return;
+    const other = document.createElement('iframe');
+    document.body.append(other);
+    other.contentDocument.body.append(input);
+    send('Moved form');
+  });
+}
+requestAnimationFrame(() => send(location.pathname === '/guest' ? 'Guest ready' : 'New frame'));
+</script>"""
+        elif self.path == "/frame":
+            data = b"""<!doctype html><title>Visitor</title><p>Guest register</p>
+<script>
+let seen = false;
+for (const type of ["dragenter", "dragover", "drop"])
+  document.addEventListener(type, e => { e.preventDefault(); seen = true; });
+onmessage = () => parent.postMessage(seen, "*");
+requestAnimationFrame(() => parent.postMessage("ready", "*"));
+</script>"""
+        elif self.path == "/later":
+            data = b"<title>Later edition</title><p>The archive has closed.</p>"
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def exercise(desk, site, folder):
+    origin = f"http://127.0.0.1:{site.server_port}"
+    config = desk.directory / "upload-config"
+    config.mkdir()
+    (config / "user-dirs.dirs").write_text('XDG_DOCUMENTS_DIR="$HOME/Documents"\n')
+    source = desk.directory / "home" / "Field notes"
+    source.mkdir()
+    first = source / "June report.txt"
+    second = source / "Ridge notes.txt"
+    first.write_text("Crescent")
+    second.write_text("Fête 🌙")
+    for path in (first, second):
+        os.utime(path, (1720000000, 1720000000))
+    window = desk.launch(origin + "/", env={"XDG_CONFIG_HOME": str(config)})
+    desk.wait_title("Field archive")
+    assert window["output"] == "HEADLESS-1"
+    page = until(lambda: next((n for n in desk.nodes() if n["role"] == "Document"), None))
+    top = round(page["y"])
+    desk.still(folder / "archive.png")
+
+    def tracker():
+        return next((w for w in desk.ipc("list_windows")["windows"] if w["app_id"] == "olo.tracker" and desk.mapped(w)), None)
+
+    desk.command("run", "olo-tracker", source)
+    files = until(tracker)
+    desk.ipc("place", id=files["id"], frame=dict(x=1341, y=60, width=570, height=411))
+    until(lambda: (tracker() or {}).get("output") == "HEADLESS-2")
+
+    def rows():
+        tree = desk.measure["ask"](files["pid"], {"tree": True})
+        return [n for w in tree for n in w["nodes"] if n["role"] == "ListItem" and n.get("name") in (first.name, second.name)]
+
+    until(lambda: len(rows()) == 2)
+
+    def recipient(frame):
+        # The protected panel has no agent tree. Compare the line above Open
+        # for drops on the parent and choices made for the embedded site.
+        line = frame.crop((16, 348, frame.width - 16, 372)).convert("L")
+        assert sum(line.histogram()[:90]) > 150, "Missing file recipient"
+        return line.tobytes()
+
+    def drag(y, name):
+        desk.ipc("activate", id=files["id"])
+        until(lambda: (tracker() or {}).get("focused"))
+        desk.key(125, 30)
+        until(lambda: sum(n.get("selected", False) for n in rows()) == 2)
+        row = rows()[0]
+        x0 = tracker()["content"]["x"]
+        y0 = tracker()["content"]["y"] + round(row["y"] + row["height"] / 2)
+        desk.drawn(tracker())
+        desk.command("drag", x0 + 66, y0, window["content"]["x"] + 120, window["content"]["y"] + top + y)
+        until(lambda: (desk.window() or {}).get("title") == "Choose Files")
+
+        def highlighted(frame):
+            return all(frame.getpixel((174, at))[2] > frame.getpixel((174, at))[0] + 20 for at in (81, 101))
+
+        message = desk.wait_picture(folder / name, lambda frame: highlighted(frame) and recipient(frame))
+        assert all(w.get("title") != "Choose Files" for w in desk.ask(tree=True))
+        return message
+
+    drag(186, "cancel.png")
+    desk.key(1)
+    desk.wait_title("Field archive")
+    desk.point(100, top + 325)
+    desk.wait_title("No files")
+    print("Cancel kept both reports out of the page.")
+
+    parent_message = drag(186, "share.png")
+    desk.point(499, 387)
+    desk.wait_title("Dropped 2")
+    first.write_text("Replacement")
+    desk.point(100, top + 325)
+    desk.wait_title("June report.txt Crescent, Ridge notes.txt Fête 🌙")
+    desk.still(folder / "received.png")
+    print("Both dropped reports kept their original contents after a local edit.")
+
+    drag(274, "picker.png")
+    desk.point(94, 81)
+    desk.point(499, 387)
+    desk.wait_title("Chosen 1")
+    desk.point(100, top + 325)
+    desk.wait_title("June report.txt Replacement")
+    print("The file input received only the report selected in Browser.")
+
+    drag(186, "covered.png")
+    site.cover.set()
+    until(lambda: any(w["title"].startswith("Frame ready") for w in desk.windows()))
+    desk.point(499, 387)
+    desk.wait_title("Frame ready")
+    until(lambda: desk.control("Reload"))
+    desk.point(100, top + 325)
+    desk.wait_title("Frame empty")
+    print("The newly embedded frame received no drop.")
+
+    drag(186, "pending.png")
+    site.leave.set()
+    desk.wait_title("Later edition")
+    assert len(desk.windows()) == 1
+    print("Navigation closed the pending drop panel.")
+
+    # A frame can choose a file for its own origin. Navigating just
+    # that frame must invalidate the choice even if the tab stays put.
+    documents = desk.directory / "home" / "Documents"
+    documents.mkdir(exist_ok=True)
+    (documents / "Notebook.txt").write_text("Tide table")
+    desk.navigate(origin + "/embedded")
+    desk.wait_title("Guest ready")
+    page = until(lambda: next((n for n in desk.nodes() if n["role"] == "Document"), None))
+    top = round(page["y"])
+
+    def pick(name):
+        desk.point(64, top + 40)
+        until(lambda: (desk.window() or {}).get("title") == "Choose Files")
+        desk.wait_picture(folder / "documents.png",
+                          lambda frame: sum(frame.crop((45, 75, 155, 89)).convert("L").histogram()[:90]) > 30)
+        desk.point(96, 81)
+        message = desk.wait_picture(folder / name, lambda frame:
+                                    frame.getpixel((175, 81))[2] > frame.getpixel((175, 81))[0] + 20
+                                    and recipient(frame))
+        assert message != parent_message, "The panel still names the parent site"
+
+    print(f"Parent {origin}, frame http://127.0.0.2:{site.peer}")
+    pick("frame.png")
+    desk.point(499, 387)
+    desk.wait_title("Read Tide table")
+    for event, title, shot in ((site.move, "Moved form", "move.png"), (site.swap, "New frame", "switch.png")):
+        pick(shot)
+        event.set()
+        until(lambda: any(w["title"].startswith(title) for w in desk.windows()))
+        if (desk.window() or {}).get("title") == "Choose Files":
+            desk.point(499, 387)
+        desk.wait_title(title)
+        until(lambda: desk.control("Reload"))
+        desk.point(55, top + 150)
+        desk.wait_title("Both forms empty", 8)
+        print(title, "received no file.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as site, ThreadingHTTPServer(("127.0.0.2", 0), Site) as peer:
+        site.peer = peer.server_port
+        site.move = peer.move = threading.Event()
+        site.swap = threading.Event()
+        threading.Thread(target=peer.serve_forever, daemon=True).start()
+        site.cover = threading.Event()
+        site.leave = threading.Event()
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        try:
+            with helpers["private"]("1280x800,1280x800") as desk:
+                try:
+                    exercise(desk, site, args.destination)
+                except Exception:
+                    print("Windows at failure", [(w["title"], w["focused"]) for w in desk.windows()])
+                    desk.command("shot", args.destination / "failure.png")
+                    desk.command("shot", args.destination / "source.png", "--output", "HEADLESS-2")
+                    raise
+        finally:
+            site.cover.set()
+            site.leave.set()
+            site.move.set()
+            site.swap.set()
+            site.shutdown()
+            peer.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<title>Connecting</title>
+<style>
+body { font: 17px/1.5 system-ui, sans-serif; background: #152b32; color: white; margin: 3rem 5% }
+h1 { font-size: 1.6rem; margin: .2rem 0 1rem }
+small { color: #a1d2da; letter-spacing: 2px }
+video { display: block; background: #0d1b21; max-width: 100%; height: 294px; margin-bottom: 1rem }
+</style>
+<small>RIDGE OBSERVATORY</small>
+<h1>Morning briefing</h1>
+<video muted autoplay playsinline></video>
+<output>V starts the camera. A starts the microphone. C connects the two stations.</output>
+<script>
+const caller = location.pathname === "/north";
+const peer = new RTCPeerConnection({iceServers: []});
+const remoteVideo = document.querySelector("video");
+const local = new MediaStream();
+const remote = new MediaStream();
+const output = document.querySelector("output");
+let number = 0;
+let audio, meter, source;
+let videoPlaying = false;
+let frames = 0, lastPicture = 0, lastMediaTime = 0, longestGap = 0;
+function observePicture(now, frame) {
+    const arrival = performance.now();
+    if (frames) longestGap = Math.max(longestGap, arrival - lastPicture);
+    lastPicture = arrival;
+    lastMediaTime = frame.mediaTime;
+    frames++;
+    if (!videoPlaying) {
+        videoPlaying = true;
+        ready();
+    }
+    remoteVideo.requestVideoFrameCallback(observePicture);
+}
+function receivedTone() {
+    if (!meter) return false;
+    const bins = new Float32Array(meter.frequencyBinCount);
+    meter.getFloatFrequencyData(bins);
+    const peak = Math.max(...bins);
+    const frequency = bins.indexOf(peak) * audio.sampleRate / meter.fftSize;
+    return peak > -55 && Math.abs(frequency - 500) < 35;
+}
+function ready() {
+    if (!videoPlaying || !meter) return;
+    if (receivedTone()) showAfterPaint("On the call");
+    else requestAnimationFrame(ready);
+}
+function show(state) {
+    document.title = state;
+    output.value = state;
+}
+function showAfterPaint(state) {
+    output.value = state;
+    requestAnimationFrame(() => requestAnimationFrame(() => document.title = state));
+}
+function failed(error) {
+    show("Call failed " + error.name);
+}
+async function send(message) {
+    const result = await fetch("/relay", {method: "POST", body: JSON.stringify(message)});
+    if (!result.ok) throw new Error();
+}
+const deferred = [];
+async function receive() {
+    while (peer.connectionState !== "closed") {
+        const message = await (await fetch("/relay")).json();
+        if (message.finished) return;
+        if (message.description) {
+            await peer.setRemoteDescription(message.description);
+            for (const ice of deferred) await peer.addIceCandidate(ice);
+            deferred.length = 0;
+            if (!caller) {
+                const answer = await peer.createAnswer();
+                await peer.setLocalDescription(answer);
+                await send({description: answer});
+            }
+        } else if (peer.remoteDescription)
+            await peer.addIceCandidate(message.ice);
+        else
+            deferred.push(message.ice);
+    }
+}
+async function start() {
+    audio = new AudioContext();
+    await audio.resume();
+    receive().catch(failed);
+    peer.onicecandidate = ({candidate}) => {
+        if (candidate) send({ice: candidate}).catch(failed);
+    };
+    if (caller) {
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        await send({description: offer});
+    }
+}
+async function capture(kind) {
+    const stream = await navigator.mediaDevices.getUserMedia({[kind]: true});
+    const track = stream.getTracks()[0];
+    local.addTrack(track);
+    track.onended = () => {
+        if (local.getTracks().every(t => t.readyState === "ended"))
+            showAfterPaint("Capture stopped");
+    };
+    peer.addTrack(track, local);
+    show(kind === "audio" ? "Microphone on" : "Camera on");
+}
+peer.ontrack = ({track}) => {
+    remote.addTrack(track);
+    if (track.kind === "video") {
+        remoteVideo.srcObject = remote;
+        remoteVideo.requestVideoFrameCallback(observePicture);
+    } else {
+        source = audio.createMediaStreamSource(new MediaStream([track]));
+        meter = audio.createAnalyser();
+        meter.smoothingTimeConstant = 0;
+        const muted = audio.createGain();
+        muted.gain.value = 0;
+        source.connect(meter).connect(muted).connect(audio.destination);
+        ready();
+    }
+};
+async function sample() {
+    const deadline = performance.now() + 2000;
+    while (!receivedTone()) {
+        if (performance.now() > deadline) {
+            show("Incoming tone lost");
+            return;
+        }
+        await new Promise(requestAnimationFrame);
+    }
+    const stats = await peer.getStats();
+    const incoming = Array.from(stats.values()).filter(s => s.type === "inbound-rtp");
+    const audio = incoming.find(s => s.kind === "audio");
+    const video = incoming.find(s => s.kind === "video");
+    const presented = remoteVideo.getVideoPlaybackQuality();
+    const receiver = peer.getReceivers().find(r => r.track?.kind === "video");
+    const sync = receiver?.getSynchronizationSources()[0];
+    const age = performance.now() - lastPicture;
+    const values = [audio?.bytesReceived, video?.bytesReceived, video?.framesDecoded,
+                    presented.totalVideoFrames - presented.droppedVideoFrames, frames,
+                    presented.droppedVideoFrames, sync?.rtpTimestamp, sync?.timestamp,
+                    remoteVideo.currentTime * 1000, lastMediaTime * 1000, age,
+                    Math.max(longestGap, age)].map(n => n == null ? null : Math.round(n));
+    longestGap = 0;
+    output.value = "Receiving audio and video";
+    document.title = "Reading " + (++number) + " " + values.map(v => v ?? "-").join(" ");
+}
+addEventListener("keydown", async event => {
+    if (event.repeat) return;
+    try {
+        if (event.key === "v") await capture("video");
+        if (event.key === "a") await capture("audio");
+        if (event.key === "c") await start();
+        if (event.key === "b") await sample();
+        if (event.key === "n") {
+            await new Promise(resolve => remoteVideo.requestVideoFrameCallback(resolve));
+            await new Promise(requestAnimationFrame);
+            await sample();
+        }
+        if (event.key === "p") {
+            const camera = local.getVideoTracks()[0];
+            camera.enabled = !camera.enabled;
+            show(camera.enabled ? "Camera resumed" : "Camera paused");
+        }
+        if (event.key === "s") {
+            // Let packets sent before Stop reach the other end.
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            const until = performance.now() + 1000;
+            do {
+                if (receivedTone()) {
+                    show("Incoming tone after Stop");
+                    return;
+                }
+                await new Promise(requestAnimationFrame);
+            } while (performance.now() < until);
+            show("Remote microphone quiet");
+        }
+        if (event.key === "q") {
+            peer.close();
+            await audio.close();
+            if (peer.connectionState === "closed") show("Call finished");
+        }
+    } catch (error) { failed(error); }
+});
+requestAnimationFrame(() => requestAnimationFrame(() => show("Ready for the call")));
+</script></html>

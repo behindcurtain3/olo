@@ -1,0 +1,51 @@
+diff --git a/Meta/CMake/check_for_dependencies.cmake b/Meta/CMake/check_for_dependencies.cmake
+index 0f0325c2..9025eb29 100644
+--- a/Meta/CMake/check_for_dependencies.cmake
++++ b/Meta/CMake/check_for_dependencies.cmake
+@@ -190,7 +190,7 @@ else()
+     set(HAS_DIRECTX OFF CACHE BOOL "" FORCE)
+ endif()
+ 
+-if (ENABLE_GUI_TARGETS AND NOT ANDROID)
++if (ENABLE_GUI_TARGETS AND NOT ANDROID AND NOT OLO_ADAPTER)
+     set(LADYBIRD_QT_COMPONENTS Core Gui Widgets)
+     if (NOT APPLE)
+         list(APPEND LADYBIRD_QT_COMPONENTS Positioning)
+diff --git a/Meta/CMake/rust_crate.cmake b/Meta/CMake/rust_crate.cmake
+index 5584aa27..3ebb7802 100644
+--- a/Meta/CMake/rust_crate.cmake
++++ b/Meta/CMake/rust_crate.cmake
+@@ -1,4 +1,4 @@
+-set_property(GLOBAL PROPERTY JOB_POOLS "${JOB_POOLS};cargo=1")
++set_property(GLOBAL APPEND PROPERTY JOB_POOLS cargo=1)
+ 
+ # Detect the Rust toolchain.
+ find_program(RUST_CARGO cargo REQUIRED)
+@@ -381,7 +381,9 @@ function(_rust_crate_common_setup)
+         set(cargo_profile_dir "release")
+     endif()
+ 
+-    if (ARG_TARGET_DIR)
++    if (OLO_CARGO_TARGET)
++        set(cargo_target_dir "${OLO_CARGO_TARGET}")
++    elseif (ARG_TARGET_DIR)
+         set(cargo_target_dir "${ARG_TARGET_DIR}")
+     else()
+         set(cargo_target_dir "${CMAKE_BINARY_DIR}/cargo/build")
+diff --git a/UI/CMakeLists.txt b/UI/CMakeLists.txt
+index 3e44e3ee..d86f35a7 100644
+--- a/UI/CMakeLists.txt
++++ b/UI/CMakeLists.txt
+@@ -193,7 +193,11 @@ function(create_ladybird_bundle target_name)
+     copy_resources_to_build(${resource_base_dir} ${target_name})
+ endfunction()
+ 
+-add_subdirectory("Qt")
++if (OLO_ADAPTER)
++    include("${OLO_ADAPTER}/adapter.cmake")
++else()
++    add_subdirectory("Qt")
++endif()
+ 
+ if (NOT TARGET ladybird)
+     message(FATAL_ERROR "UI Framework selection must declare a ladybird target")

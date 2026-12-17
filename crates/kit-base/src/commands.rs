@@ -402,6 +402,24 @@ pub const INPUT_TREE_HANG_GUARD: Duration = Duration::from_secs(60);
 /// How long the app has to answer (it may be busy drawing).
 const WAIT: Duration = Duration::from_millis(400);
 
+/// A page may have to check several enclosing frames before it can
+/// deliver an action. The caller allows extra time to find the window.
+pub const PAGE_ACTION_WAIT: Duration = Duration::from_secs(2);
+
+/// A Browser command carries the operation and field value after the key.
+/// Only the key belongs in traces or a command receipt.
+pub fn page_key(command: &str) -> Option<&str> {
+    command.starts_with("web ").then(|| command.split('\t').next().unwrap_or_default())
+}
+
+fn invocation_result(page: bool, reply: mpsc::Receiver<bool>) -> serde_json::Result<String> {
+    let result = reply.recv_timeout(if page { PAGE_ACTION_WAIT } else { WAIT });
+    match result {
+        Err(_) if page => serde_json::to_string(&serde_json::json!({ "unconfirmed": true })),
+        _ => serde_json::to_string(&serde_json::json!({ "ok": result.unwrap_or(false) })),
+    }
+}
+
 /// How long a move may take to be under way (its state saved, a copy
 /// started).
 const MOVE_WAIT: Duration = Duration::from_secs(4);
@@ -479,10 +497,12 @@ pub fn listen(to: impl Fn(Query) + Send + 'static) -> Option<Listening> {
                     }
                     Ok(Ask::Invoke(cmd)) => {
                         // It acts as if chosen from the menu: say who chose it.
-                        tracing::info!(command = %cmd, by = %peer(&s), "asked to choose a menu command");
+                        let key = page_key(&cmd);
+                        tracing::info!(command = %key.unwrap_or(&cmd), by = %peer(&s), "asked to choose a menu command");
+                        let page = key.is_some();
                         let (tx, rx) = mpsc::channel();
                         to(Query::Invoke(cmd, tx));
-                        serde_json::to_string(&serde_json::json!({ "ok": rx.recv_timeout(WAIT).unwrap_or(false) }))
+                        invocation_result(page, rx)
                     }
                     Ok(Ask::MenusIn(surface) | Ask::MenusWindow(surface)) => {
                         let (tx, rx) = mpsc::channel();
@@ -490,10 +510,12 @@ pub fn listen(to: impl Fn(Query) + Send + 'static) -> Option<Listening> {
                         serde_json::to_string(&rx.recv_timeout(WAIT).unwrap_or_default())
                     }
                     Ok(Ask::InvokeIn(ask) | Ask::InvokeWindow(ask)) => {
-                        tracing::info!(command = %ask.command, surface = ask.surface, by = %peer(&s), "asked to choose a window's menu command");
+                        let key = page_key(&ask.command);
+                        tracing::info!(command = %key.unwrap_or(&ask.command), surface = ask.surface, by = %peer(&s), "asked to choose a window's menu command");
+                        let page = key.is_some();
                         let (tx, rx) = mpsc::channel();
                         to(Query::InvokeIn(ask, tx));
-                        serde_json::to_string(&serde_json::json!({ "ok": rx.recv_timeout(WAIT).unwrap_or(false) }))
+                        invocation_result(page, rx)
                     }
                     Ok(Ask::Focus(id)) => {
                         to(Query::Focus(id));
@@ -659,7 +681,7 @@ pub fn serve(pid: u32, served: Served) -> std::io::Result<Serving> {
             let answer = match serde_json::from_str::<Ask>(&line) {
                 Ok(Ask::Menus(_)) => serde_json::to_string(&Menus { app_id: served.app_id.clone(), entries: (served.menus)() }),
                 Ok(Ask::Invoke(cmd)) => {
-                    tracing::info!(command = %cmd, by = %peer(&s), "asked to choose a command");
+                    tracing::info!(command = %page_key(&cmd).unwrap_or(&cmd), by = %peer(&s), "asked to choose a command");
                     serde_json::to_string(&serde_json::json!({ "ok": (served.invoke)(&cmd) }))
                 }
                 // One window's menus or command: what a served program
@@ -710,6 +732,7 @@ fn ask(pid: u32, ask: &Ask) -> Option<String> {
         Ask::TreeAfterInput(_) => INPUT_TREE_HANG_GUARD + WAIT,
         Ask::WindowPicture(_) => TREE_WAIT + WAIT,
         Ask::Tree(_) | Ask::FieldLabels(_) | Ask::Review(_) | Ask::ReviewMenus(_) => TREE_WAIT + WAIT,
+        Ask::Invoke(command) | Ask::InvokeIn(InvokeIn { command, .. }) | Ask::InvokeWindow(InvokeIn { command, .. }) if page_key(command).is_some() => PAGE_ACTION_WAIT + TREE_WAIT,
         Ask::Move(_) => MOVE_WAIT + WAIT,
         _ => WAIT * 2,
     }))
@@ -759,8 +782,8 @@ pub enum InWindow<T> {
     /// It can't tell its windows apart ([`serve`]'s: Chrome's, Slack's):
     /// its commands and menus are the whole program's.
     Unscoped,
-    /// No answer it could read: older than such asks (or gone), so
-    /// nothing was done.
+    /// The program gave no usable answer. A page may have acted
+    /// before its reply timed out. Check the page before trying again.
     Unanswered,
 }
 

@@ -4956,6 +4956,13 @@ it.
   the folder pop-up goes up, to the standard folders, favourites and
   recent ones; Save asks before replacing; Space looks in the Viewer;
   an item's menu has Quick Look, Open With ▸ and Show in Tracker.
+  Use `FilePanel::open(dir).multiple().preselect(paths)` to highlight
+  matching files when the first listing arrives. The panel skips folders,
+  filtered files and paths outside `dir`. Without `multiple()` it selects
+  the first match in the list. The user can change the selection or
+  cancel. Use `FilePanel::message(text)` for a short note above the buttons.
+  It wraps to the panel width. Browser shows the receiving site here
+  when you choose files or drop them from Tracker.
 - `open_with`: Open With, the same in every app that shows files
   (Tracker's windows and desktop, Quick Look, the file panels).
   `open_with::kind_of(names)` is the kind a selection all is (None:
@@ -5073,6 +5080,10 @@ it.
   that keeps running, `close_item()`. `MenuBar` and agents' `invoke`
   run these three kinds of command themselves (`app_menu::run`) before
   the app's `command`.
+  A window can call `app_menu::on_about(cx, handler)` to handle
+  `about-app` itself. Browser uses this to check the installed Ladybird
+  engine from File > About Browser. The bar, palette and agent run the
+  same handler. Other windows keep the standard About alert.
   `app_menu::review(menus)` is what the window review
   (`review::review_window`, so `tsession review`, the live and the
   built-in layout lint) finds wrong with a bar, as errors of kind
@@ -29835,6 +29846,13 @@ reproduced on a screen with a page made for it. What was fixed:
 Already fixed before this look, and gone from the recent histories: key
 names as X11 and the web write them (`Page_Down`), points as `X,Y` and
 `--at`, scroll's `--dy` alone, `stop` of a screen already gone.
+
+## Browser (apps/browser)
+
+[Building and checking Browser](BROWSER.md) covers the optional Ladybird
+engine, [input methods](BROWSER.md#check-typing-and-composition), screen
+commands, the local journeys and recovery after a partial update. A
+normal Olo build only builds the Rust side.
 
 ## Google Chrome (apps/chrome)
 

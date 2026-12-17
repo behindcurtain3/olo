@@ -1,0 +1,151 @@
+#!/usr/bin/python3
+"""Check which address Browser offers to open in Chrome."""
+
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import runpy
+import select
+import threading
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+until = desktop["until"]
+PATH = "/notebook/" + "ridge/" * 94 + "last?report=june"
+
+
+class Station(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path == PATH:
+            self.server.visits.append((self.headers.get("Cookie"), self.headers.get("Referer")))
+            if len(self.server.visits) == 1:
+                body = """<input autofocus oninput="document.title='Draft '+this.value">
+                    <script>
+                      document.cookie = 'notes=1; Path=/';
+                      localStorage.note = 'windy';
+                      if (document.cookie && localStorage.note) document.title = 'Notebook';
+                    </script>"""
+            else:
+                body = """<input><script>
+                    if (!localStorage.note && !document.cookie && !document.querySelector('input').value
+                        && location.hash === '#north') document.title = 'Fresh notebook';
+                    </script>"""
+        elif self.path == "/observation":
+            side = "West" if "west.localhost:" in self.headers["Host"] else "East"
+            body = f"<title>{side}</title>Field notes"
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+
+def exercise(desk, site, dest, data):
+    def chrome():
+        return next((w for w in desk.ipc("list_windows")["windows"] if w["app_id"] == "google-chrome"), None)
+
+    env = {}
+    if data:
+        env = {"XDG_DATA_HOME": str(data), "CHROME_CONFIG_HOME": str(desk.directory / "chrome-profile")}
+        desk.command("run", *(f"{k}={v}" for k, v in env.items()), "olo-chrome", "--no-first-run",
+                     "--no-default-browser-check", "--disable-background-networking", "about:blank")
+        window = until(lambda: desk.mapped(chrome()), 45)
+        assert Path(f"/proc/{window['pid']}/exe").samefile(data / "olo/chrome/current/chrome")
+
+    def review():
+        until(lambda: desk.control("Reload"))
+        assert desk.ask(invoke="chrome")["ok"]
+        until(lambda: desk.control("Open in Chrome"))
+        desk.drawn()
+
+    def panel(frame):
+        text = frame.crop((270, 212, 752, 496)).convert("L")
+        if sum(text.histogram()[:80]) > 650:
+            return text.tobytes()
+
+    prefix = ("w" * 60 + ".") * 3 + "archival-documents-" + "m" * 31
+    for side in ("east", "west"):
+        url = f"http://{prefix}{side}.localhost:{site.server_port}/observation"
+        if side == "east":
+            initial = desk.launch(url, env=env)
+        else:
+            desk.navigate(url)
+        desk.wait_title(side.title())
+        review()
+        shown = desk.wait_picture(dest / f"{side}.png", panel)
+        if side == "east":
+            first = shown
+            desk.key(1)
+            until(lambda: not desk.control("Open in Chrome"))
+    assert first != shown, "Two sites with different names showed the same confirmation"
+
+    def resize(frame):
+        assert desk.ipc("place", id=initial["id"], frame=frame)["type"] == "ok"
+        until(lambda: desk.mapped(desk.window()) and desk.window()["frame"]["width"] == frame["width"])
+
+    resize(dict(x=39, y=45, width=395, height=251))
+    until(lambda: desk.control("Cancel") and not desk.control("Open in Chrome"))
+    desk.still(dest / "compact.png")
+    desk.key(28)
+    until(lambda: not desk.control("Cancel"))
+    resize(initial["frame"])
+    print("The sites showed different confirmations. Return in the small window cancelled the request.")
+
+    desk.navigate(f"http://127.0.0.1:{site.server_port}{PATH}#north")
+    desk.wait_title("Notebook")
+    desk.key(49)
+    desk.wait_title("Draft n")
+    review()
+    top = desk.wait_picture(dest / "path.png", panel)
+    desk.key(107)
+    desk.wait_picture(dest / "end.png", lambda frame: (shown := panel(frame)) and shown != top)
+    desk.key(102)
+    desk.wait_picture(dest / "home.png", lambda frame: panel(frame) == top)
+    print("End scrolled the address and Home returned to the first line.")
+    assert site.visits == [(None, None)]
+    if not data:
+        desk.key(1)
+        until(lambda: not desk.control("Open in Chrome"))
+        return
+
+    desk.button("Open in Chrome")
+    until(lambda: chrome() and chrome()["title"].startswith("Fresh notebook"), 35)
+    assert site.visits == [(None, None), (None, None)], site.visits
+    print("Chrome opened the reviewed address including its fragment, with an empty form and no site data or referrer.")
+    handle = os.pidfd_open(window["pid"])
+    try:
+        assert desk.ipc("close", id=window["id"])["type"] == "ok"
+        assert select.select([handle], [], [], 15)[0]
+    finally:
+        os.close(handle)
+    desk.wait_title("Draft n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--chrome-data", type=Path, help="disposable XDG_DATA_HOME for Olo Chrome")
+    args = parser.parse_args()
+    if args.chrome_data:
+        desktop["test_chrome"](parser, args.chrome_data)
+        args.chrome_data = args.chrome_data.resolve()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Station) as site:
+        site.visits = []
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        try:
+            with desktop["private"]() as desk:
+                exercise(desk, site, args.destination, args.chrome_data)
+        finally:
+            site.shutdown()
+
+
+if __name__ == "__main__":
+    main()

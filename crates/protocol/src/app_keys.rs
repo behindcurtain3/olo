@@ -81,6 +81,7 @@ const WEATHER: Option<&str> = Some("olo.weather");
 const DISKBACKUP: Option<&str> = Some("olo.diskbackup");
 const UPDATES: Option<&str> = Some("olo.updates");
 const CAMERA: Option<&str> = Some("olo.camera");
+const BROWSER: Option<&str> = Some("olo.browser");
 /// Chrome's keys (its own, not Olo's: what Chrome takes on Linux is
 /// [`CHROME_NATIVE`]), kept in a profile under its app id, and used for
 /// every Chromium browser ([`CHROMIUM_APPS`]).
@@ -110,6 +111,7 @@ pub const APPS: &[(&str, &str)] = &[
     ("olo.phone", "Phone"),
     ("olo.calendar", "Calendar"),
     ("olo.camera", "Camera"),
+    ("olo.browser", "Browser"),
     ("olo.weather", "Weather"),
     ("olo.diskbackup", "DiskBackup"),
     ("olo.updates", "OS Updates"),
@@ -526,6 +528,20 @@ pub const APP_KEYS: &[AppKey] = &[
     k("telegram.archive", TELEGRAM, "archive", "Archived Chats", &["Cmd+9"], &["Ctrl+9"], &["Alt+9"]),
     k("telegram.prev", TELEGRAM, "prev", "Previous Chat", &["Cmd+Up"], &["Alt+Up"], &["Alt+Up"]),
     k("telegram.next", TELEGRAM, "next", "Next Chat", &["Cmd+Down"], &["Alt+Down"], &["Alt+Down"]),
+    k("browser.window", BROWSER, "window", "New Window", &["Cmd+N"], &["Ctrl+N"], &["Alt+N"]),
+    k("browser.private", BROWSER, "private", "New Private Window", &["Shift+Cmd+N"], &["Ctrl+Shift+N"], &["Alt+Shift+N"]),
+    k("browser.close", BROWSER, "close", "Close Tab", &["Cmd+W"], &["Ctrl+W"], &["Alt+W"]),
+    k("browser.close-window", BROWSER, "close-window", "Close Window", &["Shift+Cmd+W"], &["Ctrl+Shift+W"], &["Alt+Shift+W"]),
+    k("browser.reopen", BROWSER, "reopen", "Reopen Closed Tab", &["Shift+Cmd+T"], &["Ctrl+Shift+T"], &["Alt+Shift+T"]),
+    k("browser.address", BROWSER, "address", "Address", &["Cmd+L"], &["Ctrl+L"], &["Alt+L"]),
+    k("browser.reload", BROWSER, "reload", "Reload", &["Cmd+R"], &["Ctrl+R", "F5"], &["Alt+R"]),
+    k("browser.hard-reload", BROWSER, "hard-reload", "Reload Without Cache", &["Shift+Cmd+R"], &["Ctrl+Shift+R"], &["Alt+Shift+R"]),
+    k("browser.zoom-in", BROWSER, "zoom-in", "Zoom In", &["Cmd+Equal"], &["Ctrl+Equal"], &["Alt+Equal"]),
+    k("browser.zoom-out", BROWSER, "zoom-out", "Zoom Out", &["Cmd+Minus"], &["Ctrl+Minus"], &["Alt+Minus"]),
+    k("browser.reset-zoom", BROWSER, "reset-zoom", "Actual Size", &["Cmd+0"], &["Ctrl+0"], &["Alt+0"]),
+    k("browser.bookmark", BROWSER, "bookmark", "Bookmark This Tab", &["Cmd+D"], &["Ctrl+D"], &["Alt+D"]),
+    k("browser.find-again", BROWSER, "find-again", "Find Again", &["Cmd+G"], &["Ctrl+G", "F3"], &["Alt+G"]),
+    k("browser.find-previous", BROWSER, "find-previous", "Find Previous", &["Shift+Cmd+G"], &["Ctrl+Shift+G", "Shift+F3"], &["Alt+Shift+G"]),
     // Chrome's own, each platform's as Chrome has them there (BeOS's as a
     // Mac's, Alt its command key); sent as Linux Chrome's (CHROME_NATIVE).
     k("chrome.new-tab", CHROME, "new-tab", "New Tab", &["Cmd+T"], &["Ctrl+T"], &["Alt+T"]),

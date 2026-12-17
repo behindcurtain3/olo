@@ -1,0 +1,290 @@
+#!/usr/bin/python3
+"""Run Orca and read the Browser window over a private accessibility bus."""
+
+import argparse
+from contextlib import ExitStack, contextmanager
+from http.server import ThreadingHTTPServer
+import os
+from pathlib import Path
+import runpy
+import select
+import subprocess
+import socket
+import sys
+import threading
+
+HERE = Path(__file__).resolve().parent
+helpers = runpy.run_path(HERE / "desktop.py")
+fixture = runpy.run_path(HERE / "fixture-site")
+until = helpers["until"]
+SAMPLE = "fixturepass42"
+
+
+class ReaderSite(fixture["Site"]):
+    def do_GET(self):
+        if self.path != "/sign-in":
+            return super().do_GET()
+        # AT-SPI loses the window when a login field takes focus. The page
+        # reports which field received the key without reporting its value.
+        self.send(f"""<!doctype html><title>Sign in</title>
+<a href="/night">Amber Observatory</a>
+<form>
+<label>Email <input type="email" autocomplete="username" onfocus="document.title='Email ready'"></label>
+<label>Password <input type="password" autocomplete="current-password" onfocus="document.title='Password ready'"
+    oninput="if (this.value.length === {len(SAMPLE)}) document.title='Typed'"></label>
+</form>""".encode())
+
+
+@contextmanager
+def process(command, env, log):
+    with log.open("wb") as out:
+        child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env,
+                                 cwd=env["HOME"])
+        try:
+            yield child
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(8)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+
+
+def private_env(desk):
+    env = {k: os.environ[k] for k in ("USER", "PATH", "TMPDIR", "CARGO_TARGET_DIR") if k in os.environ}
+    env.update({k: v for k, v in desk.ts["client_env"](desk.name).items() if isinstance(v, str)})
+    runtime = Path(os.environ["TSESSION_DIR"]) / "a"
+    runtime.mkdir(mode=0o700)
+    display = Path(desk.ts["RUNTIME"]) / env["WAYLAND_DISPLAY"]
+    assert display.is_socket() and env["DBUS_SESSION_BUS_ADDRESS"]
+    env.update(XDG_RUNTIME_DIR=str(runtime), WAYLAND_DISPLAY=str(display), XDG_SESSION_TYPE="wayland",
+               LANG="en_US.UTF-8", GSETTINGS_BACKEND="memory", GTK_A11Y="atspi", GDK_BACKEND="wayland",
+               PULSE_SERVER="unix:" + str(runtime / "mute"), SPEECHD_ADDRESS="unix_socket:" + str(runtime / "speech"))
+    return env
+
+
+def broker():
+    path = Path(os.environ["XDG_RUNTIME_DIR"]) / "registry"
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(str(path))
+    server.listen()
+    os.dup2(server.fileno(), 3, inheritable=True)
+    os.set_inheritable(3, True)
+    os.environ.update(LISTEN_FDS="1", LISTEN_PID=str(os.getpid()))
+    os.execv("/usr/bin/dbus-broker-launch", ["dbus-broker-launch", "--scope", "user",
+             "--config-file", "/usr/share/defaults/at-spi2/accessibility.conf"])
+
+
+def prepare(desk, probe, base, dest):
+    env = private_env(desk)
+    logs = Path(env["XDG_RUNTIME_DIR"])
+    try:
+        with ExitStack() as stack:
+            expected = "unix:path=" + str(logs / "registry")
+            env.update(DBUS_SESSION_BUS_ADDRESS="unix:path=" + str(logs / "bus"),
+                       AT_SPI_BUS_ADDRESS=expected)
+            launch = lambda name, args: stack.enter_context(process(args, env, logs / (name + ".log")))
+            binary = Path(desk.ts["TARGET"]) / desk.ts["PROFILE"] / "olo-bus"
+            launcher = launch("launcher", [str(binary), env["DBUS_SESSION_BUS_ADDRESS"], "--a11y", expected])
+            until(lambda: (logs / "bus").is_socket())
+            launch("broker", ["/usr/bin/python3", "-I", __file__, "--broker"])
+            until(lambda: (logs / "registry").is_socket())
+            registry = launch("registry", ["/usr/libexec/at-spi2-registryd"])
+            import gi
+            gi.require_version("Gio", "2.0")
+            from gi.repository import Gio
+            bus = Gio.DBusConnection.new_for_address_sync(
+                env["DBUS_SESSION_BUS_ADDRESS"], Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT |
+                Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+
+            def address():
+                if launcher.poll() is not None:
+                    raise RuntimeError("The private accessibility bus exited")
+                try:
+                    reply = bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress",
+                                          None, None, Gio.DBusCallFlags.NONE, 1000, None)
+                    return reply.unpack()[0]
+                except Exception:
+                    return None
+
+            addr = until(address)
+            if addr != expected or registry.poll() is not None:
+                raise RuntimeError("The test needs its own accessibility bus")
+            env["AT_SPI_BUS_ADDRESS"] = addr
+            print("AT-SPI uses a separate socket in the test desktop")
+            with process(["/usr/bin/orca", "--debug-file", str(logs / "reader.log")], env, logs / "startup.log") as orca:
+                from gi.repository import GLib
+                def listening():
+                    reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                          "org.freedesktop.DBus", "NameHasOwner",
+                                          GLib.Variant("(s)", ("org.gnome.Orca.Service",)), None,
+                                          Gio.DBusCallFlags.NONE, 2000, None)
+                    return reply.unpack()[0]
+                until(listening, 25)
+                flags = {"AT_SPI_BUS_ADDRESS": addr, "GSETTINGS_BACKEND": "memory",
+                         "DBUS_SESSION_BUS_ADDRESS": env["DBUS_SESSION_BUS_ADDRESS"]}
+                window = desk.launch(base + "/field", env=flags)
+                desk.wait_title("Field notes")
+                until(lambda: desk.control("Reload"))
+                if orca.poll() is not None:
+                    raise RuntimeError("Orca exited during startup")
+                if probe:
+                    print("Orca is running")
+                    return
+                os.environ.update(env)
+                exercise(desk, base, dest, logs / "reader.log", orca, window, flags)
+    except Exception:
+        for file in logs.glob("*.log"):
+            if file.name == "reader.log":
+                continue
+            if file.exists():
+                print(file.read_text(errors="replace")[-600:])
+        raise
+
+
+def exercise(desk, base, dest, speech, orca, window, flags):
+    # Import after setting both private D-Bus addresses. libatspi keeps
+    # the first bus it sees for the lifetime of the process.
+    import pyatspi as api
+    desktop = api.Registry.getDesktop(0)
+
+    def contents():
+        nodes = []
+        queue = list(desktop)
+        while queue and len(nodes) < 400:
+            node = queue.pop(0)
+            if node is None:
+                continue
+            try:
+                nodes.append((node.getRoleName(), node.name, node))
+                queue.extend(node)
+            except Exception:
+                # AT-SPI can remove the old document while it is read.
+                pass
+        return nodes
+
+    def named(label):
+        return next((node for _, name, node in contents() if name == label), None)
+
+    def focused(label):
+        return next((node for _, name, node in contents()
+                     if name == label and node.getState().contains(api.STATE_FOCUSED)), None)
+
+    def announced(label):
+        return speech.exists() and any(label in row and "SPEECH OUTPUT" in row
+                                       for row in speech.read_text(errors="replace").splitlines())
+
+    try:
+        until(lambda: named("Count words"), 15)
+        desk.key(125, 38)
+        until(lambda: focused("Address"))
+        desk.key(1)
+        for field in ("Night watch", "Observer", "Notes"):
+            desk.key(15)
+            until(lambda: focused(field))
+        desk.command("type", "New moon")
+        until(lambda: focused("Notes").queryText().getText(0, -1) == "New moon")
+        text = focused("Notes").queryText()
+        assert text.setCaretOffset(3)
+        until(lambda: focused("Notes").queryText().caretOffset == 3)
+        assert text.addSelection(4, 8)
+        until(lambda: tuple(focused("Notes").queryText().getSelection(0)) == (4, 8))
+        desk.shot(dest / "orca-selection.png")
+        desk.key(125, 33)
+        until(lambda: focused("Find"))
+        desk.key(1)
+        until(lambda: focused("Notes"))
+        desk.key(15)
+        submit = until(lambda: focused("Count words"))
+        assert submit.queryAction().doAction(0)
+        desk.wait_title("Field notes (2)")
+        print("AT-SPI read, selected and counted two words.")
+        desk.navigate(base + "/sign-in")
+        until(lambda: named("Email"))
+        desk.key(15)
+        until(lambda: focused("Amber Observatory"))
+        for title in ("Email ready", "Password ready"):
+            desk.key(15)
+            desk.wait_title(title)
+            until(lambda: not desk.ask(tree=True))
+            until(lambda: not named("Email") and not named("Address"))
+        desk.command("type", SAMPLE)
+        desk.wait_title("Typed")
+        assert not desk.ask(tree=True) and not named("Email") and not named("Address")
+        assert not any(SAMPLE in (name or "") for _, name, _ in contents())
+        # Open another window while the first still contains a password.
+        desk.key(125, 42, 49)
+        until(lambda: (desk.window() or {}).get("title") == "Browser (Private)")
+        desk.navigate(base + "/night")
+        def article(frame):
+            # The private window keeps its title. Both forms behind it
+            # have the article's paper color. Wait for the ridge in its SVG.
+            colors = frame.crop((200, 135, 850, 555)).convert("RGB")
+            return any(rgb == (47, 55, 83) and count > 2000 for count, rgb in colors.getcolors(650 * 420))
+
+        desk.wait_picture(dest / "private-article.png", article)
+        assert not desk.ask(tree=True) and not named("Browser (Private)") and not named("Address")
+        desk.key(125, 17)
+        until(lambda: (desk.window() or {}).get("id") == window["id"])
+        # The job supervisor can reap the child after the process exits.
+        # A pidfd signals exit even during that interval.
+        pid = window["pid"]
+        handle = os.pidfd_open(pid)
+        try:
+            desk.key(125, 17)
+            until(lambda: not desk.windows())
+            if not select.select([handle], [], [], 10)[0]:
+                print("Remaining threads", [(row.name, (row / "comm").read_text().strip(), (row / "wchan").read_text())
+                                            for row in Path(f"/proc/{pid}/task").iterdir() if (row / "wchan").exists()])
+                raise RuntimeError("Browser remained alive after closing both windows")
+        finally:
+            os.close(handle)
+        desk.launch(base + "/field", env={**flags, "OLO_SCREEN": "reader"})
+        desk.wait_title("Field notes")
+        until(lambda: desk.control("Count words"))
+        until(lambda: desk.control("Reload"))
+        assert not named("Address") and not named("Count words")
+        assert orca.poll() is None
+        # Orca buffers its debug file. Ask this instance to shut down and
+        # flush the last utterance before checking what it announced.
+        orca.terminate()
+        orca.wait(8)
+        assert SAMPLE not in speech.read_text(errors="replace")
+        assert announced("Count words")
+        print("Orca announced Count words. Focusing a credential withdrew the window before typing.")
+    except Exception:
+        print("Current roles", [(role, name if name in ("Email", "Address", "Count words", "Notes",
+                                                        "Amber Observatory", "Find") else "",
+                                 node.getState().contains(api.STATE_FOCUSED))
+                                for role, name, node in contents()][:65])
+        if orca.poll() is None:
+            orca.terminate()
+            orca.wait(8)
+        print("Orca announced Count words:", announced("Count words"))
+        if desk.window():
+            desk.shot(dest / "reader-problem.png")
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--probe", action="store_true")
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), ReaderSite) as site:
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        try:
+            with helpers["private"]("1600x1000") as desk:
+                prepare(desk, args.probe, f"http://127.0.0.1:{site.server_port}", args.destination)
+        finally:
+            site.shutdown()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--broker"]:
+        broker()
+    else:
+        main()

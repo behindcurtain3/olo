@@ -1,0 +1,355 @@
+#!/usr/bin/python3
+"""Measure a private software display at 120 Hz. Keep raw input and paint times."""
+
+import argparse
+from bisect import bisect_left
+from http.server import ThreadingHTTPServer
+import json
+import math
+import os
+from pathlib import Path
+import runpy
+import select
+import socket
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+desk_tools = runpy.run_path(HERE / "desktop.py")
+until = desk_tools["until"]
+site = runpy.run_path(HERE / "fixture-site")
+clock = time.monotonic
+RATE = 120
+
+
+def percentile(samples, fraction=.95):
+    return round(sorted(samples)[math.ceil(len(samples) * fraction) - 1], 3) if samples else None
+
+
+def check_buffers(folder, raw_runs):
+    reader = runpy.run_path(HERE / "frames.py")["read_trace"]
+    rows, feedback = reader(folder / "frames.csv", until)
+    previous = {}
+    live = {}
+    peak = 0
+    posted = 0
+    waits = []
+    draws = []
+    holds = []
+    for at, phase, storage, ticket in rows:
+        if phase == "scroll":
+            continue
+        if phase == "received":
+            if storage in live or ticket in previous:
+                raise RuntimeError(f"Storage {storage} reused before its release")
+            live[storage] = ticket
+            peak = max(peak, len(live))
+            previous[ticket] = (phase, at)
+            continue
+        if live.get(storage) != ticket:
+            raise RuntimeError(f"{phase} without a live buffer {storage}, use {ticket}")
+        before, start = previous[ticket]
+        elapsed = (at - start) * 1000
+        if phase == "ready" and before == "received":
+            waits.append(elapsed)
+        elif phase == "submitted" and before == "ready":
+            posted += 1
+            draws.append(elapsed)
+        elif phase == "released":
+            if before == "submitted":
+                holds.append(elapsed)
+            del live[storage]
+        else:
+            raise RuntimeError(f"Invalid {before} to {phase} for use {ticket}")
+        previous[ticket] = (phase, at)
+    if live or posted == 0 or peak > 3:
+        raise RuntimeError(f"{posted} commits, {peak} buffers held at once, still held {live}")
+    stats = dict(uses=len(previous), committed=posted, retired=len(holds), peak=peak,
+                 queue_p95_ms=percentile(waits), stage_p95_ms=percentile(draws), hold_p95_ms=percentile(holds))
+    submitted = {ticket: at for at, phase, _, ticket in rows if phase == "submitted"}
+    visible = [(at, ticket) for at, phase, _, ticket in feedback if phase != "discarded"]
+    stats.update(presented=len(visible), discarded=len(feedback) - len(visible),
+                 hardware=sum(phase == "hardware" for _, phase, _, _ in feedback),
+                 submit_to_display_p95_ms=percentile([(at - submitted[ticket]) * 1000 for at, ticket in visible]))
+    print("Buffer handoffs", stats, flush=True)
+    # Isolated inputs have a quiet interval between them. Match the first
+    # page picture that arrived after Browser received each scroll.
+    scrolls = [at for at, phase, _, _ in rows if phase == "scroll"]
+    arrivals = {ticket: at for at, phase, _, ticket in rows if phase == "received"}
+    pictures = sorted((arrivals[ticket], at, ticket) for at, ticket in visible)
+    samples = json.loads((folder / "latency.json").read_text())["intervals"]
+    latencies = []
+    phases = {name: [] for name in ("input_to_scroll", "scroll_to_frame", "frame_to_submit", "submit_to_display")}
+    for start, end in samples:
+        i = bisect_left(scrolls, start)
+        j = bisect_left(pictures, (scrolls[i],)) if i < len(scrolls) else len(pictures)
+        if j == len(pictures) or pictures[j][0] >= end:
+            raise RuntimeError("No page frame reached the display after an isolated input")
+        arrived, displayed, ticket = pictures[j]
+        times = (start, scrolls[i], arrived, submitted[ticket], displayed)
+        for name, before, after in zip(phases, times, times[1:]):
+            if after < before:
+                raise RuntimeError(f"Timing for {name} ran backwards on frame {ticket}")
+            phases[name].append(round((after - before) * 1000, 3))
+        latencies.append(round((displayed - start) * 1000, 3))
+    stats["input_phases_ms"] = phases
+    stats["input_phases_p95_ms"] = {name: percentile(values) for name, values in phases.items()}
+    print("Isolated input phases, p95 ms", stats["input_phases_p95_ms"], flush=True)
+    stats.update(input_to_display_ms=latencies, input_to_display_p95_ms=percentile(latencies))
+    print("Input to page presentation, p95 ms", stats["input_to_display_p95_ms"], flush=True)
+    stats["runs"] = []
+    for raw in raw_runs:
+        start = raw["start"]
+        end = start + raw["result"]["demanded"] / RATE
+        events = [(t, phase) for t, phase, _, _ in rows if start <= t < end]
+        counters = {p: sum(phase == p for _, phase in events)
+                    for p in ("scroll", "received", "ready", "submitted", "released")}
+        shown = {int((t - start) * RATE) for t, _ in visible if start <= t < end}
+        ordered = [-1, *sorted(shown), raw["result"]["demanded"]]
+        counters["display_intervals"] = len(shown)
+        counters["display_consecutive_misses"] = max(b - a - 1 for a, b in zip(ordered, ordered[1:]))
+        counters["inputs"] = len(raw["sent"])
+        counters["painted"] = raw["result"]["changes"]
+        counters["occupied"] = raw["result"]["occupied"]
+        print("Scroll to paint", raw["result"]["run"], counters, flush=True)
+        stats["runs"].append(counters)
+    (folder / "handoffs.json").write_text(json.dumps(stats, indent=2) + "\n")
+    return stats["input_to_display_p95_ms"] <= 25 and all(
+        run["display_intervals"] >= len(raw["sent"]) * .99 for run, raw in zip(stats["runs"], raw_runs))
+
+
+class Journal:
+    def __init__(self, desk, path):
+        self.desk = desk
+        self.path = path
+        # Use one ordered connection like a touchpad stream. Opening a new
+        # socket and waiting for its reply on each move delayed both the next
+        # input and our observation of the compositor's paint notifications.
+        self.sender = socket.socket(socket.AF_UNIX)
+        self.sender.settimeout(5)
+        self.sender.connect(desk.ts["load_env"](desk.name)["OLO_SOCKET"])
+        self.pending = b""
+        self.acknowledged = []
+        self.timings = []
+        self.sent = 0
+        self.counter = desk.measure["PaintCounter"](desk.name)
+        self.serial = 0
+        self.runs = []
+
+    def read(self):
+        self.serial += 1
+        match = f"Sample {self.serial} "
+        self.desk.key(48)
+        def answer():
+            title = (self.desk.window() or {}).get("title", "")
+            if title.startswith(match):
+                return title[len(match):].split()[0]
+        result = float(until(answer, 5))
+        self.drain(clock() + .2)
+        return result
+
+    def drain(self, until_time):
+        received = []
+        while (left := until_time - clock()) > 0:
+            ready, _, _ = select.select([self.counter.socket, self.sender], [], [], left)
+            now = clock()
+            if self.counter.socket in ready:
+                received.extend([now] * self.counter.take())
+            if self.sender in ready:
+                data = self.sender.recv(65536)
+                if not data:
+                    raise EOFError("Input connection closed")
+                replies = (self.pending + data).split(b"\n")
+                self.pending = replies.pop()
+                for reply in replies:
+                    message = json.loads(reply)
+                    if message["type"] == "timings":
+                        self.timings.append(message["timings"])
+                        continue
+                    if message["type"] != "ok":
+                        raise RuntimeError(f"The desktop refused the scroll: {reply!r}")
+                    self.acknowledged.append(now)
+        return received
+
+    def report(self, at, dy):
+        event = dict(type="scroll", dx=0., dy=dy, at_us=round(at * 1e6))
+        request = dict(type="synthetic", events=[event])
+        self.sender.sendall((json.dumps(request) + "\n").encode())
+        self.sent += 1
+
+    def check_input(self):
+        if self.sent != len(self.acknowledged):
+            raise RuntimeError(f"Desktop acknowledged {len(self.acknowledged)} of {self.sent} reports")
+
+    def single(self, count):
+        before = self.read()
+        latencies = []
+        intervals = []
+        for _ in range(count):
+            self.counter.take()
+            demand = clock()
+            self.report(demand, 24)
+            frames = self.drain(demand + .2)
+            self.report(clock(), 0)
+            frames.extend(self.drain(clock() + .16))
+            intervals.append((demand, clock()))
+            if not frames:
+                raise RuntimeError("No visible change followed the scroll")
+            latencies.append(round((frames[0] - demand) * 1000, 3))
+        after = self.read()
+        self.check_input()
+        result = dict(before=before, after=after, travel=after-before,
+                      requested=count*24, p95_ms=percentile(latencies), latencies_ms=latencies)
+        print("Isolated input", result, flush=True)
+        result["intervals"] = intervals
+        (self.path / "latency.json").write_text(json.dumps(result))
+        return abs((after - before) - count * 24) <= 1 and result["p95_ms"] <= 25
+
+    def continuous(self, index, seconds, trace):
+        start_y = self.read()
+        if trace:
+            self.desk.ipc("timings", quiet=True)
+            self.timings.clear()
+        self.counter.take()
+        base = self.sent
+        inputs, paints = [], []
+        load = os.getloadavg()
+        budget = round(seconds * RATE)
+        start = clock()
+        total = 0
+        # Rock the article back and forth without hitting a scroll boundary.
+        # Hold the final position before lifting so a glide adds no distance.
+        for i in range(budget):
+            at = start + i / RATE
+            paints.extend(self.drain(at))
+            dy = -6 if i // (2 * RATE) % 2 else 6
+            total += dy
+            inputs.append(clock())
+            self.report(at, dy)
+            # app_server keeps counting for a minute from each request.
+            # Collect each half minute over the same ordered connection.
+            if trace and i and i % (30 * RATE) == 0:
+                self.sender.sendall(b'{"type":"timings","quiet":true}\n')
+        end = start + budget / RATE
+        # A late burst still counts against the original refresh deadlines.
+        # Hold after the last report even if the driver missed the end of
+        # the run. Lifting during that burst would start a fresh glide.
+        paints.extend(self.drain(max(end, clock()) + .2))
+        if trace:
+            self.timings.append(self.desk.ipc("timings", quiet=True)["timings"])
+        lift = clock()
+        self.report(lift, 0)
+        paints.extend(self.drain(clock() + .25))
+        finish_y = self.read()
+        self.check_input()
+        acknowledged = self.acknowledged[base:base+budget]
+        in_run = [t for t in paints if t < end]
+        # A notification means the software output changed. Count at most one
+        # such change in each requested refresh interval, even after a stall.
+        intervals = {int((t - start) * RATE) for t in in_run}
+        coverage = len(intervals) / budget
+        ordered = [-1, *sorted(intervals), budget]
+        longest_gap = max(b - a - 1 for a, b in zip(ordered, ordered[1:]))
+        late = [(at - start - i / RATE) * 1000 for i, at in enumerate(inputs)]
+        dispatch = [(b - a) * 1000 for a, b in zip(inputs, acknowledged)]
+        gaps = [(b - a) * 1000 for a, b in zip(in_run, in_run[1:])]
+        result = dict(run=index, from_y=start_y, to_y=finish_y, requested=total,
+                      error=round(finish_y-start_y-total, 2), demanded=budget, changes=len(in_run),
+                      occupied=len(intervals), consecutive_misses=longest_gap, fraction=round(coverage, 5), p95_gap_ms=percentile(gaps),
+                      p95_input_late_ms=percentile(late), max_input_late_ms=round(max(late), 3),
+                      inputs_after_deadline=sum(t >= end for t in inputs),
+                      inputs_late_one_refresh=sum(t >= start + (i+1)/RATE for i, t in enumerate(inputs)),
+                      replies_late_one_refresh=sum(t >= start + (i+1)/RATE for i, t in enumerate(acknowledged)),
+                      p95_dispatch_ms=percentile(dispatch), max_dispatch_ms=round(max(dispatch), 3))
+        print(result, flush=True)
+        raw = dict(result=result, load_average=load, start=start, lift=lift, sent=inputs, acknowledged=acknowledged, painted=paints)
+        if trace:
+            raw["app_server"] = self.timings.copy()
+        self.runs.append(raw)
+        (self.path / f"run-{index:02d}.json").write_text(json.dumps(raw))
+        return coverage >= .99 and abs(result["error"]) <= 1
+
+    def last_update(self, page):
+        # A scroll listener repaints a fixed square after the compositor moves
+        # the article. Look at the output before sending any more input.
+        xy = int(page["x"]) + 20, int(page["y"]) + 20
+        self.desk.key(47)
+        self.desk.wait_picture(self.path / "armed.png", lambda p: p.getpixel(xy)[:3] == (154, 64, 16))
+        self.report(clock(), 24)
+        self.desk.wait_picture(self.path / "updated.png", lambda p: p.getpixel(xy)[:3] == (19, 113, 95))
+        self.report(clock(), 0)
+        self.drain(clock() + .25)
+        self.check_input()
+        print("The display showed the scroll listener’s change before the finger lifted.")
+
+    def exercise(self, base, url, args):
+        self.desk.command("hz", RATE)
+        modes = [o["current_mode"] for o in self.desk.ipc("outputs")["outputs"]]
+        if not modes or any(m["refresh"] != RATE*1000 for m in modes):
+            raise RuntimeError(modes)
+        benchmark = runpy.run_path(HERE / "benchmark.py")
+        metadata = dict(benchmark["describe"](base, __file__), workload=args.workload, outputs=modes,
+                        trace=args.trace, frames=benchmark["digest"](HERE / "frames.py"), rust_log=os.environ.get("RUST_LOG"),
+                        fixture=benchmark["digest"](HERE / "fixtures/scroll.html"),
+                        site=benchmark["digest"](HERE / "fixture-site"),
+                        runs=args.runs, inputs=args.inputs, seconds=args.seconds)
+        (self.path / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")
+        flags = [f"OLO_BROWSER_FRAME_TRACE={self.path.resolve() / 'frames.csv'}"] if args.trace else []
+        self.desk.command("run", *flags, base / "bin/olo-browser", url)
+        window = until(self.desk.window, 45)
+        self.desk.wait_title("Ridge journal")
+        page = until(lambda: next((n for n in self.desk.nodes() if n["role"] == "Document"), None))
+        self.desk.point(int(page["x"] + page["width"] / 2), int(page["y"] + 60))
+        self.drain(clock()+2)
+        self.desk.shot(self.path / "before.png")
+        self.drain(clock()+1)
+        if self.drain(clock() + .5):
+            raise RuntimeError("The display was changing before input")
+        print("Headless", args.workload, metadata["kernel"], modes, "process", window["pid"], flush=True)
+        passed = self.single(args.inputs)
+        for n in range(1, args.runs+1):
+            passed &= self.continuous(n, args.seconds, args.trace)
+        self.desk.shot(self.path / "after.png")
+        self.desk.command("review")
+        if args.workload == "busy":
+            self.last_update(page)
+        if args.trace:
+            if not self.desk.ask(invoke="new-tab")["ok"]:
+                raise RuntimeError("Could not hide the page")
+            until(lambda: len(self.desk.tabs()) == 2)
+            self.desk.drawn()
+            passed &= check_buffers(self.path, self.runs)
+        return not passed
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("destination", type=Path)
+    cli.add_argument("--runs", type=int, default=10)
+    cli.add_argument("--workload", choices=("article", "list", "header", "canvas", "busy"), default="article")
+    cli.add_argument("--seconds", type=float, default=60)
+    cli.add_argument("--trace", action="store_true", help="Check buffer lifetime with a development build")
+    cli.add_argument("--inputs", type=int, default=50)
+    args = cli.parse_args()
+    if args.runs < 1 or args.seconds < 1 or not 1 <= args.inputs <= 100:
+        cli.error("Use at least one run and second and between 1 and 100 inputs")
+    if os.environ.get("TSESSION_PROFILE") != "release":
+        cli.error("Use TSESSION_PROFILE=release")
+    args.destination.mkdir(parents=True, exist_ok=False)
+    with ThreadingHTTPServer(("127.0.0.1", 0), site["Site"]) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with desk_tools["private"]("1920x1080") as desk:
+                journal = Journal(desk, args.destination)
+                try:
+                    return journal.exercise(Path(os.environ["OLO_BROWSER_ENGINE"]),
+                                            f"http://127.0.0.1:{server.server_port}/scroll?{args.workload}", args)
+                finally:
+                    journal.sender.close()
+                    journal.counter.close()
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

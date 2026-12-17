@@ -1,0 +1,83 @@
+#!/usr/bin/python3
+"""Compare discharge in ten complete pairs on one machine and one display configuration."""
+
+import argparse
+import json
+from pathlib import Path
+from statistics import median
+
+APPS = ("browser", "chrome")
+
+
+def read(path, pair, app):
+    with path.open() as stream:
+        meta, *rows, end = [json.loads(line) for line in stream]
+    if (meta["step"] != "trial" or meta["pair"] != pair or meta["application"] != app
+            or meta["length"] != 1200 or not meta["conditions"] or end["step"] != "result"):
+        raise ValueError(f"{path.name} is not a completed 20-minute battery trial")
+    observations = [r["value"] for r in rows if r["step"] == "observed"]
+    shown = [r for r in rows if r["step"] == "shown"]
+    if (len(observations) != 34 or [r["site"] for r in shown] != [1, 2, 1, 2, 1]
+            or any(r["reload"] or r["refetched"] for r in shown)):
+        raise ValueError(f"{path.name} lacks a complete browsing sequence")
+    for first in (0, 17):
+        if observations[first:first + 10] != ["down", "up"] * 5:
+            raise ValueError(f"{path.name} did not scroll the article")
+        if observations[first + 10:first + 17] != ["frame"] * 6 + ["paused"]:
+            raise ValueError(f"{path.name} did not play and pause the video")
+    samples = [r for r in rows if r["step"] == "battery"]
+    gauges = [r["energy_uwh"] for r in samples]
+    if (len(samples) != 60 or not 1200 <= end["elapsed"] < 1201
+            or abs(samples[-1]["boot_seconds"] - samples[0]["boot_seconds"] - end["elapsed"]) > 1):
+        raise ValueError(f"{path.name} missed a checkpoint or the computer slept")
+    if (any(sorted(g) != meta["conditions"]["batteries"] for g in gauges)
+            or any(type(value) is not int or value < 0 for g in gauges for value in g.values())
+            or any(any(g[b] > prior[b] for b in g) for prior, g in zip(gauges, gauges[1:]))):
+        raise ValueError(f"{path.name} has missing or rising battery readings")
+    used = sum(gauges[0].values()) - sum(gauges[-1].values())
+    if used <= 0 or used != end["used_uwh"]:
+        raise ValueError(f"{path.name} disagrees with its battery gauge")
+    exclude = {"pair", "application", "started", "order", "seconds"}
+    return {k: v for k, v in meta.items() if k not in exclude}, used, meta["order"], meta["started"]
+
+
+def report(folder):
+    reference = None
+    pairs = []
+    for pair in range(1, 11):
+        values = {}
+        starts = {}
+        orders = []
+        for app in APPS:
+            path = folder / f"{pair:02d}-{app}.jsonl"
+            settings, values[app], order, starts[app] = read(path, pair, app)
+            orders.append(order)
+            if reference is None:
+                reference = settings
+            if settings != reference:
+                changed = sorted(k for k in settings.keys() | reference.keys() if settings.get(k) != reference.get(k))
+                raise ValueError(f"{path.name} changed inputs {changed}")
+        if orders[0] != orders[1] or orders[0] != sorted(starts, key=starts.get):
+            raise ValueError(f"Pair {pair} changed the test order")
+        if abs(starts["browser"] - starts["chrome"]) < 1200:
+            raise ValueError(f"Pair {pair} ran the two browsers at the same time")
+        pairs.append(dict(pair=pair, order=orders[0], used_uwh=values,
+                          within_ten_percent=10 * values["browser"] <= 11 * values["chrome"]))
+    if sum(p["order"][0] == "browser" for p in pairs) != 5:
+        raise ValueError("Each browser must run first in five pairs")
+    middle = {app: median(p["used_uwh"][app] for p in pairs) for app in APPS}
+    return dict(inputs=reference, pairs=pairs, median_uwh=middle,
+                within_chrome_median=middle["browser"] <= middle["chrome"],
+                all_pairs_within_ten_percent=all(p["within_ten_percent"] for p in pairs))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    try:
+        result = report(parser.parse_args().folder)
+        print(json.dumps(result, indent=2))
+        if not result["within_chrome_median"] or not result["all_pairs_within_ten_percent"]:
+            raise SystemExit(1)
+    except (ValueError, KeyError, TypeError, OSError, AttributeError) as error:
+        parser.error(str(error))

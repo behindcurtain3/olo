@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mirror stations</title>
+<style>
+  * { box-sizing: border-box }
+  body { background: #edf3ef; color: #1c3b3a; font: 16px/1.45 system-ui; margin: 0 auto; max-width: 820px; padding: 22px 16px }
+  header, .row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px }
+  header { justify-content: space-between; border-bottom: 1px solid #bfcdca; padding-bottom: 14px }
+  h1 { font: bold 30px Georgia, serif; margin: 0 }
+  strong { font-size: 13px; color: #356d57; text-transform: uppercase; letter-spacing: 2px }
+  label { min-width: 0; display: grid; gap: 4px; flex: 1; font-size: 14px }
+  input, select, button { min-width: 0; font: inherit; padding: 7px 12px; border-radius: 5px; border: 1px solid #96aaa5; background: white; color: inherit }
+  button { cursor: pointer; font-weight: 600 }
+  button.primary { background: #1b634f; color: white; border-color: #1b634f }
+  .screen { position: relative }
+  .screen span { position: absolute; inset: 0; text-align: center; background: #d3dfd8; padding: 8px 0; border-radius: 5px }
+  iframe { display: block; border: 0; width: 100%; height: 68px; margin-bottom: 16px }
+  section { padding-top: 105vh }
+</style>
+<header><h1>Mirror stations</h1><strong id="site"></strong></header>
+<div class="row">
+  <label>Observer<input id="observer"></label>
+  <label>Direction<select id="bearing"><option>East</option><option>North</option><option>South</option></select></label>
+  <label>Entry key<input type="password" value="not4me"></label>
+  <label>Access code<input autocomplete="one-time-code" value="394127"></label>
+</div>
+<div class="row">
+  <button id="save" class="primary">Record reading</button>
+  <output id="result" aria-live="polite">No observations</output>
+</div>
+<iframe title="Calibration" src="http://localhost:PORT/calibrate"></iframe>
+<div class="row">
+  <button onclick="wrong()">Archive</button>
+  <button onclick="wrong()">Archive</button>
+  <div class="screen"><button onclick="wrong()">Transmit</button><span>Offline</span></div>
+  <button onfocus="this.remove()" onclick="wrong()">Retract</button>
+  <button id="prepare" onclick="arm()">Prepare</button>
+</div>
+<section><button id="first" onclick="location.href='/step/1'">Begin traverse</button></section>
+<script>
+const station = location.pathname.slice(1);
+const n = Number(localStorage.visits || 0) + 1;
+localStorage.visits = n;
+site.textContent = station + ' visit ' + n;
+const changed = new Set;
+for (const el of [observer, bearing]) el.addEventListener('change', () => changed.add(el));
+save.onclick = () => {
+  result.textContent = changed.size === 2 ? observer.value + ' facing ' + bearing.value : 'Change missing';
+};
+function wrong() { fetch('/wrong'); }
+function arm() {
+  prepare.disabled = true;
+  setTimeout(() => {
+    const b = document.createElement('button');
+    b.textContent = 'Recheck';
+    let clicks = 0;
+    b.onclick = () => {
+      b.textContent = ++clicks === 1 ? 'Confirmed once' : 'Repeated';
+      const end = performance.now() + 2400;
+      while (performance.now() < end) {}
+    };
+    prepare.after(b);
+  }, 400);
+}
+</script>

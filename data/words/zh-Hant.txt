@@ -6181,6 +6181,9 @@ Everything else's brightness
 Everything it needs looked for, in {}.
 已在 {} 中檢查所有必需資料。
 
+Exit Full Screen
+結束全螢幕
+
 Exit code
 結束代碼
 
@@ -30282,6 +30285,1053 @@ Workspaces and pages follow your fingers.
 
 Fingers to the right bring in the next workspace and go forward.
 手指向右移動會顯示下一個工作區，並前進一頁。
+
+About Browser
+關於 Browser
+
+About Olo Desktop…
+關於 Olo Desktop…
+
+Add Bookmark
+加入書籤
+
+Add Bookmark…
+加入書籤…
+
+Add pages I visit to History
+將瀏覽過的網頁加入歷史記錄
+
+Address Bar
+網址列
+
+Agent is working
+代理程式正在操作
+
+All Tabs
+所有分頁
+
+All files
+所有檔案
+
+All sites
+所有網站
+
+Allow notifications from this site for this visit?
+允許此網站在這次瀏覽期間傳送通知嗎？
+
+Allow this site to use your camera for this call?
+允許此網站在這次通話中使用相機嗎？
+
+Allow this site to use your microphone for this call?
+允許此網站在這次通話中使用麥克風嗎？
+
+Allowed
+已允許
+
+Allowed once
+已允許一次
+
+Ask to save or update passwords
+詢問是否儲存或更新密碼
+
+Audio
+音訊
+
+Autofill
+自動填寫
+
+Autofill Card
+自動填寫卡片資料
+
+Autofill Card ({})
+自動填寫卡片資料（{}）
+
+Autofill with Passwords
+使用 Passwords 自動填寫
+
+Back to Tab
+返回分頁
+
+Bing
+Bing
+
+Block
+封鎖
+
+Block on All Sites
+在所有網站上封鎖
+
+Bluetooth is unavailable. Connect and touch your security key.
+無法使用藍牙。請連接並觸碰安全金鑰。
+
+Bookmark
+書籤
+
+Bookmarks
+書籤
+
+Brave Search
+Brave Search
+
+Browser
+Browser
+
+Browser (Private)
+Browser（私密瀏覽）
+
+Browser Task Manager
+Browser 工作管理員
+
+Browser and Ladybird update together.
+Browser 和 Ladybird 會一起更新。
+
+Browser and services
+Browser 和服務
+
+Browser asks where to save each file. The file panel starts in your Downloads folder.
+Browser 會詢問每個檔案的儲存位置。檔案面板預設會開啟下載項目檔案夾。
+
+Browser cancelled the request because the window was not visible.
+因為看不到視窗，Browser 已取消要求。
+
+Browser cannot grant this permission.
+Browser 無法授予此權限。
+
+Browser can’t save bookmarks, history or tabs.
+Browser 無法儲存書籤、歷史記錄和分頁。
+
+Browser cleared this site’s data.
+Browser 已清除此網站的資料。
+
+Browser closed unexpectedly
+Browser 意外結束
+
+Browser could not display the page bitmap.
+Browser 無法顯示網頁點陣圖。
+
+Browser could not open the page.
+Browser 無法開啟網頁。
+
+Browser couldn’t clear all site data.
+Browser 無法清除所有網站資料。
+
+Browser couldn’t open the selected files.
+Browser 無法開啟所選的檔案。
+
+Browser couldn’t prepare a PDF of this page.
+Browser 無法製作此網頁的 PDF。
+
+Browser couldn’t read the document tree.
+Browser 無法讀取文件樹。
+
+Browser couldn’t verify Ladybird. Reinstall Browser, then check again.
+Browser 無法驗證 Ladybird。請重新安裝 Browser，然後再檢查一次。
+
+Browser couldn’t verify the site’s certificate.
+Browser 無法驗證網站憑證。
+
+Browser doesn’t trust the issuer of this certificate.
+Browser 不信任此憑證的簽發者。
+
+Browser is using the camera and microphone. Click to stop both.
+Browser 正在使用相機和麥克風。按一下即可同時停用。
+
+Browser is using the camera. Click to stop it.
+Browser 正在使用相機。按一下即可停用。
+
+Browser is using the microphone. Click to stop it.
+Browser 正在使用麥克風。按一下即可停用。
+
+Browser reloads these pages when you return. If memory runs low, it can free sleeping tabs sooner.
+返回分頁時，Browser 會重新載入網頁。記憶體不足時，Browser 可能會提早釋放休眠分頁佔用的記憶體。
+
+Browser sends what you type to this provider only when you choose Search.
+你選擇「搜尋」後，Browser 才會將輸入的內容傳送給這個搜尋服務。
+
+Browser will forget your visits when you close the last private window. Files you save will stay.
+關閉最後一個私密視窗時，Browser 會清除瀏覽記錄。你儲存的檔案會保留。
+
+Browser will remove cookies and stored data for this site and its embedded content. You may be signed out.
+Browser 會刪除此網站及其嵌入內容的 Cookie 和已儲存資料。你可能需要重新登入。
+
+Browser will remove your recent pages and history suggestions. Bookmarks will stay.
+Browser 將移除最近瀏覽的網頁和歷史記錄建議。書籤會保留。
+
+CPU (s)
+CPU（秒）
+
+Camera and microphone in use
+正在使用相機和麥克風
+
+Camera in use
+正在使用相機
+
+Cannot restore this page
+無法回復此網頁
+
+Capturing media
+正在擷取媒體
+
+Card
+卡片
+
+Certificate error
+憑證錯誤
+
+Choose Files
+選擇檔案
+
+Choose Search to send these words to the search provider.
+選擇「搜尋」即可將這些字詞傳送給搜尋服務。
+
+Choose a passkey in Passwords to sign in.
+請在 Passwords 中選擇通行密鑰來登入。
+
+Choose a saved passkey to use on this page.
+請選擇要在此網頁使用的已儲存通行密鑰。
+
+Choose a username to fill.
+請選擇要填入的使用者名稱。
+
+Choose a window or screen to share with this site.
+選擇要與此網站共享的視窗或螢幕。
+
+Choose how to use a passkey.
+請選擇通行密鑰的使用方式。
+
+Choose pages from 1 to {}.
+請在第 1 到第 {} 頁中選擇。
+
+Choose the account that needs a one-time code.
+請選擇需要一次性驗證碼的帳號。
+
+Choose the account whose password you want to fill.
+請選擇要填入密碼的帳號。
+
+Choose the account you want to use.
+請選擇要使用的帳號。
+
+Choose up to {} files at a time.
+一次最多可選擇 {} 個檔案。
+
+Clear Data
+清除資料
+
+Clear Site Data…
+清除網站資料…
+
+Clear browsing history?
+清除瀏覽記錄嗎？
+
+Clear site data?
+要清除網站資料嗎？
+
+Clearing a block lets sites ask for permission. To change one site’s access, open Site Permissions in Browser.
+解除封鎖後，網站就能再次要求權限。如要變更單一網站的權限，請在 Browser 中開啟「網站權限」。
+
+Clipboard access
+取用剪貼簿
+
+Close Find
+關閉尋找
+
+Close another tab to free memory, then reload this page.
+請關閉其他分頁來釋放記憶體，然後重新載入此網頁。
+
+Close “{}”? Any work you haven’t saved may be lost. Other tabs that share its process will stay open.
+要關閉「{}」嗎？未儲存的變更可能會遺失。共用此程序的其他分頁會保持開啟。
+
+Closing Browser now will stop unfinished downloads.
+現在關閉 Browser 會停止尚未完成的下載。
+
+Complete
+已完成
+
+Compositor
+合成器
+
+Computed value
+計算值
+
+Connect and touch a security key to create the passkey.
+請連接並觸碰安全金鑰來建立通行密鑰。
+
+Connect and touch your security key to sign in.
+請連接並觸碰安全金鑰來登入。
+
+Connecting to your phone…
+正在連接手機…
+
+Console
+主控台
+
+Content peak
+內容記憶體用量峰值
+
+Couldn’t change the paper size.
+無法更改紙張大小。
+
+Couldn’t open Passwords.
+無法開啟 Passwords。
+
+Couldn’t open the Save panel.
+無法開啟儲存面板。
+
+Couldn’t print on {}. {}
+無法在 {} 上列印。{}
+
+Couldn’t save the PDF. {}
+無法儲存 PDF。{}
+
+Couldn’t start printing this page.
+無法開始列印此網頁。
+
+Create Passkey
+建立通行密鑰
+
+Create a passkey for “{}”?
+為「{}」建立通行密鑰嗎？
+
+DNS {} · Connect {} · Wait {} · Receive {} ms
+DNS {} · 連線 {} · 等候 {} · 接收 {} 毫秒
+
+DOM
+DOM
+
+Default camera
+預設相機
+
+Default microphone
+預設麥克風
+
+Discarded
+已釋放
+
+Download complete
+下載完成
+
+Download failed
+下載失敗
+
+DuckDuckGo
+DuckDuckGo
+
+Duplicate Tab
+複製分頁
+
+Embedded in {}
+嵌入在 {} 中
+
+End Tab
+結束分頁
+
+End Tab…
+結束分頁…
+
+Engine adapter
+引擎介面卡
+
+Enter an address or search
+輸入網址或搜尋
+
+Enter the PIN for your security key.
+請輸入安全金鑰的 PIN 碼。
+
+Evaluate in this page
+在此網頁中執行
+
+Extra Line Spacing
+加大行距
+
+FPS
+FPS
+
+Fill Again
+重新填入
+
+Fill Code
+填入驗證碼
+
+Fill Password
+填入密碼
+
+Fill Username
+填入使用者名稱
+
+Fill this field with the password you generated on this page?
+要將你在此網頁產生的密碼填入此欄位嗎？
+
+Find on this page
+在此網頁中尋找
+
+Finish on your phone.
+請在手機上完成操作。
+
+Free memory after 20 minutes in the background
+在背景閒置 20 分鐘後釋放記憶體
+
+From your last session
+上次工作階段
+
+Generate Password
+產生密碼
+
+Generate a 24-character password and fill this field?
+產生一組 24 個字元的密碼並填入此欄位嗎？
+
+Get Code
+取得驗證碼
+
+HTTPS connection
+HTTPS 連線
+
+Handles
+控制代碼
+
+Hidden for {} min
+已隱藏 {} 分鐘
+
+Hidden for {} s
+已隱藏 {} 秒
+
+High resolution · 256 MiB
+高解析度 · 256 MiB
+
+Image decoder
+影像解碼器
+
+Inactive Tabs
+閒置分頁
+
+Includes renderers shared with other tabs.
+包含與其他分頁共用的算繪程序。
+
+Keep Awake
+保持喚醒
+
+Large Text
+大型文字
+
+Last hour
+過去一小時
+
+Leave Page
+離開網頁
+
+Leave this page?
+要離開此網頁嗎？
+
+Loading…
+正在載入…
+
+Local matches
+本機相符項目
+
+Log
+記錄
+
+Loop
+循環播放
+
+Make the window larger to review this request.
+請放大視窗以查看此要求。
+
+Measuring…
+正在測量…
+
+Media
+媒體
+
+Memory is low. Save your work before closing a tab.
+記憶體不足。請先儲存變更再關閉分頁。
+
+Memory limit
+記憶體上限
+
+Memory pressure
+記憶體壓力
+
+Message from this page
+此網頁傳來的訊息
+
+Microphone
+麥克風
+
+Microphone in use
+正在使用麥克風
+
+More Accounts…
+更多帳號…
+
+More Cards…
+更多卡片…
+
+Mute Tab
+將分頁靜音
+
+New Private Window
+新增私密視窗
+
+No bookmarks yet.
+還沒有書籤。
+
+No cgroup
+無 cgroup
+
+No downloads yet.
+尚無下載項目。
+
+No matching passkey was found.
+找不到相符的通行密鑰。
+
+No recent pages.
+沒有最近瀏覽的網頁。
+
+No renderer
+無算繪程序
+
+No saved account has a one-time code for this site.
+儲存的帳號中，沒有為此網站設定一次性驗證碼的帳號。
+
+Node
+節點
+
+Not Now
+稍後再說
+
+Notify me when a download finishes
+下載完成時通知我
+
+Off for {}
+已為 {} 關閉
+
+Offer saved logins and verification codes
+建議已儲存的登入資訊和驗證碼
+
+On for {}
+已為 {} 開啟
+
+Open Link in New Tab
+在新分頁中打開連結
+
+Open Page
+開啟網頁
+
+Open Page…
+開啟網頁…
+
+Open Passwords
+開啟 Passwords
+
+Open in Chrome
+使用 Chrome 開啟
+
+Open in Chrome…
+使用 Chrome 開啟…
+
+Open in Viewer…
+使用 Viewer 開啟…
+
+Open tab
+已開啟的分頁
+
+Open tabs stay in your session. Private windows leave no history or session.
+開啟的分頁會保留在工作階段中。私密視窗不會留下瀏覽記錄或工作階段。
+
+Open this address in Chrome?
+使用 Chrome 開啟此網址嗎？
+
+Other Device…
+其他裝置…
+
+PID
+PID
+
+PIN
+PIN
+
+PSS
+PSS
+
+PSS unavailable
+無法取得 PSS
+
+PSS · PSI
+PSS · PSI
+
+Page
+網頁
+
+Page Font
+頁面字體
+
+Page did not respond
+網頁沒有回應
+
+Page is busy
+網頁忙碌中
+
+Pages
+頁面
+
+Parent
+上層節點
+
+Passwords couldn’t complete this request.
+Passwords 無法完成此要求。
+
+Passwords couldn’t save this login.
+Passwords 無法儲存此登入資訊。
+
+Passwords didn’t respond.
+Passwords 沒有回應。
+
+Passwords has no matching passkey for this site.
+Passwords 中沒有符合此網站的通行密鑰。
+
+Passwords has no saved login for this site.
+Passwords 中未儲存此網站的登入資訊。
+
+Passwords saved this login.
+Passwords 已儲存此登入資訊。
+
+Passwords…
+Passwords…
+
+Picture in Picture
+子母畫面
+
+Pin Tab
+釘選分頁
+
+Playing audio
+正在播放音訊
+
+Preparing pages…
+正在準備頁面…
+
+Print Preview
+預覽列印
+
+Print preview
+預覽列印
+
+Privacy
+隱私權
+
+Privacy Shield
+隱私防護
+
+Privacy Shield is unavailable for this page.
+此網頁無法使用隱私防護。
+
+Private
+私密瀏覽
+
+Private Window
+私密視窗
+
+Property
+屬性
+
+Protected page
+受保護的網頁
+
+Put tabs to sleep after
+分頁休眠等候時間
+
+RSS
+RSS
+
+RSS counts shared pages in every process.
+RSS 會在每個程序中計入共用的記憶體分頁。
+
+Read the clipboard?
+要讀取剪貼簿嗎？
+
+Reading Style
+閱讀樣式
+
+Reading memory use…
+正在讀取記憶體用量…
+
+Refresh to read this document.
+請重新整理以讀取此文件。
+
+Reinstall Browser to restore the missing engine.
+找不到引擎。請重新安裝 Browser 以還原引擎。
+
+Reload Page
+重新載入網頁
+
+Reload Without Cache
+略過快取重新載入
+
+Reload on selection
+選取時重新載入
+
+Reload the page to see its requests.
+請重新載入網頁以查看要求。
+
+Remove Bookmark
+移除書籤
+
+Renderer processes and page frames sent to the display.
+算繪程序和傳送到螢幕的網頁影格。
+
+Replace the password for “{}” in “{}”?
+要更換「{1}」中「{0}」的密碼嗎？
+
+Request from the frame at {}
+來自 {} 框架的要求
+
+Requested files
+要求的檔案
+
+Reset Permissions
+重置權限
+
+Reset Reading Style
+重置閱讀樣式
+
+Restore Session…
+回復工作階段…
+
+Restore Windows
+回復視窗
+
+Review Tabs…
+檢視分頁…
+
+Run
+執行
+
+Running a worker
+正在執行背景工作
+
+Sans Serif
+無襯線字體
+
+Save Download
+儲存下載項目
+
+Save Login
+儲存登入資訊
+
+Save and Open in Viewer
+儲存並使用 Viewer 開啟
+
+Save as PDF
+儲存為 PDF
+
+Save as PDF…
+儲存為 PDF…
+
+Save the login for “{}” in Passwords?
+要將「{}」的登入資訊儲存到 Passwords 嗎？
+
+Saved password
+已儲存的密碼
+
+Saved the PDF.
+已儲存 PDF。
+
+Saved the PDF. Viewer couldn’t open it. {}
+已儲存 PDF。Viewer 無法開啟。{}
+
+Scan the code with your phone or touch your security key.
+請用手機掃描條碼或觸碰安全金鑰。
+
+Screen sharing
+螢幕共享
+
+Search provider
+搜尋服務
+
+Search {} for “{}”
+使用 {} 搜尋「{}」
+
+Select a printer.
+請選取印表機。
+
+Select an element in DOM.
+請在 DOM 中選取元素。
+
+Selecting the tab will wake it.
+選取分頁即可喚醒。
+
+Sending the document…
+正在傳送文件…
+
+Sent job {} to {}.
+已將工作 {} 傳送至 {}。
+
+Serif
+襯線字體
+
+Set up Passwords on this computer first.
+請先在此電腦上設定 Passwords。
+
+Share files with {}
+與 {} 共享檔案
+
+Share your location until you stop or leave this page?
+要分享位置，直到你停止分享或離開此頁面嗎？
+
+Shared bitmap
+共用點陣圖
+
+Sharing a screen
+正在共享螢幕
+
+Sharing a window
+正在共享視窗
+
+Sharing location. Click to stop.
+正在分享位置。按一下即可停止。
+
+Show Bookmarks
+顯示書籤
+
+Show DOM
+顯示 DOM
+
+Show Downloads when a transfer starts
+開始傳輸時顯示下載項目
+
+Show Suggestions
+顯示建議
+
+Show or Hide Controls
+顯示或隱藏控制項
+
+Sign In with Passkey
+使用通行密鑰登入
+
+Sign In with Passkey ({})
+使用通行密鑰登入（{}）
+
+Site Permissions
+網站權限
+
+Sleep Tab
+讓分頁休眠
+
+Start Page
+起始頁
+
+Stop Capture
+停止擷取
+
+Stop Downloads
+停止下載
+
+Stop Looping
+停止循環播放
+
+Stop Page
+停止網頁
+
+Stop the downloads?
+要停止下載嗎？
+
+Stopping the page will lose any unsaved changes.
+停止網頁會遺失所有未儲存的變更。
+
+Subtitles
+字幕
+
+Suggest tabs, bookmarks and history as I type
+輸入時建議分頁、書籤和歷史記錄
+
+Tabs and Memory
+分頁和記憶體
+
+Tabs and memory
+分頁和記憶體
+
+Tabs with sound, a camera or unsaved changes stay awake. You can also choose Keep Awake from the Tabs menu.
+正在播放聲音、使用相機或有未儲存變更的分頁不會休眠。你也可以在「分頁」選單中選擇「保持喚醒」。
+
+Task Manager
+工作管理員
+
+Test device
+測試裝置
+
+The certificate belongs to another site.
+此憑證屬於其他網站。
+
+The certificate has expired.
+憑證已過期。
+
+The certificate is not valid yet.
+憑證尚未生效。
+
+The code expires in {n} seconds.
+other: 驗證碼將於 {n} 秒後失效。
+
+The computer has blocked this device.
+此電腦已封鎖這個裝置。
+
+The installed engine matches this Browser build.
+已安裝的引擎與此版本的 Browser 相符。
+
+The page changed. Inspect it again.
+網頁已變更。請重新檢查。
+
+The page hasn’t logged a message.
+網頁還沒記錄任何訊息。
+
+The page is not responding.
+網頁沒有回應。
+
+The page sent too many messages. Some are missing.
+網頁傳送的訊息過多，部分訊息已遺失。
+
+The phone already has a passkey for this account.
+手機上已有此帳號的通行密鑰。
+
+The phone has no passkey for this site.
+手機上沒有此網站的通行密鑰。
+
+The process showing this page stopped.
+顯示此網頁的程序已停止。
+
+The security key has blocked PIN entry.
+安全金鑰已禁止輸入 PIN 碼。
+
+The security key has no passkey for this site.
+安全金鑰中沒有此網站的通行密鑰。
+
+The security key rejected that PIN. Try again.
+安全金鑰的 PIN 碼不正確。請再試一次。
+
+These files are no longer downloading.
+這些檔案的下載已結束。
+
+This connection is not encrypted.
+此連線未加密。
+
+This library needs a newer version of Browser.
+此資料庫需要較新版本的 Browser。
+
+This page ran out of memory.
+此網頁已用盡記憶體。
+
+This phone cannot complete the request.
+此手機無法完成要求。
+
+This reply is too large to display.
+回覆太大，無法顯示。
+
+This security key already has a passkey for this account.
+此安全金鑰中已有此帳號的通行密鑰。
+
+This security key cannot complete the request.
+此安全金鑰無法完成要求。
+
+This site wants to read the text you copied.
+此網站想讀取你複製的文字。
+
+Transferring data
+正在傳輸資料
+
+Turn Off for This Site
+對此網站關閉
+
+Turn On for This Site
+對此網站開啟
+
+Turn on Bluetooth to use a phone, or touch your security key.
+如要使用手機，請開啟藍牙。如要使用安全金鑰，請觸碰金鑰。
+
+Type an address above. Choose Search to send words to the web.
+在上方輸入網址。選擇「搜尋」可將輸入的字詞傳送到網路上。
+
+Under 1 MiB
+不到 1 MiB
+
+Unlock Passwords to check whether you already saved this login.
+解鎖 Passwords 以查看是否已儲存此登入資訊。
+
+Unlock Passwords to see your accounts for this site.
+解鎖 Passwords 以查看此網站的帳號。
+
+Unlock Passwords…
+解鎖 Passwords…
+
+Unsaved changes
+未儲存的變更
+
+Update Password
+更新密碼
+
+Update the password for “{}”?
+要更新「{}」的密碼嗎？
+
+Use Code from Mail
+使用 Mail 中的驗證碼
+
+Use Code from Messages
+使用訊息中的驗證碼
+
+Use Privacy Shield
+使用隱私防護
+
+Use Strong Password
+使用高強度密碼
+
+Use this field for your username on this site?
+要在此網站上用這個欄位填寫使用者名稱嗎？
+
+Using location
+正在使用位置
+
+Video (Private)
+影片（私密瀏覽）
+
+Video decoder
+影片解碼器
+
+Viewer…
+Viewer…
+
+Visible
+可見
+
+Wait
+等候
+
+Waiting for the page
+正在等待網頁
+
+Warning
+警告
+
+Web Inspector
+網頁檢閱器
+
+Whole browser
+整個瀏覽器
+
+You may lose changes you made on this page.
+你在此網頁的變更可能會遺失。
+
+You stopped this page.
+你已停止此網頁。
+
+{n} nodes
+other: {n} 個節點
+
+{n} requests blocked
+other: 已封鎖 {n} 個要求
+
+{n} tabs
+other: {n} 個分頁
+
+{n} tabs. Select a tab to load its page.
+other: {n} 個分頁。選取分頁即可載入網頁。
 
 MCPs & Skills
 MCP 與技能

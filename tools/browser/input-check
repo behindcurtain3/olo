@@ -1,0 +1,493 @@
+#!/usr/bin/python3
+"""Compose in a web field using the input method on a private Olo desktop."""
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import runpy
+import socket
+import struct
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+until = desktop["until"]
+
+
+def words(*args):
+    return struct.pack("=" + "I" * len(args), *args)
+
+
+def string(text):
+    data = text.encode() + b"\0"
+    return words(len(data)) + data + bytes(-len(data) % 4)
+
+
+class InputMethod:
+    """A zwp_input_method_v2 peer for this fixture. It never grabs the keyboard."""
+
+    def __init__(self, desk, wire):
+        env = desk.ts["load_env"](desk.name)
+        if env.get("OLO_TEST_DESKTOP") != desk.name or desk.directory.parent != Path(os.environ["TSESSION_DIR"]) / "desks":
+            raise RuntimeError("Expected a new test desktop")
+        wire.connect(str(Path(env["XDG_RUNTIME_DIR"]) / env["WAYLAND_DISPLAY"]))
+        self.wire = wire
+        self.globals = {}
+        self.serial = 0
+        self.active = False
+        self.context = None
+        self.caret = None
+        self.done = False
+        self.send(1, 1, words(2))  # wl_display.get_registry
+        self.sync()
+        self.bind("wl_seat", 4)
+        self.bind("zwp_input_method_manager_v2", 5)
+        self.send(5, 0, words(4, 6))
+        self.bind("wl_compositor", 7)
+        # A bufferless popup receives the same caret rectangles a candidate
+        # window would use. The fixture has no reason to draw in it.
+        self.send(7, 0, words(8))
+        self.send(6, 4, words(9, 8))
+
+    def bind(self, name, object_id):
+        self.send(2, 0, words(self.globals[name]) + string(name) + words(1, object_id))
+
+    def sync(self):
+        self.done = False
+        self.send(1, 0, words(3))  # wl_display.sync
+        self.wait(lambda: self.done)
+
+    def send(self, obj, code, args):
+        self.wire.sendall(words(obj, ((len(args) + 8) << 16) | code) + args)
+
+    def read(self, size):
+        data = bytearray()
+        while len(data) < size:
+            more = self.wire.recv(size - len(data))
+            if not more:
+                raise EOFError("The test compositor closed the input method")
+            data.extend(more)
+        return data
+
+    def wait(self, predicate):
+        if predicate():
+            return
+        end = time.monotonic() + 15
+        while True:
+            self.wire.settimeout(max(.001, end - time.monotonic()))
+            try:
+                obj, header = struct.unpack("=II", self.read(8))
+                code = header & 0xffff
+                data = self.read((header >> 16) - 8)
+            except TimeoutError:
+                raise TimeoutError("No matching input method update from Browser") from None
+            if time.monotonic() > end:
+                raise TimeoutError("Input method did not reach the expected state")
+            if obj == 1 and code == 0:
+                target, error = struct.unpack_from("=II", data)
+                raise RuntimeError(f"Wayland error {error} on object {target}")
+            if obj == 2 and code == 0:
+                number, length = struct.unpack_from("=II", data)
+                self.globals[data[8:7 + length].decode()] = number
+            if obj == 3:
+                self.done = True
+                if predicate():
+                    return
+            if obj == 9 and code == 0:
+                self.caret = struct.unpack("=iiii", data)
+            if obj != 6:
+                continue
+            if code in (0, 1):
+                self.active = code == 0
+                self.context = self.caret = None
+            elif code == 2:
+                length, = struct.unpack_from("=I", data)
+                text = data[4:3 + length].decode()
+                if "private sample" in text:
+                    raise AssertionError("A protected field sent surrounding text")
+                if any(mark in text for mark in ("に", "え", "は")):
+                    raise AssertionError("The input method received its own uncommitted text")
+                self.context = (text, *struct.unpack("=II", data[-8:]))
+            elif code == 5:
+                self.serial += 1
+                if predicate():
+                    return
+            elif code == 6:
+                raise RuntimeError("Input method unavailable on the test desktop")
+
+    def edit(self, marked=None, commit=None, remove=None):
+        # Pick up any cursor rectangle change that followed the last edit.
+        self.sync()
+        assert self.active
+        if marked is not None:
+            caret = len(marked.encode())
+            self.send(6, 1, string(marked) + words(caret, caret))
+        if commit is not None:
+            self.send(6, 0, string(commit))
+        if remove is not None:
+            self.send(6, 2, words(*remove))
+        self.send(6, 3, words(self.serial))
+
+
+PAGE = """<!doctype html><meta charset="utf-8"><title>Field journal</title>
+<style>body{font:18px system-ui;padding:28px}textarea,input{font:inherit;display:block;margin:1em 0;width:24em}</style>
+<h1>Field journal</h1>
+<label>Observation<textarea id="note"></textarea></label>
+<label>Caption<input id="caption" value="Fête 🌙x sur le lac"></label>
+<label>Access phrase<input type="password" value="private sample"></label>
+<label>Verification<input autocomplete="one-time-code" value="private sample"></label>
+<label>Payment<input autocomplete="cc-number" value="private sample"></label>
+<label>Lock<input name="passcode" value="private sample"></label>
+<label>Long section<input id="challenge" value="private sample"></label>
+<label>Station<input id="station" dir="auto" value="Nord"></label>
+<label>Archive<input id="archive"></label>
+<label>Long report<input id="long-report"></label>
+<label>Records<input id="records"></label>
+<label>Keyboard<input id="keyboard"></label>
+<script>
+const note = document.querySelector('#note');
+const caption = document.querySelector('#caption');
+note.onfocus = () => { document.title = 'Editing observation'; };
+const order = [];
+for (const name of ['compositionstart', 'compositionupdate', 'beforeinput', 'input', 'compositionend', 'keydown']) {
+  note.addEventListener(name, event => order.push(name + (name === 'compositionstart' ? '' : ':' + (name === 'keydown' ? event.key : event.data))));
+}
+let composing = false;
+function report() { document.title = (composing ? 'Marked ' : 'Entered ') + note.value; }
+note.addEventListener('compositionstart', () => { composing = true; });
+note.addEventListener('compositionend', () => { composing = false; report(); });
+note.oninput = report;
+caption.onfocus = () => {
+  caption.setSelectionRange(7, 7);
+  const update = text => ['compositionupdate:' + text, 'beforeinput:' + text, 'input:' + text];
+  const expected = ['compositionstart', ...update('に'), ...update('にほん'), ...update('日本'), 'compositionend:日本',
+    'compositionstart', ...update('え'), ...update('e'), 'compositionend:e', 'keydown:Tab'];
+  document.title = JSON.stringify(order) === JSON.stringify(expected) ? 'Caption' : 'Event order ' + order.join(' ');
+};
+caption.oninput = () => {
+  const value = caption.value;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (caption.value === value) document.title = value;
+  }));
+};
+document.querySelector('#challenge').autocomplete = 'section-' + 'a'.repeat(120) + ' one-time-code';
+for (const field of document.querySelectorAll('input:not(#caption)')) {
+  field.onfocus = () => { document.title = field.labels[0].textContent; };
+}
+const station = document.querySelector('#station');
+station.onfocus = () => { station.select(); document.title = "Station"; };
+station.oninput = () => { document.title = station.value + ' ' + getComputedStyle(station).direction; };
+const longReport = document.querySelector('#long-report');
+const text = '月'.repeat(5500);
+let checked = false;
+longReport.value = text;
+longReport.onfocus = () => {
+  longReport.select();
+  checked = true;
+  document.title = 'Long report';
+};
+const records = document.querySelector('#records');
+const columns = ('A' + String.fromCharCode(31, 31, 31)).repeat(4000);
+records.value = columns;
+records.onfocus = () => { records.select(); document.title = 'Records'; };
+records.oninput = () => {
+  document.title = records.value === '' ? 'Records cut' : records.value === columns ? 'Records pasted' : 'Records changed';
+};
+const keyboard = document.querySelector('#keyboard');
+let pressed;
+keyboard.onkeydown = event => { pressed = [event.key, event.code]; };
+keyboard.onbeforeinput = event => {
+  if (event.data !== '雪') return;
+  const start = performance.now();
+  while (performance.now() - start < 7000) {}
+};
+keyboard.oninput = () => {
+  if (keyboard.value.endsWith('雪')) document.title = 'Entered ' + keyboard.value;
+};
+keyboard.onkeyup = event => {
+  if (event.key === 'Tab') return;
+  document.title = [keyboard.value, ...pressed, event.key, event.code].join(' / ');
+};
+const archive = document.querySelector('#archive');
+const shelf = 'a'.repeat(1023);
+archive.value = shelf + '🌙' + shelf;
+archive.onfocus = () => {
+  archive.setSelectionRange(archive.value.length, archive.value.length);
+  document.title = checked ? (longReport.value === text ? 'Report intact' : 'Report lost') : 'Archive';
+};
+</script>""".encode()
+
+PRIVATE = """<!doctype html><meta charset="utf-8"><title>Diary</title>
+<label>Note<input autofocus value="private sample"></label>
+<script>
+const field = document.querySelector('input');
+function focused() {
+  field.setSelectionRange(field.value.length, field.value.length);
+  fetch('/focused');
+}
+field.addEventListener('focus', focused, {once: true});
+if (field === document.activeElement) focused();
+field.oninput = () => { fetch(field.value === 'private sample été' ? '/typed' : '/unexpected'); };
+</script>""".encode()
+
+
+ACCENTS = b"""<!doctype html><meta charset=utf-8><title>Typing</title>
+<label>City <input id="city" autofocus></label>
+<label>Passphrase <input id="phrase" type="password"></label>
+<script>
+const field = document.getElementById('city');
+field.oninput = () => { document.title = 'City ' + field.value; };
+field.onfocus = () => { document.title = 'City ready'; };
+if (document.activeElement === field) field.onfocus();
+const password = document.getElementById('phrase');
+password.onfocus = () => { document.title = 'Password ready'; };
+password.oninput = () => {
+    if (password.value.length > 1) document.title = 'Repeated';
+};
+</script>"""
+
+
+def held_accents(desk, server):
+    settings = desk.ipc("get_settings")["settings"]
+    settings["keyboard"]["accents"] = True
+    assert desk.ipc("set_settings", settings=settings)["type"] == "ok"
+    desk.launch(f"http://127.0.0.1:{server.server_port}/accents")
+    desk.wait_title("City ready")
+    desk.synth(dict(type="key", key=18, pressed=True))
+    try:
+        accent = until(lambda: desk.ipc("accents").get("accents"), 4)
+        assert accent["letter"] == "e" and accent["choices"][1] == "é"
+        desk.key(3)  # Pick the second accent.
+    finally:
+        desk.synth(dict(type="key", key=18, pressed=False))
+    desk.wait_title("City é", 4)
+    desk.key(15)
+    desk.wait_title("Password ready")
+    desk.synth(dict(type="key", key=18, pressed=True))
+    try:
+        desk.wait_title("Repeated", 4)
+        assert not desk.ipc("accents").get("accents")
+    finally:
+        desk.synth(dict(type="key", key=18, pressed=False))
+    print("A held e became é in the city and repeated in the password field.")
+
+
+class Journal(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path in ("/focused", "/typed", "/unexpected"):
+            getattr(self.server, self.path[1:]).set()
+            self.send_response(204)
+            self.end_headers()
+            return
+        if self.path not in ("/", "/private", "/accents"):
+            self.send_error(404)
+            return
+        page = {"/": PAGE, "/private": PRIVATE, "/accents": ACCENTS}[self.path]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(page)))
+        self.end_headers()
+        self.wfile.write(page)
+
+
+def exercise(desk, ime, server, folder):
+    url = f"http://127.0.0.1:{server.server_port}/"
+    desk.navigate(url)
+    desk.wait_title("Field journal")
+    page = until(lambda: next((n for n in desk.nodes() if n["role"] == "Document"), None))
+    desk.point(int(page["x"]) + 135, int(page["y"]) + 205)
+    desk.wait_title("Editing observation")
+    ime.wait(lambda: ime.active and ime.context == ("", 0, 0) and ime.caret and ime.caret[1] > page["y"])
+    original = ime.caret
+    ime.edit(marked="に")
+    desk.wait_title("Marked に")
+    ime.wait(lambda: ime.caret and ime.caret[0] > original[0])
+    first = ime.caret
+    assert desk.ask(invoke="zoom-in")["ok"]
+    until(lambda: any(n.get("name", "").endswith("%") and n.get("clickable") for n in desk.nodes()))
+    ime.wait(lambda: ime.caret and ime.caret[1] > first[1])
+    zoomed = ime.caret
+    ime.edit(marked="にほん")
+    desk.wait_title("Marked にほん")
+    ime.wait(lambda: ime.caret and ime.caret[0] > zoomed[0])
+    print("The candidate window followed the caret", original, first, zoomed, ime.caret)
+    # The last two kana end at the cursor. While marked, a line under
+    # them distinguishes preedit from committed text even when the caret blinks.
+    x, y, _, height = ime.caret
+    width = x - zoomed[0]
+    assert width > 0
+
+    def underline(frame):
+        ink = frame.crop((x - width, y + height // 2, x, y + height + 1)).convert("L")
+        return any(all(ink.getpixel((col, row)) < 120 for col in range(1, width - 1))
+                   for row in range(ink.height))
+
+    desk.wait_picture(folder / "marked.png", underline)
+    desk.command("review")
+    ime.edit(commit="日本")
+    desk.wait_title("Entered 日本")
+    desk.wait_picture(folder / "entered.png", lambda frame: not underline(frame))
+    ime.edit(marked="え")
+    desk.wait_title("Marked 日本え")
+    ime.edit(commit="e")
+    desk.wait_title("Entered 日本e")
+    print("The page committed Japanese text and a single Latin letter after zooming.")
+    desk.key(15)
+    desk.wait_title("Caption")
+    ime.wait(lambda: ime.context == ("Fête 🌙x sur le lac", 10, 10))
+    # Send the preedit first on the wire. It belongs after the replacement.
+    ime.edit(marked="は", commit="月", remove=(4, 1))
+    desk.wait_title("Fête 月は sur le lac")
+    ime.wait(lambda: ime.context == ("Fête 月 sur le lac", 9, 9))
+    ime.edit(marked="")
+    desk.wait_title("Fête 月 sur le lac")
+    ime.wait(lambda: ime.context == ("Fête 月 sur le lac", 9, 9))
+    desk.command("review")
+    desk.still(folder / "replaced.png")
+    print("The page replaced a moon and the next letter, keeping the text on both sides.")
+    for title in ("Access phrase", "Verification", "Payment", "Lock", "Long section"):
+        desk.key(15)
+        desk.wait_title(title)
+        until(lambda: not desk.ask(tree=True))
+        ime.sync()
+        assert not ime.context or ime.context == ("", 0, 0)
+    desk.key(15)
+    desk.wait_title("Station")
+    ime.wait(lambda: ime.context == ("Nord", 4, 0))
+    ime.edit(commit="شمال")
+    desk.wait_title("شمال rtl")
+    ime.wait(lambda: ime.context == ("شمال", 8, 8))
+    desk.key(125, 30)
+    ime.wait(lambda: ime.context == ("شمال", 8, 0))
+    desk.key(125, 45)
+    ime.wait(lambda: ime.context == ("", 0, 0))
+    desk.key(125, 47)
+    ime.wait(lambda: ime.context == ("شمال", 8, 8))
+    desk.key(125, 30)
+    ime.wait(lambda: ime.context == ("شمال", 8, 0))
+    ime.edit(commit="Nord")
+    desk.wait_title("Nord ltr")
+    ime.wait(lambda: ime.context == ("Nord", 4, 4))
+    desk.key(15)
+    desk.wait_title("Archive")
+    ime.wait(lambda: ime.context == ("a" * 1023, 1023, 1023))
+    ime.sync()
+    assert ime.caret and 0 <= ime.caret[0] < page["width"], f"Candidate window outside the page at {ime.caret}"
+    desk.key(105)
+    ime.wait(lambda: ime.context == ("🌙" + "a" * 1023, 1026, 1026))
+    ime.sync()
+    assert ime.caret and 0 <= ime.caret[0] < page["width"]
+    desk.key(102)  # Home
+    ime.wait(lambda: ime.context == ("a" * 1023, 0, 0))
+    desk.key(106)  # Right
+    ime.wait(lambda: ime.context == ("a" * 1023 + "🌙", 1, 1))
+    desk.key(107)  # End
+    ime.wait(lambda: ime.context == ("a" * 1023, 1023, 1023))
+    print("The input method saw whole characters at both ends of the long field.")
+    print("The input method followed Select All, Cut, Paste and a direction change. Protected fields kept their values private.")
+    # The kit address field supplies its own selection. It must not see
+    # the text the page was editing.
+    desk.key(125, 38)
+    ime.wait(lambda: ime.active and ime.context and url.rstrip("/") == ime.context[0].rstrip("/"))
+
+    def address(value):
+        return any(n["role"] == "TextInput" and n.get("value") == value for n in desk.nodes())
+
+    desk.type_ascii("caf")
+    ime.wait(lambda: ime.context == ("caf", 3, 3))
+    ime.edit(marked="x")
+    until(lambda: address("cafx"))
+    # Clear the marked x before counting one byte back from the caret.
+    ime.edit(commit="fé", remove=(1, 0))
+    until(lambda: address("café"), 4)
+    desk.key(1)
+    ime.wait(lambda: ime.context and ime.context[0].endswith("a" * 1023))
+    print("The address field accepted the commit and Escape returned focus to the page.")
+    desk.key(125, 42, 49)
+    until(lambda: (desk.mapped(desk.window()) or {}).get("title") == "Browser (Private)")
+    desk.navigate(url + "private")
+    assert server.focused.wait(20), "The private field did not take focus"
+    ime.wait(lambda: ime.active and (not ime.context or ime.context == ("", 0, 0)))
+    # The previous field offered text. The private field offered none.
+    # A replacement for the old field must not become a new insertion.
+    ime.edit(commit="é", remove=(1, 0))
+    ime.edit(commit=" été")
+    until(lambda: server.typed.is_set() or server.unexpected.is_set(), 4)
+    assert not server.unexpected.is_set(), "A replacement reached a field with no surrounding text"
+    assert server.typed.is_set(), "The private field did not receive the accent"
+    desk.key(125, 17)
+    until(lambda: len(desk.windows()) == 1)
+    ime.wait(lambda: ime.context and ime.context[0].endswith("a" * 1023))
+    print("The private window received accented input without sending its field text.")
+    desk.key(15)
+    desk.wait_title("Long report")
+    desk.key(125, 45)
+    desk.key(42, 15)
+    desk.wait_title("Report intact")
+    print("Cut left the 16,500-byte report intact.")
+    desk.key(15)
+    desk.wait_title("Long report")
+    desk.key(15)
+    desk.wait_title("Records")
+    desk.key(125, 45)
+    desk.wait_title("Records cut")
+    desk.key(125, 47)
+    desk.wait_title("Records pasted")
+    print("Paste restored 16,000 bytes including the record separators.")
+
+    desk.key(15)
+    desk.wait_title("Keyboard")
+    settings = desk.ipc("get_settings")["settings"]
+    entered = ""
+    for layout, keys in [
+        ("de", [(21, "z", "KeyY"), (26, "ü", "BracketLeft")]),
+        ("ru", [(30, "ф", "KeyA")]),
+        ("fr", [(16, "a", "KeyQ"), (3, "é", "Digit2")]),
+        ("us", [(21, "y", "KeyY")]),
+    ]:
+        settings["keyboard"].update(layout=layout, variant="", options="")
+        assert desk.ipc("set_settings", settings=settings)["type"] == "ok"
+        for number, char, code in keys:
+            desk.key(number)
+            entered += char
+            desk.wait_title(f"{entered} / {char} / {code} / {char} / {code}")
+    print("German, Russian, French and US layouts sent the typed text and physical key on press and release.")
+
+    # A commit can run page script without a key event. The page must
+    # still offer a way to stop that script and keep a late reply.
+    ime.wait(lambda: ime.active and ime.context and ime.context[0] == entered)
+    ime.edit(commit="雪")
+    until(lambda: desk.control("Wait") and desk.control("Stop Page"), 6)
+    desk.wait_title("Entered " + entered + "雪")
+    until(lambda: not desk.control("Wait"))
+    ime.wait(lambda: ime.active and ime.context and ime.context[0] == entered + "雪")
+    print("The page offered Wait while entering 雪, then accepted it once.")
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("destination", type=Path)
+    folder = cli.parse_args().destination
+    folder.mkdir(parents=True, exist_ok=True)
+    # The debug target can live outside the tree that has the accent tables.
+    os.environ.setdefault("OLO_DATA", str(HERE.parents[1] / "data"))
+    with ThreadingHTTPServer(("127.0.0.1", 0), Journal) as site:
+        site.focused = threading.Event()
+        site.typed = threading.Event()
+        site.unexpected = threading.Event()
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        try:
+            with desktop["private"]() as desk, socket.socket(socket.AF_UNIX) as wire:
+                held_accents(desk, site)
+                ime = InputMethod(desk, wire)
+                exercise(desk, ime, site, folder)
+        finally:
+            site.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -21,6 +21,7 @@ mod test_dir;
 pub mod airplay;
 pub mod airpods;
 pub mod app_keys;
+pub mod browser;
 pub mod calendar;
 pub mod color;
 pub mod deskbar;
@@ -2406,6 +2407,9 @@ pub struct Settings {
     /// Olo's Google Chrome (Preferences ▸ Google Chrome).
     #[serde(default = "ChromeSettings::deserialized_omitted")]
     pub chrome: ChromeSettings,
+    /// Browser's own choices. Default Apps decides where links open.
+    #[serde(default = "browser::BrowserSettings::omitted")]
+    pub browser: browser::BrowserSettings,
     /// OS Updates checks in the background unless turned off. An older
     /// client omits the choice when it saves an unrelated setting.
     #[serde(default)]
@@ -4743,6 +4747,7 @@ impl Default for Settings {
             tiling: TilingSettings::default(),
             tracker: TrackerSettings::default(),
             chrome: ChromeSettings::default(),
+            browser: browser::BrowserSettings::default(),
             check_for_system_updates: Some(true),
             camera: CameraSettings::default(),
             rex: RexSettings::default(),

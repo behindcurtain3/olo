@@ -1,0 +1,133 @@
+#!/usr/bin/python3
+"""Check Privacy Shield before dispatch and isolate the frame's storage."""
+
+import argparse
+from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import runpy
+from threading import Thread
+
+HERE = Path(__file__).resolve().parent
+helpers = runpy.run_path(HERE / "desktop.py")
+until = helpers["until"]
+
+
+class Station(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        if self.server.server_address[0] == "127.0.0.245":
+            self.server.dispatched.append(self.path)
+            self.send_response(200)
+            content = b""
+        elif self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.245:{self.server.server_port}/redirected")
+            content = b""
+        elif self.path in ("/", "/notebook"):
+            page = "notebook.html" if self.path == "/notebook" else "shield.html"
+            content = (HERE / "fixtures" / page).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=UTF-8")
+        else:
+            self.send_error(404)
+            return
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+
+def exercise(desk, port, seen, dest):
+    def site(number):
+        return f"http://127.0.0.{number}:{port}/"
+
+    def station(number, prior, requests):
+        expected = f"Station {number} {prior} {prior} {requests} {prior} {prior} {prior}"
+        desk.wait_title(expected, 35)
+        until(lambda: desk.control("Reload"))
+        print(expected, sorted(seen))
+        assert sorted(seen) == (["/again", "/direct", "/frame", "/redirected"] if requests else [])
+        seen.clear()
+
+    def panel(name, count, toggle):
+        desk.button("Site Permissions")
+        until(lambda: desk.control(toggle))
+        until(lambda: any(n.get("name") == f"{count} requests blocked" for n in desk.nodes()))
+        desk.still(dest / f"shield-{name}.png")
+        desk.command("review")
+
+    def change(current, replacement):
+        desk.button(current)
+        until(lambda: desk.control(replacement))
+        desk.key(1)
+        until(lambda: not desk.control(replacement))
+        desk.key(125, 19)
+
+    disable = "Turn Off for This Site"
+    enable = "Turn On for This Site"
+    desk.launch(site(1))
+    station(1, "-", 0)
+    panel("on", 4, disable)
+    change(disable, enable)
+    station(1, "1", 4)
+    panel("off", 0, enable)
+    desk.key(1)
+    desk.navigate(site(3))
+    station(3, "-", 0)
+    desk.shot(dest / "shield-station.png")
+    desk.navigate(site(1))
+    station(1, "1", 4)
+    panel("remembered", 0, enable)
+    change(enable, disable)
+    station(1, "1", 0)
+    desk.navigate(site(3))
+    station(3, "3", 0)
+    print("Both stations retained separate localStorage and IndexedDB data")
+    for action, prior in (("Cancel", "3"), ("Clear Data", "-")):
+        desk.button("Site Permissions")
+        desk.button("Clear Site Data…")
+        until(lambda: desk.control("Clear Data"))
+        desk.command("review")
+        if action == "Clear Data":
+            desk.still(dest / "clear-confirm.png")
+        desk.button(action)
+        until(lambda: not desk.control("Clear Data"))
+        if action == "Clear Data":
+            until(lambda: any(n.get("name") == "Browser cleared this site’s data." for n in desk.nodes()))
+        desk.key(125, 19)
+        station(3, prior, 0)
+    desk.navigate(site(1))
+    station(1, "1", 0)
+    print("Clearing station 3 removed its cookie, both stores and embedded notebook. Station 1 kept its data.")
+
+
+def main(dest):
+    dest.mkdir(parents=True, exist_ok=True)
+    seen = []
+    with ExitStack() as stack:
+        port = 0
+        for i in (1, 3, 4, 245):
+            server = stack.enter_context(ThreadingHTTPServer((f"127.0.0.{i}", port), Station))
+            port = server.server_port
+            server.dispatched = seen
+            Thread(target=server.serve_forever, daemon=True).start()
+            stack.callback(server.shutdown)
+        with helpers["private"]("1600x1000") as desk:
+            try:
+                exercise(desk, port, seen, dest)
+            except Exception:
+                print("Requests on the wire", sorted(seen))
+                print([w["title"] for w in desk.windows()])
+                if desk.window():
+                    desk.shot(dest / "shield-error.png")
+                    print([n.get("name") for n in desk.nodes() if n.get("name")][-24:])
+                raise
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    main(parser.parse_args().destination)

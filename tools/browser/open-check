@@ -1,0 +1,86 @@
+#!/usr/bin/python3
+"""Open the same folder from Files, the command line and a second launch."""
+
+import argparse
+from contextlib import redirect_stdout
+from io import StringIO
+import os
+from pathlib import Path
+import runpy
+import subprocess
+from urllib.parse import unquote, urlsplit
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+helper = runpy.run_path(HERE / "desktop.py")
+until = helper["until"]
+
+
+def exercise(desk, dest):
+    binary = Path(os.environ["OLO_BROWSER_ENGINE"]) / "bin/olo-browser"
+    home = Path(desk.ts["client_env"](desk.name)["HOME"])
+    if not home.resolve().is_relative_to(desk.directory.resolve()):
+        raise RuntimeError("This test needs a disposable home folder")
+    folder = home / "Field reports"
+    folder.mkdir()
+    pid = None
+    for number, (filename, title) in enumerate([
+        ("south.html", "Southern ridge"),
+        ("Meteor #1 & 2.HTML", "Meteor record"),
+        ("north.htm", "Northern ridge"),
+    ], 1):
+        path = folder / filename
+        path.write_text(f"""<!doctype html><meta charset="utf-8"><title>Reading</title>
+            <style>
+            body {{background:#152b3{number};color:#fff;font:18px sans-serif;margin:4em}}
+            h1 {{font-size:40px}} small {{color:#a1d2da;letter-spacing:2px}}
+            </style>
+            <small>RIDGE OBSERVATORY &nbsp; / &nbsp; 0{number}</small>
+            <h1>{title}</h1><p>Observing conditions were clear until three in the morning.</p>
+            <script>requestAnimationFrame(() => document.title = '{title}')</script>""")
+        target = [str(path), path.as_uri(), filename][number - 1]
+        subprocess.run(["/usr/bin/python3", HERE.parent / "dev/tsession", "run", desk.name,
+                        f"OLO_BROWSER_FRAME_TRACE={dest / 'frames.csv'}", binary, target], cwd=folder, check=True, timeout=30)
+        until(lambda: len(desk.windows()) == number and desk.window(), 30)
+        try:
+            desk.wait_title(title)
+        except TimeoutError:
+            desk.shot(dest / "failed.png")
+            raise
+        if pid is None:
+            pid = desk.window()["pid"]
+        if any(w["pid"] != pid for w in desk.windows()):
+            raise RuntimeError("A second Browser process took ownership of the profile")
+        def settled():
+            return desk.control("Reload") and any(
+                node["role"] == "Tab" and node.get("name", "").startswith(title + ",")
+                for node in desk.nodes())
+
+        until(settled)
+        address = urlsplit(desk.control("Address")["value"])
+        if (address.scheme, address.netloc, unquote(address.path), address.query, address.fragment) != ("file", "", str(path), "", ""):
+            raise RuntimeError("The address field lost the full file URL")
+
+        def painted():
+            image = dest / f"file-{number}.png"
+            with redirect_stdout(StringIO()):
+                desk.shot(image)
+            with Image.open(image) as shot:
+                return shot.width > 850 and shot.height > 400 and shot.getpixel((850, 400))[:3] == (21, 43, 48 + number)
+
+        desk.command("review")
+        until(painted)
+        print(title, "rendered by Browser", pid)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=False)
+    with helper["private"]() as desk:
+        exercise(desk, args.destination)
+
+
+if __name__ == "__main__":
+    main()

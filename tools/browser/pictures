@@ -1,0 +1,55 @@
+#!/usr/bin/python3
+"""Review the front Browser window as the private display changes scale."""
+
+import argparse
+import contextlib
+import io
+import os
+from pathlib import Path
+import runpy
+
+helpers = runpy.run_path(Path(__file__).resolve().with_name("desktop.py"))
+
+
+def pictures(args):
+    desk = helpers["Desktop"](args.session)
+    original = desk.ipc("get_settings")["settings"]
+    prefix = args.destination
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    issues = False
+    try:
+        for theme in ("light", "dark", "night"):
+            for scale in (1, 1.25, 1.5, 1.75, 2):
+                settings = desk.ipc("get_settings")["settings"]
+                appearance = settings["appearance"]
+                appearance["theme"] = "light" if theme == "light" else "dark"
+                appearance["night_light"]["mode"] = "on" if theme == "night" else "off"
+                settings["display"]["scale"] = scale
+                for output in settings["display"].get("outputs", {}).values():
+                    output.pop("scale", None)
+                response = desk.ipc("set_settings", settings=settings)
+                if response["type"] != "ok":
+                    raise RuntimeError(response)
+                window = desk.wait_appearance(theme, scale, args.app, args.protected)
+                stem = f"{prefix}-{theme}-{scale}"
+                with contextlib.redirect_stdout(io.StringIO()) as report:
+                    desk.ts["review"](desk.name)
+                result = report.getvalue()
+                print(result, flush=True, end="")
+                Path(stem + ".log").write_text(result)
+                issues |= "  - " in result or (not args.protected and f" at {scale:g}×)" not in result)
+                desk.shot(Path(stem + ".png"), window=window)
+    finally:
+        desk.ipc("set_settings", settings=original)
+    return issues
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("session")
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--app", default="olo.browser", choices=("olo.browser", "olo.preferences"))
+    parser.add_argument("--protected", action="store_true", help="Expect a window which hides its review")
+    if not os.environ.get("TSESSION_DIR"):
+        parser.error("Set TSESSION_DIR to the directory of a private tsession")
+    raise SystemExit(pictures(parser.parse_args()))

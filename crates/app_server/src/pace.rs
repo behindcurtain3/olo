@@ -1,14 +1,11 @@
 //! Scrolling on the frame clock. A touchpad reports at its own rate (90,
 //! 125 Hz…), which beats against the display's: passed on as they come,
 //! one frame gets one report and the next two, so the content judders
-//! though the fingers moved evenly. So finger scrolls are held back and,
-//! once a frame of the screen under the pointer, just before clients are
-//! told to draw, app_server sends where the fingers were a report's time
-//! ago, interpolated between the reports either side of then (as
-//! Android's input resampling does). The glide after a flick
-//! (`momentum.rs`) goes the same way, along the same delayed clock from
-//! where the fingers left off, so each frame gets exactly one scroll, as
-//! far as the fingers (or the glide) went in that frame's time.
+//! though the fingers moved evenly. To start the scroll without waiting
+//! for a frame, app_server sends half the first movement right away.
+//! Before each repaint it sends the distance still due, interpolating
+//! between reports one report interval behind the fingers. The glide
+//! after a flick (`momentum.rs`) follows the same clock.
 //!
 //! Olo's own apps get the glide as a scroll of its own (`Continuous`,
 //! focus.rs), so they bounce off an edge as on a Mac rather than pull at
@@ -56,9 +53,8 @@ pub enum Out {
 #[derive(Debug)]
 pub struct Pacer {
     pub momentum: Momentum,
-    /// This gesture's reports: when, and how far the fingers had gone
-    /// in all; the first is where they started, a report's time before
-    /// the first.
+    /// Report times and cumulative distances, starting with the
+    /// distance we sent before the first repaint.
     reports: VecDeque<(Instant, f64, f64)>,
     /// How far of it has been sent.
     sent: (f64, f64),
@@ -92,8 +88,7 @@ impl Pacer {
         self.interval.clamp(SHORTEST, LONGEST) + SLACK
     }
 
-    /// The fingers moved by (dx, dy). Returns what to send now: the end
-    /// of whatever this cuts short.
+    /// Finish any previous gesture before starting the new one.
     pub fn fingers(&mut self, now: Instant, dx: f64, dy: f64) -> Vec<Out> {
         let mut out = Vec::new();
         if self.lifted || self.gliding {
@@ -102,7 +97,14 @@ impl Pacer {
         self.momentum.scrolled(now, dx, dy);
         let (_, x, y) = *self.reports.back().unwrap_or(&(now, 0.0, 0.0));
         if self.reports.is_empty() {
-            self.reports.push_back((now.checked_sub(self.interval).unwrap_or(now), 0.0, 0.0));
+            // Leave half for the frame clock. Start the interpolation
+            // at the distance already sent so even a tick in the same
+            // instant cannot scroll the client back towards zero.
+            self.sent = (dx * 0.5, dy * 0.5);
+            if self.sent != (0., 0.) {
+                out.push(Out::Move { dx: self.sent.0, dy: self.sent.1, glide: false });
+            }
+            self.reports.push_back((now.checked_sub(self.interval).unwrap_or(now), self.sent.0, self.sent.1));
         } else if let Some(&(last, ..)) = self.reports.back() {
             // The interval, smoothed: reports come with some jitter.
             let gap = now.saturating_duration_since(last);
@@ -265,12 +267,32 @@ mod tests {
     }
 
     #[test]
+    fn a_diagonal_drag_starts_before_the_first_frame_and_never_steps_back() {
+        let mut p = Pacer::default();
+        let start = Instant::now();
+        let first = p.fingers(start, -4., 12.);
+        let [Out::Move { dx, dy, glide: false }] = first[..] else { panic!("no initial motion: {first:?}") };
+        assert!(-4. < dx && dx < 0. && 0. < dy && dy < 12.);
+        let mut total = (dx, dy);
+        for us in [0, 1_500, 4_000, 8_333, 16_667] {
+            for event in p.tick(start + Duration::from_micros(us)) {
+                let Out::Move { dx, dy, glide: false } = event else { panic!("{event:?}") };
+                assert!(dx <= 0. && dy >= 0.);
+                total.0 += dx;
+                total.1 += dy;
+            }
+        }
+        assert_eq!(total, (-4., 12.));
+        assert_eq!(p.stop(), [Out::Stop { glide: false }]);
+    }
+
+    #[test]
     fn a_lift_sends_the_rest_then_the_stop() {
         let mut p = Pacer::default();
         let t0 = Instant::now();
         let mut total = 0.0;
         for i in 1..=5 {
-            p.fingers(t0 + USUAL * i, 0.0, 2.0);
+            total += moved(&p.fingers(t0 + USUAL * i, 0.0, 2.0));
         }
         p.lifted(t0 + USUAL * 5 + Duration::from_millis(100));
         let mut stopped = false;
@@ -312,11 +334,12 @@ mod tests {
     fn touching_again_sends_the_rest_and_stops() {
         let mut p = Pacer::default();
         let t0 = Instant::now();
+        let mut total = 0.;
         for i in 1..=3 {
-            p.fingers(t0 + USUAL * i, 0.0, 5.0);
+            total += moved(&p.fingers(t0 + USUAL * i, 0.0, 5.0));
         }
         let out = p.stop();
-        assert_eq!(moved(&out), 15.0);
+        assert_eq!(total + moved(&out), 15.0);
         assert_eq!(out.last(), Some(&Out::Stop { glide: false }));
         assert!(p.stop().is_empty());
     }

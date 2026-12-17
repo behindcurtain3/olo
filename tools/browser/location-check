@@ -1,0 +1,190 @@
+#!/usr/bin/python3
+"""Exercise the desktop location portal on a private bus and a loopback origin."""
+
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import runpy
+import threading
+
+from gi.repository import Gio, GLib
+
+desktop = runpy.run_path(Path(__file__).with_name("desktop.py"))
+until = desktop["until"]
+SERVICE = "org.olo.Browser.TestLocation"
+PATH = "/org/freedesktop/portal/desktop"
+LOCATION = "org.freedesktop.portal.Location"
+REQUEST = "org.freedesktop.portal.Request"
+SESSION = "org.freedesktop.portal.Session"
+V = GLib.Variant
+
+
+class Observatory(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b"""<!doctype html><title>Finding the station</title>
+            <style>
+            body {background:#182839;color:#fff;font:18px sans-serif;margin:4em}
+            small {color:#a8d7d7;letter-spacing:2px} h1 {font-size:38px}
+            </style>
+            <small>RIDGE OBSERVATORY &nbsp; / &nbsp; FIELD STATIONS</small>
+            <h1>Weather nearby</h1><p id="message">Finding the nearest station.</p>
+            <script>
+            function report(s) {
+                document.getElementById("message").textContent = s;
+                document.title = s;
+            }
+            const mode = location.pathname.slice(1);
+            let wrong = false;
+            function position({coords}) {
+                if (coords.latitude !== 45.5 || coords.longitude !== -122.6 || coords.accuracy !== 2400)
+                    wrong = true;
+                report(wrong ? "Wrong position" : "Portland " + mode);
+            }
+            function error(e) { report("Error " + e.code); }
+            if (mode === "watch" || mode === "away")
+                navigator.geolocation.watchPosition(position, error);
+            else if (mode === "done")
+                report("Field log");
+            else
+                navigator.geolocation.getCurrentPosition(position, error);
+            </script>""")
+
+
+class Portal:
+    def __init__(self, address):
+        self.loop = GLib.MainLoop()
+        self.bus = Gio.DBusConnection.new_for_address_sync(
+            address, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT |
+            Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+        reply = self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                   "org.freedesktop.DBus", "RequestName",
+                                   V("(su)", (SERVICE, 4)), None, 0, 3000, None)
+        assert reply.unpack() == (1,)
+        xml = f"""<node><interface name="{LOCATION}">
+            <method name="CreateSession"><arg type="a{{sv}}" direction="in"/>
+            <arg type="o" direction="out"/></method>
+            <method name="Start"><arg type="o" direction="in"/><arg type="s" direction="in"/>
+            <arg type="a{{sv}}" direction="in"/><arg type="o" direction="out"/></method>
+            </interface><interface name="{SESSION}"><method name="Close"/></interface></node>"""
+        self.interfaces = Gio.DBusNodeInfo.new_for_xml(xml).interfaces
+        self.bus.register_object(PATH, self.interfaces[0], self.handle)
+        self.bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus",
+                                  "NameOwnerChanged", "/org/freedesktop/DBus",
+                                  None, 0, self.owner_changed)
+        self.active = {}
+        self.mode = ""
+        self.calls = []
+        self.thread = threading.Thread(target=self.loop.run, daemon=True)
+        self.thread.start()
+
+    def owner_changed(self, bus, sender, path, interface, member, params):
+        name, old, new = params.unpack()
+        if not new:
+            self.active.pop(name, None)
+
+    def handle(self, bus, sender, path, interface, method, params, reply):
+        args = params.unpack()
+        key = sender[1:].replace(".", "_")
+        if method == "CreateSession":
+            opts, = args
+            assert opts["accuracy"] == 2
+            session = f"{PATH}/session/{key}/{opts['session_handle_token']}"
+            bus.register_object(session, self.interfaces[1], self.handle)
+            self.active[sender] = session
+            reply.return_value(V("(o)", (session,)))
+        elif method == "Close":
+            assert self.active.pop(sender, None) == path
+            reply.return_value(None)
+        elif method == "Start":
+            session, parent, opts = args
+            assert self.active[sender] == session
+            request = f"{PATH}/request/{key}/{opts['handle_token']}"
+            self.calls.append(self.mode)
+            if self.mode != "pending":
+                bus.emit_signal(sender, request, REQUEST, "Response",
+                                V("(ua{sv})", (int(self.mode == "deny"), {})))
+                # Deliver a foreign position and the real one before the method returns.
+                for target in [session + "_other", session]:
+                    lat = 98. if self.mode == "invalid" else 45.5 if session == target else 14.
+                    fields = {"Latitude": V("d", lat), "Longitude": V("d", -122.6),
+                              "Accuracy": V("d", 2400.)}
+                    bus.emit_signal(sender, PATH, LOCATION, "LocationUpdated",
+                                    V("(oa{sv})", (target, fields)))
+            reply.return_value(V("(o)", (request,)))
+
+    def close(self):
+        self.loop.quit()
+        self.thread.join(5)
+        self.bus.close_sync()
+
+
+def exercise(desk, origin, dest):
+    env = desk.ts["client_env"](desk.name)
+    bus = f"unix:path={desk.directory / 'bus'}"
+    data = Path(env["XDG_DATA_HOME"])
+    if env["DBUS_SESSION_BUS_ADDRESS"] != bus or not data.resolve().is_relative_to(desk.directory.resolve()):
+        raise RuntimeError("This test needs a disposable profile and session bus")
+    service = Portal(bus)
+    try:
+        for i, (mode, result) in enumerate([
+            ("once", "Portland once"), ("invalid", "Error 2"),
+            ("deny", "Error 1"), ("pending", "Finding the station"),
+            ("away", "Portland away"), ("watch", "Portland watch"),
+        ]):
+            service.mode = mode
+            url = origin + "/" + mode
+            if i == 0:
+                desk.launch(url, env={"OLO_BROWSER_SYNTHETIC_INPUTS": "1"})
+            else:
+                desk.navigate(url)
+            desk.wait_title("Finding the station")
+            desk.wait_prompt(dest / f"ask-location-{mode}.png")
+            assert len(service.calls) == i
+            desk.point(692, 425)
+            until(lambda: len(service.calls) == i + 1)
+            desk.wait_title(result)
+            if mode in ("away", "pending"):
+                desk.navigate(origin + "/done")
+                desk.wait_title("Field log")
+            elif mode == "watch":
+                until(lambda: desk.control("Stop Capture"))
+                desk.command("review")
+                desk.shot(dest / "nearby.png")
+                desk.button("Stop Capture")
+                until(lambda: not desk.control("Stop Capture"))
+                desk.wait_title("Error 1")
+            until(lambda: not service.active)
+            until(lambda: not desk.control("Stop Capture"))
+            print(mode, "closed the portal session")
+    except Exception:
+        print(service.calls, "active", len(service.active), [w["title"] for w in desk.windows()])
+        if desk.window():
+            desk.shot(dest / "location-failed.png")
+        raise
+    finally:
+        service.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=False)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Observatory) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with desktop["private"]() as desk:
+                exercise(desk, f"http://127.0.0.1:{server.server_port}", args.destination)
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

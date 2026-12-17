@@ -6181,6 +6181,9 @@ Everything else's brightness
 Everything it needs looked for, in {}.
 {}で必要なデータがすべて揃っているか確認しました。
 
+Exit Full Screen
+フルスクリーンを終了
+
 Exit code
 終了コード
 
@@ -30282,6 +30285,1053 @@ Workspaces and pages follow your fingers.
 
 Fingers to the right bring in the next workspace and go forward.
 指を右に動かすと次のワークスペースが現れ、ページは進みます。
+
+About Browser
+Browser について
+
+About Olo Desktop…
+Olo Desktopについて…
+
+Add Bookmark
+ブックマークを追加
+
+Add Bookmark…
+ブックマークを追加…
+
+Add pages I visit to History
+訪れたページを履歴に追加
+
+Address Bar
+アドレスバー
+
+Agent is working
+エージェントが作業中
+
+All Tabs
+すべてのタブ
+
+All files
+すべてのファイル
+
+All sites
+すべてのサイト
+
+Allow notifications from this site for this visit?
+今回のアクセス中、このサイトからの通知を許可しますか？
+
+Allow this site to use your camera for this call?
+この通話中、このサイトにカメラの使用を許可しますか？
+
+Allow this site to use your microphone for this call?
+この通話中、このサイトにマイクの使用を許可しますか？
+
+Allowed
+許可済み
+
+Allowed once
+今回のみ許可
+
+Ask to save or update passwords
+パスワードの保存や更新を確認
+
+Audio
+オーディオ
+
+Autofill
+自動入力
+
+Autofill Card
+カード情報を自動入力
+
+Autofill Card ({})
+カード情報を自動入力（{}）
+
+Autofill with Passwords
+Passwords で自動入力
+
+Back to Tab
+タブに戻る
+
+Bing
+Bing
+
+Block
+ブロック
+
+Block on All Sites
+すべてのサイトでブロック
+
+Bluetooth is unavailable. Connect and touch your security key.
+Bluetooth を利用できません。セキュリティキーを接続してタッチしてください。
+
+Bookmark
+ブックマーク
+
+Bookmarks
+ブックマーク
+
+Brave Search
+Brave Search
+
+Browser
+Browser
+
+Browser (Private)
+Browser（プライベート）
+
+Browser Task Manager
+Browser タスクマネージャー
+
+Browser and Ladybird update together.
+Browser と Ladybird は一緒に更新されます。
+
+Browser and services
+Browser とサービス
+
+Browser asks where to save each file. The file panel starts in your Downloads folder.
+Browser はファイルごとに保存先を確認します。ファイルパネルには最初に「ダウンロード」フォルダーが表示されます。
+
+Browser cancelled the request because the window was not visible.
+ウィンドウが表示されていなかったため、Browser がリクエストをキャンセルしました。
+
+Browser cannot grant this permission.
+Browser ではこの操作を許可できません。
+
+Browser can’t save bookmarks, history or tabs.
+ブックマーク、履歴、タブを保存できません。
+
+Browser cleared this site’s data.
+Browser はこのサイトのデータを消去しました。
+
+Browser closed unexpectedly
+Browser が予期せず終了しました
+
+Browser could not display the page bitmap.
+Browser はページのビットマップを表示できませんでした。
+
+Browser could not open the page.
+Browser はページを開けませんでした。
+
+Browser couldn’t clear all site data.
+Browser はサイトデータの一部を消去できませんでした。
+
+Browser couldn’t open the selected files.
+Browser は選択したファイルを開けませんでした。
+
+Browser couldn’t prepare a PDF of this page.
+Browser はこのページの PDF を作成できませんでした。
+
+Browser couldn’t read the document tree.
+Browser は文書ツリーを読み取れませんでした。
+
+Browser couldn’t verify Ladybird. Reinstall Browser, then check again.
+Browser で Ladybird を検証できませんでした。Browser を再インストールして、もう一度確認してください。
+
+Browser couldn’t verify the site’s certificate.
+Browser はサイトの証明書を検証できませんでした。
+
+Browser doesn’t trust the issuer of this certificate.
+Browser はこの証明書の発行元を信頼していません。
+
+Browser is using the camera and microphone. Click to stop both.
+Browser がカメラとマイクを使用中です。クリックすると両方を停止します。
+
+Browser is using the camera. Click to stop it.
+Browser がカメラを使用中です。クリックすると停止します。
+
+Browser is using the microphone. Click to stop it.
+Browser がマイクを使用中です。クリックすると停止します。
+
+Browser reloads these pages when you return. If memory runs low, it can free sleeping tabs sooner.
+これらのページに戻ると、Browser が再読み込みします。メモリが不足すると、スリープ中のタブのメモリを早めに解放することがあります。
+
+Browser sends what you type to this provider only when you choose Search.
+「検索」を選んだときだけ、Browser は入力内容をこの検索エンジンに送信します。
+
+Browser will forget your visits when you close the last private window. Files you save will stay.
+最後のプライベートウィンドウを閉じると、Browser は閲覧履歴を消去します。保存したファイルは残ります。
+
+Browser will remove cookies and stored data for this site and its embedded content. You may be signed out.
+Browser はこのサイトと埋め込みコンテンツの Cookie と保存データを削除します。ログアウトする場合があります。
+
+Browser will remove your recent pages and history suggestions. Bookmarks will stay.
+最近開いたページと履歴からの候補を削除します。ブックマークは残ります。
+
+CPU (s)
+CPU（秒）
+
+Camera and microphone in use
+カメラとマイクを使用中
+
+Camera in use
+カメラを使用中
+
+Cannot restore this page
+このページは復元できません
+
+Capturing media
+映像または音声を取得中
+
+Card
+カード
+
+Certificate error
+証明書エラー
+
+Choose Files
+ファイルを選択
+
+Choose Search to send these words to the search provider.
+「検索」を選ぶと、これらの語句が検索エンジンに送信されます。
+
+Choose a passkey in Passwords to sign in.
+サインインするには Passwords でパスキーを選んでください。
+
+Choose a saved passkey to use on this page.
+このページで使う保存済みのパスキーを選んでください。
+
+Choose a username to fill.
+入力するユーザー名を選んでください。
+
+Choose a window or screen to share with this site.
+このサイトと共有するウインドウまたは画面を選んでください。
+
+Choose how to use a passkey.
+パスキーの使用方法を選んでください。
+
+Choose pages from 1 to {}.
+1 から {} までのページを選んでください。
+
+Choose the account that needs a one-time code.
+ワンタイムコードが必要なアカウントを選んでください。
+
+Choose the account whose password you want to fill.
+パスワードを入力するアカウントを選んでください。
+
+Choose the account you want to use.
+使用するアカウントを選んでください。
+
+Choose up to {} files at a time.
+一度に選べるファイルは {} 個までです。
+
+Clear Data
+データを消去
+
+Clear Site Data…
+サイトデータを消去…
+
+Clear browsing history?
+閲覧履歴を消去しますか？
+
+Clear site data?
+サイトデータを消去しますか？
+
+Clearing a block lets sites ask for permission. To change one site’s access, open Site Permissions in Browser.
+ブロックを解除すると、サイトから許可を求められるようになります。個別に変更するには、Browser の「サイトの権限」を開いてください。
+
+Clipboard access
+クリップボードへのアクセス
+
+Close Find
+検索を閉じる
+
+Close another tab to free memory, then reload this page.
+別のタブを閉じてメモリを解放し、このページを再読み込みしてください。
+
+Close “{}”? Any work you haven’t saved may be lost. Other tabs that share its process will stay open.
+「{}」を閉じますか？未保存の作業内容が失われることがあります。プロセスを共有する他のタブは開いたままです。
+
+Closing Browser now will stop unfinished downloads.
+今 Browser を閉じると、進行中のダウンロードが停止します。
+
+Complete
+完了
+
+Compositor
+コンポジター
+
+Computed value
+計算値
+
+Connect and touch a security key to create the passkey.
+パスキーを作成するには、セキュリティキーを接続してタッチしてください。
+
+Connect and touch your security key to sign in.
+サインインするには、セキュリティキーを接続してタッチしてください。
+
+Connecting to your phone…
+スマートフォンに接続中…
+
+Console
+コンソール
+
+Content peak
+コンテンツの最大使用量
+
+Couldn’t change the paper size.
+用紙サイズを変更できませんでした。
+
+Couldn’t open Passwords.
+Passwords を開けませんでした。
+
+Couldn’t open the Save panel.
+保存パネルを開けませんでした。
+
+Couldn’t print on {}. {}
+{} で印刷できませんでした。{}
+
+Couldn’t save the PDF. {}
+PDF を保存できませんでした。{}
+
+Couldn’t start printing this page.
+このページの印刷を開始できませんでした。
+
+Create Passkey
+パスキーを作成
+
+Create a passkey for “{}”?
+「{}」のパスキーを作成しますか？
+
+DNS {} · Connect {} · Wait {} · Receive {} ms
+DNS {} · 接続 {} · 待機 {} · 受信 {} ミリ秒
+
+DOM
+DOM
+
+Default camera
+既定のカメラ
+
+Default microphone
+既定のマイク
+
+Discarded
+メモリ解放済み
+
+Download complete
+ダウンロード完了
+
+Download failed
+ダウンロード失敗
+
+DuckDuckGo
+DuckDuckGo
+
+Duplicate Tab
+タブを複製
+
+Embedded in {}
+{} に埋め込み
+
+End Tab
+タブを終了
+
+End Tab…
+タブを終了…
+
+Engine adapter
+エンジンアダプター
+
+Enter an address or search
+アドレスまたは検索語句を入力
+
+Enter the PIN for your security key.
+セキュリティキーの PIN を入力してください。
+
+Evaluate in this page
+このページで評価
+
+Extra Line Spacing
+行間を広げる
+
+FPS
+FPS
+
+Fill Again
+再入力
+
+Fill Code
+コードを入力
+
+Fill Password
+パスワードを入力
+
+Fill Username
+ユーザー名を入力
+
+Fill this field with the password you generated on this page?
+このページで生成したパスワードをこの欄に入力しますか？
+
+Find on this page
+ページ内を検索
+
+Finish on your phone.
+スマートフォンで操作を完了してください。
+
+Free memory after 20 minutes in the background
+バックグラウンドで 20 分経過後にメモリを解放
+
+From your last session
+前回のセッションから
+
+Generate Password
+パスワードを生成
+
+Generate a 24-character password and fill this field?
+24 文字のパスワードを生成してこの欄に入力しますか？
+
+Get Code
+コードを取得
+
+HTTPS connection
+HTTPS 接続
+
+Handles
+ハンドル
+
+Hidden for {} min
+非表示から {} 分
+
+Hidden for {} s
+非表示から {} 秒
+
+High resolution · 256 MiB
+高解像度 · 256 MiB
+
+Image decoder
+画像デコーダー
+
+Inactive Tabs
+非アクティブなタブ
+
+Includes renderers shared with other tabs.
+他のタブと共有しているレンダラーも含みます。
+
+Keep Awake
+スリープさせない
+
+Large Text
+大きな文字
+
+Last hour
+過去 1 時間
+
+Leave Page
+ページを離れる
+
+Leave this page?
+このページを離れますか？
+
+Loading…
+読み込み中…
+
+Local matches
+ローカルの候補
+
+Log
+ログ
+
+Loop
+繰り返す
+
+Make the window larger to review this request.
+ウィンドウを広げてリクエストを確認してください。
+
+Measuring…
+測定中…
+
+Media
+メディア
+
+Memory is low. Save your work before closing a tab.
+メモリが不足しています。タブを閉じる前に作業内容を保存してください。
+
+Memory limit
+メモリ上限
+
+Memory pressure
+メモリ負荷
+
+Message from this page
+このページからのメッセージ
+
+Microphone
+マイク
+
+Microphone in use
+マイクを使用中
+
+More Accounts…
+ほかのアカウント…
+
+More Cards…
+ほかのカード…
+
+Mute Tab
+タブをミュート
+
+New Private Window
+新規プライベートウィンドウ
+
+No bookmarks yet.
+ブックマークはまだありません。
+
+No cgroup
+cgroup なし
+
+No downloads yet.
+ダウンロードはまだありません。
+
+No matching passkey was found.
+一致するパスキーがありません。
+
+No recent pages.
+最近開いたページはありません。
+
+No renderer
+レンダラーなし
+
+No saved account has a one-time code for this site.
+このサイトのワンタイムコードを設定したアカウントは保存されていません。
+
+Node
+ノード
+
+Not Now
+今はしない
+
+Notify me when a download finishes
+ダウンロードの完了時に通知
+
+Off for {}
+{} ではオフ
+
+Offer saved logins and verification codes
+保存したログイン情報と確認コードを提案
+
+On for {}
+{} ではオン
+
+Open Link in New Tab
+リンクを新しいタブで開く
+
+Open Page
+ページを開く
+
+Open Page…
+ページを開く…
+
+Open Passwords
+Passwords を開く
+
+Open in Chrome
+Chrome で開く
+
+Open in Chrome…
+Chrome で開く…
+
+Open in Viewer…
+Viewer で開く…
+
+Open tab
+開いているタブ
+
+Open tabs stay in your session. Private windows leave no history or session.
+開いているタブはセッションに残ります。プライベートウィンドウは履歴にもセッションにも残りません。
+
+Open this address in Chrome?
+このアドレスを Chrome で開きますか？
+
+Other Device…
+別のデバイス…
+
+PID
+PID
+
+PIN
+PIN
+
+PSS
+PSS
+
+PSS unavailable
+PSS を取得できません
+
+PSS · PSI
+PSS · PSI
+
+Page
+ページ
+
+Page Font
+ページのフォント
+
+Page did not respond
+ページから応答がありませんでした
+
+Page is busy
+ページは処理中です
+
+Pages
+ページ
+
+Parent
+親
+
+Passwords couldn’t complete this request.
+Passwords でこのリクエストを完了できませんでした。
+
+Passwords couldn’t save this login.
+Passwords にこのログイン情報を保存できませんでした。
+
+Passwords didn’t respond.
+Passwords から応答がありませんでした。
+
+Passwords has no matching passkey for this site.
+Passwords にこのサイトに一致するパスキーがありません。
+
+Passwords has no saved login for this site.
+Passwords にこのサイトのログイン情報が保存されていません。
+
+Passwords saved this login.
+Passwords にこのログイン情報を保存しました。
+
+Passwords…
+Passwords…
+
+Picture in Picture
+ピクチャ・イン・ピクチャ
+
+Pin Tab
+タブを固定
+
+Playing audio
+音声を再生中
+
+Preparing pages…
+ページを準備中…
+
+Print Preview
+印刷プレビュー
+
+Print preview
+印刷プレビュー
+
+Privacy
+プライバシー
+
+Privacy Shield
+プライバシーシールド
+
+Privacy Shield is unavailable for this page.
+このページではプライバシーシールドを使用できません。
+
+Private
+プライベート
+
+Private Window
+プライベートウィンドウ
+
+Property
+プロパティ
+
+Protected page
+保護されたページ
+
+Put tabs to sleep after
+タブがスリープするまでの時間
+
+RSS
+RSS
+
+RSS counts shared pages in every process.
+RSS では共有ページをプロセスごとに数えます。
+
+Read the clipboard?
+クリップボードの内容を読み取りますか？
+
+Reading Style
+閲覧スタイル
+
+Reading memory use…
+メモリ使用量を取得中…
+
+Refresh to read this document.
+更新するとこの文書を読み込めます。
+
+Reinstall Browser to restore the missing engine.
+エンジンが見つかりません。Browser を再インストールしてください。
+
+Reload Page
+ページを再読み込み
+
+Reload Without Cache
+キャッシュを使わずに再読み込み
+
+Reload on selection
+選択時に再読み込み
+
+Reload the page to see its requests.
+ページを再読み込みするとリクエストを確認できます。
+
+Remove Bookmark
+ブックマークを削除
+
+Renderer processes and page frames sent to the display.
+レンダラープロセスとディスプレイに送信したページのフレーム。
+
+Replace the password for “{}” in “{}”?
+「{1}」の「{0}」のパスワードを置き換えますか？
+
+Request from the frame at {}
+{} のフレームからのリクエスト
+
+Requested files
+要求されたファイル
+
+Reset Permissions
+権限をリセット
+
+Reset Reading Style
+閲覧スタイルをリセット
+
+Restore Session…
+セッションを復元…
+
+Restore Windows
+ウィンドウを復元
+
+Review Tabs…
+タブを確認…
+
+Run
+実行
+
+Running a worker
+ワーカーを実行中
+
+Sans Serif
+ゴシック体
+
+Save Download
+ダウンロードを保存
+
+Save Login
+ログイン情報を保存
+
+Save and Open in Viewer
+保存して Viewer で開く
+
+Save as PDF
+PDF として保存
+
+Save as PDF…
+PDF として保存…
+
+Save the login for “{}” in Passwords?
+「{}」のログイン情報を Passwords に保存しますか？
+
+Saved password
+保存済みのパスワード
+
+Saved the PDF.
+PDF を保存しました。
+
+Saved the PDF. Viewer couldn’t open it. {}
+PDF を保存しました。Viewer で開けませんでした。{}
+
+Scan the code with your phone or touch your security key.
+スマートフォンでコードをスキャンするか、セキュリティキーに触れてください。
+
+Screen sharing
+画面共有
+
+Search provider
+検索エンジン
+
+Search {} for “{}”
+{} で「{}」を検索
+
+Select a printer.
+プリンターを選択してください。
+
+Select an element in DOM.
+DOM で要素を選択してください。
+
+Selecting the tab will wake it.
+タブを選択するとスリープが解除されます。
+
+Sending the document…
+文書を送信中…
+
+Sent job {} to {}.
+ジョブ {} を {} に送信しました。
+
+Serif
+明朝体
+
+Set up Passwords on this computer first.
+まずこのコンピューターで Passwords を設定してください。
+
+Share files with {}
+{} とファイルを共有
+
+Share your location until you stop or leave this page?
+共有を停止するか、このページを離れるまで位置情報を共有しますか？
+
+Shared bitmap
+共有ビットマップ
+
+Sharing a screen
+画面を共有中
+
+Sharing a window
+ウインドウを共有中
+
+Sharing location. Click to stop.
+位置情報を共有中です。クリックすると停止します。
+
+Show Bookmarks
+ブックマークを表示
+
+Show DOM
+DOM を表示
+
+Show Downloads when a transfer starts
+転送開始時にダウンロードを表示
+
+Show Suggestions
+候補を表示
+
+Show or Hide Controls
+コントロールを表示または隠す
+
+Sign In with Passkey
+パスキーでサインイン
+
+Sign In with Passkey ({})
+パスキーでサインイン（{}）
+
+Site Permissions
+サイトの権限
+
+Sleep Tab
+タブをスリープ
+
+Start Page
+スタートページ
+
+Stop Capture
+キャプチャを停止
+
+Stop Downloads
+ダウンロードを停止
+
+Stop Looping
+繰り返しを停止
+
+Stop Page
+ページを停止
+
+Stop the downloads?
+ダウンロードを停止しますか？
+
+Stopping the page will lose any unsaved changes.
+ページを停止すると、保存していない変更は失われます。
+
+Subtitles
+字幕
+
+Suggest tabs, bookmarks and history as I type
+入力中にタブ、ブックマーク、履歴の候補を表示
+
+Tabs and Memory
+タブとメモリ
+
+Tabs and memory
+タブとメモリ
+
+Tabs with sound, a camera or unsaved changes stay awake. You can also choose Keep Awake from the Tabs menu.
+音声を再生中のタブ、カメラを使用中のタブ、未保存の変更があるタブはスリープしません。「タブ」メニューで「スリープさせない」を選ぶこともできます。
+
+Task Manager
+タスクマネージャー
+
+Test device
+テスト用デバイス
+
+The certificate belongs to another site.
+別のサイトの証明書です。
+
+The certificate has expired.
+証明書の有効期限が切れています。
+
+The certificate is not valid yet.
+証明書の有効期間がまだ始まっていません。
+
+The code expires in {n} seconds.
+other: コードの有効期限まであと {n} 秒です。
+
+The computer has blocked this device.
+このコンピューターはこのデバイスをブロックしています。
+
+The installed engine matches this Browser build.
+インストール済みのエンジンは、このバージョンの Browser と一致しています。
+
+The page changed. Inspect it again.
+ページが変わりました。もう一度調べてください。
+
+The page hasn’t logged a message.
+このページのログにメッセージはありません。
+
+The page is not responding.
+ページが応答していません。
+
+The page sent too many messages. Some are missing.
+ページが送信したメッセージが多すぎるため、一部が抜けています。
+
+The phone already has a passkey for this account.
+スマートフォンにはこのアカウントのパスキーがすでにあります。
+
+The phone has no passkey for this site.
+スマートフォンにこのサイトのパスキーがありません。
+
+The process showing this page stopped.
+このページを表示していたプロセスが停止しました。
+
+The security key has blocked PIN entry.
+セキュリティキーで PIN の入力がブロックされました。
+
+The security key has no passkey for this site.
+セキュリティキーにこのサイトのパスキーがありません。
+
+The security key rejected that PIN. Try again.
+セキュリティキーの PIN が違います。もう一度入力してください。
+
+These files are no longer downloading.
+これらのファイルのダウンロードは終了しました。
+
+This connection is not encrypted.
+この接続は暗号化されていません。
+
+This library needs a newer version of Browser.
+このライブラリには、より新しいバージョンの Browser が必要です。
+
+This page ran out of memory.
+このページのメモリが不足しました。
+
+This phone cannot complete the request.
+このスマートフォンではリクエストを完了できません。
+
+This reply is too large to display.
+応答が大きすぎるため表示できません。
+
+This security key already has a passkey for this account.
+このセキュリティキーにはこのアカウントのパスキーがすでにあります。
+
+This security key cannot complete the request.
+このセキュリティキーではリクエストを完了できません。
+
+This site wants to read the text you copied.
+このサイトがコピーしたテキストの読み取りを求めています。
+
+Transferring data
+データを転送中
+
+Turn Off for This Site
+このサイトでオフにする
+
+Turn On for This Site
+このサイトでオンにする
+
+Turn on Bluetooth to use a phone, or touch your security key.
+スマートフォンを使うには Bluetooth をオンにしてください。セキュリティキーを使う場合はキーに触れてください。
+
+Type an address above. Choose Search to send words to the web.
+上にアドレスを入力してください。語句をウェブに送信するには「検索」を選びます。
+
+Under 1 MiB
+1 MiB 未満
+
+Unlock Passwords to check whether you already saved this login.
+このログイン情報が保存済みか確認するには Passwords のロックを解除してください。
+
+Unlock Passwords to see your accounts for this site.
+このサイトのアカウントを見るには Passwords のロックを解除してください。
+
+Unlock Passwords…
+Passwords のロックを解除…
+
+Unsaved changes
+未保存の変更
+
+Update Password
+パスワードを更新
+
+Update the password for “{}”?
+「{}」のパスワードを更新しますか？
+
+Use Code from Mail
+Mail のコードを使用
+
+Use Code from Messages
+メッセージのコードを使用
+
+Use Privacy Shield
+プライバシーシールドを使う
+
+Use Strong Password
+強力なパスワードを使用
+
+Use this field for your username on this site?
+このサイトでこの欄をユーザー名に使いますか？
+
+Using location
+位置情報を使用中
+
+Video (Private)
+動画（プライベート）
+
+Video decoder
+動画デコーダー
+
+Viewer…
+Viewer…
+
+Visible
+表示中
+
+Wait
+待つ
+
+Waiting for the page
+ページを待機中
+
+Warning
+警告
+
+Web Inspector
+ウェブインスペクター
+
+Whole browser
+ブラウザー全体
+
+You may lose changes you made on this page.
+このページで行った変更が失われることがあります。
+
+You stopped this page.
+このページを停止しました。
+
+{n} nodes
+other: {n} ノード
+
+{n} requests blocked
+other: {n} 件のリクエストをブロック
+
+{n} tabs
+other: {n} 個のタブ
+
+{n} tabs. Select a tab to load its page.
+other: {n} 個のタブ。タブを選択するとページが読み込まれます。
 
 MCPs & Skills
 MCPとスキル

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Generate small, reproducible WebM files outside the Olo tree.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+deps=${OLO_BROWSER_DEPS:-"${TMPDIR:?}/ladybird/Build/olo/vcpkg_installed/x64-linux"}
+out=${1:-"$TMPDIR/browser-fixtures"}
+mkdir -p "$out"
+"${CXX:-clang++}" -std=c++23 -Wall -Wextra -Werror -O2 -I"$deps/include" \
+    "$here/video-fixture.cpp" -L"$deps/lib" -lvpx -lopus -lpng16 -lz -pthread -o "$out/make-video"
+"$out/make-video" "$out/ridge.webm" "$out/ridge.png"
+"$out/make-video" "$out/large.webm" "$out/large.png" --large
+sha256sum "$out/"{ridge,large}.{webm,png}
+if [[ ${2:-} == --playback ]]; then
+    "$out/make-video" "$out/playback.webm" "$out/playback.png" --playback
+    sha256sum "$out/playback.webm"
+fi

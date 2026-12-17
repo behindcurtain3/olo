@@ -1,0 +1,232 @@
+#!/usr/bin/python3
+"""Exercise a local Browser update and rollback with a live Start Page."""
+
+import argparse
+from contextlib import closing
+import ctypes
+import fcntl
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import runpy
+import select
+import shutil
+import sqlite3
+import subprocess
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+until = desktop["until"]
+
+
+class Station(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path != "/":
+            return self.send_error(404)
+        data = b"""<!doctype html><title>Visit</title><link rel=icon href="data:,">
+        <script>
+        localStorage.visits = Number(localStorage.visits || 0) + 1;
+        document.title = "Visit " + localStorage.visits;
+        </script><p>North ridge observatory</p>"""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def clone(src, dst):
+    with open(src, "rb") as source, open(dst, "xb") as target:
+        fcntl.ioctl(target, fcntl.FICLONE, source.fileno())
+    shutil.copymode(src, dst)
+
+
+def in_use(version):
+    descriptor = os.open(version, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(descriptor)
+
+
+def overlap_close(desk, url, path):
+    """Let the last profile transaction end as the next Hub opens the file."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    opened = 0x20  # IN_OPEN
+    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as previous:
+        previous.execute("PRAGMA locking_mode=EXCLUSIVE")
+        previous.execute("BEGIN EXCLUSIVE")
+        events = libc.inotify_init1(os.O_CLOEXEC)
+        if events < 0:
+            raise OSError(ctypes.get_errno(), "Could not watch the test profile")
+        try:
+            if libc.inotify_add_watch(events, os.fsencode(path), opened) < 0:
+                raise OSError(ctypes.get_errno(), "Could not watch the test database")
+            desk.navigate(url)
+            if not select.select([events], [], [], 45)[0]:
+                raise RuntimeError("The new Hub never opened the profile")
+            # Keep the last checkpoint open briefly, as on a busy disk.
+            # The visit must reach the same origin without a second attempt.
+            time.sleep(.85)
+            previous.commit()
+        finally:
+            os.close(events)
+
+
+def local_sets(desk, tool, source):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    signing = Ed25519PrivateKey.generate()
+    public = signing.public_key().public_bytes_raw().hex()
+
+    def stage(label):
+        # Change one signed resource between builds. Keeping identical UI
+        # bytes lets us detect a mixed launch even when the ABI still matches.
+        root = desk.directory / label
+        shutil.copytree(source, root, copy_function=clone, ignore=shutil.ignore_patterns("Browser.json", "Browser.sig"))
+        meta = root / "share/Browser/build.json"
+        data = json.loads(meta.read_text())
+        data["test_build"] = label
+        meta.write_text(json.dumps(data) + "\n")
+        subprocess.run([tool, "prepare", root], check=True)
+        body = (root / "Browser.json").read_bytes()
+        (root / "Browser.sig").write_bytes(signing.sign(body))
+        return root
+
+    return public, stage("first"), stage("second")
+
+
+def stop_while_checking(desk, url, destination):
+    # This first navigation has to verify the whole set before it can open
+    # a view. Stop must leave an explanation and a working Reload button.
+    desk.navigate(url)
+    until(lambda: desk.control("Stop"))
+    assert desk.ask(invoke="stop")["ok"]
+    until(lambda: any(n.get("name") == "You stopped this page." for n in desk.nodes()))
+    desk.shot(destination / "stopped.png")
+    assert desk.ask(invoke="reload")["ok"]
+
+
+def exercise(desk, url, args):
+    home = desk.directory / "home/.local/share/olo/Browser"
+    if args.packages:
+        prior, source, tool, candidate = args.packages
+        rehearsal = args.destination / "rehearsal"
+        public = os.environ.pop("OLO_BROWSER_ENGINE_DEV_KEY", None)
+        subprocess.run([HERE / "runtime-check", rehearsal, *args.packages], check=True)
+        store = rehearsal / "Engine"
+        first = (store / "Current").resolve(strict=True)
+        update = store / "Versions" / sha256((candidate / "Browser.json").read_bytes()).hexdigest()
+    else:
+        tool = prior = args.tool
+        source = Path(os.environ.pop("OLO_BROWSER_ENGINE")).resolve(strict=True)
+        subprocess.run([tool, "verify", source], check=True)
+        public, first, update = local_sets(desk, tool, source)
+        store = home / "Engine"
+    current = store / "Current"
+    env = os.environ.copy()
+    if not args.packages:
+        env["OLO_BROWSER_ENGINE_DEV_KEY"] = public
+    record = {"source": sha256((source / "Browser.json").read_bytes()).hexdigest(), "activations": []}
+
+    def activate(installer, path):
+        start = time.monotonic()
+        result = subprocess.check_output([installer, "activate", path, store], env=env, text=True)
+        digest = result.split()[0]
+        target = store / "Versions" / digest
+        assert current.resolve(strict=True) == target
+        assert sha256((target / "Browser.json").read_bytes()).hexdigest() == digest
+        record["activations"].append({"set": digest, "seconds": round(time.monotonic() - start, 3)})
+        return target
+
+    def launch():
+        options = []
+        if public and (not args.packages or current.resolve(strict=True) == first):
+            options.append("OLO_BROWSER_ENGINE_DEV_KEY=" + public)
+        desk.command("run", *options, current / "bin/olo-browser")
+        window = until(lambda: desk.mapped(desk.window()), 45)
+        until(lambda: desk.control("Address"))
+        return window
+
+    def visit(win, version, count):
+        if count == 1 and not args.packages:
+            stop_while_checking(desk, url, args.destination)
+        elif count == 2:
+            overlap_close(desk, url, home / "Profile/data/Ladybird.db")
+        else:
+            desk.navigate(url)
+        desk.wait_title(f"Visit {count}", 45)
+        tree = desk.sample(win["pid"])["tree"]
+        executables = {Path("/proc", str(pid), "exe").resolve(strict=True) for pid in tree}
+        expected = [version / path for path in ("bin/olo-browser", "bin/olo-browser-engine", "libexec/ladybird-hub")]
+        missing = [str(p.relative_to(version)) for p in expected if p not in executables]
+        if missing or any(not p.is_relative_to(version) for p in executables):
+            raise RuntimeError(f"Visit {count} mixed versions. Missing from the running set: {missing}")
+        print(f"Visit {count} used {len(tree)} processes from {version.name}", flush=True)
+        pidfd = os.pidfd_open(win["pid"])
+        try:
+            assert desk.ipc("close", id=win["id"])["type"] == "ok"
+            if not select.select([pidfd], [], [], 30)[0]:
+                raise RuntimeError("Browser remained alive after close")
+        finally:
+            os.close(pidfd)
+        until(lambda: not in_use(version))
+
+    first = activate(prior, first)
+    win = launch()
+    assert desk.sample(win["pid"])["processes"] == 1
+    if not args.packages:
+        signature = update / "Browser.sig"
+        valid = signature.read_bytes()
+        signature.write_bytes(valid[:32])
+        if subprocess.run([tool, "activate", update, store], env=env, capture_output=True).returncode == 0:
+            raise RuntimeError("An interrupted delivery became active")
+        assert current.resolve(strict=True) == first
+        signature.write_bytes(valid)
+    second = activate(tool, update)
+    assert first != second
+    if not in_use(first) or in_use(second):
+        raise RuntimeError("An update could retire the open Start Page's files")
+    visit(win, first, 1)
+    visit(launch(), second, 2)
+    if activate(prior, first) != first:
+        raise RuntimeError("The old version did not become active again")
+    visit(launch(), first, 3)
+    (args.destination / "run.json").write_text(json.dumps(record, indent=2) + "\n")
+    print("Both switches kept the same local record. A partial update left the first version active.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--tool", type=Path, default=HERE.parents[1] / "target/debug/olo-browser-package")
+    group.add_argument("--packages", nargs=4, type=Path, metavar=("OLD_TOOL", "OLD_SET", "NEW_TOOL", "NEW_SET"),
+                       help="Run runtime-check, then switch between the two verified versions")
+    args = parser.parse_args()
+    if args.packages:
+        os.environ.pop("OLO_BROWSER_ENGINE", None)
+        args.destination = args.destination.resolve()
+        args.packages = [path.resolve(strict=True) for path in args.packages]
+    args.destination.mkdir(parents=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Station) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with desktop["private"]() as desk:
+                exercise(desk, f"http://127.0.0.1:{server.server_port}/", args)
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

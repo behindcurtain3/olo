@@ -1092,7 +1092,9 @@ fn open(cx: &mut WindowCx, menu: Menu, place: Place, on_choose: OnChoose, parent
     }
     let owner = cx.window_id();
     let spec = WindowSpec { kind: WindowKind::Popup { parent: owner, anchor, corner, offset }, ..WindowSpec::new(menu.title.clone(), w, h) };
+    let privacy = crate::agent::popup_privacy(cx);
     cx.open_window_here(spec, move |cx| {
+        *cx.window_state::<crate::agent::Privacy>() = privacy;
         // (A menu isn't a window's layout: the review leaves it out.)
         cx.window_state::<crate::review::NotReviewed>().0 = true;
         let counts = counts(&menu);

@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sky journal</title>
+<link rel="icon" href="/icon.svg">
+<style>
+  :root { color-scheme: light dark; font: 17px/1.5 system-ui }
+  body { margin: 54px 78px }
+  h1 { margin: 0 0 10px; font-size: 32px }
+  p { margin: 0 0 24px }
+  label, textarea { display: block }
+  label { font-weight: bold }
+  textarea { margin: 8px 0 22px; padding: 16px; width: 80%; height: 105px; font: 24px/1.5 monospace }
+  output { color: light-dark(#2c507c, #a4c6ee) }
+</style>
+<h1>Sky journal</h1>
+<p>Keep a note of the sky before dawn.</p>
+<label for="notes">Observation</label>
+<textarea id="notes" spellcheck="true" lang="en">🌙 </textarea>
+<output id="receipt" for="notes"></output>
+<script>
+  const notes = document.querySelector('#notes');
+  notes.addEventListener('input', () => {
+    if (notes.value === "🌙 nigt sky") document.title = "Ready to check";
+    if (notes.value === "🌙 night sky") {
+      document.title = "Correction saved";
+      document.querySelector('#receipt').value = "Saved in your journal.";
+    }
+  });
+</script>

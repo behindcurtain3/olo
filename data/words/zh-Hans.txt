@@ -6181,6 +6181,9 @@ Everything else's brightness
 Everything it needs looked for, in {}.
 已在 {} 中检查所有必需数据。
 
+Exit Full Screen
+退出全屏
+
 Exit code
 退出代码
 
@@ -30282,6 +30285,1053 @@ Workspaces and pages follow your fingers.
 
 Fingers to the right bring in the next workspace and go forward.
 手指向右移动会显示下一个工作区，并前进一页。
+
+About Browser
+关于 Browser
+
+About Olo Desktop…
+关于 Olo Desktop…
+
+Add Bookmark
+添加书签
+
+Add Bookmark…
+添加书签…
+
+Add pages I visit to History
+将访问的页面添加到历史记录
+
+Address Bar
+地址栏
+
+Agent is working
+智能体正在操作
+
+All Tabs
+所有标签页
+
+All files
+所有文件
+
+All sites
+所有网站
+
+Allow notifications from this site for this visit?
+允许此网站在本次访问期间发送通知吗？
+
+Allow this site to use your camera for this call?
+允许此网站在本次通话中使用摄像头吗？
+
+Allow this site to use your microphone for this call?
+允许此网站在本次通话中使用麦克风吗？
+
+Allowed
+已允许
+
+Allowed once
+已允许一次
+
+Ask to save or update passwords
+询问是否保存或更新密码
+
+Audio
+音频
+
+Autofill
+自动填充
+
+Autofill Card
+自动填充卡片信息
+
+Autofill Card ({})
+自动填充卡片信息（{}）
+
+Autofill with Passwords
+使用 Passwords 自动填充
+
+Back to Tab
+返回标签页
+
+Bing
+Bing
+
+Block
+阻止
+
+Block on All Sites
+在所有网站上阻止
+
+Bluetooth is unavailable. Connect and touch your security key.
+蓝牙不可用。请连接并触碰安全密钥。
+
+Bookmark
+书签
+
+Bookmarks
+书签
+
+Brave Search
+Brave Search
+
+Browser
+Browser
+
+Browser (Private)
+Browser（隐私浏览）
+
+Browser Task Manager
+Browser 任务管理器
+
+Browser and Ladybird update together.
+Browser 和 Ladybird 会一起更新。
+
+Browser and services
+Browser 和服务
+
+Browser asks where to save each file. The file panel starts in your Downloads folder.
+Browser 会询问每个文件的保存位置。文件面板默认打开下载文件夹。
+
+Browser cancelled the request because the window was not visible.
+由于窗口不可见，Browser 已取消请求。
+
+Browser cannot grant this permission.
+Browser 无法授予此权限。
+
+Browser can’t save bookmarks, history or tabs.
+Browser 无法保存书签、历史记录和标签页。
+
+Browser cleared this site’s data.
+Browser 已清除此网站的数据。
+
+Browser closed unexpectedly
+Browser 意外关闭
+
+Browser could not display the page bitmap.
+Browser 无法显示页面位图。
+
+Browser could not open the page.
+Browser 无法打开页面。
+
+Browser couldn’t clear all site data.
+Browser 未能清除全部网站数据。
+
+Browser couldn’t open the selected files.
+Browser 无法打开所选文件。
+
+Browser couldn’t prepare a PDF of this page.
+Browser 无法生成此页面的 PDF。
+
+Browser couldn’t read the document tree.
+Browser 无法读取文档树。
+
+Browser couldn’t verify Ladybird. Reinstall Browser, then check again.
+Browser 无法验证 Ladybird。请重新安装 Browser，然后再次检查。
+
+Browser couldn’t verify the site’s certificate.
+Browser 无法验证网站证书。
+
+Browser doesn’t trust the issuer of this certificate.
+Browser 不信任此证书的颁发者。
+
+Browser is using the camera and microphone. Click to stop both.
+Browser 正在使用摄像头和麦克风。点击可同时停用。
+
+Browser is using the camera. Click to stop it.
+Browser 正在使用摄像头。点击可停用。
+
+Browser is using the microphone. Click to stop it.
+Browser 正在使用麦克风。点击可停用。
+
+Browser reloads these pages when you return. If memory runs low, it can free sleeping tabs sooner.
+返回标签页时，Browser 会重新加载页面。内存不足时，Browser 可能提前释放休眠标签页占用的内存。
+
+Browser sends what you type to this provider only when you choose Search.
+只有在你选择“搜索”后，Browser 才会将输入的内容发送给此搜索服务。
+
+Browser will forget your visits when you close the last private window. Files you save will stay.
+关闭最后一个隐私窗口时，Browser 会清除浏览记录。你保存的文件将保留。
+
+Browser will remove cookies and stored data for this site and its embedded content. You may be signed out.
+Browser 将删除此网站及其嵌入内容的 Cookie 和已存数据。你可能需要重新登录。
+
+Browser will remove your recent pages and history suggestions. Bookmarks will stay.
+Browser 会移除最近访问的页面和历史记录建议。书签将保留。
+
+CPU (s)
+CPU（秒）
+
+Camera and microphone in use
+正在使用摄像头和麦克风
+
+Camera in use
+正在使用摄像头
+
+Cannot restore this page
+无法恢复此页面
+
+Capturing media
+正在采集媒体
+
+Card
+卡片
+
+Certificate error
+证书错误
+
+Choose Files
+选择文件
+
+Choose Search to send these words to the search provider.
+选择“搜索”即可将这些字词发送给搜索服务。
+
+Choose a passkey in Passwords to sign in.
+请在 Passwords 中选择通行密钥以登录。
+
+Choose a saved passkey to use on this page.
+请选择要在此页面使用的已存通行密钥。
+
+Choose a username to fill.
+请选择要填入的用户名。
+
+Choose a window or screen to share with this site.
+选择要与此网站共享的窗口或屏幕。
+
+Choose how to use a passkey.
+请选择通行密钥的使用方式。
+
+Choose pages from 1 to {}.
+请在第 1 至 {} 页中选择。
+
+Choose the account that needs a one-time code.
+请选择需要一次性验证码的账号。
+
+Choose the account whose password you want to fill.
+请选择要填入密码的账号。
+
+Choose the account you want to use.
+请选择要使用的账号。
+
+Choose up to {} files at a time.
+一次最多选择 {} 个文件。
+
+Clear Data
+清除数据
+
+Clear Site Data…
+清除网站数据…
+
+Clear browsing history?
+清除浏览历史记录吗？
+
+Clear site data?
+要清除网站数据吗？
+
+Clearing a block lets sites ask for permission. To change one site’s access, open Site Permissions in Browser.
+解除阻止后，网站可以再次请求权限。要更改某个网站的权限，请在 Browser 中打开“网站权限”。
+
+Clipboard access
+访问剪贴板
+
+Close Find
+关闭查找
+
+Close another tab to free memory, then reload this page.
+请关闭其他标签页以释放内存，然后重新加载此页面。
+
+Close “{}”? Any work you haven’t saved may be lost. Other tabs that share its process will stay open.
+关闭“{}”吗？未保存的更改可能会丢失。共用此进程的其他标签页将保持打开。
+
+Closing Browser now will stop unfinished downloads.
+现在关闭 Browser 会停止尚未完成的下载。
+
+Complete
+已完成
+
+Compositor
+合成器
+
+Computed value
+计算值
+
+Connect and touch a security key to create the passkey.
+请连接并触碰安全密钥以创建通行密钥。
+
+Connect and touch your security key to sign in.
+请连接并触碰安全密钥以登录。
+
+Connecting to your phone…
+正在连接手机…
+
+Console
+控制台
+
+Content peak
+内容内存峰值
+
+Couldn’t change the paper size.
+无法更改纸张大小。
+
+Couldn’t open Passwords.
+无法打开 Passwords。
+
+Couldn’t open the Save panel.
+无法打开保存面板。
+
+Couldn’t print on {}. {}
+无法在 {} 上打印。{}
+
+Couldn’t save the PDF. {}
+无法保存 PDF。{}
+
+Couldn’t start printing this page.
+无法开始打印此页面。
+
+Create Passkey
+创建通行密钥
+
+Create a passkey for “{}”?
+为“{}”创建通行密钥吗？
+
+DNS {} · Connect {} · Wait {} · Receive {} ms
+DNS {} · 连接 {} · 等待 {} · 接收 {} 毫秒
+
+DOM
+DOM
+
+Default camera
+默认摄像头
+
+Default microphone
+默认麦克风
+
+Discarded
+已释放
+
+Download complete
+下载完成
+
+Download failed
+下载失败
+
+DuckDuckGo
+DuckDuckGo
+
+Duplicate Tab
+复制标签页
+
+Embedded in {}
+嵌入在 {} 中
+
+End Tab
+结束标签页
+
+End Tab…
+结束标签页…
+
+Engine adapter
+引擎适配器
+
+Enter an address or search
+输入地址或搜索
+
+Enter the PIN for your security key.
+请输入安全密钥的 PIN 码。
+
+Evaluate in this page
+在此页面中执行
+
+Extra Line Spacing
+加大行距
+
+FPS
+FPS
+
+Fill Again
+重新填入
+
+Fill Code
+填入验证码
+
+Fill Password
+填入密码
+
+Fill Username
+填入用户名
+
+Fill this field with the password you generated on this page?
+将你在此页面生成的密码填入此栏吗？
+
+Find on this page
+在此页面上查找
+
+Finish on your phone.
+请在手机上完成操作。
+
+Free memory after 20 minutes in the background
+在后台停留 20 分钟后释放内存
+
+From your last session
+上次会话
+
+Generate Password
+生成密码
+
+Generate a 24-character password and fill this field?
+生成一个 24 位密码并填入此栏吗？
+
+Get Code
+获取验证码
+
+HTTPS connection
+HTTPS 连接
+
+Handles
+句柄
+
+Hidden for {} min
+已隐藏 {} 分钟
+
+Hidden for {} s
+已隐藏 {} 秒
+
+High resolution · 256 MiB
+高分辨率 · 256 MiB
+
+Image decoder
+图像解码器
+
+Inactive Tabs
+非活动标签页
+
+Includes renderers shared with other tabs.
+包括与其他标签页共用的渲染进程。
+
+Keep Awake
+保持唤醒
+
+Large Text
+大号文字
+
+Last hour
+过去一小时
+
+Leave Page
+离开页面
+
+Leave this page?
+离开此页面吗？
+
+Loading…
+正在加载…
+
+Local matches
+本地匹配项
+
+Log
+日志
+
+Loop
+循环播放
+
+Make the window larger to review this request.
+请放大窗口以查看此请求。
+
+Measuring…
+正在测量…
+
+Media
+媒体
+
+Memory is low. Save your work before closing a tab.
+内存不足。请在关闭标签页前保存更改。
+
+Memory limit
+内存上限
+
+Memory pressure
+内存压力
+
+Message from this page
+此页面发来的消息
+
+Microphone
+麦克风
+
+Microphone in use
+正在使用麦克风
+
+More Accounts…
+更多账户…
+
+More Cards…
+更多卡片…
+
+Mute Tab
+将标签页静音
+
+New Private Window
+新建隐私窗口
+
+No bookmarks yet.
+尚无书签。
+
+No cgroup
+无 cgroup
+
+No downloads yet.
+尚无下载内容。
+
+No matching passkey was found.
+找不到匹配的通行密钥。
+
+No recent pages.
+没有最近访问的页面。
+
+No renderer
+无渲染进程
+
+No saved account has a one-time code for this site.
+已存账号中没有为此网站设置一次性验证码的账号。
+
+Node
+节点
+
+Not Now
+暂不
+
+Notify me when a download finishes
+下载完成时通知我
+
+Off for {}
+已为 {} 关闭
+
+Offer saved logins and verification codes
+建议使用已保存的登录信息和验证码
+
+On for {}
+已为 {} 开启
+
+Open Link in New Tab
+在新标签页中打开链接
+
+Open Page
+打开页面
+
+Open Page…
+打开页面…
+
+Open Passwords
+打开 Passwords
+
+Open in Chrome
+用 Chrome 打开
+
+Open in Chrome…
+用 Chrome 打开…
+
+Open in Viewer…
+用 Viewer 打开…
+
+Open tab
+已打开的标签页
+
+Open tabs stay in your session. Private windows leave no history or session.
+已打开的标签页保留在会话中。隐私窗口不会留下历史记录或会话。
+
+Open this address in Chrome?
+用 Chrome 打开此地址吗？
+
+Other Device…
+其他设备…
+
+PID
+PID
+
+PIN
+PIN
+
+PSS
+PSS
+
+PSS unavailable
+无法获取 PSS
+
+PSS · PSI
+PSS · PSI
+
+Page
+页面
+
+Page Font
+页面字体
+
+Page did not respond
+页面未响应
+
+Page is busy
+页面正忙
+
+Pages
+页面
+
+Parent
+父节点
+
+Passwords couldn’t complete this request.
+Passwords 无法完成此请求。
+
+Passwords couldn’t save this login.
+Passwords 无法保存此登录信息。
+
+Passwords didn’t respond.
+Passwords 没有响应。
+
+Passwords has no matching passkey for this site.
+Passwords 中没有与此网站匹配的通行密钥。
+
+Passwords has no saved login for this site.
+Passwords 中未保存此网站的登录信息。
+
+Passwords saved this login.
+Passwords 已保存此登录信息。
+
+Passwords…
+Passwords…
+
+Picture in Picture
+画中画
+
+Pin Tab
+固定标签页
+
+Playing audio
+正在播放音频
+
+Preparing pages…
+正在准备页面…
+
+Print Preview
+打印预览
+
+Print preview
+打印预览
+
+Privacy
+隐私
+
+Privacy Shield
+隐私防护
+
+Privacy Shield is unavailable for this page.
+此页面无法使用隐私防护。
+
+Private
+隐私浏览
+
+Private Window
+隐私窗口
+
+Property
+属性
+
+Protected page
+受保护的页面
+
+Put tabs to sleep after
+标签页休眠等待时间
+
+RSS
+RSS
+
+RSS counts shared pages in every process.
+RSS 在每个进程中都会计算共享页。
+
+Read the clipboard?
+读取剪贴板吗？
+
+Reading Style
+阅读样式
+
+Reading memory use…
+正在读取内存使用情况…
+
+Refresh to read this document.
+请刷新以读取此文档。
+
+Reinstall Browser to restore the missing engine.
+找不到引擎。请重新安装 Browser 以恢复引擎。
+
+Reload Page
+重新加载页面
+
+Reload Without Cache
+忽略缓存重新加载
+
+Reload on selection
+选择时重新加载
+
+Reload the page to see its requests.
+重新加载页面以查看其请求。
+
+Remove Bookmark
+移除书签
+
+Renderer processes and page frames sent to the display.
+渲染进程和发送到显示器的页面帧。
+
+Replace the password for “{}” in “{}”?
+替换“{1}”中“{0}”的密码吗？
+
+Request from the frame at {}
+来自 {} 框架的请求
+
+Requested files
+请求的文件
+
+Reset Permissions
+重置权限
+
+Reset Reading Style
+重置阅读样式
+
+Restore Session…
+恢复会话…
+
+Restore Windows
+恢复窗口
+
+Review Tabs…
+查看标签页…
+
+Run
+运行
+
+Running a worker
+正在运行工作线程
+
+Sans Serif
+无衬线字体
+
+Save Download
+保存下载内容
+
+Save Login
+保存登录信息
+
+Save and Open in Viewer
+保存并用 Viewer 打开
+
+Save as PDF
+另存为 PDF
+
+Save as PDF…
+另存为 PDF…
+
+Save the login for “{}” in Passwords?
+将“{}”的登录信息保存到 Passwords 吗？
+
+Saved password
+已保存的密码
+
+Saved the PDF.
+已保存 PDF。
+
+Saved the PDF. Viewer couldn’t open it. {}
+已保存 PDF。Viewer 无法打开它。{}
+
+Scan the code with your phone or touch your security key.
+请用手机扫描二维码或触碰安全密钥。
+
+Screen sharing
+屏幕共享
+
+Search provider
+搜索服务
+
+Search {} for “{}”
+用 {} 搜索“{}”
+
+Select a printer.
+请选择打印机。
+
+Select an element in DOM.
+请在 DOM 中选择一个元素。
+
+Selecting the tab will wake it.
+选择此标签页即可唤醒它。
+
+Sending the document…
+正在发送文档…
+
+Sent job {} to {}.
+已将作业 {} 发送至 {}。
+
+Serif
+衬线字体
+
+Set up Passwords on this computer first.
+请先在此计算机上设置 Passwords。
+
+Share files with {}
+与 {} 共享文件
+
+Share your location until you stop or leave this page?
+共享位置，直到你停止共享或离开此页面？
+
+Shared bitmap
+共享位图
+
+Sharing a screen
+正在共享屏幕
+
+Sharing a window
+正在共享窗口
+
+Sharing location. Click to stop.
+正在共享位置。点击停止。
+
+Show Bookmarks
+显示书签
+
+Show DOM
+显示 DOM
+
+Show Downloads when a transfer starts
+开始传输时显示下载内容
+
+Show Suggestions
+显示建议
+
+Show or Hide Controls
+显示或隐藏控件
+
+Sign In with Passkey
+使用通行密钥登录
+
+Sign In with Passkey ({})
+使用通行密钥登录（{}）
+
+Site Permissions
+网站权限
+
+Sleep Tab
+让标签页休眠
+
+Start Page
+起始页
+
+Stop Capture
+停止采集
+
+Stop Downloads
+停止下载
+
+Stop Looping
+停止循环播放
+
+Stop Page
+停止页面
+
+Stop the downloads?
+停止下载吗？
+
+Stopping the page will lose any unsaved changes.
+停止页面会丢失所有未保存的更改。
+
+Subtitles
+字幕
+
+Suggest tabs, bookmarks and history as I type
+输入时建议标签页、书签和历史记录
+
+Tabs and Memory
+标签页和内存
+
+Tabs and memory
+标签页和内存
+
+Tabs with sound, a camera or unsaved changes stay awake. You can also choose Keep Awake from the Tabs menu.
+播放声音、使用摄像头或有未保存更改的标签页不会休眠。你也可以在“标签页”菜单中选择“保持唤醒”。
+
+Task Manager
+任务管理器
+
+Test device
+测试设备
+
+The certificate belongs to another site.
+此证书属于其他网站。
+
+The certificate has expired.
+证书已过期。
+
+The certificate is not valid yet.
+证书尚未生效。
+
+The code expires in {n} seconds.
+other: 验证码将在 {n} 秒后失效。
+
+The computer has blocked this device.
+此计算机已阻止使用该设备。
+
+The installed engine matches this Browser build.
+已安装的引擎与此版本的 Browser 匹配。
+
+The page changed. Inspect it again.
+页面已更改，请重新检查。
+
+The page hasn’t logged a message.
+页面尚未记录任何消息。
+
+The page is not responding.
+页面无响应。
+
+The page sent too many messages. Some are missing.
+页面发送的消息过多，部分消息已丢失。
+
+The phone already has a passkey for this account.
+手机上已有此账号的通行密钥。
+
+The phone has no passkey for this site.
+手机上没有此网站的通行密钥。
+
+The process showing this page stopped.
+显示此页面的进程已停止。
+
+The security key has blocked PIN entry.
+安全密钥已禁止输入 PIN 码。
+
+The security key has no passkey for this site.
+安全密钥中没有此网站的通行密钥。
+
+The security key rejected that PIN. Try again.
+安全密钥的 PIN 码不正确，请重试。
+
+These files are no longer downloading.
+这些文件的下载已结束。
+
+This connection is not encrypted.
+此连接未加密。
+
+This library needs a newer version of Browser.
+此资料库需要更新版本的 Browser。
+
+This page ran out of memory.
+此页面已耗尽内存。
+
+This phone cannot complete the request.
+此手机无法完成请求。
+
+This reply is too large to display.
+回复过大，无法显示。
+
+This security key already has a passkey for this account.
+此安全密钥中已有此账号的通行密钥。
+
+This security key cannot complete the request.
+此安全密钥无法完成请求。
+
+This site wants to read the text you copied.
+此网站想读取你复制的文本。
+
+Transferring data
+正在传输数据
+
+Turn Off for This Site
+对此网站关闭
+
+Turn On for This Site
+对此网站开启
+
+Turn on Bluetooth to use a phone, or touch your security key.
+要使用手机，请打开蓝牙。若要使用安全密钥，请触碰它。
+
+Type an address above. Choose Search to send words to the web.
+在上方输入地址。选择“搜索”可将输入的字词发送到网上。
+
+Under 1 MiB
+不足 1 MiB
+
+Unlock Passwords to check whether you already saved this login.
+解锁 Passwords 以查看是否已保存此登录信息。
+
+Unlock Passwords to see your accounts for this site.
+解锁 Passwords 以查看此网站的账号。
+
+Unlock Passwords…
+解锁 Passwords…
+
+Unsaved changes
+未保存的更改
+
+Update Password
+更新密码
+
+Update the password for “{}”?
+要更新“{}”的密码吗？
+
+Use Code from Mail
+使用 Mail 中的验证码
+
+Use Code from Messages
+使用消息中的验证码
+
+Use Privacy Shield
+使用隐私防护
+
+Use Strong Password
+使用强密码
+
+Use this field for your username on this site?
+在此网站上用此栏填写用户名吗？
+
+Using location
+正在使用位置
+
+Video (Private)
+视频（隐私浏览）
+
+Video decoder
+视频解码器
+
+Viewer…
+Viewer…
+
+Visible
+可见
+
+Wait
+等待
+
+Waiting for the page
+正在等待页面
+
+Warning
+警告
+
+Web Inspector
+网页检查器
+
+Whole browser
+整个浏览器
+
+You may lose changes you made on this page.
+你在此页面上的更改可能会丢失。
+
+You stopped this page.
+你已停止此页面。
+
+{n} nodes
+other: {n} 个节点
+
+{n} requests blocked
+other: 已阻止 {n} 个请求
+
+{n} tabs
+other: {n} 个标签页
+
+{n} tabs. Select a tab to load its page.
+other: {n} 个标签页。选择标签页即可加载页面。
 
 MCPs & Skills
 MCP 与技能

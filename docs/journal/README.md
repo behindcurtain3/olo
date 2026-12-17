@@ -4,6 +4,50 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 (images are stored with Git LFS; run `git lfs pull` after cloning).
 `tools/journal_html.py` builds the whole of it as one page to share.
 
+## 2026-12-17
+
+### Playing selected camera feeds
+
+*00:24* — Only the selected cameras play. The other feeds keep their posters.
+
+![Playing selected camera feeds](2026-12-17/002429-playing-selected-camera-feeds.png)
+
+### Print preview in Browser
+
+*00:24* — Browser previews the printed article and offers to open its PDF in Viewer.
+
+![Print preview in Browser](2026-12-17/002428-print-preview-in-browser.png)
+
+### Sharing a window in Browser
+
+*00:24* — Stop Capture ends sharing for the selected window.
+
+![Sharing a window in Browser](2026-12-17/002427-sharing-a-window-in-browser.png)
+
+### Dropping files on a page
+
+*00:24* — When you drag two files from Tracker to a page, Browser shows where they will go and waits for Open.
+
+![Dropping files on a page](2026-12-17/002427-dropping-files-on-a-page.png)
+
+### Reading settings in a reopened tab
+
+*00:24* — Browser remembers the typeface, size and line spacing when you reopen a closed tab.
+
+![Reading settings in a reopened tab](2026-12-17/002426-reading-settings-in-a-reopened-tab.png)
+
+### Browser in dark mode
+
+*00:24* — The Browser window follows Olo’s dark palette while the article keeps its own paper colour.
+
+![Browser in dark mode](2026-12-17/002425-browser-in-dark-mode.png)
+
+### Browser opens a page with Ladybird
+
+*00:24* — Browser keeps the tab strip, menus and address field in the Olo window while Ladybird draws the article. Field notes and Observation archive stay open behind it.
+
+![Browser opens a page with Ladybird](2026-12-17/002424-browser-opens-a-page-with-ladybird.png)
+
 ## 2026-12-16
 
 ### Armada marks the conversation an agent will resume

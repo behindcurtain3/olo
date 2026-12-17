@@ -6181,6 +6181,9 @@ Everything else's brightness
 Everything it needs looked for, in {}.
 {}에서 필요한 항목을 모두 확인했습니다.
 
+Exit Full Screen
+전체 화면 종료
+
 Exit code
 종료 코드
 
@@ -30282,6 +30285,1053 @@ Workspaces and pages follow your fingers.
 
 Fingers to the right bring in the next workspace and go forward.
 손가락을 오른쪽으로 움직이면 다음 작업 공간이 나타나고 페이지는 앞으로 이동합니다.
+
+About Browser
+Browser 정보
+
+About Olo Desktop…
+Olo Desktop 정보…
+
+Add Bookmark
+북마크 추가
+
+Add Bookmark…
+북마크 추가…
+
+Add pages I visit to History
+방문하는 페이지를 기록에 추가
+
+Address Bar
+주소 표시줄
+
+Agent is working
+에이전트 작업 중
+
+All Tabs
+모든 탭
+
+All files
+모든 파일
+
+All sites
+모든 사이트
+
+Allow notifications from this site for this visit?
+이번 방문 중 이 사이트의 알림을 허용할까요?
+
+Allow this site to use your camera for this call?
+이번 통화에서 이 사이트가 카메라를 사용하도록 허용할까요?
+
+Allow this site to use your microphone for this call?
+이번 통화에서 이 사이트가 마이크를 사용하도록 허용할까요?
+
+Allowed
+허용됨
+
+Allowed once
+한 번 허용됨
+
+Ask to save or update passwords
+비밀번호를 저장하거나 업데이트할지 묻기
+
+Audio
+오디오
+
+Autofill
+자동 완성
+
+Autofill Card
+카드 정보 자동 완성
+
+Autofill Card ({})
+카드 정보 자동 완성({})
+
+Autofill with Passwords
+Passwords로 자동 완성
+
+Back to Tab
+탭으로 돌아가기
+
+Bing
+Bing
+
+Block
+차단
+
+Block on All Sites
+모든 사이트에서 차단
+
+Bluetooth is unavailable. Connect and touch your security key.
+Bluetooth를 사용할 수 없습니다. 보안 키를 연결한 다음 터치하세요.
+
+Bookmark
+북마크
+
+Bookmarks
+북마크
+
+Brave Search
+Brave Search
+
+Browser
+Browser
+
+Browser (Private)
+Browser(비공개)
+
+Browser Task Manager
+Browser 작업 관리자
+
+Browser and Ladybird update together.
+Browser와 Ladybird는 함께 업데이트됩니다.
+
+Browser and services
+Browser 및 서비스
+
+Browser asks where to save each file. The file panel starts in your Downloads folder.
+Browser는 파일마다 저장할 위치를 묻습니다. 파일 패널은 다운로드 폴더에서 열립니다.
+
+Browser cancelled the request because the window was not visible.
+창이 보이지 않아 Browser가 요청을 취소했습니다.
+
+Browser cannot grant this permission.
+Browser에서 이 권한을 부여할 수 없습니다.
+
+Browser can’t save bookmarks, history or tabs.
+Browser에서 북마크, 방문 기록, 탭을 저장할 수 없습니다.
+
+Browser cleared this site’s data.
+Browser가 이 사이트의 데이터를 지웠습니다.
+
+Browser closed unexpectedly
+Browser가 예기치 않게 종료되었습니다
+
+Browser could not display the page bitmap.
+Browser에서 페이지 비트맵을 표시할 수 없습니다.
+
+Browser could not open the page.
+Browser에서 페이지를 열 수 없습니다.
+
+Browser couldn’t clear all site data.
+Browser가 일부 사이트 데이터를 지우지 못했습니다.
+
+Browser couldn’t open the selected files.
+Browser에서 선택한 파일을 열 수 없습니다.
+
+Browser couldn’t prepare a PDF of this page.
+Browser에서 이 페이지의 PDF를 만들 수 없습니다.
+
+Browser couldn’t read the document tree.
+Browser에서 문서 트리를 읽을 수 없습니다.
+
+Browser couldn’t verify Ladybird. Reinstall Browser, then check again.
+Browser에서 Ladybird를 확인할 수 없습니다. Browser를 다시 설치한 후 다시 확인하세요.
+
+Browser couldn’t verify the site’s certificate.
+Browser가 사이트의 인증서를 확인할 수 없습니다.
+
+Browser doesn’t trust the issuer of this certificate.
+Browser가 이 인증서의 발급자를 신뢰하지 않습니다.
+
+Browser is using the camera and microphone. Click to stop both.
+Browser에서 카메라와 마이크를 사용 중입니다. 둘 다 중지하려면 클릭하세요.
+
+Browser is using the camera. Click to stop it.
+Browser에서 카메라를 사용 중입니다. 중지하려면 클릭하세요.
+
+Browser is using the microphone. Click to stop it.
+Browser에서 마이크를 사용 중입니다. 중지하려면 클릭하세요.
+
+Browser reloads these pages when you return. If memory runs low, it can free sleeping tabs sooner.
+탭으로 돌아오면 Browser에서 페이지를 다시 불러옵니다. 메모리가 부족하면 절전 중인 탭의 메모리를 더 빨리 확보할 수 있습니다.
+
+Browser sends what you type to this provider only when you choose Search.
+검색을 선택할 때만 Browser에서 입력한 내용을 이 검색 제공업체로 보냅니다.
+
+Browser will forget your visits when you close the last private window. Files you save will stay.
+마지막 비공개 창을 닫으면 Browser에서 방문 기록을 지웁니다. 저장한 파일은 남습니다.
+
+Browser will remove cookies and stored data for this site and its embedded content. You may be signed out.
+Browser가 이 사이트와 삽입된 콘텐츠의 쿠키 및 저장된 데이터를 삭제합니다. 로그아웃될 수 있습니다.
+
+Browser will remove your recent pages and history suggestions. Bookmarks will stay.
+Browser에서 최근 페이지와 방문 기록 추천을 삭제합니다. 북마크는 남습니다.
+
+CPU (s)
+CPU(초)
+
+Camera and microphone in use
+카메라 및 마이크 사용 중
+
+Camera in use
+카메라 사용 중
+
+Cannot restore this page
+이 페이지를 복원할 수 없음
+
+Capturing media
+미디어 캡처 중
+
+Card
+카드
+
+Certificate error
+인증서 오류
+
+Choose Files
+파일 선택
+
+Choose Search to send these words to the search provider.
+입력한 단어를 검색 제공업체로 보내려면 검색을 선택하세요.
+
+Choose a passkey in Passwords to sign in.
+로그인하려면 Passwords에서 패스키를 선택하세요.
+
+Choose a saved passkey to use on this page.
+이 페이지에서 사용할 저장된 패스키를 선택하세요.
+
+Choose a username to fill.
+입력할 사용자 이름을 선택하세요.
+
+Choose a window or screen to share with this site.
+이 사이트와 공유할 창이나 화면을 선택하세요.
+
+Choose how to use a passkey.
+패스키를 사용할 방법을 선택하세요.
+
+Choose pages from 1 to {}.
+1~{} 범위에서 페이지를 선택하세요.
+
+Choose the account that needs a one-time code.
+일회용 코드가 필요한 계정을 선택하세요.
+
+Choose the account whose password you want to fill.
+비밀번호를 입력할 계정을 선택하세요.
+
+Choose the account you want to use.
+사용할 계정을 선택하세요.
+
+Choose up to {} files at a time.
+한 번에 파일을 최대 {}개까지 선택하세요.
+
+Clear Data
+데이터 지우기
+
+Clear Site Data…
+사이트 데이터 지우기…
+
+Clear browsing history?
+방문 기록을 지울까요?
+
+Clear site data?
+사이트 데이터를 지울까요?
+
+Clearing a block lets sites ask for permission. To change one site’s access, open Site Permissions in Browser.
+차단을 해제하면 사이트에서 권한을 요청할 수 있습니다. 한 사이트의 권한을 변경하려면 Browser에서 사이트 권한을 여세요.
+
+Clipboard access
+클립보드 접근
+
+Close Find
+찾기 닫기
+
+Close another tab to free memory, then reload this page.
+다른 탭을 닫아 메모리를 확보한 후 이 페이지를 새로고침하세요.
+
+Close “{}”? Any work you haven’t saved may be lost. Other tabs that share its process will stay open.
+“{}” 탭을 닫을까요? 저장하지 않은 작업을 잃을 수 있습니다. 같은 프로세스를 쓰는 다른 탭은 계속 열려 있습니다.
+
+Closing Browser now will stop unfinished downloads.
+지금 Browser를 닫으면 진행 중인 다운로드가 중지됩니다.
+
+Complete
+완료
+
+Compositor
+컴포지터
+
+Computed value
+계산된 값
+
+Connect and touch a security key to create the passkey.
+패스키를 만들려면 보안 키를 연결한 다음 터치하세요.
+
+Connect and touch your security key to sign in.
+로그인하려면 보안 키를 연결한 다음 터치하세요.
+
+Connecting to your phone…
+휴대전화에 연결 중…
+
+Console
+콘솔
+
+Content peak
+콘텐츠 최대 사용량
+
+Couldn’t change the paper size.
+용지 크기를 변경할 수 없습니다.
+
+Couldn’t open Passwords.
+Passwords를 열 수 없습니다.
+
+Couldn’t open the Save panel.
+저장 패널을 열 수 없습니다.
+
+Couldn’t print on {}. {}
+{}에서 인쇄할 수 없습니다. {}
+
+Couldn’t save the PDF. {}
+PDF를 저장할 수 없습니다. {}
+
+Couldn’t start printing this page.
+이 페이지의 인쇄를 시작할 수 없습니다.
+
+Create Passkey
+패스키 만들기
+
+Create a passkey for “{}”?
+“{}”의 패스키를 만들까요?
+
+DNS {} · Connect {} · Wait {} · Receive {} ms
+DNS {} · 연결 {} · 대기 {} · 수신 {}ms
+
+DOM
+DOM
+
+Default camera
+기본 카메라
+
+Default microphone
+기본 마이크
+
+Discarded
+메모리에서 해제됨
+
+Download complete
+다운로드 완료
+
+Download failed
+다운로드 실패
+
+DuckDuckGo
+DuckDuckGo
+
+Duplicate Tab
+탭 복제
+
+Embedded in {}
+{}에 포함됨
+
+End Tab
+탭 종료
+
+End Tab…
+탭 종료…
+
+Engine adapter
+엔진 어댑터
+
+Enter an address or search
+주소 입력 또는 검색
+
+Enter the PIN for your security key.
+보안 키의 PIN을 입력하세요.
+
+Evaluate in this page
+이 페이지에서 실행
+
+Extra Line Spacing
+줄 간격 넓히기
+
+FPS
+FPS
+
+Fill Again
+다시 채우기
+
+Fill Code
+코드 채우기
+
+Fill Password
+비밀번호 채우기
+
+Fill Username
+사용자 이름 채우기
+
+Fill this field with the password you generated on this page?
+이 페이지에서 만든 비밀번호를 이 입력란에 채울까요?
+
+Find on this page
+이 페이지에서 찾기
+
+Finish on your phone.
+휴대전화에서 완료하세요.
+
+Free memory after 20 minutes in the background
+백그라운드에서 20분 후 메모리 확보
+
+From your last session
+지난 세션
+
+Generate Password
+비밀번호 생성
+
+Generate a 24-character password and fill this field?
+24자 비밀번호를 생성해 이 입력란에 채울까요?
+
+Get Code
+코드 받기
+
+HTTPS connection
+HTTPS 연결
+
+Handles
+핸들
+
+Hidden for {} min
+숨긴 지 {}분
+
+Hidden for {} s
+숨긴 지 {}초
+
+High resolution · 256 MiB
+고해상도 · 256 MiB
+
+Image decoder
+이미지 디코더
+
+Inactive Tabs
+비활성 탭
+
+Includes renderers shared with other tabs.
+다른 탭과 공유하는 렌더러도 포함합니다.
+
+Keep Awake
+절전 방지
+
+Large Text
+큰 글자
+
+Last hour
+지난 1시간
+
+Leave Page
+페이지 나가기
+
+Leave this page?
+이 페이지를 나갈까요?
+
+Loading…
+불러오는 중…
+
+Local matches
+기기 내 검색 결과
+
+Log
+로그
+
+Loop
+반복 재생
+
+Make the window larger to review this request.
+요청을 확인하려면 창을 더 크게 조절하세요.
+
+Measuring…
+측정 중…
+
+Media
+미디어
+
+Memory is low. Save your work before closing a tab.
+메모리가 부족합니다. 탭을 닫기 전에 작업을 저장하세요.
+
+Memory limit
+메모리 한도
+
+Memory pressure
+메모리 부하
+
+Message from this page
+이 페이지의 메시지
+
+Microphone
+마이크
+
+Microphone in use
+마이크 사용 중
+
+More Accounts…
+다른 계정…
+
+More Cards…
+다른 카드…
+
+Mute Tab
+탭 음소거
+
+New Private Window
+새 비공개 창
+
+No bookmarks yet.
+아직 북마크가 없습니다.
+
+No cgroup
+cgroup 없음
+
+No downloads yet.
+아직 다운로드한 파일이 없습니다.
+
+No matching passkey was found.
+일치하는 패스키가 없습니다.
+
+No recent pages.
+최근에 연 페이지가 없습니다.
+
+No renderer
+렌더러 없음
+
+No saved account has a one-time code for this site.
+이 사이트에 저장한 계정 중 일회용 코드가 있는 계정이 없습니다.
+
+Node
+노드
+
+Not Now
+나중에
+
+Notify me when a download finishes
+다운로드가 끝나면 알림
+
+Off for {}
+{}에서 꺼짐
+
+Offer saved logins and verification codes
+저장된 로그인 정보 및 인증 코드 제안
+
+On for {}
+{}에서 켜짐
+
+Open Link in New Tab
+새 탭에서 링크 열기
+
+Open Page
+페이지 열기
+
+Open Page…
+페이지 열기…
+
+Open Passwords
+Passwords 열기
+
+Open in Chrome
+Chrome에서 열기
+
+Open in Chrome…
+Chrome에서 열기…
+
+Open in Viewer…
+Viewer에서 열기…
+
+Open tab
+열린 탭
+
+Open tabs stay in your session. Private windows leave no history or session.
+열린 탭은 세션에 남습니다. 비공개 창은 방문 기록이나 세션에 남지 않습니다.
+
+Open this address in Chrome?
+이 주소를 Chrome에서 열까요?
+
+Other Device…
+다른 기기…
+
+PID
+PID
+
+PIN
+PIN
+
+PSS
+PSS
+
+PSS unavailable
+PSS 확인 불가
+
+PSS · PSI
+PSS · PSI
+
+Page
+페이지
+
+Page Font
+페이지 글꼴
+
+Page did not respond
+페이지가 응답하지 않음
+
+Page is busy
+페이지 작업 중
+
+Pages
+페이지
+
+Parent
+상위 항목
+
+Passwords couldn’t complete this request.
+Passwords에서 이 요청을 완료할 수 없습니다.
+
+Passwords couldn’t save this login.
+Passwords에서 이 로그인 정보를 저장할 수 없습니다.
+
+Passwords didn’t respond.
+Passwords가 응답하지 않았습니다.
+
+Passwords has no matching passkey for this site.
+Passwords에 이 사이트와 일치하는 패스키가 없습니다.
+
+Passwords has no saved login for this site.
+Passwords에 이 사이트의 로그인 정보가 저장되어 있지 않습니다.
+
+Passwords saved this login.
+Passwords에서 이 로그인 정보를 저장했습니다.
+
+Passwords…
+Passwords…
+
+Picture in Picture
+화면 속 화면
+
+Pin Tab
+탭 고정
+
+Playing audio
+오디오 재생 중
+
+Preparing pages…
+페이지 준비 중…
+
+Print Preview
+인쇄 미리 보기
+
+Print preview
+인쇄 미리 보기
+
+Privacy
+개인정보 보호
+
+Privacy Shield
+개인 정보 보호
+
+Privacy Shield is unavailable for this page.
+이 페이지에서는 개인 정보 보호 기능을 사용할 수 없습니다.
+
+Private
+비공개
+
+Private Window
+비공개 창
+
+Property
+속성
+
+Protected page
+보호된 페이지
+
+Put tabs to sleep after
+탭 절전 시작 시간
+
+RSS
+RSS
+
+RSS counts shared pages in every process.
+RSS는 공유 페이지를 프로세스마다 따로 계산합니다.
+
+Read the clipboard?
+클립보드를 읽을까요?
+
+Reading Style
+읽기 스타일
+
+Reading memory use…
+메모리 사용량 확인 중…
+
+Refresh to read this document.
+이 문서를 읽으려면 새로고침하세요.
+
+Reinstall Browser to restore the missing engine.
+누락된 엔진을 복원하려면 Browser를 다시 설치하세요.
+
+Reload Page
+페이지 새로고침
+
+Reload Without Cache
+캐시 없이 새로고침
+
+Reload on selection
+선택 시 새로고침
+
+Reload the page to see its requests.
+요청을 보려면 페이지를 새로고침하세요.
+
+Remove Bookmark
+북마크 삭제
+
+Renderer processes and page frames sent to the display.
+렌더러 프로세스와 화면에 전송한 페이지 프레임입니다.
+
+Replace the password for “{}” in “{}”?
+“{1}”에 있는 “{0}”의 비밀번호를 바꿀까요?
+
+Request from the frame at {}
+{} 프레임에서 보낸 요청
+
+Requested files
+요청한 파일
+
+Reset Permissions
+권한 재설정
+
+Reset Reading Style
+읽기 스타일 재설정
+
+Restore Session…
+세션 복원…
+
+Restore Windows
+창 복원
+
+Review Tabs…
+탭 검토…
+
+Run
+실행
+
+Running a worker
+워커 실행 중
+
+Sans Serif
+고딕체
+
+Save Download
+다운로드 저장
+
+Save Login
+로그인 정보 저장
+
+Save and Open in Viewer
+저장 후 Viewer에서 열기
+
+Save as PDF
+PDF로 저장
+
+Save as PDF…
+PDF로 저장…
+
+Save the login for “{}” in Passwords?
+“{}”의 로그인 정보를 Passwords에 저장할까요?
+
+Saved password
+저장된 비밀번호
+
+Saved the PDF.
+PDF를 저장했습니다.
+
+Saved the PDF. Viewer couldn’t open it. {}
+PDF를 저장했지만 Viewer에서 열 수 없습니다. {}
+
+Scan the code with your phone or touch your security key.
+휴대전화로 코드를 스캔하거나 보안 키를 터치하세요.
+
+Screen sharing
+화면 공유
+
+Search provider
+검색 제공업체
+
+Search {} for “{}”
+{}에서 “{}” 검색
+
+Select a printer.
+프린터를 선택하세요.
+
+Select an element in DOM.
+DOM에서 요소를 선택하세요.
+
+Selecting the tab will wake it.
+탭을 선택하면 절전 모드에서 깨어납니다.
+
+Sending the document…
+문서 전송 중…
+
+Sent job {} to {}.
+작업 {}을(를) {}에 보냈습니다.
+
+Serif
+명조체
+
+Set up Passwords on this computer first.
+먼저 이 컴퓨터에서 Passwords를 설정하세요.
+
+Share files with {}
+{}에 파일 공유
+
+Share your location until you stop or leave this page?
+공유를 중단하거나 이 페이지를 떠날 때까지 위치를 공유할까요?
+
+Shared bitmap
+공유 비트맵
+
+Sharing a screen
+화면 공유 중
+
+Sharing a window
+창 공유 중
+
+Sharing location. Click to stop.
+위치를 공유하고 있습니다. 중단하려면 클릭하세요.
+
+Show Bookmarks
+북마크 표시
+
+Show DOM
+DOM 표시
+
+Show Downloads when a transfer starts
+전송을 시작하면 다운로드 표시
+
+Show Suggestions
+제안 보기
+
+Show or Hide Controls
+컨트롤 표시 또는 숨기기
+
+Sign In with Passkey
+패스키로 로그인
+
+Sign In with Passkey ({})
+패스키로 로그인({})
+
+Site Permissions
+사이트 권한
+
+Sleep Tab
+탭 절전 모드
+
+Start Page
+시작 페이지
+
+Stop Capture
+캡처 중지
+
+Stop Downloads
+다운로드 중지
+
+Stop Looping
+반복 중지
+
+Stop Page
+페이지 중지
+
+Stop the downloads?
+다운로드를 중지할까요?
+
+Stopping the page will lose any unsaved changes.
+페이지를 중지하면 저장하지 않은 변경 사항을 잃게 됩니다.
+
+Subtitles
+자막
+
+Suggest tabs, bookmarks and history as I type
+입력할 때 탭, 북마크, 방문 기록 추천
+
+Tabs and Memory
+탭 및 메모리
+
+Tabs and memory
+탭 및 메모리
+
+Tabs with sound, a camera or unsaved changes stay awake. You can also choose Keep Awake from the Tabs menu.
+오디오를 재생하거나 카메라를 사용하는 탭, 저장하지 않은 변경 사항이 있는 탭은 절전 모드로 전환되지 않습니다. 탭 메뉴에서 절전 방지를 선택해도 됩니다.
+
+Task Manager
+작업 관리자
+
+Test device
+테스트 기기
+
+The certificate belongs to another site.
+다른 사이트의 인증서입니다.
+
+The certificate has expired.
+인증서가 만료되었습니다.
+
+The certificate is not valid yet.
+인증서의 유효 기간이 아직 시작되지 않았습니다.
+
+The code expires in {n} seconds.
+other: 코드가 {n}초 후 만료됩니다.
+
+The computer has blocked this device.
+컴퓨터에서 이 기기를 차단했습니다.
+
+The installed engine matches this Browser build.
+설치된 엔진이 이 Browser 버전과 일치합니다.
+
+The page changed. Inspect it again.
+페이지가 변경되었습니다. 다시 검사하세요.
+
+The page hasn’t logged a message.
+페이지가 기록한 메시지가 없습니다.
+
+The page is not responding.
+페이지가 응답하지 않습니다.
+
+The page sent too many messages. Some are missing.
+페이지에서 보낸 메시지가 너무 많아 일부가 빠졌습니다.
+
+The phone already has a passkey for this account.
+휴대전화에 이 계정의 패스키가 이미 있습니다.
+
+The phone has no passkey for this site.
+휴대전화에 이 사이트의 패스키가 없습니다.
+
+The process showing this page stopped.
+이 페이지를 표시하던 프로세스가 중지되었습니다.
+
+The security key has blocked PIN entry.
+보안 키에서 PIN 입력을 차단했습니다.
+
+The security key has no passkey for this site.
+보안 키에 이 사이트의 패스키가 없습니다.
+
+The security key rejected that PIN. Try again.
+보안 키의 PIN이 올바르지 않습니다. 다시 입력하세요.
+
+These files are no longer downloading.
+이 파일의 다운로드가 끝났습니다.
+
+This connection is not encrypted.
+이 연결은 암호화되지 않았습니다.
+
+This library needs a newer version of Browser.
+이 라이브러리를 사용하려면 더 최신 버전의 Browser가 필요합니다.
+
+This page ran out of memory.
+이 페이지의 메모리가 부족합니다.
+
+This phone cannot complete the request.
+이 휴대전화에서 요청을 완료할 수 없습니다.
+
+This reply is too large to display.
+응답이 너무 커서 표시할 수 없습니다.
+
+This security key already has a passkey for this account.
+이 보안 키에 이 계정의 패스키가 이미 있습니다.
+
+This security key cannot complete the request.
+이 보안 키에서 요청을 완료할 수 없습니다.
+
+This site wants to read the text you copied.
+이 사이트에서 복사한 텍스트를 읽으려 합니다.
+
+Transferring data
+데이터 전송 중
+
+Turn Off for This Site
+이 사이트에서 끄기
+
+Turn On for This Site
+이 사이트에서 켜기
+
+Turn on Bluetooth to use a phone, or touch your security key.
+휴대전화를 사용하려면 Bluetooth를 켜세요. 보안 키를 사용하려면 키를 터치하세요.
+
+Type an address above. Choose Search to send words to the web.
+위에 주소를 입력하세요. 입력한 단어를 웹으로 보내려면 검색을 선택하세요.
+
+Under 1 MiB
+1 MiB 미만
+
+Unlock Passwords to check whether you already saved this login.
+이 로그인 정보를 이미 저장했는지 확인하려면 Passwords의 잠금을 해제하세요.
+
+Unlock Passwords to see your accounts for this site.
+이 사이트의 계정을 보려면 Passwords의 잠금을 해제하세요.
+
+Unlock Passwords…
+Passwords 잠금 해제…
+
+Unsaved changes
+저장하지 않은 변경 사항
+
+Update Password
+비밀번호 업데이트
+
+Update the password for “{}”?
+“{}”의 비밀번호를 업데이트할까요?
+
+Use Code from Mail
+Mail의 코드 사용
+
+Use Code from Messages
+메시지의 코드 사용
+
+Use Privacy Shield
+개인 정보 보호 기능 사용
+
+Use Strong Password
+강력한 비밀번호 사용
+
+Use this field for your username on this site?
+이 사이트에서 이 입력란을 사용자 이름에 사용할까요?
+
+Using location
+위치 사용 중
+
+Video (Private)
+동영상(비공개)
+
+Video decoder
+동영상 디코더
+
+Viewer…
+Viewer…
+
+Visible
+표시 중
+
+Wait
+기다리기
+
+Waiting for the page
+페이지 대기 중
+
+Warning
+경고
+
+Web Inspector
+웹 검사기
+
+Whole browser
+브라우저 전체
+
+You may lose changes you made on this page.
+이 페이지에서 변경한 내용이 사라질 수 있습니다.
+
+You stopped this page.
+이 페이지를 중지했습니다.
+
+{n} nodes
+other: 노드 {n}개
+
+{n} requests blocked
+other: 요청 {n}개 차단
+
+{n} tabs
+other: 탭 {n}개
+
+{n} tabs. Select a tab to load its page.
+other: 탭 {n}개. 탭을 선택하면 페이지가 열립니다.
 
 MCPs & Skills
 MCP 및 스킬

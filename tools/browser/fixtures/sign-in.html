@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Sign in</title><link rel="icon" href="/icon.svg">
+<style>
+body{font:16px/1.55 system-ui;max-width:30rem;margin:3rem auto;padding:0 6%;background:#f9f7f0;color:#162a49}
+label,input,output{display:block;margin:.5rem 0 1rem}input{width:95%;padding:.45rem;font:inherit}
+button{font:inherit}
+input[name="member"],input[name="code"]{-webkit-text-security:disc}
+</style>
+<a href="/night">Amber Observatory</a>
+<h1>Sign in</h1>
+<p>For local test accounts only.</p>
+<form method="post" action="/confirmed">
+<label>Email <input name="member" autocomplete="username" type="email" required></label>
+<label>Password <input name="password" autocomplete="current-password" type="password" required></label>
+<label>Code <input name="code" autocomplete="one-time-code" inputmode="numeric"></label>
+<button>Sign in</button>
+</form>
+<p><button id="register">Create passkey</button> <button id="sign">Use a passkey</button></p>
+<output id="result" aria-live="polite"></output>
+<script>
+async function access(register) {
+  const challenge=crypto.getRandomValues(new Uint8Array(32));
+  try {
+    const key=register ? await navigator.credentials.create({publicKey:{
+      rp:{name:"Amber Observatory"}, user:{name:"dana@example.org",displayName:"Dana",id:new TextEncoder().encode("test-user")},
+      challenge,pubKeyCredParams:[{type:"public-key",alg:-7}],authenticatorSelection:{residentKey:"required",userVerification:"required"}
+    }}) : await navigator.credentials.get({publicKey:{challenge,userVerification:"required"}});
+    document.getElementById("result").value=key ? "Done" : "Cancelled";
+  } catch(e) {document.getElementById("result").value=e.name;}
+}
+document.getElementById("register").onclick=()=>access(true);
+document.getElementById("sign").onclick=()=>access(false);
+</script>
+</html>

@@ -68,6 +68,7 @@ pub enum Panel {
     About,
     // The apps' panes ([`Panel::APPS`]), with Rex and Terminal above:
     // each made of sections.
+    Browser,
     Calendar,
     Camera,
     Chrome,
@@ -108,6 +109,7 @@ pub enum Page {
     Terminal(terminal::Page),
     /// Tracker's own settings.
     Tracker,
+    Browser(crate::browser::Page),
     /// Google Chrome's: which Chrome Olo starts.
     Chrome,
     /// Whether OS Updates checks in the background.
@@ -140,6 +142,7 @@ impl Page {
             Page::Terminal(_) => Panel::Terminal,
             Page::Tracker => Panel::Tracker,
             Page::DeskbarWidgets => Panel::Deskbar,
+            Page::Browser(_) => Panel::Browser,
             Page::Chrome => Panel::Chrome,
             Page::Updates => Panel::Updates,
             Page::Camera => Panel::Camera,
@@ -161,6 +164,8 @@ impl Page {
             // (As wide as Default Apps beside it in its pane, so the
             // window is one width.)
             Page::Tracker => (Panel::DefaultApps.size().0, 222),
+            Page::Browser(crate::browser::Page::Permissions) => (490, 338),
+            Page::Browser(_) => (490, 290),
             Page::Chrome => (Panel::DefaultApps.size().0, 222),
             Page::Updates => (360, 80),
             Page::DeskbarWidgets => Panel::Deskbar.size(),
@@ -237,6 +242,7 @@ impl Page {
                 settings.deskbar.running_group = from.deskbar.running_group;
             }
             Page::Tracker => settings.tracker = from.tracker.clone(),
+            Page::Browser(page) => page.reset(settings, from),
             Page::Chrome => settings.chrome = from.chrome.clone(),
             Page::Updates => settings.check_for_system_updates = from.check_for_system_updates,
             // (Sent as values: one left out is kept as it is, for
@@ -303,6 +309,7 @@ impl Panel {
     /// Applications, Deskbar's Preferences ▸ Applications).
     pub const APPS: &[Panel] = &[
         Panel::Screens,
+        Panel::Browser,
         Panel::Calendar,
         Panel::Camera,
         Panel::Chrome,
@@ -345,6 +352,14 @@ impl Panel {
             section("GitHub", "integrations", Accounts(&["GitHub"])),
         ];
         const TRACKER: &[Section] = &[section("Windows", "tracker", Page::Tracker), section("Default Apps", "default-apps", Whole(Panel::DefaultApps))];
+        use crate::browser::Page as BrowserPage;
+        const BROWSER: &[Section] = &[
+            section("General", "browser", Page::Browser(BrowserPage::General)),
+            section("Tabs and Memory", "memory", Page::Browser(BrowserPage::Tabs)),
+            section("Privacy", "security", Page::Browser(BrowserPage::Privacy)),
+            section("Site Permissions", "internet", Page::Browser(BrowserPage::Permissions)),
+            section("Downloads", "folder", Page::Browser(BrowserPage::Downloads)),
+        ];
         const CHROME: &[Section] = &[section("General", "google-chrome", Page::Chrome), section("Default Apps", "default-apps", Whole(Panel::DefaultApps))];
         const PROVIDERS: &[Section] = &[
             section("Google", "people", Accounts(&["Google"])),
@@ -374,6 +389,7 @@ impl Panel {
             Panel::Rex => REX,
             Panel::Terminal => TERMINAL,
             Panel::Tracker => TRACKER,
+            Panel::Browser => BROWSER,
             Panel::Chrome => CHROME,
             Panel::Integrations => PROVIDERS,
             Panel::Mail => MAIL,
@@ -502,6 +518,7 @@ impl Panel {
             "olo-doctor" => Some(Panel::Doctor),
             "olo-updates" | "os-updates" => Some(Panel::Updates),
             "olo-camera" => Some(Panel::Camera),
+            "olo-browser" => Some(Panel::Browser),
             "google-chrome" | "olo-chrome" => Some(Panel::Chrome),
             "service" | "daemons" | "processes" => Some(Panel::Services),
             "theme" | "icons" | "icon-theme" => Some(Panel::Themes),
@@ -546,6 +563,7 @@ impl Panel {
             Panel::About => "about",
             Panel::Calendar => "calendar",
             Panel::Camera => "camera",
+            Panel::Browser => "browser",
             Panel::Chrome => "chrome",
             Panel::Doctor => "doctor",
             Panel::Mail => "mail",
@@ -598,6 +616,7 @@ impl Panel {
             // say it: `olo_xdg::apps::OUR_APPS`.)
             Panel::Calendar => "Calendar",
             Panel::Camera => "Camera",
+            Panel::Browser => "Browser",
             Panel::Chrome => "Google Chrome",
             Panel::Doctor => "Olo Doctor",
             Panel::Mail => "Mail",
@@ -664,6 +683,7 @@ impl Panel {
             // (An app's pane has the app's icon.)
             Panel::Calendar => "calendar",
             Panel::Camera => "camera",
+            Panel::Browser => "browser",
             Panel::Chrome => "google-chrome",
             Panel::Doctor => "doctor",
             Panel::Mail => "mail",
@@ -928,6 +948,7 @@ impl Panel {
             | Panel::Tracker
             | Panel::Calendar
             | Panel::Camera
+            | Panel::Browser
             | Panel::Chrome
             | Panel::Doctor
             | Panel::Updates
@@ -1070,6 +1091,7 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
             (Page::Terminal(page), _) => terminal::ui(&mut ui, page),
             (Page::DeskbarWidgets, State::Deskbar(st)) => deskbar::ui(&mut ui, st, v.panel == Panel::Pool),
             (Page::Tracker, _) => tracker::ui(&mut ui),
+            (Page::Browser(page), _) => page.ui(&mut ui),
             (Page::Chrome, _) => crate::chrome::ui(&mut ui),
             (Page::Camera, _) => crate::camera::ui(&mut ui),
             (Page::Updates, _) => ui.check_wrapped("Check for system updates automatically", s.check_for_system_updates.unwrap_or(true), |s, on| s.check_for_system_updates = Some(on)),

@@ -1,0 +1,196 @@
+#!/usr/bin/python3
+"""Run the frozen Browser journeys in fresh desktops. Keep each run in a new folder."""
+
+import argparse
+from collections import Counter
+from contextlib import contextmanager
+import csv
+import hashlib
+from http.server import ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import platform
+import random
+import runpy
+import subprocess
+import sys
+import threading
+import traceback
+
+HERE = Path(__file__).resolve().parent
+WEB = runpy.run_path(HERE / "web.py")
+LIST = HERE / "journeys.tsv"
+
+
+def digest(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def catalog():
+    with LIST.open() as table:
+        rows = list(csv.DictReader(table, delimiter="\t"))
+    if (len(rows) != 200 or len({r["id"] for r in rows}) != 200
+            or len({r["journey"] for r in rows}) != 200
+            or Counter(r["priority"] for r in rows) != {"essential": 40, "normal": 160}):
+        raise ValueError("Expected 200 distinct journeys with 40 essential")
+    groups = {}
+    for row in rows:
+        groups.setdefault(row["driver"], []).append(row["id"])
+    return rows, groups
+
+
+@contextmanager
+def video_server(folder):
+    site = runpy.run_path(HERE / "fixture-site")["Site"]
+    with ThreadingHTTPServer(("127.0.0.1", 0), site) as server:
+        server.clip = {name: (folder / f"{name}.webm").read_bytes() for name in ("ridge", "large")}
+        server.clip["poster"] = (folder / "ridge.png").read_bytes()
+        server.revised = False
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield str(server.server_port)
+        finally:
+            server.shutdown()
+
+
+def native(driver, dest, video):
+    script = HERE / (driver + "-check")
+
+    def invoke(*args):
+        subprocess.run(["/usr/bin/python3", "-I", "-u", script, *args], check=True)
+
+    if driver in ("player", "grid"):
+        with video_server(video) as port:
+            if driver == "player":
+                invoke(port, dest)
+            else:
+                invoke(port, dest, "--count", "28")
+                invoke(port, dest, "--count", "40", "--large")
+    elif driver == "session":
+        invoke(dest, "--private", "--upgrades", "1")
+    else:
+        invoke(dest)
+
+
+def metadata(selected, args):
+    files = [LIST, HERE / "journey-check", HERE / "desktop.py", HERE / "web.py", HERE / "measure",
+             HERE.parent / "dev/tsession"]
+    for name in selected:
+        if name in WEB["DRIVERS"]:
+            files.append(HERE / "fixtures/journeys" / (name + ".js"))
+        else:
+            files.append(HERE / (name + "-check"))
+    files.extend(p for p in (HERE / "fixtures").rglob("*") if p.is_file())
+    files.append(HERE / "fixture-site")
+    if "pressure" in selected:
+        files.extend([HERE / "memory-check", HERE / "benchmark.py"])
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip()
+    result = dict(base=revision, kernel=platform.release(), machine=platform.machine(),
+                  os=platform.freedesktop_os_release()["PRETTY_NAME"], seed=args.seed,
+                  files={str(p.relative_to(HERE.parent)): digest(p) for p in sorted(set(files))})
+    if args.only != "chrome":
+        package = Path(os.environ["OLO_BROWSER_ENGINE"])
+        result["set"] = digest(package / "Browser.json")
+        result["browser"] = digest(package / "bin/olo-browser")
+    if args.chrome_data:
+        result["chrome"] = digest(args.chrome_data / "olo/chrome/current/chrome")
+    if {"grid", "player"}.intersection(selected):
+        result["media"] = {f: digest(args.video / f) for f in ("ridge.webm", "large.webm", "ridge.png")}
+    return result
+
+
+def run(driver, names, browser, args):
+    dest = args.destination / browser / driver
+    print(browser, driver, len(names), flush=True)
+    try:
+        if driver in WEB["DRIVERS"]:
+            dest.mkdir(parents=True)
+            data = args.chrome_data if browser == "chrome" else None
+            previous = os.environ.get("TSESSION_PROFILE")
+            try:
+                if data:
+                    os.environ["TSESSION_PROFILE"] = "release"
+                results, error = WEB["exercise"](driver, names, dest, data)
+            finally:
+                if previous is None:
+                    os.environ.pop("TSESSION_PROFILE", None)
+                else:
+                    os.environ["TSESSION_PROFILE"] = previous
+            if error:
+                print("Incomplete web run", error, flush=True)
+            return {name: {"status": "failed" if reason else "passed", "detail": reason}
+                    for name, reason in results.items()}, error
+        native(driver, dest, args.video)
+        return {name: {"status": "passed"} for name in names}, None
+    except Exception as exc:
+        traceback.print_exc()
+        # A native driver can fail before it reaches the last case. Keep the
+        # whole group unverified and report the driver that stopped.
+        return {}, f"{driver} stopped with {type(exc).__name__}"
+
+
+def main():
+    rows, groups = catalog()
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("destination", type=Path)
+    cli.add_argument("--only", choices=["all", "native", "web", "chrome"], default="all")
+    cli.add_argument("--drivers", nargs="+", choices=groups)
+    cli.add_argument("--video", type=Path, help="Folder made by build-fixtures")
+    cli.add_argument("--chrome-data", type=Path, help="Disposable XDG data folder containing Olo-managed Chrome")
+    cli.add_argument("--seed", type=int, default=503)
+    args = cli.parse_args()
+    if args.only == "chrome" and not args.chrome_data:
+        cli.error("--only chrome requires --chrome-data")
+    if args.chrome_data:
+        WEB["desktop"]["test_chrome"](cli, args.chrome_data)
+    web = set(WEB["DRIVERS"])
+    selected = [d for d in groups if (not args.drivers or d in args.drivers)
+                and (args.only == "all" or (d in web) == (args.only != "native"))]
+    if not selected:
+        cli.error("No drivers selected")
+    if {"grid", "player"}.intersection(selected) and not args.video:
+        cli.error("The gallery and player require --video")
+    args.destination.mkdir(parents=True)
+    rng = random.Random(args.seed)
+    plan = []
+    for driver in selected:
+        pair = ["browser"] if args.only != "chrome" else []
+        if driver in web and args.chrome_data:
+            pair.append("chrome")
+            rng.shuffle(pair)
+        plan.extend((driver, b) for b in pair)
+    manifest = metadata(selected, args)
+    manifest["plan"] = plan
+    (args.destination / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    status = {}
+    for browser in sorted({b for _, b in plan}):
+        status[browser] = {r["id"]: dict(status="untested") for r in rows if browser == "browser" or r["driver"] in web}
+    failures = []
+    with (args.destination / "results.jsonl").open("x") as output:
+        for driver, browser in plan:
+            results, error = run(driver, groups[driver], browser, args)
+            record = dict(driver=driver, browser=browser, results=results, error=error)
+            print(json.dumps(record, ensure_ascii=False), file=output, flush=True)
+            status[browser].update(results)
+            if error or any(v["status"] != "passed" for v in results.values()):
+                failures.append(f"{browser}/{driver}")
+    with (args.destination / "matrix.tsv").open("x") as table:
+        writer = csv.writer(table, delimiter="\t", lineterminator="\n")
+        writer.writerow(["browser", "id", "priority", "status", "detail"])
+        for browser, cases in status.items():
+            essential = Counter()
+            for row in rows:
+                if item := cases.get(row["id"]):
+                    writer.writerow([browser, row["id"], row["priority"], item["status"], item.get("detail", "")])
+                    if row["priority"] == "essential":
+                        essential.update([item["status"]])
+            print(browser, "essential", dict(essential), "overall", dict(Counter(v["status"] for v in cases.values())))
+    if failures:
+        print("Drivers with failures", *failures)
+    return bool(failures)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

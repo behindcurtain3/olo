@@ -1,0 +1,231 @@
+#!/usr/bin/python3
+"""Exercise Browser through the same screen commands a remote agent uses."""
+
+import argparse
+from collections import Counter
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+from PIL import Image
+import runpy
+import subprocess
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+until = desktop["until"]
+
+
+class Site(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.server.reads[self.path] += 1
+        if self.path.startswith("/step/"):
+            i = int(self.path.split("/")[-1])
+            page = f"""<title>Traverse {i}</title><h1>Stop {i}</h1>
+                <button onclick="location.href='/step/{i + 1}'">Next reading</button>"""
+        elif self.path == "/calibrate":
+            page = """<style>body { margin: 0; background: #dce7e1; padding: 14px;
+                font: 16px system-ui; color: #17433b }
+                button { background: white; border: 1px solid #96aaa5; border-radius: 5px;
+                font: inherit; margin-left: 12px; padding: 6px 12px; color: inherit }</style>
+                East mast <button onclick="this.textContent='Ready'
+                    const end = performance.now() + 950
+                    while (performance.now() < end) {}">Calibrate</button>"""
+        elif self.path in ("/amber", "/blue"):
+            page = (HERE / "fixtures/stations.html").read_text().replace("PORT", str(self.server.server_port))
+        else:
+            self.send_error(404)
+            return
+        body = page.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class Screen:
+    def __init__(self, name, env):
+        self.name = name
+        self.env = env
+
+    def run(self, verb, *args, window=None, reject=False):
+        cmd = [self.binary, verb, self.name, *map(str, args)]
+        if window is not None:
+            cmd += ["--window", str(window)]
+        if verb in ("set", "select", "click", "invoke", "scroll-to", "focus", "browser"):
+            cmd.append("--quick")
+        result = subprocess.run(cmd, env=self.env, capture_output=True, text=True, timeout=45)
+        if reject:
+            if result.returncode <= 0:
+                raise AssertionError(f"Expected {verb} to reject {args}")
+            return result.stderr
+        if result.returncode:
+            raise RuntimeError(f"{verb} {args} failed. {result.stderr[-700:]}")
+        if "394127" in result.stdout or "not4me" in result.stdout:
+            raise AssertionError("Browser exposed a code or password")
+        if verb in ("tree", "windows", "browser"):
+            return json.loads(result.stdout)
+
+    @property
+    def binary(self):
+        return Path(os.environ["CARGO_TARGET_DIR"]) / os.getenv("OLO_TEST_PROFILE", "debug") / "olo-screen"
+
+    def windows(self):
+        return [w for w in self.run("windows") if w["app_id"] == "olo.browser"]
+
+    def open(self, url, choose=False):
+        before = {w["id"] for w in self.windows()}
+        flags = ("--engine", "browser") if choose else ()
+        result = self.run("browser", *flags, url)
+        assert result["engine"] == "browser"
+        return until(lambda: next((w["id"] for w in self.windows() if w["focused"]
+                                  and w["id"] not in before and w["title"].startswith("Mirror stations")), None), 40)
+
+    def page(self, window):
+        trees = self.run("tree", "--json", window=window)
+        return [n for w in trees for n in w["nodes"] if (n.get("command") or "").startswith("web ")]
+
+    def control(self, window, name, ready=lambda n: True):
+        return until(lambda: next((n for n in self.page(window) if n.get("name") == name and ready(n)), None))
+
+    def action(self, window, verb, role, name, *values, reject=False):
+        return self.run(verb, "--role", role, "--name", name, *values, window=window, reject=reject)
+
+    def picture(self, window, path):
+        self.run("look", path, "--no-pointer", window=window)
+        print(path)
+
+
+@contextmanager
+def started(name, env, dest):
+    screen = Screen(name, env)
+    screen.run("start", "--size", "1280x800")
+    try:
+        yield screen
+    except Exception:
+        for w in screen.windows():
+            if w["focused"]:
+                screen.picture(w["id"], dest / f"agent-{name}-failure.png")
+                nodes = screen.page(w["id"])
+                print([(n["role"], n.get("name"), n.get("value")) for n in nodes][:50])
+        for log in (Path(env["XDG_RUNTIME_DIR"]) / "olo-screens/logs").glob(f"{name}*.log"):
+            print(log.name, log.read_text(errors="replace")[-600:])
+        raise
+    finally:
+        screen.run("stop")
+
+
+def prepare(desk):
+    env = {k: os.environ[k] for k in ("USER", "PATH", "TMPDIR", "OLO_BROWSER_ENGINE",
+                                      "OLO_BROWSER_ENGINE_DEV_KEY", "CARGO_TARGET_DIR") if k in os.environ}
+    env.update({k: v for k, v in desk.ts["client_env"](desk.name).items() if isinstance(v, str)})
+    for k in ("DISPLAY", "WAYLAND_DISPLAY", "OLO_SOCKET", "OLO_SESSION", "OLO_SESSION_PID",
+              "OLO_SCREEN", "OLO_SCREENS_STATE", "OLO_SCREENS_STATE_FOR"):
+        env.pop(k, None)
+    runtime = Path(os.environ["TSESSION_DIR"]) / "r"
+    runtime.mkdir(mode=0o700)
+    env.update(RUST_LOG="olo_kit_base::commands=info", XDG_RUNTIME_DIR=str(runtime), OLO_PASSWORDS_KEYFILE=str(desk.directory / "passwords.key"),
+               OLO_PHONE_DIR=str(desk.directory / "phone"), OLO_POOL_PORT="0", OLO_POOL_PROXY_PORT="0")
+    return env
+
+
+def exercise(screen, server, dest, count):
+    origin = f"http://127.0.0.1:{server.server_port}"
+    first = screen.open(origin + "/amber", True)
+    screen.control(first, "Calibrate")
+    before = screen.page(first)
+    assert sum(n["role"] == "PasswordInput" for n in before) >= 2
+    assert any(n.get("offscreen") and n.get("name") == "Begin traverse" for n in before)
+    for name in ["Transmit", "Archive", "Retract", "Begin traverse"]:
+        screen.action(first, "click", "Button", name, reject=True)
+    screen.action(first, "set", "TextInput", "Observer", "Astrid")
+    screen.action(first, "select", "ComboBox", "Direction", "North")
+    screen.action(first, "click", "Button", "Record reading")
+    screen.control(first, "Astrid facing North")
+    screen.action(first, "click", "Button", "Calibrate")
+    screen.control(first, "Ready")
+    screen.action(first, "click", "Button", "Prepare")
+    screen.control(first, "Recheck")
+    # This button changes the page before its handler returns. The agent
+    # must check the result before deciding whether the click needs a retry.
+    message = screen.action(first, "click", "Button", "Recheck", reject=True)
+    assert "did not confirm" in message, message
+    screen.control(first, "Confirmed once")
+    log = Path(screen.env["XDG_RUNTIME_DIR"]) / "olo-screens/logs" / f"{screen.name}-olo-browser.log"
+    trace = log.read_text(errors="replace")
+    assert "web " in trace, "The Browser log had no page commands to check"
+    assert "Astrid" not in trace, "A command trace included the field value"
+    print("The slow click applied once. Browser kept the field value out of command traces.")
+    # Two six-character fields with different values should both show
+    # the same password dots, including in a picture taken by the agent.
+    picture = dest / "agent-record.png"
+    screen.picture(first, picture)
+    frame = next(w["frame"] for w in screen.windows() if w["id"] == first)
+    with Image.open(picture) as image:
+        def ink(node):
+            x, y = round(node["x"] - frame["x"]), round(node["y"] - frame["y"])
+            return image.crop((x + 5, y + 5, x + node["width"] - 5, y + node["height"] - 5)).convert("L")
+        password, code = [ink(node) for node in before if node["role"] == "PasswordInput"]
+        assert password.getextrema()[0] < 128, "The picture did not show password dots"
+        assert password.tobytes() == code.tobytes(), "The picture exposed the one-time code"
+    print("The form kept the changes. The embedded station and the delayed button answered.")
+    second = screen.open(origin + "/blue")
+    screen.control(second, "Record reading")
+    assert not any(n.get("value") == "Astrid" for n in screen.page(second))
+    screen.action(first, "set", "TextInput", "Observer", "Other", reject=True)
+    screen.action(second, "set", "TextInput", "Observer", "East")
+    screen.run("focus", window=first)
+    until(lambda: any(w["id"] == first and w["focused"] for w in screen.windows()))
+    screen.control(first, "Observer", lambda n: n.get("value") == "Astrid")
+    print("Windows with identical titles kept their own controls.")
+    with started("ridge", screen.env, dest) as other:
+        separate = other.open(origin + "/amber", True)
+        other.control(separate, "Calibrate")
+        assert any((n.get("name") or "").lower() == "amber visit 1" for n in other.page(separate))
+    print("A second screen saw a fresh site profile.")
+    screen.action(first, "scroll-to", "Button", "Begin traverse")
+    initial = screen.control(first, "Begin traverse", lambda n: not n.get("offscreen"))
+    screen.action(first, "click", "Button", "Begin traverse")
+    last = initial["command"]
+    start = time.monotonic()
+    for step in range(1, count + 1):
+        def next_page():
+            page = screen.page(first)
+            if not any(n.get("name") == f"Stop {step}" for n in page):
+                return None
+            return next((n for n in page if n["role"] == "Button" and n.get("name") == "Next reading"), None)
+        fresh = until(next_page)
+        assert fresh["command"] != last
+        refusal = screen.run("invoke", last, window=first, reject=True)
+        assert "declined" in refusal, refusal
+        last = fresh["command"]
+        if step < count:
+            screen.action(first, "click", "Button", "Next reading")
+    assert server.reads["/wrong"] == 0
+    assert all(server.reads[f"/step/{step}"] == 1 for step in range(1, count + 1))
+    assert not server.reads[f"/step/{count + 1}"]
+    print(f"{count} documents in {time.monotonic() - start:.1f} s. Every stale command was rejected.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--count", type=int, default=100)
+    args = parser.parse_args()
+    args.destination.mkdir(exist_ok=True, parents=True)
+    with desktop["private"]() as desk, ThreadingHTTPServer(("127.0.0.1", 0), Site) as server:
+        server.reads = Counter()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with started("valley", prepare(desk), args.destination) as screen:
+                exercise(screen, server, args.destination, args.count)
+        finally:
+            server.shutdown()

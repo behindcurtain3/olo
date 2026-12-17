@@ -1,0 +1,212 @@
+#!/usr/bin/python3
+"""Check that closing a window asks each page about its unsaved work."""
+
+import argparse
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import runpy
+import threading
+
+HERE = Path(__file__).resolve().parent
+desktop = runpy.run_path(HERE / "desktop.py")
+until = desktop["until"]
+
+
+class Notebook(runpy.run_path(HERE / "fixture-site")["Site"]):
+    def do_GET(self):
+        if self.path in ("/questions", "/answers"):
+            title = self.path[1:].capitalize()
+            return self.send(f"""<!doctype html><title>{title}</title>
+<style>a {{display:block;box-sizing:border-box;height:65px;width:260px}}</style>
+<a href="/answers">Read answers</a>
+<script>
+if (location.pathname === '/answers') document.querySelector('a').onclick = event => {{
+    event.preventDefault()
+    document.title = prompt("Edit the entry", "notes") === "notesnotes" ? "Edited" : "Cancelled"
+}}
+</script>""".encode())
+        if self.path not in ("/north", "/south"):
+            return super().do_GET()
+        title = self.path[1:].capitalize()
+        self.send(f"""<!doctype html>
+<meta charset="utf-8"><title>{title}</title>
+<style>
+body {{font:17px system-ui; background:#f9f7f0; color:#162a49; margin:24px}}
+textarea {{display:block; margin:12px 0; padding:8px; width:75%; height:180px; font:inherit; background:#e1e6ef}}
+</style>
+<label>{title} ridge observations<textarea></textarea></label>
+<script>
+const field = document.querySelector("textarea")
+field.oninput = () => {{
+    document.title = "{title} " + field.value
+    window.onbeforeunload = event => {{
+        event.preventDefault()
+        event.returnValue = ""
+    }}
+}}
+</script>""".encode())
+
+
+def private_panel(desk):
+    original = desk.window()["id"]
+    desk.key(125, 42, 49)
+    parent = until(lambda: desk.mapped(desk.window()) if (desk.window() or {}).get("title") == "Browser (Private)" else None)
+    desk.key(125, 24)
+    panel = until(lambda: next((w for w in desk.windows() if w["title"] == "Open Page" and desk.mapped(w)), None), 4)
+    assert all(w.get("title") != "Open Page" for w in desk.ask(tree=True)), "Private file panel appeared in the tree"
+    assert desk.ipc("close", id=parent["id"])["type"] == "ok"
+    until(lambda: {w["id"] for w in desk.windows()} == {original}, 4)
+    assert panel["id"] != original
+    desk.ipc("activate", id=original)
+    desk.wait_title("Field notes")
+    print("The private file panel stayed out of the tree and closed with its parent.", flush=True)
+
+
+def dialogs(desk, base):
+    def text(name, value):
+        return any(n.get("name") == name and n.get("value", "") == value for n in desk.nodes())
+
+    def open_page():
+        desk.key(125, 20)
+        until(lambda: len(desk.tabs()) == 2)
+        desk.navigate(base + "/questions")
+        desk.wait_title("Questions")
+        until(lambda: desk.control("Reload"))
+
+    def close_tab():
+        desk.key(125, 17)
+        desk.wait_title("Field notes", 3)
+        until(lambda: len(desk.tabs()) == 1)
+
+    open_page()
+    address = next(n for n in desk.nodes() if n.get("name") == "Address")
+    desk.point(round(address["x"] + 60), round(address["y"] + 10))
+    desk.point(110, 136)
+    desk.wait_title("Answers", 4)
+    until(lambda: text("Address", base + "/answers"), 3)
+    print("Clicking a page link ended address editing and showed the new URL.", flush=True)
+    desk.point(110, 136)
+    until(lambda: text("Response", "notes"))
+    desk.key(125, 30)  # Select all
+    desk.key(125, 45)  # Cut
+    until(lambda: text("Response", ""), 3)
+    desk.key(125, 44)  # Undo
+    until(lambda: text("Response", "notes"), 3)
+    desk.key(125, 42, 44)  # Redo
+    until(lambda: text("Response", ""), 3)
+    desk.key(125, 47)  # Paste
+    until(lambda: text("Response", "notes"), 3)
+    desk.key(125, 30)
+    desk.key(125, 46)  # Copy
+    desk.key(107)
+    desk.key(125, 47)
+    until(lambda: text("Response", "notesnotes"), 3)
+    desk.key(28)
+    desk.wait_title("Edited", 4)
+    print("The page received the edited answer to its prompt.", flush=True)
+    desk.point(110, 136)
+    until(lambda: text("Response", "notes"))
+    close_tab()
+    print("Closing a tab answered its blocking prompt.", flush=True)
+
+
+def exercise(desk, base, folder):
+    def choose(name, middle=False):
+        tab = next(t for t in desk.tabs() if t["name"].startswith(name))
+        x, y = (round(tab[k] + tab[size] / 2) for k, size in (("x", "width"), ("y", "height")))
+        if middle:
+            content = desk.window()["content"]
+            desk.ts["move"](desk.name, content["x"] + x, content["y"] + y)
+            desk.synth(dict(type="button", button=0x112, pressed=True),
+                       dict(type="button", button=0x112, pressed=False))
+        else:
+            desk.point(x, y)
+
+    def answer(title, action, picture):
+        def question():
+            window = desk.window()
+            if not window:
+                raise AssertionError(f"Browser closed without asking about {title}")
+            return window["title"] == title + " · Browser" and desk.control("Leave Page")
+
+        until(question)
+        desk.still(folder / f"{picture}.png")
+        # A second press at the same spot could be the second half of a
+        # double-click. Move to the tab to read its title before answering.
+        tab = next(t for t in desk.tabs() if t["selected"])
+        assert tab["name"].startswith(title + ",")
+        content = desk.window()["content"]
+        desk.ts["move"](desk.name, content["x"] + round(tab["x"] + tab["width"] / 2),
+                        content["y"] + round(tab["y"] + tab["height"] / 2))
+        desk.button(action)
+        if action == "Cancel":
+            until(lambda: not desk.control("Leave Page"))
+            assert len(desk.tabs()) == 3
+        print(title, action)
+
+    window = desk.launch(base + "/field")
+    desk.wait_title("Field notes")
+    private_panel(desk)
+    dialogs(desk, base)
+    for index, (side, text) in enumerate((("north", "mist"), ("south", "snow")), 2):
+        desk.key(125, 20)
+        until(lambda: len(desk.tabs()) == index)
+        desk.navigate(base + "/" + side)
+        desk.wait_title(side.capitalize())
+        desk.wait_picture(folder / f"{side}.png", lambda image: image.convert("RGB").getpixel((165, 225)) == (225, 230, 239))
+        desk.point(165, 225)
+        desk.type_ascii(text)
+        desk.wait_title(f"{side.capitalize()} {text}")
+
+    def close_window():
+        assert desk.ipc("close", id=window["id"])["type"] == "ok"
+
+    assert desk.ipc("minimize", id=window["id"])["type"] == "ok"
+    until(lambda: any(w.get("minimized") for w in desk.windows()))
+    until(lambda: any(t["selected"] and "Visible" not in t["name"] for t in desk.tabs()))
+    close_window()
+    until(lambda: not desk.windows() or desk.window())
+    answer("South snow", "Leave Page", "first")
+    answer("North mist", "Cancel", "second")
+    # Cancel must leave both original documents editable, even the one
+    # whose close was approved before we saw the second question.
+    for side, expected in (("North mist", "North misty"), ("South snow", "South snowy")):
+        choose(side)
+        desk.wait_title(side)
+        desk.point(165, 225)
+        desk.key(107)
+        desk.type_ascii("y")
+        desk.wait_title(expected)
+
+    choose("North misty", middle=True)
+    answer("North misty", "Cancel", "background")
+    choose("Field notes")
+    desk.wait_title("Field notes")
+    assert desk.ask(invoke="others")["ok"]
+    answer("North misty", "Leave Page", "others")
+    answer("South snowy", "Cancel", "keep")
+    assert desk.ask(invoke="history")["ok"]
+    until(lambda: any(t["selected"] and "Visible" not in t["name"] for t in desk.tabs()))
+    close_window()
+    answer("South snowy", "Leave Page", "finish-south")
+    answer("North misty", "Leave Page", "finish-north")
+    until(lambda: not desk.windows())
+    print("Each draft stayed editable until both pages could close.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Notebook) as site:
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        try:
+            with desktop["private"]("1280x800") as desk:
+                exercise(desk, f"http://127.0.0.1:{site.server_port}", args.destination)
+        finally:
+            site.shutdown()
+
+
+if __name__ == "__main__":
+    main()

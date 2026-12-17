@@ -6220,6 +6220,9 @@ Brillo de todo lo demás
 Everything it needs looked for, in {}.
 Buscado todo lo necesario, en {}.
 
+Exit Full Screen
+Salir de pantalla completa
+
 Exit code
 Código de salida
 
@@ -30566,6 +30569,1058 @@ Los espacios de trabajo y las páginas siguen a tus dedos.
 
 Fingers to the right bring in the next workspace and go forward.
 Los dedos hacia la derecha traen el siguiente espacio de trabajo y van hacia adelante.
+
+About Browser
+Acerca de Browser
+
+About Olo Desktop…
+Acerca de Olo Desktop…
+
+Add Bookmark
+Añadir marcador
+
+Add Bookmark…
+Añadir marcador…
+
+Add pages I visit to History
+Añadir al historial las páginas que visito
+
+Address Bar
+Barra de direcciones
+
+Agent is working
+El agente está trabajando
+
+All Tabs
+Todas las pestañas
+
+All files
+Todos los archivos
+
+All sites
+Todos los sitios
+
+Allow notifications from this site for this visit?
+¿Permitir las notificaciones de este sitio durante esta visita?
+
+Allow this site to use your camera for this call?
+¿Permitir que este sitio use tu cámara para esta llamada?
+
+Allow this site to use your microphone for this call?
+¿Permitir que este sitio use tu micrófono para esta llamada?
+
+Allowed
+Permitido
+
+Allowed once
+Permitido una vez
+
+Ask to save or update passwords
+Preguntar si quiero guardar o actualizar contraseñas
+
+Audio
+Audio
+
+Autofill
+Autorrellenar
+
+Autofill Card
+Rellenar tarjeta
+
+Autofill Card ({})
+Rellenar tarjeta ({})
+
+Autofill with Passwords
+Autorrellenar con Passwords
+
+Back to Tab
+Volver a la pestaña
+
+Bing
+Bing
+
+Block
+Bloquear
+
+Block on All Sites
+Bloquear en todos los sitios
+
+Bluetooth is unavailable. Connect and touch your security key.
+Bluetooth no está disponible. Conecta y toca tu llave de seguridad.
+
+Bookmark
+Marcador
+
+Bookmarks
+Marcadores
+
+Brave Search
+Brave Search
+
+Browser
+Browser
+
+Browser (Private)
+Browser (privado)
+
+Browser Task Manager
+Administrador de tareas de Browser
+
+Browser and Ladybird update together.
+Browser y Ladybird se actualizan juntos.
+
+Browser and services
+Browser y servicios
+
+Browser asks where to save each file. The file panel starts in your Downloads folder.
+Browser pregunta dónde guardar cada archivo. El panel de archivos se abre en la carpeta Descargas.
+
+Browser cancelled the request because the window was not visible.
+Browser canceló la solicitud porque la ventana no estaba visible.
+
+Browser cannot grant this permission.
+Browser no puede conceder este permiso.
+
+Browser can’t save bookmarks, history or tabs.
+Browser no puede guardar los marcadores, el historial ni las pestañas.
+
+Browser cleared this site’s data.
+Browser ha borrado los datos de este sitio.
+
+Browser closed unexpectedly
+Browser se cerró de forma inesperada
+
+Browser could not display the page bitmap.
+Browser no pudo mostrar la imagen de la página.
+
+Browser could not open the page.
+Browser no pudo abrir la página.
+
+Browser couldn’t clear all site data.
+Browser no ha podido borrar todos los datos del sitio.
+
+Browser couldn’t open the selected files.
+Browser no pudo abrir los archivos seleccionados.
+
+Browser couldn’t prepare a PDF of this page.
+Browser no pudo crear un PDF de esta página.
+
+Browser couldn’t read the document tree.
+Browser no pudo leer el árbol del documento.
+
+Browser couldn’t verify Ladybird. Reinstall Browser, then check again.
+Browser no pudo verificar Ladybird. Reinstala Browser y vuelve a comprobarlo.
+
+Browser couldn’t verify the site’s certificate.
+Browser no pudo verificar el certificado del sitio.
+
+Browser doesn’t trust the issuer of this certificate.
+Browser no confía en el emisor de este certificado.
+
+Browser is using the camera and microphone. Click to stop both.
+Browser usa la cámara y el micrófono. Haz clic para detener ambos.
+
+Browser is using the camera. Click to stop it.
+Browser usa la cámara. Haz clic para detenerla.
+
+Browser is using the microphone. Click to stop it.
+Browser usa el micrófono. Haz clic para detenerlo.
+
+Browser reloads these pages when you return. If memory runs low, it can free sleeping tabs sooner.
+Browser vuelve a cargar estas páginas cuando regresas. Si queda poca memoria, puede liberar antes la de las pestañas en reposo.
+
+Browser sends what you type to this provider only when you choose Search.
+Browser solo envía lo que escribes a este proveedor cuando eliges “Buscar”.
+
+Browser will forget your visits when you close the last private window. Files you save will stay.
+Browser olvidará tus visitas cuando cierres la última ventana privada. Los archivos que guardes se conservarán.
+
+Browser will remove cookies and stored data for this site and its embedded content. You may be signed out.
+Browser borrará las cookies y los datos guardados de este sitio y su contenido incrustado. Es posible que se cierre tu sesión.
+
+Browser will remove your recent pages and history suggestions. Bookmarks will stay.
+Browser borrará las páginas recientes y las sugerencias del historial. Conservará los marcadores.
+
+CPU (s)
+CPU (s)
+
+Camera and microphone in use
+Cámara y micrófono en uso
+
+Camera in use
+Cámara en uso
+
+Cannot restore this page
+No se puede restaurar esta página
+
+Capturing media
+Capturando contenido
+
+Card
+Tarjeta
+
+Certificate error
+Error de certificado
+
+Choose Files
+Elegir archivos
+
+Choose Search to send these words to the search provider.
+Elige “Buscar” para enviar estas palabras al buscador.
+
+Choose a passkey in Passwords to sign in.
+Elige una llave de acceso en Passwords para iniciar sesión.
+
+Choose a saved passkey to use on this page.
+Elige una llave de acceso guardada para usarla en esta página.
+
+Choose a username to fill.
+Elige el nombre de usuario que quieras insertar.
+
+Choose a window or screen to share with this site.
+Elige una ventana o pantalla para compartir con este sitio.
+
+Choose how to use a passkey.
+Elige cómo usar la llave de acceso.
+
+Choose pages from 1 to {}.
+Elige páginas de la 1 a la {}.
+
+Choose the account that needs a one-time code.
+Elige la cuenta que necesita un código de un solo uso.
+
+Choose the account whose password you want to fill.
+Elige la cuenta cuya contraseña quieras insertar.
+
+Choose the account you want to use.
+Elige la cuenta que quieras usar.
+
+Choose up to {} files at a time.
+Elige hasta {} archivos a la vez.
+
+Clear Data
+Borrar datos
+
+Clear Site Data…
+Borrar datos del sitio…
+
+Clear browsing history?
+¿Borrar el historial de navegación?
+
+Clear site data?
+¿Borrar los datos del sitio?
+
+Clearing a block lets sites ask for permission. To change one site’s access, open Site Permissions in Browser.
+Al quitar un bloqueo, los sitios podrán pedir permiso. Para cambiar el acceso de un sitio, abre “Permisos de sitios” en Browser.
+
+Clipboard access
+Acceso al portapapeles
+
+Close Find
+Cerrar búsqueda
+
+Close another tab to free memory, then reload this page.
+Cierra otra pestaña para liberar memoria y vuelve a cargar esta página.
+
+Close “{}”? Any work you haven’t saved may be lost. Other tabs that share its process will stay open.
+¿Cerrar “{}”? Podrías perder los cambios sin guardar. Las demás pestañas que compartan el proceso seguirán abiertas.
+
+Closing Browser now will stop unfinished downloads.
+Si cierras Browser ahora, se detendrán las descargas en curso.
+
+Complete
+Completada
+
+Compositor
+Compositor
+
+Computed value
+Valor calculado
+
+Connect and touch a security key to create the passkey.
+Conecta y toca una llave de seguridad para crear la llave de acceso.
+
+Connect and touch your security key to sign in.
+Conecta y toca tu llave de seguridad para iniciar sesión.
+
+Connecting to your phone…
+Conectando con tu teléfono…
+
+Console
+Consola
+
+Content peak
+Pico de contenido
+
+Couldn’t change the paper size.
+No se pudo cambiar el tamaño del papel.
+
+Couldn’t open Passwords.
+No se pudo abrir Passwords.
+
+Couldn’t open the Save panel.
+No se pudo abrir el panel Guardar.
+
+Couldn’t print on {}. {}
+No se pudo imprimir en {}. {}
+
+Couldn’t save the PDF. {}
+No se pudo guardar el PDF. {}
+
+Couldn’t start printing this page.
+No se pudo iniciar la impresión de esta página.
+
+Create Passkey
+Crear llave de acceso
+
+Create a passkey for “{}”?
+¿Crear una llave de acceso para “{}”?
+
+DNS {} · Connect {} · Wait {} · Receive {} ms
+DNS {} · Conexión {} · Espera {} · Recepción {} ms
+
+DOM
+DOM
+
+Default camera
+Cámara predeterminada
+
+Default microphone
+Micrófono predeterminado
+
+Discarded
+Descartada
+
+Download complete
+Descarga completada
+
+Download failed
+Error de descarga
+
+DuckDuckGo
+DuckDuckGo
+
+Duplicate Tab
+Duplicar pestaña
+
+Embedded in {}
+Integrado en {}
+
+End Tab
+Finalizar pestaña
+
+End Tab…
+Finalizar pestaña…
+
+Engine adapter
+Adaptador del motor
+
+Enter an address or search
+Escribe una dirección o una búsqueda
+
+Enter the PIN for your security key.
+Introduce el PIN de tu llave de seguridad.
+
+Evaluate in this page
+Evaluar en esta página
+
+Extra Line Spacing
+Más espacio entre líneas
+
+FPS
+FPS
+
+Fill Again
+Volver a rellenar
+
+Fill Code
+Insertar código
+
+Fill Password
+Insertar contraseña
+
+Fill Username
+Insertar usuario
+
+Fill this field with the password you generated on this page?
+¿Rellenar este campo con la contraseña que generaste en esta página?
+
+Find on this page
+Buscar en esta página
+
+Finish on your phone.
+Termina en tu teléfono.
+
+Free memory after 20 minutes in the background
+Liberar memoria tras 20 minutos en segundo plano
+
+From your last session
+De tu última sesión
+
+Generate Password
+Generar contraseña
+
+Generate a 24-character password and fill this field?
+¿Generar una contraseña de 24 caracteres y rellenar este campo?
+
+Get Code
+Obtener código
+
+HTTPS connection
+Conexión HTTPS
+
+Handles
+Identificadores
+
+Hidden for {} min
+Oculta hace {} min
+
+Hidden for {} s
+Oculta hace {} s
+
+High resolution · 256 MiB
+Alta resolución · 256 MiB
+
+Image decoder
+Decodificador de imágenes
+
+Inactive Tabs
+Pestañas inactivas
+
+Includes renderers shared with other tabs.
+Incluye los procesos de renderizado compartidos con otras pestañas.
+
+Keep Awake
+Mantener activa
+
+Large Text
+Texto grande
+
+Last hour
+Última hora
+
+Leave Page
+Salir de la página
+
+Leave this page?
+¿Salir de esta página?
+
+Loading…
+Cargando…
+
+Local matches
+Coincidencias locales
+
+Log
+Registro
+
+Loop
+Repetir
+
+Make the window larger to review this request.
+Amplía la ventana para revisar esta solicitud.
+
+Measuring…
+Midiendo…
+
+Media
+Multimedia
+
+Memory is low. Save your work before closing a tab.
+Queda poca memoria. Guarda tu trabajo antes de cerrar una pestaña.
+
+Memory limit
+Límite de memoria
+
+Memory pressure
+Presión de memoria
+
+Message from this page
+Mensaje de esta página
+
+Microphone
+Micrófono
+
+Microphone in use
+Micrófono en uso
+
+More Accounts…
+Más cuentas…
+
+More Cards…
+Más tarjetas…
+
+Mute Tab
+Silenciar pestaña
+
+New Private Window
+Nueva ventana privada
+
+No bookmarks yet.
+Aún no hay marcadores.
+
+No cgroup
+Sin cgroup
+
+No downloads yet.
+Aún no hay descargas.
+
+No matching passkey was found.
+No se encontró una llave de acceso que coincida.
+
+No recent pages.
+No hay páginas recientes.
+
+No renderer
+Sin proceso de renderizado
+
+No saved account has a one-time code for this site.
+Ninguna cuenta guardada tiene un código de un solo uso para este sitio.
+
+Node
+Nodo
+
+Not Now
+Ahora no
+
+Notify me when a download finishes
+Avisarme cuando termine una descarga
+
+Off for {}
+Desactivado para {}
+
+Offer saved logins and verification codes
+Ofrecer datos de acceso guardados y códigos de verificación
+
+On for {}
+Activado para {}
+
+Open Link in New Tab
+Abrir enlace en otra pestaña
+
+Open Page
+Abrir página
+
+Open Page…
+Abrir página…
+
+Open Passwords
+Abrir Passwords
+
+Open in Chrome
+Abrir en Chrome
+
+Open in Chrome…
+Abrir en Chrome…
+
+Open in Viewer…
+Abrir en Viewer…
+
+Open tab
+Pestaña abierta
+
+Open tabs stay in your session. Private windows leave no history or session.
+Las pestañas abiertas permanecen en tu sesión. Las ventanas privadas no dejan historial ni se guardan en la sesión.
+
+Open this address in Chrome?
+¿Abrir esta dirección en Chrome?
+
+Other Device…
+Otro dispositivo…
+
+PID
+PID
+
+PIN
+PIN
+
+PSS
+PSS
+
+PSS unavailable
+PSS no disponible
+
+PSS · PSI
+PSS · PSI
+
+Page
+Página
+
+Page Font
+Letra de la página
+
+Page did not respond
+La página no respondió
+
+Page is busy
+Página ocupada
+
+Pages
+Páginas
+
+Parent
+Elemento superior
+
+Passwords couldn’t complete this request.
+Passwords no pudo completar esta solicitud.
+
+Passwords couldn’t save this login.
+Passwords no pudo guardar estos datos de acceso.
+
+Passwords didn’t respond.
+Passwords no respondió.
+
+Passwords has no matching passkey for this site.
+Passwords no tiene una llave de acceso válida para este sitio.
+
+Passwords has no saved login for this site.
+Passwords no tiene datos de acceso guardados para este sitio.
+
+Passwords saved this login.
+Passwords guardó estos datos de acceso.
+
+Passwords…
+Passwords…
+
+Picture in Picture
+Imagen en imagen
+
+Pin Tab
+Fijar pestaña
+
+Playing audio
+Reproduciendo audio
+
+Preparing pages…
+Preparando páginas…
+
+Print Preview
+Vista previa de impresión
+
+Print preview
+Vista previa de impresión
+
+Privacy
+Privacidad
+
+Privacy Shield
+Protección de privacidad
+
+Privacy Shield is unavailable for this page.
+La protección de privacidad no está disponible en esta página.
+
+Private
+Privada
+
+Private Window
+Ventana privada
+
+Property
+Propiedad
+
+Protected page
+Página protegida
+
+Put tabs to sleep after
+Poner en reposo después de
+
+RSS
+RSS
+
+RSS counts shared pages in every process.
+RSS cuenta las páginas de memoria compartidas en cada proceso.
+
+Read the clipboard?
+¿Leer el portapapeles?
+
+Reading Style
+Estilo de lectura
+
+Reading memory use…
+Leyendo el uso de memoria…
+
+Refresh to read this document.
+Actualiza para leer este documento.
+
+Reinstall Browser to restore the missing engine.
+Vuelve a instalar Browser para recuperar el motor que falta.
+
+Reload Page
+Recargar página
+
+Reload Without Cache
+Recargar sin caché
+
+Reload on selection
+Recargar al seleccionar
+
+Reload the page to see its requests.
+Recarga la página para ver sus solicitudes.
+
+Remove Bookmark
+Quitar marcador
+
+Renderer processes and page frames sent to the display.
+Procesos de renderizado y fotogramas de la página enviados a la pantalla.
+
+Replace the password for “{}” in “{}”?
+¿Sustituir la contraseña de “{}” en “{}”?
+
+Request from the frame at {}
+Solicitud del marco de {}
+
+Requested files
+Archivos solicitados
+
+Reset Permissions
+Restablecer permisos
+
+Reset Reading Style
+Restablecer estilo de lectura
+
+Restore Session…
+Restaurar sesión…
+
+Restore Windows
+Restaurar ventanas
+
+Review Tabs…
+Revisar pestañas…
+
+Run
+Ejecutar
+
+Running a worker
+Proceso de trabajo en curso
+
+Sans Serif
+Sin remates
+
+Save Download
+Guardar descarga
+
+Save Login
+Guardar datos de acceso
+
+Save and Open in Viewer
+Guardar y abrir en Viewer
+
+Save as PDF
+Guardar como PDF
+
+Save as PDF…
+Guardar como PDF…
+
+Save the login for “{}” in Passwords?
+¿Guardar en Passwords los datos de acceso de “{}”?
+
+Saved password
+Contraseña guardada
+
+Saved the PDF.
+Se guardó el PDF.
+
+Saved the PDF. Viewer couldn’t open it. {}
+Se guardó el PDF. Viewer no pudo abrirlo. {}
+
+Scan the code with your phone or touch your security key.
+Escanea el código con tu teléfono o toca tu llave de seguridad.
+
+Screen sharing
+Compartir pantalla
+
+Search provider
+Buscador
+
+Search {} for “{}”
+Buscar “{1}” en {0}
+
+Select a printer.
+Selecciona una impresora.
+
+Select an element in DOM.
+Selecciona un elemento del DOM.
+
+Selecting the tab will wake it.
+La pestaña se activará al seleccionarla.
+
+Sending the document…
+Enviando documento…
+
+Sent job {} to {}.
+Trabajo {} enviado a {}.
+
+Serif
+Con remates
+
+Set up Passwords on this computer first.
+Primero configura Passwords en este equipo.
+
+Share files with {}
+Compartir archivos con {}
+
+Share your location until you stop or leave this page?
+¿Compartir tu ubicación hasta que dejes de compartirla o salgas de esta página?
+
+Shared bitmap
+Mapa de bits compartido
+
+Sharing a screen
+Compartiendo una pantalla
+
+Sharing a window
+Compartiendo una ventana
+
+Sharing location. Click to stop.
+Compartiendo ubicación. Haz clic para dejar de compartirla.
+
+Show Bookmarks
+Mostrar marcadores
+
+Show DOM
+Mostrar DOM
+
+Show Downloads when a transfer starts
+Mostrar Descargas al iniciar una transferencia
+
+Show Suggestions
+Mostrar sugerencias
+
+Show or Hide Controls
+Mostrar u ocultar controles
+
+Sign In with Passkey
+Entrar con llave de acceso
+
+Sign In with Passkey ({})
+Entrar con llave de acceso ({})
+
+Site Permissions
+Permisos de sitios
+
+Sleep Tab
+Poner pestaña en reposo
+
+Start Page
+Página de inicio
+
+Stop Capture
+Detener captura
+
+Stop Downloads
+Detener descargas
+
+Stop Looping
+Dejar de repetir
+
+Stop Page
+Detener página
+
+Stop the downloads?
+¿Detener las descargas?
+
+Stopping the page will lose any unsaved changes.
+Si detienes la página se perderán los cambios sin guardar.
+
+Subtitles
+Subtítulos
+
+Suggest tabs, bookmarks and history as I type
+Sugerir pestañas, marcadores e historial al escribir
+
+Tabs and Memory
+Pestañas y memoria
+
+Tabs and memory
+Pestañas y memoria
+
+Tabs with sound, a camera or unsaved changes stay awake. You can also choose Keep Awake from the Tabs menu.
+Las pestañas con sonido, cámara o cambios sin guardar permanecen activas. También puedes elegir “Mantener activa” en el menú Pestañas.
+
+Task Manager
+Administrador de tareas
+
+Test device
+Dispositivo de prueba
+
+The certificate belongs to another site.
+El certificado pertenece a otro sitio.
+
+The certificate has expired.
+El certificado ha caducado.
+
+The certificate is not valid yet.
+El certificado aún no es válido.
+
+The code expires in {n} seconds.
+one: El código caduca en {n} segundo.
+other: El código caduca en {n} segundos.
+
+The computer has blocked this device.
+El equipo ha bloqueado este dispositivo.
+
+The installed engine matches this Browser build.
+El motor instalado corresponde a esta versión de Browser.
+
+The page changed. Inspect it again.
+La página cambió. Vuelve a inspeccionarla.
+
+The page hasn’t logged a message.
+La página aún no ha registrado ningún mensaje.
+
+The page is not responding.
+La página no responde.
+
+The page sent too many messages. Some are missing.
+La página envió demasiados mensajes. Faltan algunos.
+
+The phone already has a passkey for this account.
+El teléfono ya tiene una llave de acceso para esta cuenta.
+
+The phone has no passkey for this site.
+El teléfono no tiene una llave de acceso para este sitio.
+
+The process showing this page stopped.
+Se detuvo el proceso que mostraba esta página.
+
+The security key has blocked PIN entry.
+La llave de seguridad ha bloqueado la entrada del PIN.
+
+The security key has no passkey for this site.
+La llave de seguridad no tiene una llave de acceso para este sitio.
+
+The security key rejected that PIN. Try again.
+La llave de seguridad rechazó ese PIN. Inténtalo de nuevo.
+
+These files are no longer downloading.
+La descarga de estos archivos ha terminado.
+
+This connection is not encrypted.
+Esta conexión no está cifrada.
+
+This library needs a newer version of Browser.
+Esta biblioteca necesita una versión más reciente de Browser.
+
+This page ran out of memory.
+Esta página se quedó sin memoria.
+
+This phone cannot complete the request.
+Este teléfono no puede completar la solicitud.
+
+This reply is too large to display.
+Esta respuesta es demasiado grande para mostrarla.
+
+This security key already has a passkey for this account.
+Esta llave de seguridad ya contiene una llave de acceso para esta cuenta.
+
+This security key cannot complete the request.
+Esta llave de seguridad no puede completar la solicitud.
+
+This site wants to read the text you copied.
+Este sitio quiere leer el texto que copiaste.
+
+Transferring data
+Transfiriendo datos
+
+Turn Off for This Site
+Desactivar en este sitio
+
+Turn On for This Site
+Activar en este sitio
+
+Turn on Bluetooth to use a phone, or touch your security key.
+Activa Bluetooth para usar un teléfono o toca tu llave de seguridad.
+
+Type an address above. Choose Search to send words to the web.
+Escribe una dirección arriba. Elige “Buscar” para buscar en la web.
+
+Under 1 MiB
+Menos de 1 MiB
+
+Unlock Passwords to check whether you already saved this login.
+Desbloquea Passwords para comprobar si ya guardaste estos datos de acceso.
+
+Unlock Passwords to see your accounts for this site.
+Desbloquea Passwords para ver tus cuentas de este sitio.
+
+Unlock Passwords…
+Desbloquear Passwords…
+
+Unsaved changes
+Cambios sin guardar
+
+Update Password
+Actualizar contraseña
+
+Update the password for “{}”?
+¿Actualizar la contraseña de “{}”?
+
+Use Code from Mail
+Usar código de Mail
+
+Use Code from Messages
+Usar código de Mensajes
+
+Use Privacy Shield
+Usar protección de privacidad
+
+Use Strong Password
+Usar contraseña segura
+
+Use this field for your username on this site?
+¿Usar este campo para tu nombre de usuario en este sitio?
+
+Using location
+Ubicación en uso
+
+Video (Private)
+Vídeo (privado)
+
+Video decoder
+Decodificador de vídeo
+
+Viewer…
+Viewer…
+
+Visible
+Visible
+
+Wait
+Esperar
+
+Waiting for the page
+Esperando a la página
+
+Warning
+Advertencia
+
+Web Inspector
+Inspector web
+
+Whole browser
+Todo el navegador
+
+You may lose changes you made on this page.
+Podrías perder los cambios que hiciste en esta página.
+
+You stopped this page.
+Has detenido esta página.
+
+{n} nodes
+one: {n} nodo
+other: {n} nodos
+
+{n} requests blocked
+one: {n} solicitud bloqueada
+other: {n} solicitudes bloqueadas
+
+{n} tabs
+one: {n} pestaña
+other: {n} pestañas
+
+{n} tabs. Select a tab to load its page.
+one: {n} pestaña. Selecciónala para cargar la página.
+other: {n} pestañas. Selecciona una para cargar su página.
 
 MCPs & Skills
 MCP y skills

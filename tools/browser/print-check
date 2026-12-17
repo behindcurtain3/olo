@@ -1,0 +1,278 @@
+#!/usr/bin/python3
+"""Print through the real Browser, the kit panels and a private IPP socket."""
+
+import argparse
+from contextlib import contextmanager
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import runpy
+from socketserver import StreamRequestHandler, UnixStreamServer
+import struct
+import threading
+
+import pymupdf
+from pypdf import PdfReader
+
+HERE = Path(__file__).resolve().parent
+helpers = runpy.run_path(HERE / "desktop.py")
+until = helpers["until"]
+site = runpy.run_path(HERE / "fixture-site")
+template = (HERE / "fixtures" / "report.html").read_text()
+guide = "https://example.org/guide/meridian?edition=7"
+
+# The count and sentinels are fixed in advance for Letter and A4.
+# Each tuple lists one text fragment per sheet, in reading order.
+documents = [
+    (("North ridge", "South ridge"), f'<section><h2>North ridge</h2><img src="/ridge.svg"><p>The waning Moon set behind the west dome at 03:48.</p><a href="{guide}">Observation guide</a></section>'
+      '<section class=next><h2>South ridge</h2><p>The camera on the trail shelter recorded twenty passes.</p></section>'),
+    (("Slope readings", "Row 19", "Row 36"), '<h2>Slope readings</h2><table>' + "".join(
+        f'<tr><td>Row {i}</td><td>Sensor {i:02d}</td><td>{i / 3:.2f} mm</td><td>End {i}</td></tr>' for i in range(1, 37)) + '</table>'),
+    (("First chart", "Second chart", "Third chart"), '<div class=last>First chart</div><div class=last>Second chart</div><div>Third chart</div>'),
+    (("Old atlas", "New atlas"), '<p>Old atlas</p><section class=legacy>New atlas</section>'),
+    (("Lower trail", "Upper trail"), '<div style="height:700px">Lower trail</div><div class=keep style="height:300px">Upper trail</div>'),
+    (("Archive",), '<p>Archive</p><p>La lumière à Zürich · München</p><p lang=el>Αθήνα</p><p lang=ru>Север</p>'),
+    (("Night notes",), '<article><h2>Night notes</h2><p class=note>Four hazy lanes near the horizon.</p></article>'),
+    (("Meridian",), '<p>Meridian</p><svg width="240" height="120"><circle cx="60" cy="60" r="48" fill="#b83d12"/></svg>'),
+    (("Camera map",), '<p>Camera map</p><canvas id=map></canvas><script>map.getContext("2d").fillRect(0,0,100,80)</script>'),
+    (("Cloud log",), '<fieldset><legend>Cloud log</legend><input value="Horizon"><label><input type=checkbox checked>Overcast</label></fieldset>'),
+    (("Pointing",), '<pre>Pointing\n    AZ 232  EL 45\n    AZ 235  EL 48</pre>'),
+    (("Total mass",), '<ol><li>Water</li><li>Food</li></ol><strong>Total mass</strong> 3.5 kg'),
+    (("Thermal",), '<div style="display:flex;gap:48px"><div>Thermal</div><div>Visible</div></div>'),
+    (("Wheel",), '<div style="display:grid;grid-template-columns:1fr 1fr"><p>Wheel</p><p>Shutter</p></div>'),
+    (("Guide stars",), '<ul><li>Guide stars</li><li>Faint targets<ul><li>Vega</li></ul></li></ul>'),
+    (("Local time",), '<p>Local time</p><time datetime="2026-12-15">December 15</time><hr><p>05:40 UTC</p>'),
+    (("Proposal", "Appendix"), '<p>Proposal</p><article class=next>Appendix</article>'),
+    (("Source",), '<blockquote cite="https://example.org/">Two dozen sightings</blockquote><p>Source</p><a href="javascript:void(0)">No action</a>'),
+    (("Temperature",), '<details open><summary>Temperature</summary><p id=reading></p></details><script>reading.textContent="Updated reading"</script>'),
+    (("East", "West"), '<h2>East</h2><div class=next><h2>West</h2><p>The watch ends here.</p></div>'),
+]
+
+
+class Reports(site["Site"]):
+    def do_GET(self):
+        if self.path.startswith("/print/"):
+            number = int(self.path.rsplit("/", 1)[1])
+            self.server.visits.append(number)
+            html = template.replace("__INDEX__", f"{number:02d}").replace("__BODY__", documents[number-1][1])
+            return self.send(html.encode())
+        return super().do_GET()
+
+
+def attribute(tag, name, value):
+    return struct.pack(">BH", tag, len(name)) + name + struct.pack(">H", len(value)) + value
+
+
+class Printer(StreamRequestHandler):
+    def handle(self):
+        length = 0
+        while (line := self.rfile.readline()) not in (b"\r\n", b""):
+            if line.lower().startswith(b"content-length:"):
+                length = int(line.split(b":", 1)[1])
+        body = self.rfile.read(length)
+        operation = int.from_bytes(body[2:4], "big")
+        status = 0
+        attrs = b"\x01" + attribute(0x47, b"attributes-charset", b"utf-8")
+        if operation in (0x4001, 0x4002):
+            attrs += b"\x04" + attribute(0x42, b"printer-name", b"Ridge")
+            attrs += attribute(0x41, b"printer-info", b"Ridge printer")
+        elif operation == 2:
+            assert b"application/pdf" in body and b"%PDF-" in body
+            self.server.jobs.append(body[body.index(b"%PDF-"):])
+            if len(self.server.jobs) == 1:
+                status = 0x0504
+                attrs += attribute(0x41, b"status-message", b"Out of paper")
+            else:
+                attrs += b"\x02" + attribute(0x21, b"job-id", struct.pack(">I", 29))
+        else:
+            status = 0x0501
+        out = body[:2] + struct.pack(">H", status) + body[4:8] + attrs + b"\x03"
+        self.wfile.write(f"HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\nContent-Length: {len(out)}\r\n\r\n".encode() + out)
+
+
+@contextmanager
+def serving(server):
+    with server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def check_document(path, number):
+    expected = documents[number - 1][0]
+    with pymupdf.open(path) as pdf:
+        texts = [" ".join(page.get_text().split()) for page in pdf]
+        print(number, len(pdf), [line[:90] for line in texts], flush=True)
+        assert len(pdf) == len(expected) == len(PdfReader(path).pages), texts
+        assert "On screen" not in texts[0] and "Print report" not in texts[0]
+        assert "Paper copy" in texts[0] and "Field archive" in texts[0], texts
+        for sheet, text, mark in zip(pdf, texts, expected):
+            assert mark in text, (mark, text)
+            assert all(34 <= b[0] < b[2] <= sheet.rect.width - 33 and 31 <= b[1] < b[3] <= sheet.rect.height - 30
+                       for b in sheet.get_text("words")), sheet.get_text("words")
+            assert sheet.get_fonts(), "A page lost its embedded fonts"
+            assert not any(link.get("uri", "").startswith("javascript:") for link in sheet.get_links())
+        if number == 1:
+            assert any(link.get("uri") == guide for link in pdf[0].get_links()), pdf[0].get_links()
+            assert "South ridge" not in texts[0]
+            pdf[0].get_pixmap().save(str(path.with_suffix(".png")))
+        if number == 2:
+            for i in range(1, 37):
+                ends = [index for index, text in enumerate(texts) if f"End {i} " in text + " "]
+                starts = [index for index, text in enumerate(texts) if f"Row {i} " in text + " "]
+                assert starts == ends and len(starts) == 1, (i, starts, ends)
+        if number == 6:
+            for city in ("Zürich", "München", "Αθήνα", "Север"):
+                assert city in texts[0], texts[0]
+        if number == 19:
+            assert "Updated reading" in texts[0]
+
+
+def exercise(desk, site, printer, dest, numbers):
+    def active(title):
+        return next((w for w in desk.windows() if w["title"] == title and w["focused"] and desk.mapped(w)), None)
+
+    def preview(number):
+        if number == 1:
+            desk.point(845, 181)
+        else:
+            desk.key(125, 25)
+        desk.wait_title(f"Read report {number:02d}", timeout=20)
+        until(lambda: desk.control("Save as PDF…"), 30)
+
+    def picture(name, previous=None, *, viewer=None):
+        # The page number in the control tree can change before the
+        # compositor shows the new sheet. Check the ink inside the paper.
+        ink = None
+
+        def page(frame):
+            nonlocal ink
+            x = frame.width // 2
+            width, top, bottom = (245, 110, 690) if viewer else (120, 165, 525)
+            sheet = frame.crop((x - width, top, x + width, bottom)).convert("L")
+            tones = sheet.histogram()
+            if sum(tones[250:]) < 2000 or sum(tones[:175]) < 25:
+                return False
+            ink = sheet.tobytes()
+            return ink != previous
+
+        desk.wait_picture(dest / name, page, find=viewer)
+        return ink
+
+    def save(number):
+        viewer = number == len(documents)
+        desk.button("Open in Viewer…" if viewer else "Save as PDF…")
+        until(lambda: active("Save and Open in Viewer" if viewer else "Save as PDF"))
+        if number == 1:
+            desk.shot(dest / "pdf-destination.png")
+        desk.key(28)
+        home = desk.directory / "home"
+        saved = until(lambda: next(home.rglob("*.pdf"), None), 10)
+        if viewer:
+            def opened():
+                return next((w for w in desk.ipc("list_windows")["windows"] if w["app_id"] == "olo.viewer"
+                             and w["title"] == saved.name and w["focused"] and desk.mapped(w)), None)
+
+            window = until(opened, 20)
+
+            def on_page(page):
+                tree = desk.measure["ask"](window["pid"], {"tree": True})
+                return any(f"Page {page} of 2" in n.get("name", "") for w in tree for n in w["nodes"])
+
+            until(lambda: on_page(1))
+            first = picture("viewer-first.png", viewer=opened)
+            assert desk.measure["ask"](window["pid"], {"invoke": "next-page"})["ok"]
+            until(lambda: on_page(2))
+            picture("open-in-viewer.png", first, viewer=opened)
+            print("Viewer opened Browser’s PDF and displayed the second page")
+            desk.key(125, 17)
+            until(lambda: not opened())
+        until(lambda: desk.window() and not active("Save as PDF") and not desk.control("Save as PDF…"))
+        path = dest / f"report-{number:02d}.pdf"
+        path.write_bytes(saved.read_bytes())
+        saved.unlink()
+        check_document(path, number)
+
+    def send_to_printer(*, retry=False):
+        if retry:
+            # Exercise the preview shortcut. The preview button can still
+            # be guarding against a double click after the first attempt.
+            desk.key(125, 25)
+        else:
+            desk.button("Print…")
+        window = until(lambda: active("Print"))
+        desk.still(dest / ("retry.png" if retry else "printer.png"), window=window)
+        desk.key(28)
+        until(lambda: not active("Print"))
+
+    env = {"OLO_CUPS_SOCKET": printer.server_address, "LC_PAPER": "en_US.UTF-8"}
+    for i, number in enumerate(numbers):
+        url = f"http://127.0.0.1:{site.server_port}/print/{number}"
+        if i == 0:
+            desk.launch(url, env=env)
+        else:
+            desk.key(125, 38)
+            def field():
+                return next((n for n in desk.nodes() if n.get("name") == "Address" and n.get("focused")), None)
+            until(field)
+            desk.command("type", url)
+            until(lambda: (field() or {}).get("value") == url)
+            desk.key(28)
+        desk.wait_title(f"Ridge report {number:02d}")
+        until(lambda: desk.control("Reload"))
+        if number == 1:
+            desk.shot(dest / "screen-report.png")
+        preview(number)
+        desk.command("review")
+        if number in (1, 2, 6):
+            first = picture(f"preview-{number:02d}.png")
+        if number in (1, 2):
+            desk.button("Next Page")
+            until(lambda: desk.control("Previous Page"))
+            picture(f"preview-{number:02d}-second.png", first)
+            desk.button("Previous Page")
+            until(lambda: not desk.control("Previous Page"))
+        save(number)
+        assert site.visits.count(number) == 1, "Browser reloaded the report to print it"
+        if number == 1:
+            desk.key(125, 25)
+            until(lambda: desk.control("Print…"), 25)
+            send_to_printer()
+            until(lambda: len(printer.jobs) == 1 and any("Out of paper" in (n.get("name") or "") for n in desk.nodes()))
+            desk.still(dest / "printer-error.png")
+            send_to_printer(retry=True)
+            until(lambda: len(printer.jobs) == 2 and any("Sent job 29" in (n.get("name") or "") for n in desk.nodes()))
+            assert printer.jobs[0] == printer.jobs[1]
+            print("Browser retried the same PDF after the printer ran out of paper")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--only", type=int, nargs="+", choices=range(1, len(documents)+1))
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    numbers = args.only or range(1, len(documents)+1)
+    with helpers["private"]("1600x1000") as desk:
+        with serving(ThreadingHTTPServer(("127.0.0.1", 0), Reports)) as site, serving(UnixStreamServer(str(desk.directory / "p"), Printer)) as printer:
+            site.visits = []
+            printer.jobs = []
+            try:
+                exercise(desk, site, printer, args.destination, numbers)
+            except Exception:
+                print("Loaded reports", site.visits)
+                if desk.window():
+                    print([n for n in desk.nodes() if n.get("focused") or n.get("name")=="Address"])
+                print([(w["app_id"], w["title"], w["content"]) for w in desk.ipc("list_windows")["windows"]])
+                if desk.window():
+                    desk.shot(args.destination / "print-failure.png")
+                for line in (desk.directory / "olo-browser.log").read_text(errors="replace").splitlines()[-15:]:
+                    print(line[:240])
+                raise
+
+
+if __name__ == "__main__":
+    main()

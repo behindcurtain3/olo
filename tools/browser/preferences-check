@@ -1,0 +1,127 @@
+#!/usr/bin/python3
+"""Check the Browser pane against an open page and a running capture."""
+
+import argparse
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import runpy
+import threading
+
+HERE = Path(__file__).resolve().parent
+helpers = runpy.run_path(HERE / "desktop.py")
+until = helpers["until"]
+fixture = runpy.run_path(HERE / "fixture-site")
+
+
+def exercise(desk, base, dest):
+    def prefs():
+        return next((w for w in desk.ipc("list_windows")["windows"]
+                     if w["app_id"] == "olo.preferences" and w["focused"] and desk.mapped(w)), None)
+
+    def options():
+        return desk.ipc("get_settings")["settings"]["browser"]
+
+    def tree():
+        top = prefs()
+        if top:
+            windows = desk.measure["ask"](top["pid"], {"tree": True})
+            return [n for w in windows for n in w["nodes"]]
+        return []
+
+    def check(label):
+        node = until(lambda: next((n for n in tree() if n.get("name") == label
+                                  and n["role"] == "CheckBox" and n["enabled"]), None))
+        rect = prefs()["content"]
+        desk.click(rect["x"] + int(node["x"] + 7),
+                   rect["y"] + round(node["y"] + node["height"] / 2))
+
+    def page(name, label):
+        desk.command("run", "olo-preferences", "browser", "--tab", name)
+        until(prefs)
+        until(lambda: any(n.get("name") == label for n in tree()))
+
+    def photo(name):
+        f = prefs()["frame"]
+        region = f["x"] - 6, f["y"] - 6, f["width"] + 12, f["height"] + 12
+        desk.ts["shot"](desk.name, str(dest / ("prefs-" + name + ".png")), region)
+        desk.command("review")
+
+    browser = desk.launch(base + "/permission", env={"OLO_BROWSER_SYNTHETIC_INPUTS": "1"})
+    desk.wait_title("Equipment")
+    until(lambda: desk.control("Reload"))
+    desk.point(217, 283)
+    desk.wait_prompt(dest / "ask-camera.png", 437)
+    desk.point(692, 437)
+    desk.wait_title("Equipment Live video")
+    until(lambda: desk.control("Stop Capture"))
+    page("Site Permissions", "Camera")
+    check("Camera")
+    until(lambda: options()["blocks"]["camera"])
+    until(lambda: any(w["title"].startswith("Equipment Ended ·") for w in desk.windows()))
+    photo("permissions")
+    print("Blocking the camera in Preferences ended the live video track")
+    desk.ipc("activate", id=browser["id"])
+    until(desk.window)
+    desk.point(217, 283)
+    desk.wait_title("Equipment NotAllowedError")
+    assert desk.ask(tree=True), "A blocked site should not open a prompt"
+
+    page("Privacy", "Add pages I visit to History")
+    check("Add pages I visit to History")
+    until(lambda: not options()["visits"])
+    photo("privacy")
+    page("General", "Suggest tabs, bookmarks and history as I type")
+    check("Suggest tabs, bookmarks and history as I type")
+    until(lambda: not options()["local_suggestions"])
+    photo("general")
+    page("Tabs and Memory", "Free memory after 20 minutes in the background")
+    check("Free memory after 20 minutes in the background")
+    until(lambda: not options()["release_sleepers"])
+    photo("tabs")
+    page("Downloads", "Show Downloads when a transfer starts")
+    check("Show Downloads when a transfer starts")
+    until(lambda: options()["show_downloads"])
+    photo("downloads")
+    assert options()["blocks"]["camera"]
+    desk.ipc("activate", id=browser["id"])
+    until(desk.window)
+    desk.navigate(base + "/field")
+    desk.wait_title("Field notes")
+    desk.key(125, 38)
+    desk.type_ascii("equipment")
+    until(lambda: any(n["role"] == "TextInput" and n.get("value") == "equipment"
+                      for n in desk.nodes()))
+    assert not any("Equipment" in n.get("name", "") for n in desk.nodes())
+    desk.key(1)
+    assert desk.ask(invoke="history")["ok"]
+    def history():
+        labels = [n.get("name", "") for n in desk.nodes() if n["role"] == "Link"]
+        if any("Equipment" in label for label in labels):
+            return labels
+    labels = until(history)
+    assert not any("Field notes" == label for label in labels)
+    desk.shot(dest / "prefs-history.png")
+    print("Turning off visits kept prior history and omitted the next page")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), fixture["Site"]) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with helpers["private"]("1600x1000") as desk:
+                try:
+                    exercise(desk, f"http://127.0.0.1:{server.server_port}", args.destination)
+                except Exception:
+                    desk.ts["shot"](desk.name, str(args.destination / "prefs-failure.png"), None)
+                    print([(w["app_id"], w["title"]) for w in desk.ipc("list_windows")["windows"]])
+                    raise
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

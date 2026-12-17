@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Field notes</title><link rel="icon" href="/icon.svg">
+<style>
+body{font:16px/1.55 system-ui;max-width:45rem;margin:3rem auto;padding:0 6%;background:#f9f7f0;color:#162a49}
+label,textarea,output{display:block;margin:1rem 0}textarea{width:95%;padding:.5rem;font:inherit}
+button{font:inherit}aside{min-height:3rem}
+</style>
+<a href="/night">Night watch</a>
+<h1>Field notes</h1>
+<label>Observer <input name="observer" autocomplete="off"></label>
+<label>Notes <textarea rows="5" id="notes"></textarea></label>
+<button id="save">Count words</button>
+<button onclick="alert('The log is still open.')">Message</button>
+<button onclick="document.querySelector('aside').textContent=prompt('Name the observation')">Name observation</button>
+<aside aria-live="polite"></aside>
+<a href="/sign-in">Sign in</a> · <a href="/permission">Check devices</a> · <a href="/night" target="_blank">Open guide in a tab</a>
+<script>
+document.getElementById("save").onclick=()=> {
+  const words=document.getElementById("notes").value.trim().split(/\s+/).filter(Boolean);
+  document.querySelector("aside").textContent=words.length+" words";
+  document.title="Field notes ("+words.length+")";
+};
+</script>
+</html>

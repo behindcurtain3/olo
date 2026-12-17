@@ -1,0 +1,164 @@
+#!/usr/bin/python3
+"""Compare paired memory-check trials. Report partial runs without treating them as complete."""
+
+import argparse
+from collections import Counter
+import json
+import math
+from pathlib import Path
+import sys
+
+APPS = ("browser", "chrome")
+TRIALS = 30
+SETTLED_MIB = {1: 320, 10: 768, 30: 1024}
+
+
+def read(path, count):
+    with path.open() as stream:
+        meta = json.loads(next(stream))
+        if (meta["step"] != "trial" or meta["profile"] != "release"
+                or meta.get("quick_sleep") or meta["settle"] is not None):
+            raise ValueError("Diagnostic trial")
+        seen, states = [], []
+        settled, returned = None, None
+        sampled_peak = 0
+        dma_bytes = []
+        last = None
+        for line in stream:
+            row = json.loads(line)
+            if row["step"] in ("loading", "waiting", "settled", "returned"):
+                tree = row["tree"]
+                if not tree or len(tree) != row["processes"] or sum(p["pss"] for p in tree.values()) != row["pss_kib"]:
+                    raise ValueError("The sample disagrees with the process tree")
+                sampled_peak = max(sampled_peak, row["pss_kib"])
+                if meta.get("graphics"):
+                    dma_bytes.append((row.get("buffers") or {}).get("dma_buf_bytes"))
+            if row["step"] == "settled":
+                if settled is not None or len(seen) != count:
+                    raise ValueError("Unexpected settled sample")
+                settled = {key: value for key, value in row.items() if key not in ("step", "seconds", "tree")}
+            if row["step"] == "returned":
+                if returned is not None or len(seen) != 2 * count - 1:
+                    raise ValueError("Unexpected return sample")
+                returned = row["pss_kib"]
+            if row["step"] == "shown":
+                seen.append(row)
+            if row["step"] == "tabs" and len(seen) <= count:
+                states = row["states"]
+            if row["step"] == "failed" or (last and last["step"] == "result"):
+                raise ValueError("The run stopped after a failure")
+            last = row
+    if not last or last["step"] != "result" or last["label"] != path.stem:
+        raise ValueError("No final result")
+    if settled is None or settled != last["settled"]:
+        raise ValueError("Missing or inconsistent settled result")
+    if [item["site"] for item in seen] != [*range(1, count + 1), *range(1, count)]:
+        raise ValueError("A site never reported visible")
+    if [item["ms"] for item in seen] != [last["first_ms"], *last["select_ms"], *last["wake_ms"]]:
+        raise ValueError("The reported switches disagree with the articles")
+    if path.stem.endswith("-browser") and (len(states) != count or Counter(states) != last["states"]):
+        raise ValueError("Missing tab states at the end of settling")
+    if (count > 1) != (returned is not None) or sampled_peak != max(last["peak"]["pss_kib"], returned or 0):
+        raise ValueError("Missing return or inconsistent peak")
+    last["returned_pss_kib"] = returned
+    last["full_peak_pss_kib"] = sampled_peak
+    last["peak_dma_buf_bytes"] = max(dma_bytes) if dma_bytes and None not in dma_bytes else None
+    returns = seen[count:]
+    last["reload_ms"] = [r["ms"] for r in returns if r["reload"]]
+    meta.setdefault("returns", "request")
+    last["refetched"] = sum(r["refetched" if meta["returns"] == "document" else "reload"] for r in returns)
+    if last["requests"] != count + last["refetched"]:
+        raise ValueError("Unexpected number of article loads")
+    last["sleeping_ms"] = [r["ms"] for r, state in zip(returns, states)
+                           if state == "Sleeping" and not r["reload"]]
+    meta.setdefault("same_site", False)
+    return meta, last
+
+
+def p95(values):
+    numbers = sorted(values)
+    return numbers[math.ceil(.95 * len(numbers))-1] if numbers else None
+
+
+def summary(rows):
+    dma = [r["peak_dma_buf_bytes"] for r in rows]
+    return dict(sampled_dma_buf_bytes_p95=p95(dma) if None not in dma else None,
+                complete_graphics_trials=len(dma) - dma.count(None),
+                settled_pss_kib_p95=p95(r["settled"]["pss_kib"] for r in rows),
+                settled_lazy_free_kib_p95=p95(r["settled"]["lazy_free_kib"] for r in rows)
+                if all(r["settled"].get("lazy_free_kib") is not None for r in rows) else None,
+                loading_peak_pss_kib_p95=p95(r["peak"]["pss_kib"] for r in rows),
+                returned_pss_kib_p95=p95(r["returned_pss_kib"] for r in rows if r["returned_pss_kib"] is not None),
+                sampled_peak_pss_kib_p95=p95(r["full_peak_pss_kib"] for r in rows),
+                first_article_ms_p95=p95(r["first_ms"] for r in rows),
+                first_selection_ms_p95=p95(t for r in rows for t in r["select_ms"]),
+                return_ms_p95=p95(t for r in rows for t in r["wake_ms"]),
+                returns=sum(len(r["wake_ms"]) for r in rows),
+                sleeping_wake_ms_p95=p95(t for r in rows for t in r["sleeping_ms"]),
+                sleeping_wakes=sum(len(r["sleeping_ms"]) for r in rows),
+                reload_ms_p95=p95(t for r in rows for t in r["reload_ms"]),
+                reloaded=sum(len(r["reload_ms"]) for r in rows),
+                refetched=sum(r["refetched"] for r in rows),
+                settled_tabs=sum((Counter(r["states"]) for r in rows), Counter()))
+
+
+def targets(count, browser, chrome):
+    memory = "settled_pss_kib_p95"
+    checks = dict(within_settled_budget=browser[memory] <= SETTLED_MIB[count] * 1024,
+                  within_chrome_pss=browser[memory] <= chrome[memory])
+    if count == 30:
+        checks["within_peak_budget"] = browser["sampled_peak_pss_kib_p95"] <= 1536 * 1024
+    if count > 1:
+        wake = browser["sleeping_wake_ms_p95"]
+        checks["sleeping_wake_within_150_ms"] = None if wake is None else wake <= 150
+        checks["within_chrome_return"] = browser["return_ms_p95"] <= chrome["return_ms_p95"]
+    return checks
+
+
+def compare(root, count):
+    records = {app: [] for app in APPS}
+    absent, incomplete = [], []
+    versions = {}
+    for trial in range(1, TRIALS + 1):
+        pair = {}
+        for app in APPS:
+            path = root / f"{trial:02d}-{count:02d}-{app}.jsonl"
+            if not path.is_file():
+                absent.append(path.stem)
+                continue
+            try:
+                meta, result = read(path, count)
+            except (StopIteration, KeyError, ValueError, TypeError, AttributeError):
+                incomplete.append(path.stem)
+                continue
+            for key, value in meta.items():
+                if key not in ("start", "seconds", "step") and value is not None:
+                    versions.setdefault(key, set()).add(value)
+            pair[app] = result
+        if len(pair) == len(APPS):
+            for app in APPS:
+                records[app].append(pair[app])
+    changed = sorted(key for key, values in versions.items() if len(values) > 1)
+    stats = {app: summary(rows) for app, rows in records.items()}
+    pairs = len(records["browser"])
+    complete = (pairs == TRIALS and not changed and versions.get("same_site") == {False}
+                and versions.get("returns") == {"document"})
+    return dict(tabs=count, pairs=pairs, missing=absent, incomplete=incomplete,
+                changed=changed, inputs={key: sorted(values) for key, values in versions.items()},
+                targets=targets(count, **stats) if complete else None, **stats)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--tabs", nargs="+", type=int, choices=(1, 10, 30), default=[1, 10, 30])
+    args = parser.parse_args()
+    if not args.directory.is_dir():
+        parser.error("Pass a memory-check results directory")
+    groups = [compare(args.directory, count) for count in args.tabs]
+    print(json.dumps(groups, indent=2))
+    return any(g["pairs"] != TRIALS or g["changed"] for g in groups)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

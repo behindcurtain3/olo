@@ -2,6 +2,13 @@
 """A desktop at rest stays at rest when one thing in it keeps changing.
 
   rest-check [--seconds N] [--keep]
+  rest-check --browser [--seconds N] [--windows N] [--static-only | --sleep-only | --unrelated-only]
+
+The Browser case takes three 60-second samples of a local article, then
+three while the page sleeps and three more while Terminal redraws on
+the same private display. Each sample includes engine helpers with no
+display connection. Set TMPDIR and OLO_BROWSER_ENGINE to the scratch
+and signed package directories.
 
 A headless desktop of its own ("restcheck-UID": Deskbar with the Inbox and
 Calendar's The Day Ahead, the demo's calendars; HOME a folder of its own
@@ -241,6 +248,10 @@ def wait_for_room(what):
 
 
 def main():
+    if "--browser" in args:
+        import runpy
+        runpy.run_path(os.path.join(ROOT, "tools/browser/rest"), run_name="__main__")
+        return
     try:
         d = Desktop()
     except BaseException:

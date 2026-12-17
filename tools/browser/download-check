@@ -1,0 +1,361 @@
+#!/usr/bin/python3
+"""Exercise real attachment responses, including changed files and interrupted reads."""
+
+import argparse
+from http.server import ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import runpy
+import select
+import shutil
+import statistics
+import threading
+import time
+from urllib.parse import quote
+
+HERE = Path(__file__).resolve().parent
+helpers = runpy.run_path(HERE / "desktop.py")
+until = helpers["until"]
+fixture = runpy.run_path(HERE / "fixture-site")
+SIZE = 32 * 1024 ** 2
+BIG = 10 * 1024 ** 3
+
+
+class Transfers(fixture["Site"]):
+    # Keep the Arabic letters. A direction override must not change
+    # the reading order of the file type, even outside Browser.
+    chart_name = "رصد-" + "w" * 232 + "_June.svg"
+    chart_disposition = "attachment; filename*=UTF-8''" + quote(chart_name.replace("_", "\u202e"))
+
+    def do_GET(self):
+        if self.path == "/closing":
+            return self.send(b"""<!doctype html><title>Archive window</title>
+                <style>a,button {display:block;box-sizing:border-box;height:65px;width:260px}</style>
+                <a href="/held">Download field notes</a>
+                <button onclick="window.close()">Close the archive</button>""")
+        if self.path == "/held":
+            self.send_response(200)
+            self.send_header("Content-Disposition", 'attachment; filename="observations.dat"')
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", "1048576")
+            self.end_headers()
+            self.wfile.write(bytes(65536))
+            self.server.resume.wait(15)
+            return
+        super().do_GET()
+
+    def download(self, name):
+        try:
+            if name == "survey" and "Range" in self.headers:
+                self.server.requested.set()
+                if not self.server.resume.wait(30):
+                    raise TimeoutError("Browser never showed the quit prompt")
+            super().download(name)
+        finally:
+            if self.command == "GET" and "Range" not in self.headers:
+                self.server.ended.add(name)
+
+
+def verify(file, size, version):
+    assert file.stat().st_size == size
+    assert not file.stat().st_mode & 0o177, "Saved file is executable or readable by others"
+    with file.open("rb") as data:
+        for index in range(size // fixture["BLOCK"]):
+            if data.read(fixture["BLOCK"]) != fixture["block"](index, version):
+                raise RuntimeError(f"Wrong data at block {index} of {file.name}")
+
+
+def script_close(desk, server):
+    server.resume.clear()
+    try:
+        desk.launch(f"http://127.0.0.1:{server.server_port}/closing")
+        desk.wait_title("Archive window")
+        until(lambda: desk.control("Reload"))
+        desk.point(110, 136)
+        folder = desk.directory / "home/Downloads"
+        until(lambda: any(f.stat().st_size for f in folder.glob("observations.dat*.download")), 6)
+        desk.point(110, 201)
+
+        def warning():
+            assert desk.windows(), "window.close() discarded the last window's download"
+            return desk.window() and desk.control("Stop Downloads")
+
+        until(warning, 5)
+        desk.button("Stop Downloads")
+        until(lambda: not desk.windows(), 5)
+        print("The page needed confirmation to stop the last window's download.")
+    finally:
+        server.resume.set()
+
+
+def exercise(desk, server, dest, large):
+    if large:
+        benchmark = runpy.run_path(HERE / "benchmark.py")
+        engine = Path(os.environ["OLO_BROWSER_ENGINE"]).resolve(strict=True)
+        inputs = dict(benchmark["describe"](engine, __file__), screen="1280x800",
+                      site=benchmark["digest"](HERE / "fixture-site"))
+    directory = desk.directory / "home" / "Downloads"
+    assert not directory.exists()
+    window = desk.launch(f"http://127.0.0.1:{server.server_port}/transfers")
+    until(lambda: desk.window()["title"].startswith("Observation archive"), 30)
+    until(directory.is_dir)
+    assert not directory.stat().st_mode & 0o077
+    until(lambda: desk.control("Reload"))
+
+    def click(which):
+        desk.point(74, 235 + 52 * which)
+
+    def contains(text):
+        return any(text in n.get("name", "") for n in desk.nodes())
+
+    def partial(name):
+        for path in directory.glob(f"{name}*.download"):
+            try:
+                if path.stat().st_size:
+                    return path
+            except FileNotFoundError:
+                # The last write renames the file while the sampler runs.
+                continue
+        return None
+
+    def pause_and_resume(name, file, total):
+        until(lambda: file.stat().st_size >= total // 20, 75)
+        if total == SIZE:
+            desk.still(dest / f"download-{name}.png")
+        desk.button("Pause")
+        until(lambda: desk.control("Resume"))
+        mark = file.stat().st_size
+        assert os.getxattr(file, "user.olo.expected_size") == str(total).encode(), "Tracker has the wrong download size"
+        until(lambda: name in server.ended)
+        desk.still(dest / f"paused-{name}.png")
+        desk.command("review")
+        assert not (directory / f"{name}.dat").exists() and 0 < mark == file.stat().st_size < total
+        if name == "survey" and not large:
+            # Both windows use the same Hub. Quit used to lose the file
+            # because each window left the warning to the other one.
+            desk.key(125, 49)
+            until(lambda: len(desk.windows()) == 2 and (desk.window() or {}).get("title") == "Browser")
+            desk.navigate(f"http://127.0.0.1:{server.server_port}/field")
+            desk.wait_title("Field notes")
+            desk.key(125, 16)
+
+            def asked():
+                if len(desk.windows()) < 2:
+                    raise AssertionError("Quit closed a window before asking about the download")
+                return desk.window() and desk.control("Stop Downloads")
+
+            until(asked)
+            desk.still(dest / "stop-downloads.png")
+            desk.button("Cancel")
+            until(lambda: not desk.control("Stop Downloads"))
+            assert len(desk.windows()) == 2 and file.stat().st_size == mark
+            assert desk.ipc("activate", id=window["id"])["type"] == "ok"
+            until(lambda: (desk.mapped(desk.window()) or {}).get("id") == window["id"])
+            desk.drawn(window)
+        before = len(server.ranges)
+        if name == "survey" and not large:
+            # Finish the response while the decision is on screen.
+            server.resume.clear()
+            # The old document can still receive clicks while app_server
+            # waits for the newly focused member of a group to draw.
+            resume = until(lambda: desk.control("Resume"))
+
+            def press_resume():
+                reply = desk.ipc("synthetic", events=[
+                    dict(type="move_on", window=window["id"], x=resume["x"] + resume["width"] / 2,
+                         y=resume["y"] + resume["height"] / 2),
+                    dict(type="button_on", window=window["id"], button=0x110, pressed=True),
+                    dict(type="button_on", window=window["id"], button=0x110, pressed=False),
+                ])
+                if reply["type"] == "error" and "pointer is over" in reply["message"]:
+                    return False
+                assert reply["type"] == "ok", reply
+                return True
+
+            until(press_resume)
+        else:
+            desk.button("Resume")
+        if not server.resume.is_set():
+            try:
+                assert server.requested.wait(20), "Resume did not request the missing bytes"
+                desk.key(125, 16)
+                until(lambda: desk.control("Stop Downloads"))
+            finally:
+                server.resume.set()
+        until(lambda: any(k == name and offset and offset.startswith(f"bytes={mark}-") and tag == f'"{name}-1"'
+                          for k, offset, tag in server.ranges[before:]), 20)
+        return mark
+
+    original = Transfers.chart_name
+    names = (original, Path(original).stem + " (1).svg")
+    for count, filename in enumerate(names, 1):
+        click(0)
+        chart = directory / filename
+        until(lambda: len(list(directory.glob("*.svg"))) >= count)
+        assert chart.exists(), "The saved name did not preserve the stem and replace the direction override"
+        assert chart.read_bytes() == (HERE / "fixtures" / "ridge.svg").read_bytes()
+        assert not chart.stat().st_mode & 0o177
+    desk.button("Downloads")
+    until(lambda: sum(node.get("name", "").endswith("3.3 KB") for node in desk.nodes()) >= 2)
+    labels = [node for node in desk.nodes() if node.get("name") in names]
+    assert len(labels) == 2, "Downloads lost the end of a long file name"
+
+    def suffixes(frame):
+        masks = []
+        for label in labels:
+            x = round(label["x"])
+            y = round(label["y"])
+            end = x + round(label["width"])
+            part = frame.crop((end - 140, y, end, y + round(label["height"]))).convert("L")
+            if sum(part.histogram()[:80]) < 90:
+                return None
+            masks.append(part.tobytes())
+        return masks
+
+    first, second = desk.wait_picture(dest / "duplicate-names.png", suffixes)
+    assert first != second, "The two file names look the same"
+    assert not contains("fixture-only")
+    desk.command("review")
+    desk.button("Close")
+    print("The new profile saved both charts with owner-only access", flush=True)
+
+    for i, name in enumerate(("survey", "revised"), 1):
+        target = directory / f"{name}.dat"
+        click(i)
+        file = until(lambda: partial(name))
+        assert not file.stat().st_mode & 0o177
+        desk.button("Downloads")
+        mark = pause_and_resume(name, file, SIZE)
+        until(target.exists, 35)
+        assert not file.exists()
+        assert "user.olo.expected_size" not in os.listxattr(target), "The saved file is still marked as downloading"
+        verify(target, SIZE, i)
+        if name == "survey" and not large:
+            until(lambda: desk.control("Quit") and not desk.control("Stop Downloads"))
+            assert any(n["role"] == "Alert" and "Download complete" in n.get("value", "") for n in desk.nodes())
+            desk.still(dest / "finished-download.png")
+            desk.button("Cancel")
+            until(lambda: desk.control("Close"))
+            assert len(desk.windows()) == 2
+            print("The finished file stayed on disk. Cancel kept both windows open.")
+        print(f"{name} paused at {mark} bytes. The resumed file matches version {i}", flush=True)
+        desk.button("Close")
+
+    click(1)
+    temp = until(lambda: partial("survey"))
+    desk.button("Downloads")
+    desk.button("Cancel")
+    until(lambda: not temp.exists() and contains("Cancelled"))
+    assert not (directory / "survey (1).dat").exists()
+    desk.button("Close")
+    click(4)
+    desk.button("Downloads")
+    until(lambda: contains("broken.dat") and not desk.control("Cancel"), 15)
+    assert not partial("broken") and not (directory / "broken.dat").exists()
+    desk.still(dest / "interrupted-download.png")
+    desk.command("review")
+    print("Cancellation and connection loss left no partial or final file", flush=True)
+    if not large:
+        # Quit saves both ordinary windows. Closing one of them separately
+        # should remove only that one from the next session.
+        handle = os.pidfd_open(window["pid"])
+        try:
+            desk.key(125, 16)
+            if not select.select([handle], [], [], 45)[0]:
+                raise RuntimeError("Browser did not quit")
+        finally:
+            os.close(handle)
+        until(lambda: not desk.windows())
+        desk.launch()
+        desk.button("Review Tabs…")
+        until(lambda: desk.control("Restore Windows"))
+        assert contains("Field notes") and contains("Observation archive")
+        desk.button("Restore Windows")
+        until(lambda: all(any(w["title"].startswith(title + " ·") for w in desk.windows())
+                          for title in ("Field notes", "Observation archive")), 45)
+        print("Quit kept both windows for Restore Windows.")
+        return
+
+    if shutil.disk_usage(directory).free < BIG * 2:
+        raise RuntimeError("Check the scratch disk before the 10 GiB download")
+    desk.button("Close")
+    until(lambda: not contains("broken.dat"))
+    baseline = [desk.sample(window["pid"])["pss_kib"] for _ in range(5)]
+    rows = []
+    start = time.monotonic()
+    click(3)
+    target = directory / "catalogue.dat"
+    file = until(lambda: partial("catalogue"), 20)
+    desk.button("Downloads")
+    mark = pause_and_resume("catalogue", file, BIG)
+    print(f"The 10 GiB download resumed at {mark} bytes", flush=True)
+    desk.button("Close")
+    last_progress = time.monotonic()
+    while not target.exists():
+        file = partial("catalogue")
+        if file:
+            try:
+                size = file.stat().st_size
+            except FileNotFoundError:
+                continue
+            sample = desk.sample(window["pid"])
+            if not rows or size > rows[-1][0]:
+                last_progress = time.monotonic()
+            rows.append((size, sample["pss_kib"], sample["rss_kib"], time.monotonic() - start))
+        if time.monotonic() - last_progress > 75:
+            raise TimeoutError("The 10 GiB download stopped making progress")
+        time.sleep(.25)
+    steady = [p for n,p,_,_ in rows if BIG // 5 < n < BIG * 4 // 5]
+    assert steady
+    result = dict(baseline_pss_kib=statistics.median(baseline), steady_pss_kib=statistics.median(steady),
+                  peak_pss_kib=max(r[1] for r in rows), peak_rss_kib=max(r[2] for r in rows),
+                  delta_kib=statistics.median(steady) - statistics.median(baseline),
+                  seconds=round(time.monotonic() - start, 2))
+    print(json.dumps(result), flush=True)
+    try:
+        verify(target, BIG, 1)
+    finally:
+        target.unlink()
+    assert not list(directory.glob("*.download"))
+    blocks = BIG // fixture["BLOCK"]
+    report = dict(inputs=inputs, result=result, samples=rows, bytes=BIG, resumed_at=mark, blocks_checked=blocks)
+    (dest / "large-transfer.json").write_text(json.dumps(report) + "\n")
+    print(f"All {blocks} blocks matched and no partial files remain", flush=True)
+    assert result["delta_kib"] <= 16 * 1024
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--large", action="store_true")
+    args = parser.parse_args()
+    if args.large and os.environ.get("TSESSION_PROFILE") != "release":
+        parser.error("Set TSESSION_PROFILE=release for the 10 GiB measurement")
+    args.destination.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Transfers) as server:
+        server.ended = set()
+        server.revised = False
+        server.requested = threading.Event()
+        server.resume = threading.Event()
+        server.resume.set()
+        server.ranges = []
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            if not args.large:
+                with helpers["private"]() as desk:
+                    script_close(desk, server)
+            with helpers["private"]() as desk:
+                try:
+                    exercise(desk, server, args.destination, args.large)
+                except Exception:
+                    if desk.window():
+                        desk.shot(args.destination / "download-failure.png")
+                    print(server.ranges)
+                    raise
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

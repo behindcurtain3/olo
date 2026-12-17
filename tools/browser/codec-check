@@ -1,0 +1,110 @@
+#!/usr/bin/python3
+"""Play Ladybird's sample videos and inspect the window at the end and after a seek."""
+
+import argparse
+from http.server import ThreadingHTTPServer
+import os
+from pathlib import Path
+import runpy
+import threading
+
+here = Path(__file__).resolve().parent
+desktop = runpy.run_path(here / "desktop.py")
+clips = {
+    "av1_gray_8_bit": ("1920x1080", "1920x1080"),
+    "vp9_resize": ("640x480", "320x240"),
+    "av1_gray_12_bit": ("1920x1080", "1920x1080"),
+    "vp9_4k": ("3840x2160", "3840x2160"),
+    "av1_sequence_size_increase": ("640x480", "320x240"),
+}
+page = b"""<!doctype html><title>Ready NAME</title>
+<style>body{margin:0;background:#1a2532}video{width:100%;height:100vh}</style>
+<video muted playsinline src="/FILE"></video>
+<script>
+const video = document.querySelector("video");
+function report(step) {
+    document.title = step + " " + video.videoWidth + "x" + video.videoHeight;
+}
+function failed(e) { document.title = "Failed " + (video.error || e).message; }
+video.onerror = failed;
+video.onended = () => report("End");
+document.onclick = () => video.play().catch(failed);
+document.onkeydown = e => {
+    if (e.key !== "s" || e.repeat) return;
+    video.onseeked = () => report("Start");
+    video.currentTime = 0;
+};
+</script>"""
+
+
+class Samples(runpy.run_path(here / "fixture-site")["Site"]):
+    def do_GET(self):
+        name = self.path[1:].partition("?")[0]
+        clip, _, extension = name.partition(".")
+        if clip in clips:
+            kind = "mp4" if clip == "avc" else "webm"
+            if not extension:
+                filename = f"{clip}.{kind}"
+                return self.send(page.replace(b"NAME", clip.encode()).replace(b"FILE", filename.encode()))
+            if extension == kind:
+                return self.send((self.server.samples / name).read_bytes(), f"video/{kind}")
+        self.send_error(404)
+
+
+def visible(image, name, step):
+    # Sample the middle of the video, away from the toolbar and black bars.
+    row = image.convert("RGB").crop((212, 340, 813, 341))
+    left, middle, right = (row.getpixel((x, 0)) for x in (0, 300, 600))
+    if name == "avc":
+        from PIL import ImageStat
+        red, green, blue = ImageStat.Stat(image.convert("RGB").crop((412, 340, 502, 390))).mean
+        if step == "End":
+            return red > max(green, blue) + 60
+        return min(red, green, blue) > 65 and abs(red - green) < 20
+    if name.startswith("av1_gray"):
+        pixels = [row.getpixel((x, 0)) for x in range(0, row.width, 8)]
+        return (all(max(p) - min(p) <= 2 for p in pixels)
+                and min(p[0] for p in pixels) < 50 and max(p[0] for p in pixels) > 210)
+    if name == "vp9_resize":
+        red, _, blue = middle
+        return blue - red > 180 if step == "End" else red - blue > 180
+    if name == "vp9_4k":
+        return min(left) > 200 and right[1] > right[0] and right[0] < 190
+    return left[0] > 200 and left[1] < 80 and right[0] < 80 and right[2] > 200
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--h264", action="store_true", help="Also require H.264 from the system libavcodec")
+    args = parser.parse_args()
+    if args.h264:
+        clips["avc"] = ("854x480", "854x480")
+    args.destination.mkdir(parents=True, exist_ok=True)
+    source = Path(os.environ.get("OLO_LADYBIRD_SRC") or Path(os.environ["TMPDIR"]) / "ladybird")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Samples) as site, desktop["private"]() as desk:
+        site.samples = source / "Tests/LibMedia"
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        try:
+            for index, (name, sizes) in enumerate(clips.items()):
+                visit = desk.navigate if index else desk.launch
+                visit(f"http://127.0.0.1:{site.server_port}/{name}")
+                desk.wait_title("Ready " + name, 45)
+                desk.point(260, 340)
+                for step, size in zip(("End", "Start"), sizes):
+                    if step == "Start":
+                        desk.key(31)
+                    desk.wait_title(f"{step} {size}")
+                    desk.wait_picture(args.destination / f"{name}-{step}.png",
+                                      lambda frame: visible(frame, name, step))
+                    print(name, step, size)
+        except Exception:
+            if desk.window():
+                desk.shot(args.destination / "problem.png")
+            raise
+        finally:
+            site.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<style>
+:root { color-scheme: light dark; font: 15px/1.6 system-ui }
+body { margin: 16px; }
+</style>
+<b>Notes from this station</b>
+<div id="report">Opening the notebook…</div>
+<script>
+function database(station) {
+    return new Promise((resolve, reject) => {
+        const open = indexedDB.open("notebook", 1);
+        open.onupgradeneeded = () => open.result.createObjectStore("visits");
+        open.onerror = reject;
+        open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction("visits", "readwrite");
+            const visits = tx.objectStore("visits");
+            const previous = visits.get("station");
+            visits.put(station, "station");
+            tx.oncomplete = () => { db.close(); resolve(previous.result || "-"); };
+            tx.onabort = reject;
+        };
+    });
+}
+(async () => {
+    const outer = new URL(document.referrer);
+    const station = outer.hostname.split(".").at(-1);
+    const storage = localStorage.getItem("station") || "-";
+    localStorage.setItem("station", station);
+    const db = await database(station);
+    let frame = 0;
+    try {
+        await fetch("http://127.0.0.245:" + location.port + "/frame", {mode:"no-cors", cache:"no-store"});
+        frame = 1;
+    } catch {}
+    document.querySelector("#report").textContent = storage === "-" ? "The notebook is empty." : "The last visit was from station " + storage + ".";
+    parent.postMessage({storage, db, frame}, outer.origin);
+})();
+</script>
+</html>

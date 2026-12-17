@@ -277,6 +277,13 @@ pub(crate) struct RequestFrameOptions {
     pub(crate) started: bool,
 }
 
+/// The text a view offered the input method, with byte offsets in UTF-8.
+pub struct ImeSurrounding {
+    pub(crate) text: String,
+    pub(crate) cursor: usize,
+    pub(crate) anchor: usize,
+}
+
 pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn is_maximized(&self) -> bool;
     /// Olo: whether the pointer is in the window now, as the display
@@ -296,6 +303,10 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn resize(&mut self, size: Size<Pixels>);
     fn scale_factor(&self) -> f32;
     fn display(&self) -> Option<Rc<dyn PlatformDisplay>>;
+    /// The current output mode in millihertz. Zero means unknown.
+    fn refresh_mhz(&self) -> u32 {
+        0
+    }
     fn activate(&self);
     /// Brings the window forward with an activation token another
     /// program gave (a notification clicked): unlike [`activate`](Self::activate),
@@ -367,6 +378,9 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
             (b.released)(b.id)
         }
     }
+    fn present_external(&self, _key: u64, frame: ExternalFrame) {
+        frame.reject();
+    }
     fn toggle_fullscreen(&self);
     fn is_fullscreen(&self) -> bool;
     /// The callback draws a frame if anything changed, and says if it did.
@@ -381,6 +395,10 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         crate::TextRendering::default()
     }
     fn on_input(&self, callback: Box<dyn FnMut(PlatformInput)>);
+    /// Supply the hardware key number when the display identifies the key.
+    fn on_input_with_keycode(&self, mut callback: Box<dyn FnMut(PlatformInput, Option<u32>)>) {
+        self.on_input(Box::new(move |input| callback(input, None)));
+    }
     fn on_active_status_change(&self, callback: Box<dyn FnMut(bool)>);
     fn on_hover_status_change(&self, callback: Box<dyn FnMut(bool)>);
     fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>);
@@ -452,10 +470,8 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// (None: nothing does). The input method is told, and turned on for
     /// it or off.
     fn set_text_input(&self, _purpose: Option<crate::TextPurpose>) {}
-    /// Olo: the text round the caret of what has the keyboard (at most a
-    /// few hundred bytes each side), and where in it the caret and the
-    /// selection's other end are, in bytes. Never a password's.
-    fn update_ime_surrounding(&self, _text: String, _cursor: usize, _anchor: usize) {}
+    /// The current field can withdraw its offer when focus or privacy changes.
+    fn update_ime_surrounding(&self, _context: Option<Arc<ImeSurrounding>>) {}
 
     /// Olo: a window with no display takes this scale, and says so as a
     /// compositor would (the layout lint's tests; nothing to any other).
@@ -536,6 +552,9 @@ pub enum DragAction {
     /// Asked about (a menu of Move, Copy or Link).
     Ask,
 }
+
+mod frame;
+pub use frame::{ExternalFrame, ExternalMemory, FramePresentation};
 
 /// Olo: a picture in another program's GPU memory (a dmabuf: an Agent
 /// Screen's frame), shown in a window by the compositor itself, never

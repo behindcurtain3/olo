@@ -1,0 +1,76 @@
+#!/usr/bin/python3
+"""Verify the engine from the About panel without loading a web page."""
+
+import argparse
+import os
+from pathlib import Path
+import runpy
+
+desktop = runpy.run_path(Path(__file__).with_name("desktop.py"))
+until = desktop["until"]
+
+
+def exercise(desk, dest, desktop_ui=None):
+    selected = desk.directory / "Current"
+    broken = desk.directory / "Incomplete"
+    broken.mkdir()
+    (broken / "Browser.json").write_text("{}")
+    (broken / "Browser.sig").write_bytes(bytes(64))
+    package = Path(os.environ["OLO_BROWSER_ENGINE"]).resolve(strict=True)
+    # The Current link must be missing at launch. Get the executable from
+    # the signed package or the unpacked desktop independently of that link.
+    binary = desktop_ui or package / "bin/olo-browser"
+    desk.command("run", "OLO_BROWSER_ENGINE=" + str(selected), binary.resolve(strict=True))
+    pid = until(lambda: desk.mapped(desk.window()), 45)["pid"]
+
+    def close():
+        desk.button("Close")
+        # Check Again becomes disabled as soon as verification starts.
+        # Wait for the Start Page before asking About to open a second time.
+        until(lambda: any(n.get("name") == "Start Page" for n in desk.nodes()) and not desk.control("Close"))
+
+    def verify(name, message):
+        until(lambda: desk.control("Check Again") and any(n.get("name") == message for n in desk.nodes()), 45)
+        if desk.sample(pid)["processes"] != 1:
+            raise RuntimeError("About started the web engine")
+        desk.ts["move"](desk.name, 4, 4)
+        desk.command("review")
+        desk.shot(dest / (name + ".png"))
+
+    until(lambda: (desk.window() or {}).get("content", {}).get("width", 0) > 0 and desk.control("Address"))
+    about = until(lambda: [item for item in desk.ask(menus=True)["entries"]
+                           if item["command"] == "about-app" or item["label"] == "About Browser"])
+    assert len(about) == 1 and about[0]["label"] == "About Browser" and about[0]["path"] == ["File"] and about[0]["command"] == "about-app", about
+    assert desk.ask(invoke="about-app")["ok"]
+    verify("missing", "Reinstall Browser to restore the missing engine.")
+    selected.symlink_to(broken)
+    desk.button("Check Again")
+    verify("incomplete", "Browser couldn’t verify Ladybird. Reinstall Browser, then check again.")
+    selected.unlink()
+    selected.symlink_to(package)
+    desk.button("Check Again")
+    close()
+    assert desk.ask(invoke="about-app")["ok"]
+    verify("installed", "The installed engine matches this Browser build.")
+    close()
+    print("About detected a missing engine, rejected an invalid set and verified the replacement.")
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("destination", type=Path)
+    cli.add_argument("--desktop-ui", type=Path, help="olo-browser from the unpacked Olo desktop release")
+    args = cli.parse_args()
+    args.destination.mkdir(parents=True)
+    with desktop["private"]() as desk:
+        try:
+            exercise(desk, args.destination, args.desktop_ui)
+        except Exception:
+            if desk.window():
+                print([n.get("name") for n in desk.nodes()][-20:])
+                desk.shot(args.destination / "failure.png")
+            raise
+
+
+if __name__ == "__main__":
+    main()

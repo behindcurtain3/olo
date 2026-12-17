@@ -1,0 +1,241 @@
+#!/usr/bin/python3
+"""Measure fresh Browser processes with warm files and recover from an interrupted session."""
+
+import argparse
+from collections import Counter
+from contextlib import nullcontext
+import json
+import math
+import os
+from pathlib import Path
+import random
+import runpy
+import select
+import signal
+import sqlite3
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+memory = runpy.run_path(HERE / "memory-check")
+desktop = memory["helper"]
+until = desktop["until"]
+clock = time.monotonic
+
+
+def sample(desk, pid):
+    stats = desk.sample(pid)
+    stats["services"] = dict(Counter(row["name"] for row in stats.pop("tree").values()))
+    if stats["pss_kib"] is None:
+        raise RuntimeError("Incomplete PSS sample")
+    return stats
+
+
+def launch(desk, binary, *urls):
+    desk.ts["run"](desk.name, [str(binary), *urls])
+
+
+def editable(desk, binary):
+    counter = desk.measure["PaintCounter"](desk.name)
+    try:
+        counter.take()
+        start = clock()
+        launch(desk, binary)
+        spawned = clock()
+        paint = None
+        while clock() - start < 15:
+            if not select.select([counter.socket], [], [], 1)[0] or not counter.take():
+                continue
+            window = desk.mapped(desk.window())
+            if window:
+                paint = clock()
+                break
+        if not paint:
+            raise RuntimeError("No Browser frame on the private display")
+        # Type directly without focusing the address field or using a command.
+        desk.type_ascii("ridge")
+        delivered = clock()
+        while clock() - start < 15:
+            if any(n["role"] == "TextInput" and n.get("value") == "ridge" for n in desk.nodes()):
+                typed = clock()
+                break
+            time.sleep(.002)
+        else:
+            raise RuntimeError("The initial window did not accept text")
+        visible_ms = (paint - start) * 1000
+        ready_ms = (typed - start) * 1000
+        desk.drawn(window)
+        stats = sample(desk, window["pid"])
+        if stats["processes"] != 1:
+            raise RuntimeError(f"The Start Page launched helpers {stats}")
+        return dict(spawn_ms=round(1000*(spawned-start), 2), visible_ms=round(visible_ms, 2),
+                    input_ms=round(1000*(delivered-paint), 2), editable_ms=round(ready_ms, 2), **stats)
+    finally:
+        counter.close()
+
+
+def start_page(desk, binary, picture=None):
+    result = editable(desk, binary)
+    if picture:
+        desk.shot(picture)
+    window = desk.window()
+    handle = os.pidfd_open(window["pid"])
+    try:
+        if desk.ipc("close", id=window["id"])["type"] != "ok" or not select.select([handle], [], [], 30)[0]:
+            raise RuntimeError("The Start Page did not close")
+    finally:
+        os.close(handle)
+    until(lambda: not desk.windows())
+    if (desk.directory / "home/.local/share/olo/Browser/Library.sqlite").exists():
+        raise RuntimeError("An unused Start Page created a history database")
+    return result
+
+
+def resume(desk, binary, sites, picture):
+    urls = [f"http://{s.server_address[0]}:{s.server_port}/night" for s in sites]
+    launch(desk, binary, *urls)
+    desk.wait_title("Night watch", 45)
+    until(lambda: sites[0].present)
+    pid = desk.window()["pid"]
+    if not Path(f"/proc/{pid}/exe").samefile(binary):
+        raise RuntimeError("The test desktop launched another Browser")
+    # An interrupted write and a completed checkpoint have different
+    # guarantees. The restore benchmark needs a durable session of the
+    # requested size before the kill. Time the wait separately.
+    began = clock()
+    library = desk.directory / "home/.local/share/olo/Browser/Library.sqlite"
+    until(library.exists)
+    with sqlite3.connect(library.as_uri() + "?mode=ro", uri=True) as db:
+        def saved():
+            row = db.execute("SELECT state FROM windows").fetchone()
+            if row is None:
+                return False
+            window = json.loads(row[0])
+            tabs = window["tabs"]
+            return (window["selected"] == 0 and len(tabs) == len(sites)
+                    and all(t["entries"] and t["entries"][t["at"]]["url"] == url
+                            for t, url in zip(tabs, urls)))
+        until(saved, 10)
+    db.close()
+    committed = round(1000 * (clock() - began), 2)
+    previous = sample(desk, pid)
+    handle = os.pidfd_open(pid)
+    try:
+        signal.pidfd_send_signal(handle, signal.SIGKILL)
+        if not select.select([handle], [], [], 10)[0]:
+            raise RuntimeError("The test process did not exit")
+    finally:
+        os.close(handle)
+    until(lambda: not desk.windows())
+    launch(desk, binary)
+    until(desk.window)
+    until(lambda: desk.control("Review Tabs…"), 25)
+    if not desk.ask(invoke="restore")["ok"]:
+        raise RuntimeError("Browser did not open the session review")
+    until(lambda: desk.control("Restore Windows"), 25)
+    until(lambda: (desk.window() or {}).get("frame", {}).get("width", 0) > 900)
+    desk.drawn()
+    if picture:
+        desk.shot(picture)
+    review = sample(desk, desk.window()["pid"])
+    if review["processes"] != 1 or [s.loads for s in sites] != [1] + [0] * (len(sites)-1):
+        raise RuntimeError("The session review fetched a page or started an engine")
+    if picture:
+        desk.button("Restore Windows")
+    elif not desk.ask(invoke="restore-all")["ok"]:
+        raise RuntimeError("The recovery window declined Restore Windows")
+    until(lambda: len(sites[0].present) >= 2, 30)
+    desk.wait_title("Night watch")
+    desk.drawn()
+    controls = [e for e in desk.ask(menus=True)["entries"] if e["command"].startswith("tab:")]
+    if len(controls) != len(sites):
+        raise RuntimeError(f"Restored {len(controls)} tabs instead of {len(sites)}")
+    after = sample(desk, desk.window()["pid"])
+    loads = [s.loads for s in sites]
+    shown = [len(s.present) for s in sites]
+    if not 1 <= loads[0] <= 2 or any(loads[1:]) or shown != [2] + [0] * (len(sites)-1):
+        raise RuntimeError(f"Unexpected session requests {loads} and executions {shown}")
+    return dict(tabs=len(sites), loads=loads, shown=shown, checkpoint_ms=committed, previous=previous, review=review, restored=after)
+
+
+def p95(values):
+    return sorted(values)[math.ceil(len(values) * .95)-1]
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("destination", type=Path)
+    cli.add_argument("--trials", type=int, default=30)
+    cli.add_argument("--fresh-graphics", action="store_true",
+                     help="Also start Mesa with an empty shader cache for each trial")
+    cli.add_argument("--case", choices=("start", "restore", "both", "reopen"), default="both",
+                     help="reopen launches a fresh process on the same private desktop and profile")
+    args = cli.parse_args()
+    if args.trials < 1 or os.environ.get("TSESSION_PROFILE") != "release":
+        cli.error("Use TSESSION_PROFILE=release and at least one trial")
+    if args.case == "reopen" and args.fresh_graphics:
+        cli.error("Use --case start to give each launch its own shader cache")
+    with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as cache:
+        if not args.fresh_graphics:
+            # Keep compiled shaders warm across fresh desktops too.
+            os.environ["MESA_SHADER_CACHE_DIR"] = cache
+        return measure(args)
+
+
+def measure(args):
+    binary = Path(os.environ["OLO_BROWSER_ENGINE"]) / "bin/olo-browser"
+    args.destination.mkdir(parents=True, exist_ok=False)
+    metadata = dict(memory["inputs"](binary.parents[1]), launch=memory["digest"](Path(__file__)),
+                    case=args.case, trials=args.trials, fresh_graphics=args.fresh_graphics,
+                    rust_log=os.environ.get("RUST_LOG"), seed=503)
+    (args.destination / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    readings = []
+    session = desktop["private"]("1920x1080") if args.case == "reopen" else nullcontext()
+    with session as shared, (args.destination / "launch.jsonl").open("x") as stream:
+        for i in range(args.trials + 1):
+            row = dict(trial=i, started=time.time(), load_average=os.getloadavg())
+            if args.case != "restore":
+                with (nullcontext(shared) if shared else desktop["private"]("1920x1080")) as desk:
+                    row["start"] = start_page(desk, binary, args.destination / "editable.png" if i == 1 else None)
+            if args.case in ("restore", "both"):
+                counts = [1, 30]
+                random.Random(503+i).shuffle(counts)
+                for count in counts:
+                    picture = args.destination / f"review-{count}.png" if i == 1 else None
+                    with memory["origins"](count) as sites, desktop["private"]("1920x1080") as desk:
+                        try:
+                            row[count] = resume(desk, binary, sites, picture)
+                        except Exception:
+                            print("Recovery failed", i, count, desk.windows(), flush=True)
+                            print("Page loads and executions", [(s.loads, len(s.present)) for s in sites])
+                            for log in desk.directory.glob("*browser*.log"):
+                                print(log.read_text(errors="replace")[-2000:])
+                            if desk.window():
+                                desk.shot(args.destination / "failure.png")
+                            raise
+                for stage in ("review", "restored"):
+                    one, many = row[1][stage], row[30][stage]
+                    if many["services"] != one["services"]:
+                        raise RuntimeError(f"Background tabs changed the process mix at {stage}: {one}, {many}")
+                    row[stage + "_additional_kib"] = many["pss_kib"] - one["pss_kib"]
+            print(i, row.get("start"), row.get("review_additional_kib"), row.get("restored_additional_kib"), flush=True)
+            print(json.dumps(row), file=stream, flush=True)
+            if i:
+                readings.append(row)
+    print("Warm files, trial zero excluded. Mesa cache", "empty" if args.fresh_graphics else "warm")
+    ok = True
+    if args.case != "restore":
+        results = {key: p95([r["start"][key] for r in readings])
+                   for key in ("spawn_ms", "visible_ms", "editable_ms", "pss_kib", "rss_kib")}
+        print("Start Page p95", results)
+        ok &= results["editable_ms"] <= 250 and results["pss_kib"] <= 96 * 1024
+    if args.case in ("restore", "both"):
+        for key in ("review_additional_kib", "restored_additional_kib"):
+            value = p95([r[key] for r in readings])
+            print(key, "p95", value)
+            ok &= value <= 16 * 1024
+    return not ok
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
