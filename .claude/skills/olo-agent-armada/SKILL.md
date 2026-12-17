@@ -65,6 +65,18 @@ All 4 harnesses share:
 
 Every subcommand supports `--json`.
 
+Use `oa status --json` to check the Token Pool. In `data.data.token_pool`,
+`state: connected` means the pool answered. Check `on`, `claude`, `codex` and
+`proxy_port`. The desktop app (`hosted: false`) works without `olo-pool-host`.
+`host_pieces.pool.installed` checks only that separate host program. Older
+daemons omit `token_pool`, so their installation report alone cannot tell you
+whether the desktop pool is running.
+
+Claude Code and Codex can use the proxy through `HTTPS_PROXY` and Olo's
+certificate without `OLO_POOL_*` or a base URL override. An agent's
+`allow_token_pool` grants permission. Neither permission nor the switches
+prove which account served a request.
+
 ### Identity & Fork Safety
 Always ask the daemon for your live identity instead of trusting inherited env vars:
 ```bash
@@ -1074,7 +1086,7 @@ oa skill remove TREE notes
 # It never restarts an agent. Allow for the next start. If a file differs,
 # show the user which copy changed and leave it alone.
 
-# Remote Host Token Pool Accounts (Claude / Codex / Pi)
+# Only people can inspect or change Token Pool accounts (Claude Code and Codex).
 oa pool status --json
 oa pool enable <ID>
 oa pool disable <ID>

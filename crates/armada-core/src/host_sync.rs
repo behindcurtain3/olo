@@ -768,7 +768,9 @@ impl HostSync {
             };
         }
         let link = std::fs::read_link(&pool_bin).ok().map(|p| p.to_string_lossy().into_owned());
-        let live = engine.pool.ask(&serde_json::json!({ "do": "status" })).ok();
+        // A desktop pool can answer while the installed host service is
+        // stopped. Its release says nothing about the host binary.
+        let live = engine.pool.host().and_then(|path| crate::pool::PoolAt::Named(path).ask(&serde_json::json!({ "do": "status" })).ok());
         let live_release = live.as_ref().and_then(|v| v["release"].as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
         let live_version = live.as_ref().and_then(|v| v["release_version"].as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
         let disk_release = if live_release.is_some() { None } else { self.probe_pool_release(&engine.home_dir, &pool_bin) };

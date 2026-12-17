@@ -3916,6 +3916,7 @@ impl ArmadaEngine {
         // What the listener knows of the socket stays: who, and the wire it reads.)
         if !matches!(env.caller.principal, olo_armada_proto::Principal::Operator) {
             env.caller = CallerContext {
+                include_token_pool: env.caller.include_token_pool,
                 principal: std::mem::take(&mut env.caller.principal),
                 wire: env.caller.wire,
                 asker: env.caller.asker.take(),
@@ -3998,6 +3999,9 @@ impl ArmadaEngine {
     /// the account's own too, a person's to see. (Kept out of `dispatch`'s frame.)
     fn daemon_status_for(&self, caller: &CallerContext) -> DaemonStatus {
         let mut status = self.daemon_status();
+        if caller.include_token_pool {
+            status.token_pool = Some(self.pool_for_requests().switches());
+        }
         if matches!(caller.principal, olo_armada_proto::Principal::Operator) {
             status.path_limits_unkept = self.path_limits_unkept();
             status.old_ssh_folders = self.old_ssh_folders();
@@ -8984,6 +8988,7 @@ impl ArmadaEngine {
             release_version: rel.version,
             release_repo: rel.repo,
             host_pieces: self.host_sync.snapshot(),
+            token_pool: None,
         }
     }
 

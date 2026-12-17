@@ -179,6 +179,16 @@ impl AccountHold {
     }
 }
 
+/// The pool that answered this daemon and its client switches. Agents
+/// may read these settings. Only people can request the account list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum TokenPool {
+    Isolated,
+    Unavailable,
+    Connected { hosted: bool, proxy_port: u16, on: bool, claude: bool, codex: bool },
+}
+
 /// Daemon status & hold info.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonStatus {
@@ -403,6 +413,10 @@ pub struct DaemonStatus {
     /// Skills) and any pending, held, or failed updates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_pieces: Option<HostPiecesStatus>,
+    /// Requested by `oa status`. The host installer tracks olo-pool-host
+    /// separately in `host_pieces.pool`, even on a desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_pool: Option<TokenPool>,
 }
 
 /// State of a host piece's automatic catch-up to the daemon's release.
@@ -797,6 +811,10 @@ pub struct PinPictureSet {
 /// can enforce fork read-only guards and attribute actions accurately.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallerContext {
+    /// Include the live Token Pool switches in DaemonStatus. Connection
+    /// checks and version probes can skip the extra socket request.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub include_token_pool: bool,
     #[serde(default)]
     pub user: Option<UserIdentity>,
     /// Live harness session ID inspected by `oa` from the calling process/harness.

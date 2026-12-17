@@ -137,7 +137,7 @@ impl Supervisor {
 
 /// A line of at most `max` bytes from `reader`, its newline left off, read by `deadline`:
 /// none past it, at its end, or longer.
-fn read_line_by(reader: &mut BufReader<UnixStream>, max: usize, deadline: Instant) -> Option<Vec<u8>> {
+pub(crate) fn read_line_by(reader: &mut BufReader<UnixStream>, max: usize, deadline: Instant) -> Option<Vec<u8>> {
     use std::io::BufRead as _;
     let mut line = Vec::new();
     loop {
