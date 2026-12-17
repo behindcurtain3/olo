@@ -34,6 +34,7 @@ use olo_kit::{
     widgets::{Button, Cell, CheckBox, Column, ColumnListView, ListModel, MenuField, ScrollView, Sidebar, StringView, TextControl, TextField, TextFieldEvent, divider_for, inline_error, sidebar::Row},
 };
 
+use crate::host_dialog::group_title;
 use crate::launch_lead_dialog::model_presets;
 use crate::transport::ArmadaConn;
 
@@ -43,18 +44,17 @@ pub use conversation_pane::ConversationMsg;
 /// Where a reminder written here was said from, as the agent is told.
 const PLACE: &str = "Olo Agent Armada's Advanced window";
 
-/// The window's width, and the height of its panes: each section's fits it, so choosing
-/// another moves nothing (a list in one shrinks and scrolls).
-const WIDTH: f32 = 640.0;
-const PANE_H: f32 = 360.0;
+/// Keep the left edge stable as each page fits its contents.
+const WIDTH: f32 = 676.0;
+const WELL_H: f32 = 8.0 * m::LIST_ROW;
 /// The section list's least width, and the least width that keeps it beside the pane at
 /// that width (both grow with the section's longest name: [`sections_w`]).
-const SECTIONS_W: f32 = 160.0;
+const SECTIONS_W: f32 = 144.0;
 const SIDE_BY_SIDE: f32 = 520.0;
 
 /// The sections as the list beside the pane shows them.
 fn section_rows() -> Vec<Row> {
-    SECTIONS.iter().map(|s| Row::new(s.icon(), s.name())).collect()
+    SECTIONS.iter().map(|s| Row::new("", s.name())).collect()
 }
 
 /// The section list's width: each name whole in the language shown ("Продолжать работу").
@@ -127,9 +127,9 @@ fn seconds_said(secs: u32) -> String {
 /// A kept command's answer, as its menu says it.
 fn kept_said(kept: olo_armada_proto::KeptPrompt) -> String {
     match kept {
-        olo_armada_proto::KeptPrompt::No => olo_kit::tr!("Answer No: it isn’t run; the agent is told why and goes on").to_owned(),
-        olo_armada_proto::KeptPrompt::Yes => olo_kit::tr!("Answer Yes: it runs, with nobody asked").to_owned(),
-        olo_armada_proto::KeptPrompt::Leave => olo_kit::tr!("Leave it to Claude: nothing is answered; it waits for a person").to_owned(),
+        olo_armada_proto::KeptPrompt::No => olo_kit::tr!("Answer No").to_owned(),
+        olo_armada_proto::KeptPrompt::Yes => olo_kit::tr!("Answer Yes").to_owned(),
+        olo_armada_proto::KeptPrompt::Leave => olo_kit::tr!("Ask Me First").to_owned(),
     }
 }
 
@@ -153,15 +153,7 @@ impl Section {
         }
     }
 
-    fn icon(self) -> &'static str {
-        match self {
-            Section::Reminders => "todo",
-            Section::KeepGoing => "stay-awake",
-            Section::AutoApprove => "security",
-            Section::NextStart => "power",
-            Section::Conversation => "logs",
-        }
-    }
+
 }
 
 /// What a request was for, as its answer comes back.
@@ -307,7 +299,7 @@ impl AdvancedWindow {
         let wide = (WIDTH + sections - SECTIONS_W).max((2.0 * m::WINDOW_INSET + sections + GUTTER + reminder_buttons_w(REMINDER_BUTTONS.len()) + m::SPACING).ceil());
         // (Never narrower than Add Reminder… needs, in the language shown, either.)
         let least = LEAST_W.max((2.0 * m::WINDOW_INSET + reminder_buttons_w(1)).ceil());
-        let opts = WindowOptions::new(title, wide, PANE_H).min_size(least, PANE_H).dialog().child();
+        let opts = WindowOptions::new(title, wide, WELL_H).min_size(least, WELL_H).dialog().child();
         olo_kit::open_window(opts, move |cx| Self::new(conn, host_label, agent, pool, providers, cx))
     }
 
@@ -317,7 +309,7 @@ impl AdvancedWindow {
         let nudge_scroll = ScrollHandle::new();
         let nudge_from = agent.keep_going_message.clone().unwrap_or_default();
         let nudge =
-            cx.new_view(|_| TextField::new().name("Keep It Going’s words").multiline(false).hint(olo_armada_proto::KEEP_GOING_DEFAULT).with_text(nudge_from.clone()).scrolled_by(&nudge_scroll));
+            cx.new_view(|_| TextField::new().name("Keep It Going’s words").multiline(false).with_text(nudge_from.clone()).scrolled_by(&nudge_scroll));
         let model_other = cx.new_view(|_| TextField::new().name("Model ID").hint("As its harness names it"));
         // (Save Reminder is enabled by what is typed: drawn only when something else drew
         // the pane, it stayed greyed for up to six seconds after the words were in, and a
@@ -563,16 +555,16 @@ impl AdvancedWindow {
     fn reminders_pane(&mut self, width: f32, cx: &mut Cx<Self>) -> Element {
         let p = theme::palette();
         let handle = self.agent.handle.clone();
-        let mut pane = div().size_full().flex().flex_col().gap(px(m::SPACING)).child(StringView::new(olo_kit::tr!("Given to {} again each time it compacts its context.", handle)).wrap(true));
+        let mut pane = div().w_full().flex().flex_col().gap(px(m::SPACING)).child(StringView::new(olo_kit::tr!("{} gets these reminders each time it shortens its context.", handle)).wrap(true));
         let can = !self.older && !self.busy;
 
         if let Some(id) = &self.editing {
             let focused = self.editor.read(cx).is_focused();
             let title = if id.is_some() { olo_kit::tr!("Edit Reminder").to_owned() } else { olo_kit::tr!("New Reminder").to_owned() };
-            let well = div().w_full().flex_1().min_h_0().child(ScrollView::new(&self.editor_scroll).auto_hide(true).focused(focused).background(p.document_background).child(
+            let well = div().w_full().h(px(WELL_H)).child(ScrollView::new(&self.editor_scroll).auto_hide(true).focused(focused).background(p.document_background).child(
                 // (All of the well takes a click, its caret going to the end below the
                 // words, as a text view's does.)
-                div().min_h(px(PANE_H - 120.0)).flex().flex_col().px(px(m::TIGHT)).py(px(m::TIGHT / 2.0)).child(&self.editor).child(div().flex_1().on_mouse_down(
+                div().min_h(px(WELL_H - 4.0)).flex().flex_col().px(px(m::TIGHT)).py(px(m::TIGHT / 2.0)).child(&self.editor).child(div().flex_1().on_mouse_down(
                     olo_kit::MouseButton::Left,
                     cx.listener(|v: &mut Self, _: &olo_kit::MouseDownEvent, cx| {
                         v.editor.focus(cx);
@@ -598,9 +590,9 @@ impl AdvancedWindow {
         let body = match &self.reminders {
             None => crate::armada_blank_well(),
             Some(items) if items.is_empty() => crate::armada_empty_well(
-                "todo",
+                "notifications",
                 olo_kit::tr!("No Reminders"),
-                olo_kit::tr!("What {} must not forget: given to it again each time it compacts its context, so it stays with it.", handle),
+                olo_kit::tr!("Add a reminder to keep an instruction across summaries."),
                 false,
             ),
             Some(_) => {
@@ -633,7 +625,7 @@ impl AdvancedWindow {
                 list.into_element()
             }
         };
-        pane = pane.child(div().w_full().flex_1().min_h_0().child(body));
+        pane = pane.child(div().w_full().h(px(WELL_H)).child(body));
 
         // (Asked inline, Remove Reminder off meanwhile.)
         if let Some(words) = self.removing.as_ref().and_then(|id| self.reminders.as_ref()?.iter().find(|r| &r.id == id)).map(|r| r.body.clone()) {
@@ -686,11 +678,10 @@ impl AdvancedWindow {
             )),
         ));
         let whose = match (&self.agent.keep_going_message, &self.agent.keep_going_by) {
-            (None, _) => olo_kit::tr!("The default words, under a line that names no one.").to_owned(),
+            (None, _) => olo_kit::tr!("An empty field uses the default message.").to_owned(),
             (Some(_), Some(by)) => olo_kit::tr!("Set by {}, and given under a line saying whose words they are.", by.said()).to_owned(),
             (Some(_), None) => olo_kit::tr!("Set before Olo kept who set them.").to_owned(),
         };
-        let typed = self.nudge_typed(cx);
         let can = !self.older && !self.busy;
         // (Its wait and its most in a row, as Rex's in Preferences; an older daemon's agent
         // has neither to choose: the menus say what it does, off, and the words why.)
@@ -714,7 +705,7 @@ impl AdvancedWindow {
                         .width(width)
                         .enabled(can)
                         .on_change(cx.msg_with(|i: &usize| AdvancedMsg::GoingRow(*i))),
-                    olo_kit::tr!("When {} stops with work left, it is sent this after {}, at most {} in a row.", handle, minutes_said(after), times_said(row)).to_owned(),
+                    String::new(),
                 )
             }
             _ => (
@@ -731,7 +722,7 @@ impl AdvancedWindow {
             ),
         };
         let mut pane = div()
-            .size_full()
+            .w_full()
             .flex()
             .flex_col()
             .gap(px(m::SPACING))
@@ -745,38 +736,32 @@ impl AdvancedWindow {
                     .on_toggle(cx.msg_with(|on: &bool| AdvancedMsg::KeepGoing(*on))),
             )
             .child(menus.0)
-            .child(menus.1)
-            .child(StringView::new(menus.2).wrap(true));
+            .child(menus.1);
+        if !menus.2.is_empty() {
+            pane = pane.child(StringView::new(menus.2).small(true).dim(true).wrap(true));
+        }
         // (Resting: said while it lasts, as its head says it.)
         if let Some(said) = self.agent.keep_going_rested.filter(|_| self.agent.keep_going) {
             pane = pane.child(StringView::new(rested_said(&handle, said)).wrap(true));
         }
-        pane = pane.child(well).child(StringView::new(whose).size(style::SMALL_SIZE).dim(true).wrap(true));
+        pane = pane.child(div().pt(px(m::TIGHT)).child(group_title("Message")))
+            .child(StringView::new(whose).small(true).dim(true).wrap(true))
+            .child(well);
         if self.nudge_elsewhere {
             pane = pane.child(StringView::new(olo_kit::tr!("Changed elsewhere: Revert to see it.")).wrap(true));
         }
-        let buttons = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_end()
-            .gap(px(m::TIGHT))
-            .w_full()
-            .child(Button::new(olo_kit::tr!("Revert")).enabled(typed || self.nudge_elsewhere).on_click(cx.msg(AdvancedMsg::RevertNudge)))
-            .child(Button::new(olo_kit::tr!("Save")).enabled(can && typed).on_click(cx.msg(AdvancedMsg::SaveNudge)));
-        pane.child(div().flex_1()).child(buttons).into_element()
+        pane.into_element()
     }
 
     fn auto_approve_pane(&mut self, width: f32, cx: &mut Cx<Self>) -> Element {
-        let handle = self.agent.handle.clone();
         // (Nothing of Pi's is Auto Approve's: the daemon refuses it, and the line below says
         // why. `CliKind::auto_approve_answers`.)
         let answers = self.agent.cli.auto_approve_answers();
         let can = !self.older && !self.busy && answers;
         let claude = self.agent.cli == CliKind::Claude;
-        let div_x = divider_for(&[olo_kit::tr!("Answer after:")]);
-        let mut pane = div().size_full().flex().flex_col().gap(px(m::SPACING)).child(
-            CheckBox::new(olo_kit::tr!("Auto Approve {}’s boxes", handle), self.agent.auto_approve)
+        let div_x = divider_for(&["Answer after:", "If a person must decide:"]);
+        let mut pane = div().w_full().flex().flex_col().gap(px(m::STACK)).child(group_title("Automatic answers")).child(
+            CheckBox::new(olo_kit::tr!("Automatically answer eligible prompts with Yes"), self.agent.auto_approve)
                 .height(m::CONTROL_HEIGHT)
                 .wrap()
                 .enabled(!self.busy && answers)
@@ -794,19 +779,13 @@ impl AdvancedWindow {
                         .enabled(can)
                         .on_change(cx.msg_with(|i: &usize| AdvancedMsg::ApproveAfter(*i))),
                 );
-                let said = if secs == 0 {
-                    olo_kit::tr!("Each box {} shows that Auto Approve may answer is answered Yes at once.", handle).to_owned()
-                } else {
-                    olo_kit::tr!(
-                        "Each box {} shows that Auto Approve may answer counts down {} over it, then is answered Yes. Stop, or a key typed in its terminal, leaves that box to you.",
-                        handle,
-                        seconds_said(secs)
-                    )
-                    .to_owned()
-                };
-                // (Pi's says instead why none is, below.)
                 if answers {
-                    pane = pane.child(StringView::new(said).wrap(true));
+                    let said = if secs == 0 {
+                        olo_kit::tr!("Armada answers without a countdown.")
+                    } else {
+                        olo_kit::tr!("Press Stop or type in the terminal to answer a prompt yourself.")
+                    };
+                    pane = pane.child(StringView::new(said).small(true).dim(true).wrap(true));
                 }
             }
             None => {
@@ -841,35 +820,29 @@ impl AdvancedWindow {
             (CliKind::Pi, _) => Some(olo_kit::tr!("Auto Approve answers only a box its harness’s own hook reports, and Pi has no such hook.").to_owned()),
             (CliKind::Codex, false) if reviewer => Some(olo_kit::tr!("Codex’s own review decides its commands; Auto Approve answers only a box Codex itself shows.").to_owned()),
             (CliKind::Claude, false) if self.agent.auto_approve_after_secs.is_some() => {
-                Some(olo_kit::tr!("Claude Code asks through its own hook, which holds its answer for the countdown: only a box showing what its hook asked is answered.").to_owned())
+                Some(olo_kit::tr!("Only the prompt identified by the hook can receive an answer.").to_owned())
             }
             (CliKind::Claude, true) => Some(olo_kit::tr!("With Full Permissions, Claude Code asks only about the commands it keeps for a person.").to_owned()),
             (CliKind::Codex, true) => Some(olo_kit::tr!("With Full Permissions, Codex asks nothing: there is nothing to answer.").to_owned()),
             _ => None,
         };
+        if claude {
+            pane = pane.child(div().pt(px(m::TIGHT)).child(group_title("Claude Code")));
+        }
         if let Some(asks) = asks {
             pane = pane.child(StringView::new(asks).size(style::SMALL_SIZE).dim(true).wrap(true));
         }
         if claude && let Some(kept) = self.agent.kept_prompt {
             let at = KEPT.iter().position(|k| *k == kept).unwrap_or(0);
-            pane = pane.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(m::TIGHT))
-                    .w_full()
-                    .pt(px(m::SPACING))
-                    .child(StringView::new(olo_kit::tr!("When Claude Code keeps a command for a person after Auto Approve allowed it:")).wrap(true))
-                    .child(
-                        MenuField::new("advanced-kept", KEPT.iter().map(|k| SharedString::from(kept_said(*k))).collect(), at)
-                            // (Its question is drawn over it: to agents, it is its name.)
-                            .name(olo_kit::tr!("When Claude Code keeps a command for a person after Auto Approve allowed it:"))
-                            .width(width)
-                            .enabled(can)
-                            .on_change(cx.msg_with(|i: &usize| AdvancedMsg::Kept(*i))),
-                    )
-                    .child(StringView::new(olo_kit::tr!("Yes is a person’s to choose: an agent can’t set it.")).size(style::SMALL_SIZE).dim(true).wrap(true)),
-            );
+            let consequence = match kept {
+                olo_armada_proto::KeptPrompt::No => olo_kit::tr!("The command won’t run. Only a person can choose Yes."),
+                olo_armada_proto::KeptPrompt::Yes => olo_kit::tr!("The command runs without asking. Only a person can choose Yes."),
+                olo_armada_proto::KeptPrompt::Leave => olo_kit::tr!("Claude Code waits for you to answer. Only a person can choose Yes."),
+            };
+            pane = pane.child(MenuField::new("advanced-kept", KEPT.iter().map(|k| SharedString::from(kept_said(*k))).collect(), at)
+                .label("If a person must decide:").divider(div_x).width(width).enabled(can)
+                .on_change(cx.msg_with(|i: &usize| AdvancedMsg::Kept(*i))))
+                .child(StringView::new(consequence).small(true).dim(true).wrap(true));
         }
         pane.into_element()
     }
@@ -882,11 +855,11 @@ impl AdvancedWindow {
         let div_x = divider_for(&[olo_kit::tr!("Model:"), olo_kit::tr!("Model ID:")]);
         let can = !self.older && !self.busy;
         let mut pane = div()
-            .size_full()
+            .w_full()
             .flex()
             .flex_col()
             .gap(px(m::SPACING))
-            .child(StringView::new(olo_kit::tr!("{} starts with these the next time it starts: it isn’t restarted for them.", handle)).wrap(true))
+            .child(group_title("Next start"))
             .child(
                 MenuField::new("advanced-model", options, self.model_idx)
                     .label(olo_kit::tr!("Model:"))
@@ -924,9 +897,12 @@ impl AdvancedWindow {
                 .child(CheckBox::new(olo_kit::tr!("Use Token Pool"), self.agent.allow_token_pool).height(m::CONTROL_HEIGHT).enabled(can).on_toggle(cx.msg_with(|on: &bool| AdvancedMsg::Pool(*on))))
                 .child(div().pl(px(m::MARK_SIZE + m::MARK_GAP)).child(StringView::new(pool_said).size(style::SMALL_SIZE).dim(true).wrap(true))),
         );
-        if self.agent.restart_pending {
-            pane = pane.child(StringView::new(olo_kit::tr!("{} is running: these take effect at its next start.", handle)).wrap(true));
-        }
+        let note = if self.agent.restart_pending {
+            olo_kit::tr!("{} is running: these take effect at its next start.", handle)
+        } else {
+            olo_kit::tr!("Changing these settings won’t restart {}.", handle)
+        };
+        pane = pane.child(StringView::new(note).small(true).dim(true).wrap(true));
         pane.into_element()
     }
 
@@ -1307,7 +1283,7 @@ impl View for AdvancedWindow {
         let wide = f32::from(cx.viewport_size().width);
         let sections = sections_w();
         let side_by_side = wide >= SIDE_BY_SIDE + sections - SECTIONS_W;
-        let inner = wide - 2.0 * m::WINDOW_INSET;
+        let inner = wide - if side_by_side { m::WINDOW_INSET } else { 2.0 * m::WINDOW_INSET };
         let pane_w = if side_by_side { inner - sections - GUTTER } else { inner };
         let pane = match self.section {
             Section::Reminders => self.reminders_pane(pane_w, cx),
@@ -1319,12 +1295,14 @@ impl View for AdvancedWindow {
         let chosen = SECTIONS.iter().position(|s| *s == self.section).unwrap_or(0);
         let main = if side_by_side {
             let list = Sidebar::new("advanced-sections", section_rows(), chosen).sections().on_choose(cx.msg_with(|i: &usize| AdvancedMsg::Choose(*i))).build(cx);
-            div().w_full().h(px(PANE_H)).flex().flex_row().gap(px(GUTTER)).child(div().w(px(sections)).h_full().flex_shrink_0().child(list)).child(div().flex_1().min_w_0().h_full().child(pane))
+            div().w_full().flex().flex_row().gap(px(GUTTER)).pr(px(m::WINDOW_INSET))
+                .child(div().w(px(sections)).min_h(px(olo_kit::widgets::sidebar::height(&section_rows()) + m::WINDOW_INSET)).flex_shrink_0().child(list))
+                .child(div().flex_1().min_w_0().py(px(m::WINDOW_INSET)).child(pane))
         } else {
             // (Narrow: the sections in a menu over the pane, as the main window's tabs fold.)
             let names: Vec<SharedString> = SECTIONS.iter().map(|s| SharedString::from(s.name())).collect();
             let menu = MenuField::new("advanced-sections", names, chosen).width(pane_w).on_change(cx.msg_with(|i: &usize| AdvancedMsg::Choose(*i)));
-            div().w_full().h(px(PANE_H + m::CONTROL_HEIGHT + m::SPACING)).flex().flex_col().gap(px(m::SPACING)).child(menu).child(div().w_full().flex_1().min_h_0().child(pane))
+            div().w_full().p(px(m::WINDOW_INSET)).flex().flex_col().gap(px(m::SPACING)).child(menu).child(pane)
         };
 
         // The footer: what became of the last thing done, and Close.
@@ -1348,16 +1326,23 @@ impl View for AdvancedWindow {
         // can never be pressed on an older daemon, so it isn't the default there: it was drawn
         // as the default, disabled, beside Close.)
         let add_is_default = self.section == Section::Reminders && self.reminders.as_ref().is_some_and(Vec::is_empty) && !self.older;
-        let close_default = self.editing.is_none() && self.removing.is_none() && !add_is_default;
-        let footer =
-            div().w_full().flex().flex_row().items_center().gap(px(m::SPACING)).child(said).child(Button::new(olo_kit::tr!("Close")).default(close_default).on_click(cx.msg(AdvancedMsg::Close)));
+        let mut close_default = self.editing.is_none() && self.removing.is_none() && !add_is_default;
+        let mut footer = div().w_full().px(px(m::WINDOW_INSET)).py(px(m::SPACING)).flex().flex_row().items_center().gap(px(m::SPACING)).child(said);
+        if self.section == Section::KeepGoing {
+            let typed = self.nudge_typed(cx);
+            let save = !self.older && !self.busy && typed;
+            close_default = !save;
+            footer = footer
+                .child(Button::new("Revert").enabled(typed || self.nudge_elsewhere).on_click(cx.msg(AdvancedMsg::RevertNudge)))
+                .child(Button::new("Save").default(save).enabled(save).on_click(cx.msg(AdvancedMsg::SaveNudge)));
+        }
+        footer = footer.child(Button::new("Close").default(close_default).on_click(cx.msg(AdvancedMsg::Close)));
 
         let body = div()
             .w_full()
+            .min_h_full()
             .flex()
             .flex_col()
-            .gap(px(m::SECTION))
-            .p(px(m::WINDOW_INSET))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|v: &mut Self, e: &KeyDownEvent, cx| {
                 let command_n = olo_kit::keys::pressed(&olo_kit_base::keys::Shortcut::command(olo_kit::keys::evdev("n")), &e.keystroke);
@@ -1383,7 +1368,8 @@ impl View for AdvancedWindow {
                     _ => {}
                 }
             }))
-            .child(main)
+            .child(main.flex_grow())
+            .child(crate::shell::rule())
             .child(footer);
         crate::dialog_csd_wrap(&olo_kit::tr!("{} — Advanced", self.agent.handle), "advanced-border", body.into_element(), cx)
     }

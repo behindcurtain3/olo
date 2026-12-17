@@ -20,6 +20,7 @@ use olo_kit::{
 use olo_theme::{Rgba, ThemeMode};
 use zeroize::Zeroizing;
 
+use crate::host_dialog::group_title;
 use crate::config::{AgentsSudo, HostEntry, LocalUserConfig, SshAuth};
 use crate::host_setup::{
     AgentScreensDesktop, ContainersProbe, DeprovisionProbe, DeprovisionRequest, DeprovisionStep, DeprovisionSuccess, Fetcher, HostPoolProbe, HostProbe, KeptReason,
@@ -431,7 +432,7 @@ impl HostSetupWizard {
             cx.subscribe(field, |this, ev: &TextFieldEvent, cx| match ev {
                 TextFieldEvent::Changed | TextFieldEvent::Typed(_) => this.message(WizardMsg::FieldChanged, cx),
                 TextFieldEvent::Entered => {
-                    if matches!(this.stage, Stage::Configure) {
+                    if matches!(this.stage, Stage::Configure) && this.build_request(cx).is_ok() {
                         this.message(WizardMsg::Inspect, cx);
                     }
                 }
@@ -639,8 +640,9 @@ impl HostSetupWizard {
     }
 
     fn render_configure(&mut self, cx: &mut Cx<Self>) -> Element {
-        let div_x = wizard_divider();
-        let control_w = box_inner_width();
+        let div_x = divider_for(&["Target:", "Host Label:", "SSH Address:", "SSH Key:", "Key Reference:", "Key File:", "Run as:", "Handle:", "Email:", "Display Name:"]);
+        let control_w = f32::from(cx.viewport_size().width) - 2.0 * m::WINDOW_INSET;
+        let ready = self.build_request(cx).is_ok();
 
         let target_menu = MenuField::new("wizard-target", vec![olo_kit::words::tr("Remote Linux Host (SSH)").into(), olo_kit::words::tr("This Computer (local)").into()], usize::from(self.target_kind == TargetKind::Local))
             .label("Target:")
@@ -648,7 +650,7 @@ impl HostSetupWizard {
             .width(control_w)
             .on_change(cx.msg_with(|i: &usize| WizardMsg::SetTarget(*i)));
 
-        let mut host_box = BBox::new("Host & Access").child(target_menu).child(TextControl::new(cx, &self.label).label("Host Label:").divider(div_x));
+        let mut host_box = div().w_full().flex().flex_col().gap(px(m::STACK)).child(group_title("Host")).child(target_menu).child(TextControl::new(cx, &self.label).label("Host Label:").divider(div_x));
 
         if self.target_kind == TargetKind::Remote {
             let auth_menu = MenuField::new("wizard-auth", AuthKind::labels(), self.auth_kind.index())
@@ -658,14 +660,14 @@ impl HostSetupWizard {
                 .on_change(cx.msg_with(|i: &usize| WizardMsg::SetAuthKind(*i)));
 
             let mode_menu = MenuField::new("wizard-mode", vec![SetupMode::DedicatedUser.label().into(), SetupMode::LoginUser.label().into()], usize::from(self.mode == SetupMode::LoginUser))
-                .label("Daemon Mode:")
+                .label("Run as:")
                 .divider(div_x)
                 .width(control_w)
                 .on_change(cx.msg_with(|i: &usize| WizardMsg::SetMode(*i)));
 
             host_box = host_box
                 .child(TextControl::new(cx, &self.address).label("SSH Address:").divider(div_x))
-                .child(div().pl(px(div_x)).child(StringView::new("Use any account with sudo access (e.g. admin@build-server or ubuntu@203.0.113.7).").small(true).dim(true).wrap(true)))
+                .child(div().pl(px(div_x)).child(StringView::new("Use an account with administrator access.").small(true).dim(true).wrap(true)))
                 .child(auth_menu);
 
             if self.auth_kind == AuthKind::OpRef {
@@ -683,14 +685,16 @@ impl HostSetupWizard {
                 );
             }
 
-            host_box = host_box.child(mode_menu).child(mode_said(self.mode, false, div_x));
+            host_box = host_box.child(div().pt(px(m::SPACING)).child(group_title("Agent account")))
+                .child(mode_menu).child(mode_said(self.mode, false, div_x));
 
         } else {
-            host_box = host_box.child(mode_said(SetupMode::LoginUser, true, div_x));
+            host_box = host_box.child(div().pt(px(m::SPACING)).child(group_title("Agent account")))
+                .child(mode_said(SetupMode::LoginUser, true, 0.0));
         }
 
         let id_el: Element = if self.editing_identity {
-            BBox::new("Your Operator Identity")
+            div().w_full().flex().flex_col().gap(px(m::STACK)).child(group_title("Operator Identity"))
                 .child(TextControl::new(cx, &self.handle).label("Handle:").divider(div_x))
                 .child(TextControl::new(cx, &self.email).label("Email:").divider(div_x))
                 .child(TextControl::new(cx, &self.display_name).label("Display Name:").divider(div_x))
@@ -705,7 +709,8 @@ impl HostSetupWizard {
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .child(StringView::new(summary).small(true).dim(true).cut(true).height(m::CONTROL_HEIGHT))
+                .gap(px(m::SPACING))
+                .child(div().flex_1().min_w_0().child(StringView::new(summary).cut(true).height(m::CONTROL_HEIGHT)))
                 .child(Button::new("Change Identity…").small().on_click(cx.msg(WizardMsg::ToggleEditIdentity)))
                 .into_element()
         };
@@ -716,8 +721,6 @@ impl HostSetupWizard {
             .flex_col()
             .gap(px(m::SPACING))
             .p(px(m::WINDOW_INSET))
-            .child(StringView::new("Set Up Olo Agent Armada Host").bold(true).size(style::PLAIN_SIZE + 2.0))
-            .child(StringView::new("Inspects the host first and shows every step before changing anything. Olo\u{00a0}Rex stays untouched.").small(true).dim(true).wrap(true))
             .child(host_box)
             .child(id_el);
 
@@ -725,10 +728,10 @@ impl HostSetupWizard {
             col = col.child(inline_error(err.clone()));
         }
 
-        let buttons = button_row()
-            .pt(px(m::TIGHT))
+        let buttons = div().w_full().pt(px(m::TIGHT)).flex().flex_row().gap(px(m::SPACING)).items_center()
+            .child(div().flex_1().min_w_0().child(StringView::new("Review the steps before making changes.").dim(true).small(true).wrap(true)))
             .child(Button::new("Cancel").on_click(cx.msg(WizardMsg::Close)))
-            .child(Button::new("Inspect Host…").id("wizard-inspect").default(true).on_click(cx.msg(WizardMsg::Inspect)));
+            .child(Button::new("Inspect Host…").id("wizard-inspect").enabled(ready).default(ready).on_click(cx.msg(WizardMsg::Inspect)));
 
         col.child(buttons).into_element()
     }
@@ -1468,12 +1471,8 @@ impl View for HostSetupWizard {
                 cx.invalidate();
             }
             WizardMsg::FieldChanged => {
-                if self.form_error.is_some() {
-                    self.form_error = None;
-                    cx.invalidate();
-                } else if matches!(self.stage, Stage::Confirm { .. }) {
-                    cx.invalidate();
-                }
+                self.form_error = None;
+                cx.invalidate();
             }
             WizardMsg::Inspect => self.begin_inspect(cx),
             WizardMsg::InspectResult(turn, res) => {

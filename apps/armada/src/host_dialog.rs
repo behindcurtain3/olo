@@ -1,18 +1,12 @@
-//! Native BeOS **Manage Hosts** dialog for `Olo Agent Armada`.
-//!
-//! Displays all saved hosts in a sunken list (zero per-row permanent buttons),
-//! launches the zero-manual-steps **Set Up New Host Wizard** (`HostSetupWizard`),
-//! supports editing any host's connection & SSH auth method (`Auto`, `SSH Agent`,
-//! `op://`, or `Private Key File`), supports removing hosts with BeOS inline
-//! confirmation, and manages the local operator's `{ handle, email, display_name }`.
+//! Saved hosts and the operator identity shared by all of them.
 
 use std::sync::Arc;
 
 use olo_kit::{
-    Child, Cx, Element, FontWeight, IntoElement as _, Painter, ParentElement as _, SharedString, Styled as _, View, WindowOptions, div, metrics as m, open_window, point, px, style, theme,
+    Child, Cx, Element, FontWeight, InteractiveElement as _, IntoElement as _, Painter, ParentElement as _, SharedString, Styled as _, View, WindowOptions, div, metrics as m, open_window, px, style, theme,
+    search::{SearchEvent, SearchField},
     widgets::{
-        BBox, Button, Cell, CheckBox, Column, ColumnListView, Light, ListModel, MenuField, StringView, TextControl, TextField, TextFieldEvent, button_row, button_width, divider_for, inline_error,
-        paint_light,
+        BBox, Button, Cell, CheckBox, Column, ColumnListView, ListModel, MenuField, StringView, TabView, TextControl, TextField, TextFieldEvent, button_row, button_width, divider_for, inline_error,
     },
 };
 
@@ -37,17 +31,30 @@ pub enum HostState {
 
 pub type OnHostsUpdated = Arc<dyn Fn(Vec<HostEntry>, Option<String>, LocalUserConfig, Change) + Send + Sync>;
 
-/// The dialog's width: the list's row of buttons, seven of them, side by side in its box, in
-/// the person's language, and never less than 720. (At 620 the last ran out of the window in
-/// English; at 720 German's ran it 12 pt into the box's inset.) Measured once, as it opens:
-/// it is fixed.
+fn state_widths() -> (f32, f32) {
+    let status = divider_for(&["Status", "Connecting…", "Connected", "Unreachable", "Disconnected"]) + m::SPACING;
+    let containers = divider_for(&["Containers", "Unavailable", "Ready", "Unknown"]) + m::SPACING;
+    (status, containers)
+}
+
+/// Leave room for both names when translated states take more space than the buttons.
 fn dialog_width() -> f32 {
-    // (The row's labels, as render_list_mode shows them; the last, on its own to the right,
-    // is Reconnect or Connect.)
-    const LEFT: [&str; 5] = ["Set Up New Host…", "Set Up Again…", "Edit Host…", "Deprovision…", "Remove Host"];
-    let left = LEFT.iter().map(|label| button_width(label, false)).sum::<f32>() + m::TIGHT * (LEFT.len() - 1) as f32;
-    let right = button_width("Reconnect", false).max(button_width("Connect", false)) + m::TIGHT + button_width("Disconnect", false);
-    (left + m::SPACING + right + 2.0 * (m::WINDOW_INSET + m::BOX_INSET)).max(720.0).ceil()
+    let left = ["Set Up New Host…", "Edit Host…", "Disconnect"].iter().map(|label| button_width(label, false)).sum::<f32>();
+    let right = Button::new("More Actions").menu().natural_width();
+    let actions = left + right + 2.0 * m::TIGHT + m::SPACING;
+    let (status, containers) = state_widths();
+    let names = divider_for(&["Host", "Connection", "Local socket", "This Computer"]).max(168.0);
+    let list = names * 2.0 + status + containers + olo_kit::widgets::SCROLL_BAR + 4.0;
+    (actions.max(list) + 4.0 * m::WINDOW_INSET).max(624.0).ceil()
+}
+
+/// The heading and rule used between groups of fields in Armada dialogs.
+pub(super) fn group_title(label: impl Into<SharedString>) -> Element {
+    let title = olo_kit::words::of(label);
+    let width = f32::from(style::text_width(title.clone(), style::PLAIN_SIZE, style::ui_font(FontWeight::BOLD))).ceil();
+    div().w_full().flex().flex_row().items_center().gap(px(m::SPACING))
+        .child(div().w(px(width)).min_w_0().child(StringView::new(title).bold(true).cut(true)))
+        .child(div().flex_1().min_w_0().child(crate::shell::rule())).into_element()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +94,8 @@ enum DialogMode {
 
 #[derive(Clone)]
 pub enum ManageHostsMsg {
+    Tab(usize),
+    Filter,
     Selected,
     /// A file panel for the key file of the host being edited, and the file chosen in it.
     ChooseKeyFile,
@@ -125,12 +134,17 @@ pub struct ManageHostsDialog {
     states: std::collections::HashMap<String, HostState>,
     /// The connected host's daemon says agents there can't run containers: the account's
     /// podman service isn't on (Set Up Again offers it, and only what is missing).
-    containers_off: bool,
+    containers: Option<bool>,
     /// The window's settings file didn't read, and nothing is saved over it until the person
     /// starts fresh (found-7): Save and Save Changes are off, and not the default, and say
     /// why.
     settings_held: bool,
     list: ListModel,
+    identity_tab: bool,
+    saved: LocalUserConfig,
+    search: Child<SearchField>,
+    // Row numbers refer to this filtered index, never directly to hosts.
+    visible: Vec<usize>,
     mode: DialogMode,
     pending_remove: Option<String>,
 
@@ -157,8 +171,20 @@ pub struct HostsConnection {
     pub active_host_id: Option<String>,
     pub connected_host_id: Option<String>,
     pub states: std::collections::HashMap<String, HostState>,
-    pub containers_off: bool,
+    pub containers: Option<bool>,
     pub settings_held: bool,
+}
+
+/// Only the visible page, selection and edits go through the window handoff.
+/// The new process reads the saved hosts and identity from its settings.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(super) struct Draft {
+    identity_tab: bool,
+    search: String,
+    selected: Option<String>,
+    handle: Option<String>,
+    email: Option<String>,
+    display_name: Option<String>,
 }
 
 struct ManageHostsInit {
@@ -183,8 +209,8 @@ impl ManageHostsDialog {
     /// open dialog (the list said what was so when it was opened: "Connecting…" for good
     /// when opened a moment early, "Connected" after the host was gone).
     pub fn connection_changed(&mut self, connection: HostsConnection, cx: &mut Cx<Self>) {
-        let HostsConnection { active_host_id, connected_host_id, states, containers_off, settings_held } = connection;
-        self.containers_off = containers_off;
+        let HostsConnection { active_host_id, connected_host_id, states, containers, settings_held } = connection;
+        self.containers = containers;
         self.settings_held = settings_held;
         self.active_host_id = active_host_id;
         self.connected_host_id = connected_host_id;
@@ -193,13 +219,20 @@ impl ManageHostsDialog {
     }
 
     fn new(init: ManageHostsInit, on_updated: OnHostsUpdated, cx: &mut Cx<Self>) -> Self {
-        let ManageHostsInit { width, hosts, connection: HostsConnection { active_host_id, connected_host_id, states, containers_off, settings_held }, user } = init;
+        let ManageHostsInit { width, hosts, connection: HostsConnection { active_host_id, connected_host_id, states, containers, settings_held }, user } = init;
         let list = ListModel::new(false);
         let sel_idx = active_host_id.as_deref().and_then(|id| hosts.iter().position(|h| h.id == id)).unwrap_or(0);
         if !hosts.is_empty() {
             list.state_mut().select(sel_idx);
         }
 
+        let search = olo_kit::search::search_field(cx, "Find a host…");
+        cx.subscribe(&search, |this, ev: &SearchEvent, cx| match ev {
+            SearchEvent::Changed => this.message(ManageHostsMsg::Filter, cx),
+            SearchEvent::Entered if this.pending_remove.is_none() => this.message(ManageHostsMsg::ConnectSelected, cx),
+            _ => {}
+        });
+        let saved = user.clone();
         let edit_label = cx.new_view(|_| TextField::new().name("Host Label").hint("e.g. Build Server"));
         let edit_address = cx.new_view(|_| TextField::new().name("SSH Address").hint("local or olo-agent-armada@host:22"));
         let edit_op_ref = cx.new_view(|_| TextField::new().name("SSH Key Reference").hint("op://VAULT/ITEM/private key"));
@@ -221,11 +254,15 @@ impl ManageHostsDialog {
 
         Self {
             width,
+            visible: (0..hosts.len()).collect(),
+            identity_tab: false,
+            saved,
+            search,
             hosts,
             active_host_id,
             connected_host_id,
             states,
-            containers_off,
+            containers,
             settings_held,
             list,
             mode: DialogMode::List,
@@ -242,9 +279,35 @@ impl ManageHostsDialog {
         }
     }
 
+    pub(super) fn restore(&mut self, draft: Draft, cx: &mut Cx<Self>) {
+        for (field, text) in [(&self.handle, draft.handle), (&self.email, draft.email), (&self.display_name, draft.display_name)] {
+            if let Some(text) = text {
+                field.update(cx, |f, cx| f.set_text(text, cx));
+            }
+        }
+        self.search.update(cx, |f, cx| f.set_text(draft.search, cx));
+        self.filter(draft.selected.as_deref(), cx);
+        self.message(ManageHostsMsg::Tab(usize::from(draft.identity_tab)), cx);
+    }
+
     fn selected_host(&self) -> Option<&HostEntry> {
-        let idx = self.list.state().single().unwrap_or(0);
-        self.hosts.get(idx)
+        self.hosts.get(*self.visible.get(self.list.state().single()?)?)
+    }
+
+    fn filter(&mut self, keep: Option<&str>, cx: &mut Cx<Self>) {
+        let query = self.search.read(cx).text(cx).trim().to_lowercase();
+        self.visible = self.hosts.iter().enumerate().filter_map(|(index, h)| {
+            (query.is_empty() || h.shown_label().to_lowercase().contains(&query) || h.address.to_lowercase().contains(&query)).then_some(index)
+        }).collect();
+        self.pending_remove = None;
+        let at = self.visible.iter().position(|&i| Some(self.hosts[i].id.as_str()) == keep).unwrap_or(0);
+        if self.visible.is_empty() {
+            *self.list.state_mut() = Default::default();
+        } else {
+            self.list.state_mut().select(at);
+            self.list.reveal(cx, at);
+        }
+        cx.invalidate();
     }
 
     fn read_identity(&self, cx: &Cx<Self>) -> Result<LocalUserConfig, String> {
@@ -257,126 +320,116 @@ impl ManageHostsDialog {
         Ok(LocalUserConfig { handle: handle.clone(), email, display_name: if display_name.is_empty() { handle } else { display_name } })
     }
 
-    fn emit_update(&self, cx: &Cx<Self>, change: Change) {
-        if let Ok(user) = self.read_identity(cx) {
-            (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), user, change);
-        }
+    fn emit_update(&self, change: Change) {
+        (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), self.saved.clone(), change);
     }
 
-    fn render_list_mode(&mut self, cx: &mut Cx<Self>) -> Element {
+    fn hosts_page(&self, cx: &mut Cx<Self>) -> Element {
         let p = theme::palette();
-        let row_count = self.hosts.len();
-        let sel_host = self.selected_host().cloned();
-        let can_remove = self.hosts.len() > 1 && sel_host.is_some() && self.pending_remove.is_none();
-        let is_selected_active = sel_host.as_ref().is_some_and(|h| self.active_host_id.as_deref() == Some(h.id.as_str()));
-
-        let list_w = self.width - 2.0 * m::WINDOW_INSET - 2.0 * m::BOX_INSET - 22.0;
-        let cols = vec![Column::new("Hosts", list_w)];
-        let hosts_list = ColumnListView::new(cx, "manage-hosts-list", &self.list, cols, row_count, move |this: &Self, cell: &mut Cell, g: &mut Painter| {
-            let Some(host) = this.hosts.get(cell.row) else { return };
+        let sel_host = self.selected_host();
+        let idle = self.pending_remove.is_none();
+        let active = sel_host.is_some_and(|h| self.active_host_id.as_deref() == Some(h.id.as_str()));
+        let can_disconnect = idle && sel_host.is_some_and(|h| matches!(self.states.get(&h.id), Some(HostState::Connected | HostState::Connecting | HostState::Unreachable(_))));
+        let width = self.width - 4.0 * m::WINDOW_INSET - olo_kit::widgets::SCROLL_BAR - 4.0;
+        let (status, containers) = state_widths();
+        let room = (width - status - containers) / 2.0;
+        let columns = vec![Column::new("Host", room), Column::new("Connection", room), Column::new("Status", status), Column::new("Containers", containers)];
+        let mut list = ColumnListView::new(cx, "manage-hosts-list", &self.list, columns, self.visible.len(), |this: &Self, cell: &mut Cell, g: &mut Painter| {
+            let Some(host) = this.visible.get(cell.row).and_then(|&i| this.hosts.get(i)) else { return };
             let p = theme::palette();
-            let b = cell.bounds;
-            let text_col = if cell.selected { style::c(p.list_selected_item_text) } else { style::c(p.document_text) };
-            let sub_col = if cell.selected { style::c(p.list_selected_item_text).opacity(0.85) } else { style::secondary_text(&p) };
-
-            let state = this.states.get(&host.id);
-            let is_connected = matches!(state, Some(HostState::Connected));
-            let is_connecting = matches!(state, Some(HostState::Connecting));
-            let is_unreachable = matches!(state, Some(HostState::Unreachable(_)));
-
-            let dot_x = b.left() + px(12.0);
-            let dot_y = b.top() + px(14.0);
-            if is_connecting {
-                // (Being connected to: work seen happening, the kit's turning ring.)
-                olo_kit::widgets::paint_turning(g, point(dot_x, dot_y), 8.0);
-            } else {
-                let st_light = if is_connected {
-                    Light::On
-                } else if is_unreachable {
-                    Light::Down
-                } else {
-                    Light::Off
-                };
-                paint_light(g, point(dot_x, dot_y), 8.0, st_light);
-            }
-
-            let text_x = b.left() + px(24.0);
-            let title_room = (b.size.width - px(24.0 + 96.0)).max(px(40.0));
-            style::label_fit(g, text_x, dot_y, style::Align::Left, host.shown_label(), style::PLAIN_SIZE, style::ui_font(FontWeight::BOLD), text_col, title_room);
-
-            // Colour role purity: green belongs to the health dot only; Connected uses primary ink,
-            // Connecting and Disconnected use secondary ink, and Unreachable keeps error ink regardless of selection.
-            // (Painted here, so asked for here: in the person's language.)
-            let (tag, tag_col) = if is_connected {
-                (olo_kit::words::tr("Connected"), text_col)
-            } else if is_connecting {
-                (olo_kit::words::tr("Connecting…"), sub_col)
-            } else if is_unreachable {
-                (olo_kit::words::tr("Unreachable"), style::c(p.failure))
-            } else {
-                (olo_kit::words::tr("Disconnected"), sub_col)
-            };
-            style::label(g, b.right() - px(10.0), dot_y, style::Align::Right, tag, style::SMALL_SIZE, style::ui_font(FontWeight::MEDIUM), tag_col);
-            // (What an agent reads of the row, which is drawn by hand: the host, its state,
-            // and the line under it. The rows had no name at all.)
-            cell.say(host.shown_label());
-            cell.say(tag);
-
-            let sub_y = b.top() + px(31.0);
-            let sub_room = (b.size.width - px(34.0)).max(px(40.0));
-            let sub = if let Some(HostState::Unreachable(reason)) = state {
-                if let Some(key) = crate::transport::HostKey::in_error(reason) {
-                    olo_kit::tr!("This Computer Hasn’t Connected to {} Before", key.host)
-                } else if !reason.trim().is_empty() {
-                    // (The connection's words, kept in English where they are matched: in the
-                    // person's language here.)
-                    format!("{} — {}", host.address, olo_kit::words::of_said(reason))
-                } else {
-                    olo_kit::tr!("{} — Couldn’t connect to host daemon", host.address)
+            let quiet = if cell.selected { cell.text_color } else { style::secondary_text(&p) };
+            let font = style::ui_font(FontWeight::NORMAL);
+            match cell.column {
+                0 => cell.name_with(g, host.shown_label(), style::ui_font(if cell.selected { FontWeight::BOLD } else { FontWeight::NORMAL }), cell.text_color),
+                1 => {
+                    let address = if host.is_local() { olo_kit::words::tr("Local socket") } else { &host.address };
+                    cell.name_with(g, address.to_owned(), font, quiet);
+                    cell.say(host.auth_summary());
+                    if let Some(HostState::Unreachable(reason)) = this.states.get(&host.id) {
+                        cell.say(olo_kit::words::of_said(reason).to_string());
+                    }
                 }
+                2 => {
+                    let (tag, ink) = match this.states.get(&host.id) {
+                        Some(HostState::Connected) => ("Connected", cell.text_color),
+                        Some(HostState::Connecting) => ("Connecting…", quiet),
+                        Some(HostState::Unreachable(_)) => ("Unreachable", style::c(p.failure)),
+                        _ => ("Disconnected", quiet),
+                    };
+                    cell.text_with(g, olo_kit::words::tr(tag), font, ink);
+                }
+                _ => {
+                    let status = match this.containers.filter(|_| this.connected_host_id.as_ref() == Some(&host.id)) {
+                        Some(true) => "Ready",
+                        Some(false) => "Unavailable",
+                        None => "Unknown",
+                    };
+                    cell.text_with(g, olo_kit::words::tr(status), font, quiet);
+                }
+            }
+        }).row_height(m::LIST_ROW + m::TIGHT).on_select(cx.msg(ManageHostsMsg::Selected));
+        if idle {
+            list = list.on_open(cx.msg_with(|_: &usize| ManageHostsMsg::ConnectSelected));
+        }
+
+        let actions = olo_kit::Menu::new("More Actions")
+            .item(if active && can_disconnect { "Reconnect" } else { "Connect" }, "connect")
+            .item("Set Up Again…", "setup")
+            .separator()
+            .item("Deprovision…", "deprovision")
+            .item("Remove Host", "remove").enabled(self.hosts.len() > 1);
+        let view = cx.view_ref();
+        let more = Button::new("More Actions").menu().enabled(idle && sel_host.is_some()).on_click(move |_: &olo_kit::ClickEvent, wcx| {
+            let bounds = wcx.listener_bounds();
+            olo_kit::menu::popup(wcx, actions.clone(), bounds, olo_kit::Corner::BottomLeft, move |cmd, win| {
+                view.send(win, match cmd {
+                    "connect" => ManageHostsMsg::ConnectSelected,
+                    "setup" => ManageHostsMsg::SetUpAgain,
+                    "deprovision" => ManageHostsMsg::OpenDeprovisionWizard,
+                    "remove" => ManageHostsMsg::AskRemove,
+                    _ => return,
+                });
+            });
+        });
+        let list_actions = div().w_full().flex().flex_row().items_center().gap(px(m::TIGHT))
+            .child(Button::new("Set Up New Host…").id("manage-setup-host").enabled(idle).on_click(cx.msg(ManageHostsMsg::OpenSetupWizard)))
+            .child(Button::new("Edit Host…").enabled(idle && sel_host.is_some()).on_click(cx.msg(ManageHostsMsg::StartEdit)))
+            .child(Button::new("Disconnect").enabled(can_disconnect).on_click(cx.msg(ManageHostsMsg::DisconnectSelected)))
+            .child(div().flex_1()).child(more);
+        let mut hosts_box = div().w_full().flex().flex_col().gap(px(m::SPACING))
+            .child(&self.search)
+            .child(div().w_full().h(px(5.0 * (m::LIST_ROW + m::TIGHT))).child(if self.visible.is_empty() {
+                olo_kit::widgets::EmptyState::new("No matches").compact(true).into_element()
             } else {
-                format!("{} · {}", host.address, host.auth_summary())
+                list.into_element()
+            }))
+            .child(list_actions);
+
+        if let Some(host) = sel_host.filter(|_| idle) {
+            let unavailable = self.containers == Some(false) && self.connected_host_id.as_ref() == Some(&host.id);
+            let error = match self.states.get(&host.id) {
+                Some(HostState::Unreachable(reason)) => Some(if let Some(key) = crate::transport::HostKey::in_error(reason) {
+                    olo_kit::tr!("This Computer Hasn’t Connected to {} Before", key.host)
+                } else if reason.trim().is_empty() {
+                    olo_kit::words::tr("Unreachable").to_owned()
+                } else {
+                    olo_kit::words::of_said(reason).to_string()
+                }),
+                _ => None,
             };
-            cell.say(sub.clone());
-            style::label_fit(g, text_x, sub_y, style::Align::Left, sub, style::SMALL_SIZE, style::ui_font(FontWeight::NORMAL), sub_col, sub_room);
-        })
-        .no_header()
-        .row_height(44.0)
-        .on_select(cx.msg(ManageHostsMsg::Selected));
-        // (Not while Remove Host asks: Return is its question's, Cancel's. With the list's
-        // keyboard it connected to the host and closed the window instead, found-3.)
-        let hosts_list = if self.pending_remove.is_none() { hosts_list.on_open(cx.msg_with(|_: &usize| ManageHostsMsg::ConnectSelected)) } else { hosts_list };
-
-        let can_disconnect =
-            self.pending_remove.is_none() && sel_host.as_ref().is_some_and(|host| matches!(self.states.get(&host.id), Some(HostState::Connected | HostState::Connecting | HostState::Unreachable(_))));
-        let list_actions = div()
-            .w_full()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .pt(px(4.0))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(m::TIGHT))
-                    .child(Button::new("Set Up New Host…").id("manage-setup-host").on_click(cx.msg(ManageHostsMsg::OpenSetupWizard)))
-                    .child(Button::new("Set Up Again…").enabled(sel_host.is_some() && self.pending_remove.is_none()).on_click(cx.msg(ManageHostsMsg::SetUpAgain)))
-                    .child(Button::new("Edit Host…").enabled(sel_host.is_some() && self.pending_remove.is_none()).on_click(cx.msg(ManageHostsMsg::StartEdit)))
-                    .child(Button::new("Deprovision…").enabled(sel_host.is_some() && self.pending_remove.is_none()).on_click(cx.msg(ManageHostsMsg::OpenDeprovisionWizard)))
-                    .child(Button::new("Remove Host").enabled(can_remove).on_click(cx.msg(ManageHostsMsg::AskRemove))),
-            )
-            .child(
-                div().flex().flex_row().items_center().gap(px(m::TIGHT)).child(Button::new("Disconnect").enabled(can_disconnect).on_click(cx.msg(ManageHostsMsg::DisconnectSelected))).child(
-                    Button::new(if is_selected_active && can_disconnect { "Reconnect" } else { "Connect" })
-                        .enabled(sel_host.is_some() && self.pending_remove.is_none())
-                        .on_click(cx.msg(ManageHostsMsg::ConnectSelected)),
-                ),
-            );
-
-        let mut hosts_box = BBox::new("Configured Hosts").child(div().w_full().h(px(148.0)).child(hosts_list)).child(list_actions);
+            if unavailable || error.is_some() {
+                hosts_box = hosts_box.child(group_title(host.shown_label()));
+                if let Some(reason) = error {
+                    hosts_box = hosts_box.child(inline_error(reason));
+                }
+                if unavailable {
+                    hosts_box = hosts_box.child(StringView::new("Podman is off. Agents can’t run containers here.").small(true).dim(true).wrap(true));
+                }
+                hosts_box = hosts_box.child(Button::new("Set Up Again…").on_click(cx.msg(ManageHostsMsg::SetUpAgain)));
+            } else if !host.is_local() {
+                hosts_box = hosts_box.child(StringView::new(format!("{} · {}", host.address, host.auth_summary())).small(true).dim(true).cut(true));
+            }
+        }
 
         // (The passwordless sudo an earlier Set Up gave the chosen host's agents' account, as
         // this app's Set Up found it: said, in warning ink, with its Take Back…; one written
@@ -394,18 +447,6 @@ impl ManageHostsDialog {
             }
             hosts_box = hosts_box.child(row);
         }
-        if let Some(host) = sel_host.as_ref().filter(|_| self.pending_remove.is_none())
-            && self.containers_off
-            && self.connected_host_id.as_deref() == Some(host.id.as_str())
-        {
-            hosts_box = hosts_box.child(
-                div()
-                    .w_full()
-                    .pt(px(m::TIGHT))
-                    .child(StringView::new("Agents here can\u{2019}t run containers: the account\u{2019}s podman service isn\u{2019}t on. Set Up Again… offers to turn it on, and redoes nothing that is already done.").small(true).dim(true).wrap(true)),
-            );
-        }
-
         if let Some(rm_id) = &self.pending_remove
             && let Some(target) = self.hosts.iter().find(|h| &h.id == rm_id)
         {
@@ -428,28 +469,34 @@ impl ManageHostsDialog {
             hosts_box = hosts_box.child(div().pt(px(m::TIGHT)).child(alert));
         }
 
-        let id_div_x = divider_for(&["Handle:", "Email:", "Display Name:"]);
-        let user_box = BBox::new("Your Operator Identity")
-            .child(TextControl::new(cx, &self.handle).label("Handle:").divider(id_div_x))
-            .child(TextControl::new(cx, &self.email).label("Email:").divider(id_div_x))
-            .child(TextControl::new(cx, &self.display_name).label("Display Name:").divider(id_div_x))
-            .child(div().pl(px(id_div_x)).child(StringView::new("Shared across hosts for audit logs and live operator presence.").small(true).dim(true).wrap(true)));
+        hosts_box.into_element()
+    }
 
-        let mut col = div().w_full().flex().flex_col().gap(px(m::SECTION)).p(px(m::WINDOW_INSET)).child(hosts_box).child(user_box);
-
+    fn render_list_mode(&self, cx: &mut Cx<Self>) -> Element {
+        let page = if self.identity_tab {
+            let x = divider_for(&["Handle:", "Email:", "Display Name:"]);
+            div().w_full().flex().flex_col().gap(px(m::SPACING))
+                .child(StringView::new("This identity appears in activity and audit logs on every host.").wrap(true))
+                .child(TextControl::new(cx, &self.handle).label("Handle:").divider(x))
+                .child(TextControl::new(cx, &self.email).label("Email:").divider(x))
+                .child(TextControl::new(cx, &self.display_name).label("Display Name:").divider(x)).into_element()
+        } else {
+            self.hosts_page(cx)
+        };
+        let tabs = TabView::new("manage-host-tabs", vec!["Hosts".into(), "Operator Identity".into()], usize::from(self.identity_tab))
+            .grows().on_select(cx.msg_with(|i: &usize| ManageHostsMsg::Tab(*i))).child(page);
+        // A growing TabView fills at least its parent. Give the footer its own space.
+        let mut col = div().w_full().flex().flex_col().gap(px(m::WINDOW_INSET)).p(px(m::WINDOW_INSET))
+            .child(div().w_full().flex_shrink_0().child(tabs));
         if let Some(err) = &self.error {
             col = col.child(inline_error(err.clone()));
         }
-
-        // (Not the default while Remove Host asks: one default to a window, the question's.)
-        let footer = held_beside(
-            self.settings_held,
-            button_row()
-                .child(Button::new("Close").on_click(cx.msg(ManageHostsMsg::Close)))
-                .child(Button::new("Save").default(self.pending_remove.is_none() && !self.settings_held).enabled(!self.settings_held).on_click(cx.msg(ManageHostsMsg::SaveIdentityAndClose))),
-        );
-
-        col.child(footer).into_element()
+        let mut buttons = button_row().child(Button::new("Close").on_click(cx.msg(ManageHostsMsg::Close)));
+        if self.identity_tab {
+            let save = !self.settings_held && self.read_identity(cx).is_ok_and(|user| user != self.saved);
+            buttons = buttons.child(Button::new("Save").default(save).enabled(save).on_click(cx.msg(ManageHostsMsg::SaveIdentityAndClose)));
+        }
+        col.child(held_beside(self.settings_held, buttons)).into_element()
     }
 
     fn render_edit_mode(&mut self, auth_kind: EditAuthKind, ssh_keys: bool, cx: &mut Cx<Self>) -> Element {
@@ -551,14 +598,44 @@ fn held_beside(held: bool, buttons: Element) -> Element {
 impl View for ManageHostsDialog {
     type Message = ManageHostsMsg;
 
+    fn save_state(&mut self, cx: &mut Cx<Self>) -> Option<String> {
+        let edited = |field: &Child<TextField>, saved: &str| {
+            let value = field.read(cx).text();
+            (value != saved).then(|| value.to_owned())
+        };
+        serde_json::to_string(&Draft {
+            identity_tab: self.identity_tab,
+            search: self.search.read(cx).text(cx).to_owned(),
+            selected: self.selected_host().map(|host| host.id.clone()),
+            handle: edited(&self.handle, &self.saved.handle),
+            email: edited(&self.email, &self.saved.email),
+            display_name: edited(&self.display_name, &self.saved.display_name),
+        }).ok()
+    }
+
     fn message(&mut self, msg: ManageHostsMsg, cx: &mut Cx<Self>) {
         match msg {
+            ManageHostsMsg::Tab(tab) => {
+                self.identity_tab = tab == 1;
+                self.pending_remove = None;
+                self.error = None;
+                if self.identity_tab {
+                    self.handle.focus(cx);
+                } else {
+                    self.search.update(cx, |s, cx| s.focus(cx));
+                }
+                cx.invalidate();
+            }
+            ManageHostsMsg::Filter => {
+                let keep = self.selected_host().map(|host| host.id.clone());
+                self.filter(keep.as_deref(), cx);
+            }
             ManageHostsMsg::Selected => {
                 self.pending_remove = None;
                 cx.invalidate();
             }
             ManageHostsMsg::OpenSetupWizard => {
-                let user = self.read_identity(cx).unwrap_or_default();
+                let user = self.saved.clone();
                 let messenger = cx.messenger();
                 HostSetupWizard::open(
                     user,
@@ -570,8 +647,8 @@ impl View for ManageHostsDialog {
                 );
             }
             ManageHostsMsg::SetUpAgain | ManageHostsMsg::TakeBackSudo => {
-                let Some(host) = self.list.state().single().and_then(|i| self.hosts.get(i)).cloned() else { return };
-                let user = self.read_identity(cx).unwrap_or_default();
+                let Some(host) = self.selected_host().cloned() else { return };
+                let user = self.saved.clone();
                 let messenger = cx.messenger();
                 let saved: crate::host_wizard::OnWizardComplete = Arc::new(move |entry, updated_user| {
                     messenger.send(ManageHostsMsg::WizardSaved(Box::new(entry), updated_user));
@@ -584,19 +661,28 @@ impl View for ManageHostsDialog {
             }
             ManageHostsMsg::WizardSaved(entry, updated_user) => {
                 let entry = *entry;
-                self.handle.update(cx, |f, cx| f.set_text(&updated_user.handle, cx));
-                self.email.update(cx, |f, cx| f.set_text(&updated_user.email, cx));
-                self.display_name.update(cx, |f, cx| f.set_text(&updated_user.display_name, cx));
+                // Setup may finish while an identity edit is still open.
+                for (field, old, new) in [
+                    (&self.handle, &self.saved.handle, &updated_user.handle),
+                    (&self.email, &self.saved.email, &updated_user.email),
+                    (&self.display_name, &self.saved.display_name, &updated_user.display_name),
+                ] {
+                    if old != new && field.read(cx).text() == old.as_str() {
+                        field.update(cx, |f, cx| f.set_text(new, cx));
+                    }
+                }
+                self.saved = updated_user.clone();
                 if let Some(existing) = self.hosts.iter_mut().find(|h| h.id == entry.id || (entry.is_local() && h.is_local())) {
                     *existing = entry.clone();
                 } else {
                     self.hosts.push(entry.clone());
                 }
-                if let Some(idx) = self.hosts.iter().position(|h| h.id == entry.id) {
-                    self.list.state_mut().select(idx);
-                }
+                self.search.update(cx, |f, cx| f.set_text("", cx));
+                self.filter(Some(&entry.id), cx);
                 self.active_host_id = Some(entry.id.clone());
-                self.connected_host_id = Some(entry.id.clone());
+                // Wait for the connection report before showing container availability.
+                self.containers = None;
+                self.connected_host_id = None;
                 (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), updated_user, Change::Connect);
                 cx.invalidate();
             }
@@ -613,6 +699,7 @@ impl View for ManageHostsDialog {
                 );
             }
             ManageHostsMsg::WizardDeprovisioned(host_id) => {
+                let keep = self.selected_host().map(|host| host.id.clone());
                 let is_local = self.hosts.iter().find(|h| h.id == host_id).is_some_and(HostEntry::is_local);
                 if !is_local && self.hosts.len() > 1 {
                     self.hosts.retain(|h| h.id != host_id);
@@ -624,9 +711,8 @@ impl View for ManageHostsDialog {
                 if removed_active && !is_local {
                     self.active_host_id = self.hosts.first().map(|h| h.id.clone());
                 }
-                let next_idx = self.list.state().single().unwrap_or(0).min(self.hosts.len().saturating_sub(1));
-                self.list.state_mut().select(next_idx);
-                self.emit_update(cx, Change::Deprovisioned(host_id));
+                self.filter(keep.as_deref(), cx);
+                self.emit_update(Change::Deprovisioned(host_id));
                 cx.invalidate();
             }
             ManageHostsMsg::StartEdit => {
@@ -733,10 +819,13 @@ impl View for ManageHostsDialog {
                 }
                 self.error = None;
                 self.mode = DialogMode::List;
-                self.emit_update(cx, Change::Save);
+                self.filter(Some(&host_id), cx);
+                self.list.focus(cx);
+                self.emit_update(Change::Save);
                 cx.invalidate();
             }
             ManageHostsMsg::CancelEdit => {
+                self.list.focus(cx);
                 self.error = None;
                 self.mode = DialogMode::List;
                 cx.invalidate();
@@ -763,31 +852,27 @@ impl View for ManageHostsDialog {
                 if removed_active {
                     self.active_host_id = self.hosts.first().map(|h| h.id.clone());
                 }
-                let next_idx = self.list.state().single().unwrap_or(0).min(self.hosts.len().saturating_sub(1));
-                self.list.state_mut().select(next_idx);
-                self.emit_update(cx, Change::Save);
+                self.filter(self.active_host_id.clone().as_deref(), cx);
+                self.emit_update(Change::Save);
                 cx.invalidate();
             }
             ManageHostsMsg::DisconnectSelected => {
                 if let Some(host) = self.selected_host() {
-                    self.emit_update(cx, Change::Disconnect(host.id.clone()));
+                    self.emit_update(Change::Disconnect(host.id.clone()));
                 }
             }
             ManageHostsMsg::ConnectSelected => {
                 let Some(h) = self.selected_host().cloned() else { return };
-                match self.read_identity(cx) {
-                    Ok(user) => {
-                        self.active_host_id = Some(h.id.clone());
-                        (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), user, Change::Connect);
-                        cx.close_window();
-                    }
-                    Err(e) => {
-                        self.error = Some(e);
-                        cx.invalidate();
-                    }
+                if self.pending_remove.is_some() {
+                    return;
                 }
+                self.active_host_id = Some(h.id);
+                self.emit_update(Change::Connect);
+                cx.close_window();
             }
+            ManageHostsMsg::SaveIdentityAndClose if !self.identity_tab => {}
             ManageHostsMsg::SaveIdentityAndClose => match self.read_identity(cx) {
+                Ok(user) if user == self.saved => {}
                 Ok(user) => {
                     (self.on_updated)(self.hosts.clone(), self.active_host_id.clone(), user, Change::Save);
                     cx.close_window();
@@ -798,10 +883,8 @@ impl View for ManageHostsDialog {
                 }
             },
             ManageHostsMsg::FieldChanged => {
-                if self.error.is_some() {
-                    self.error = None;
-                    cx.invalidate();
-                }
+                self.error = None;
+                cx.invalidate();
             }
             ManageHostsMsg::Close => cx.close_window(),
         }
@@ -812,6 +895,27 @@ impl View for ManageHostsDialog {
             DialogMode::List => self.render_list_mode(cx),
             DialogMode::Edit { auth_kind, ssh_keys, .. } => self.render_edit_mode(auth_kind, ssh_keys, cx),
         };
+        let content = div().w_full().flex().flex_col().child(content).capture_key_down(cx.listener(|this: &mut Self, e: &olo_kit::KeyDownEvent, cx| {
+            if !matches!(this.mode, DialogMode::List) || this.identity_tab || this.pending_remove.is_some() {
+                return;
+            }
+            if olo_kit::keys::pressed(&olo_kit_base::keys::Shortcut::command(olo_kit::keys::evdev("f")), &e.keystroke) {
+                this.search.update(cx, |s, cx| s.focus(cx));
+            } else if e.keystroke.key == "escape" && !this.search.read(cx).text(cx).is_empty() {
+                this.search.update(cx, |field, cx| field.set_text("", cx));
+                this.message(ManageHostsMsg::Filter, cx);
+            } else if this.search.read(cx).is_focused(cx) && matches!(e.keystroke.key.as_str(), "down" | "up") && !this.visible.is_empty() {
+                this.list.focus(cx);
+                let row = this.list.state().single().unwrap_or(0);
+                let next = if e.keystroke.key == "up" { row.saturating_sub(1) } else { (row + 1).min(this.visible.len() - 1) };
+                this.list.state_mut().select(next);
+                this.list.reveal(cx, next);
+                cx.invalidate();
+            } else {
+                return;
+            }
+            cx.stop_propagation();
+        })).into_element();
         crate::dialog_csd_wrap(olo_kit::words::tr("Manage Hosts"), "manage-hosts-border", content, cx)
     }
 }
@@ -838,8 +942,53 @@ mod tests {
         }
     }
 
-    /// Remove Host asks with Cancel on the right, the default (the window's Save giving way
-    /// meanwhile): a Return and an Escape keep the host, the hosts' list having the
+    #[test]
+    fn a_filtered_host_action_uses_the_visible_host_and_the_saved_identity() {
+        let _lint = olo_kit::lint::Lint::new();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let window = ManageHostsDialog::open(
+            vec![host("a", "build-box"), host("b", "test-box")],
+            HostsConnection { active_host_id: Some("a".into()), ..Default::default() },
+            LocalUserConfig { handle: "dana".into(), email: String::new(), display_name: "Dana".into() },
+            Arc::new(move |_, id, user, change| {
+                if matches!(change, Change::Connect) {
+                    tx.send((id, user.handle)).unwrap();
+                }
+            }),
+        );
+        let footer_fits = |label: &str| {
+            let nodes = olo_kit::lint::nodes(&window);
+            let height = nodes.iter().find(|n| n.role == "Window").unwrap().height;
+            assert!(nodes.iter().any(|n| n.role == "Button" && n.name.as_deref() == Some(label) && n.y + n.height <= height), "{label} outside the window");
+        };
+        ask(&window, |_, _| ());
+        footer_fits("Close");
+        ask(&window, |d, cx| d.message(ManageHostsMsg::Tab(1), cx));
+        footer_fits("Save");
+        ask(&window, |d, cx| {
+            d.handle.update(cx, |f, cx| f.set_text("unsaved", cx));
+            let updated = LocalUserConfig { handle: "alex".into(), email: String::new(), display_name: "Alex".into() };
+            d.message(ManageHostsMsg::WizardSaved(Box::new(host("a", "build-box")), updated), cx);
+            assert_eq!(d.handle.read(cx).text(), "unsaved");
+            assert_eq!(d.display_name.read(cx).text(), "Alex");
+            d.message(ManageHostsMsg::Tab(0), cx);
+            d.search.update(cx, |f, cx| f.set_text("missing", cx));
+            d.message(ManageHostsMsg::Filter, cx);
+        });
+        assert_eq!(rx.recv_timeout(crate::projects::test_host::WAIT).unwrap(), (Some("a".into()), "alex".into()));
+        assert!(olo_kit::lint::nodes(&window).iter().any(|n| n.name.as_deref() == Some("Edit Host…") && !n.enabled));
+        ask(&window, |d, cx| {
+            d.search.update(cx, |f, cx| f.set_text("TEST", cx));
+            d.message(ManageHostsMsg::Filter, cx);
+            d.list.focus(cx);
+        });
+        press_key(&window, "escape");
+        assert!(olo_kit::lint::nodes(&window).iter().any(|n| n.name.as_deref().is_some_and(|name| name.contains("build-box"))));
+        window.update(|d, cx| d.message(ManageHostsMsg::ConnectSelected, cx));
+        assert_eq!(rx.recv_timeout(crate::projects::test_host::WAIT).unwrap(), (Some("b".into()), "alex".into()));
+    }
+
+    /// Remove Host defaults to Cancel. Return and Escape keep the host with the list holding the
     /// keyboard; Remove Host pressed removes it. (Fault: Remove Host was the default, and a
     /// Return took the host from the list; from the list, Return connected to it and closed
     /// the window: found-3.)

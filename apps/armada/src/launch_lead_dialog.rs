@@ -1,6 +1,4 @@
-//! Native BeOS dialog for launching a project's Lead Agent on a host with any of the
-//! 4 first-class harnesses (`claude`, `codex`, `agy`, `pi`), full-permissions
-//! skip-all-prompts mode, Rex-style Auto Approve, Keep It Going, and optional sudo.
+//! The lead of a project starts with the selected program’s host defaults.
 
 use olo_armada_proto::programs::{Action, Settings, Target};
 use std::sync::Arc;
@@ -8,9 +6,10 @@ use std::sync::Arc;
 use olo_armada_proto::{AgentManifest, AgentView, CliKind, Effort, Request, ResponseData, TreeSummary};
 use olo_kit::{
     Child, Cx, Element, IntoElement as _, ParentElement as _, SharedString, Styled as _, View, WindowHandle, WindowOptions, div, metrics as m, open_window, px, style, theme,
-    widgets::{BBox, Button, CheckBox, MenuField, StringView, TextControl, TextField, TextFieldEvent, button_row, divider_for, inline_error},
+    widgets::{Button, CheckBox, MenuField, StringView, TextControl, TextField, TextFieldEvent, button_row, divider_for, inline_error},
 };
 
+use crate::host_dialog::group_title;
 use crate::remote_folder_dialog::RemoteFolderDialog;
 use crate::transport::ArmadaConn;
 use olo_kit::widgets::WARNING_AMBER;
@@ -207,7 +206,7 @@ impl LaunchLeadDialog {
             (CliKind::Antigravity, true) => "Launches with --dangerously-skip-permissions.",
             (CliKind::Pi, true) => "Launches with --approve (trusts project tools without prompts).",
             (CliKind::Claude, false) => "Otherwise it starts in auto mode (--permission-mode auto): what Claude Code\u{2019}s check blocks is refused. The agent stops and asks, and your message naming the action is its permission.",
-            (CliKind::Codex, false) => "Otherwise it starts in Codex\u{2019}s auto mode, with no sandbox: its commands and edits run unasked, as the host\u{2019}s account. Codex\u{2019}s reviewer, a second model at the same provider, is asked only about what Codex sends it, such as a forced rm. What it refuses isn\u{2019}t run and isn\u{2019}t put to you: the agent stops and asks, and your message saying to run it is its permission.",
+            (CliKind::Codex, false) => "Codex runs as the host account without a sandbox.",
             (CliKind::Antigravity, false) => "Otherwise it starts in auto mode (--mode auto): Antigravity runs edits and the commands it judges safe in a sandbox of its own. A command it doesn\u{2019}t clear, such as one outside that sandbox, waits for you as an approval.",
             (CliKind::Pi, false) => "Otherwise Pi asks as it always does: it has no auto mode.",
             (CliKind::Command, _) => "Runs command directly.",
@@ -381,7 +380,7 @@ impl View for LaunchLeadDialog {
 
     fn body(&mut self, cx: &mut Cx<Self>) -> Element {
         let p = theme::palette();
-        let div_x = divider_for(&["Project:", "Lead Handle:", "Working Dir:", "Harness:", "Model:"]);
+        let div_x = divider_for(&["Lead Handle:", "Working folder:", "Harness:", "Model:", "Effort:", "Extra arguments:"]);
         let cli = self.selected_cli();
         let cli_opts: Vec<SharedString> = HARNESSES.iter().map(|(_, lbl)| SharedString::from(*lbl)).collect();
         let efforts = Effort::choices_at(cli, self.resolved_model(cx).as_deref(), self.wire);
@@ -392,48 +391,28 @@ impl View for LaunchLeadDialog {
         let eff_opts: Vec<SharedString> = efforts.iter().map(|e| SharedString::from(effort_label(*e))).collect();
         let model_opts: Vec<SharedString> = model_presets(cli).iter().map(|(lbl, _)| SharedString::from(*lbl)).collect();
 
-        // Box interior width at 560px dialog = 560 - 2*WINDOW_INSET(12) - 2*BBox_pad(12) = 512px.
-        let inner_w = (f32::from(cx.viewport_size().width) - 2.0 * m::WINDOW_INSET - 24.0).max(400.0);
-        let harness_w = (div_x + 216.0).min(inner_w - 150.0);
-        let effort_w = (inner_w - harness_w - m::SPACING).max(120.0);
-
+        let inner_w = f32::from(cx.viewport_size().width) - 2.0 * m::WINDOW_INSET;
         let cwd_row = div()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(m::TIGHT))
             .w_full()
-            .child(div().flex_1().min_w_0().child(TextControl::new(cx, &self.cwd).label("Working Dir:").divider(div_x)))
+            .child(div().flex_1().min_w_0().child(TextControl::new(cx, &self.cwd).label("Working folder:").divider(div_x)))
             .child(Button::new("Choose…").height(m::CONTROL_HEIGHT).on_click(cx.msg(LaunchLeadMsg::ChooseCwd)));
 
-        // (The project as a fact, where its id was a field: the lead goes in the project
-        // shown, which is made first. Its words in line with the fields' below.)
-        let project_row = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .h(px(m::CONTROL_HEIGHT))
-            .w_full()
-            .child(div().w(px(div_x)).flex_shrink_0().child(StringView::new("Project:").height(m::LABEL_ROW)))
-            .child(div().flex_1().min_w_0().pl(px(m::TEXT_INSET)).child(StringView::new(self.project.clone()).bold(true).cut(true).height(m::LABEL_ROW)));
-        let mut agent_box = BBox::new("Lead Agent Configuration")
-            .child(project_row)
+        let mut agent_box = div().w_full().flex().flex_col().gap(px(m::STACK))
+            .child(group_title(self.project.clone()))
             .child(TextControl::new(cx, &self.handle).label("Lead Handle:").divider(div_x))
             .child(cwd_row)
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(m::SPACING))
-                    .w_full()
-                    .child(MenuField::new("lead-cli", cli_opts, self.cli_idx).label("Harness:").divider(div_x).width(harness_w).on_change(cx.msg_with(|i: &usize| LaunchLeadMsg::SelectCli(*i))))
-                    .child(MenuField::new("lead-effort", eff_opts, effort_idx).enabled(!self.loading).label("Effort:").width(effort_w).on_change(cx.msg_with(|i: &usize| LaunchLeadMsg::SelectEffort(*i)))),
-            )
+            .child(MenuField::new("lead-cli", cli_opts, self.cli_idx).label("Harness:").divider(div_x).width(inner_w).on_change(cx.msg_with(|i: &usize| LaunchLeadMsg::SelectCli(*i))))
             .child(MenuField::new("lead-model", model_opts, self.model_idx).enabled(!self.loading).label("Model:").divider(div_x).width(inner_w).on_change(cx.msg_with(|i: &usize| LaunchLeadMsg::SelectModelPreset(*i))));
         if self.is_custom_model() {
             agent_box = agent_box.child(TextControl::new(cx, &self.model).label("").divider(div_x));
         }
+
+        agent_box = agent_box.child(MenuField::new("lead-effort", eff_opts, effort_idx)
+            .enabled(!self.loading).label("Effort:").divider(div_x).width(inner_w).on_change(cx.msg_with(|i: &usize| LaunchLeadMsg::SelectEffort(*i))));
 
         let mut details = Vec::new();
         if let Some(s) = &self.defaults {
@@ -461,54 +440,41 @@ impl View for LaunchLeadDialog {
                 if s.trust_project {
                     details.push(olo_kit::words::tr("Trust local project files").into());
                 }
-                if s.sandbox.is_some() || s.ask_person {
+                if cli == CliKind::Codex && (s.sandbox.is_some() || s.ask_person) {
                     details.push(s.sandbox.clone().unwrap_or_else(|| olo_kit::words::tr("No sandbox").into()));
                     details.push(olo_kit::words::tr(if s.ask_person { "Ask for approval" } else { "Use the automatic reviewer" }).into());
                 }
             }
         }
+        let settings = self.defaults.as_ref();
+        let configured = settings.is_some_and(|s| s.program_mode || s.trust_project);
+        if !self.full_permissions && cli == CliKind::Codex {
+            if settings.is_none_or(|s| s.sandbox.is_none() && !s.ask_person) {
+                details.push(olo_kit::words::tr(Self::full_perm_flag_desc(cli, false)).into());
+            }
+            if settings.is_none_or(|s| !s.ask_person) {
+                details.push(olo_kit::tr!("Auto mode checks only what Codex sends to its reviewer. Full Permissions skips those checks.").to_owned());
+            }
+        } else if self.full_permissions || !configured {
+            details.push(olo_kit::words::tr(Self::full_perm_flag_desc(cli, self.full_permissions)).into());
+        }
         let flag_note = if self.loading {
             StringView::new("Checking…").small(true)
         } else if self.full_permissions {
-            details.push(olo_kit::words::tr(Self::full_perm_flag_desc(cli, true)).into());
-            StringView::new(details.join(" · ")).size(style::SMALL_SIZE).color(style::c(olo_theme::readable(WARNING_AMBER, p.panel_background, 4.5))).wrap(true)
-        } else if !details.is_empty() {
-            StringView::new(details.join(" · ")).small(true).wrap(true)
+            StringView::new(details.join("\n")).small(true).color(style::c(olo_theme::readable(WARNING_AMBER, p.panel_background, 4.5))).wrap(true)
         } else {
-            StringView::new(Self::full_perm_flag_desc(cli, false)).size(style::SMALL_SIZE).dim(true).wrap(true)
+            StringView::new(details.join("\n")).small(true).dim(true).wrap(true)
         };
-
-        let perms_box = BBox::new("Permissions & Autonomous Assist")
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .w_full()
-                    .child(
-                        CheckBox::new("Full Permissions — skip all approval prompts", self.full_permissions)
-                            .height(m::CONTROL_HEIGHT)
-                            .on_toggle(cx.msg_with(|v: &bool| LaunchLeadMsg::ToggleFullPermissions(*v))),
-                    )
-                    .child(div().pl(px(m::MARK_SIZE + m::MARK_GAP)).child(flag_note)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(m::SECTION))
-                    .w_full()
-                    .pt(px(2.0))
-                    .child(
-                        CheckBox::new("Auto Approve", self.auto_approve && cli.auto_approve_answers())
-                            .height(m::CONTROL_HEIGHT)
-                            .enabled(cli.auto_approve_answers())
-                            .tip(auto_approve_tip(cli, self.full_permissions))
-                            .on_toggle(cx.msg_with(|v: &bool| LaunchLeadMsg::ToggleAutoApprove(*v))),
-                    )
-                    .child(CheckBox::new("Keep It Going", self.keep_going).height(m::CONTROL_HEIGHT).on_toggle(cx.msg_with(|v: &bool| LaunchLeadMsg::ToggleKeepGoing(*v)))),
-            );
+        let perms_box = div().w_full().flex().flex_col().gap(px(m::STACK))
+            .child(group_title("Permissions"))
+            .child(CheckBox::new("Full Permissions", self.full_permissions)
+                .height(m::CONTROL_HEIGHT).on_toggle(cx.msg_with(|v: &bool| LaunchLeadMsg::ToggleFullPermissions(*v))))
+            .child(flag_note)
+            .child(CheckBox::new("Auto Approve", self.auto_approve && cli.auto_approve_answers())
+                .height(m::CONTROL_HEIGHT).enabled(cli.auto_approve_answers())
+                .tip(auto_approve_tip(cli, self.full_permissions)).on_toggle(cx.msg_with(|v: &bool| LaunchLeadMsg::ToggleAutoApprove(*v))))
+            .child(CheckBox::new("Keep It Going", self.keep_going)
+                .height(m::CONTROL_HEIGHT).on_toggle(cx.msg_with(|v: &bool| LaunchLeadMsg::ToggleKeepGoing(*v))));
 
         let mut col = div().w_full().flex().flex_col().gap(px(m::SECTION)).p(px(m::WINDOW_INSET)).child(agent_box).child(perms_box);
 

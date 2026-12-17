@@ -33210,3 +33210,93 @@ Only imported skills can be changed here.
 
 Only a person can manage shared entries or sign in.
 Управлять общими записями или входить в систему может только человек.
+
+Operator Identity
+Оператор
+
+This identity appears in activity and audit logs on every host.
+Эти данные видны в журналах действий и аудита на всех хостах.
+
+Find a host…
+Найти хост…
+
+Containers
+Контейнеры
+
+More Actions
+Другие действия
+
+Podman is off. Agents can’t run containers here.
+Podman выключен. Агенты не могут запускать здесь контейнеры.
+
+Agent account
+Учётная запись агентов
+
+Run as:
+Запуск от имени:
+
+Use an account with administrator access.
+Используйте учётную запись с правами администратора.
+
+Review the steps before making changes.
+Проверьте шаги перед внесением изменений.
+
+Working folder:
+Рабочая папка:
+
+Permissions
+Разрешения
+
+Codex runs as the host account without a sandbox.
+Codex работает от имени учётной записи хоста без песочницы.
+
+Auto mode checks only what Codex sends to its reviewer. Full Permissions skips those checks.
+Автоматический режим проверяет только то, что Codex отправляет на проверку. При полных правах эти проверки пропускаются.
+
+{} gets these reminders each time it shortens its context.
+{} получает эти напоминания при каждом сокращении контекста.
+
+Add a reminder to keep an instruction across summaries.
+Добавьте напоминание, чтобы сохранить указание при каждом обобщении.
+
+An empty field uses the default message.
+Если поле пустое, используется сообщение по умолчанию.
+
+Automatic answers
+Автоматические ответы
+
+Automatically answer eligible prompts with Yes
+Автоматически отвечать «Да» на допустимые запросы
+
+Armada answers without a countdown.
+Armada отвечает без обратного отсчёта.
+
+Press Stop or type in the terminal to answer a prompt yourself.
+Нажмите «Стоп» или начните ввод в терминале, чтобы ответить самостоятельно.
+
+Only the prompt identified by the hook can receive an answer.
+Ответ возможен только на запрос, распознанный хуком.
+
+If a person must decide:
+Если решает человек:
+
+Answer No
+Ответить «Нет»
+
+The command won’t run. Only a person can choose Yes.
+Команда не выполнится. Только человек может выбрать «Да».
+
+The command runs without asking. Only a person can choose Yes.
+Команда выполнится без запроса. Только человек может выбрать «Да».
+
+Claude Code waits for you to answer. Only a person can choose Yes.
+Claude Code ждёт вашего ответа. Только человек может выбрать «Да».
+
+Changing these settings won’t restart {}.
+Эти изменения не перезапустят {}.
+
+{} resumes the marked conversation at its next start.
+При следующем запуске {} продолжит отмеченный разговор.
+
+Recorded conversation
+Записанный разговор

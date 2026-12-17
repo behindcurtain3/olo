@@ -6,6 +6,18 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-16
 
+### Armada marks the conversation an agent will resume
+
+*23:50* — The Next start column still marks the refund tests while you read the billing plan. Choose Resume This One to switch the stopped agent to that plan.
+
+![Armada marks the conversation an agent will resume](2026-12-16/235013-armada-marks-the-conversation-an-agent-will-resu.png)
+
+### Armada gives Operator Identity its own tab
+
+*23:50* — Manage Hosts keeps a draft while you search for a host. Connecting uses the saved identity until you choose Save.
+
+![Armada gives Operator Identity its own tab](2026-12-16/235012-armada-gives-operator-identity-its-own-tab.png)
+
 ### Kache’s Pool settings
 
 *23:15* — The Pool tab shows how many compiles and tests can run together. Here kache can admit more work until processor use reaches 85%.

@@ -32340,3 +32340,93 @@ Only imported skills can be changed here.
 
 Only a person can manage shared entries or sign in.
 只有用户本人可以管理共享条目或登录。
+
+Operator Identity
+操作员身份
+
+This identity appears in activity and audit logs on every host.
+所有主机的活动日志和审计日志都会显示此身份。
+
+Find a host…
+查找主机…
+
+Containers
+容器
+
+More Actions
+更多操作
+
+Podman is off. Agents can’t run containers here.
+Podman 已关闭。智能体无法在此运行容器。
+
+Agent account
+智能体账户
+
+Run as:
+运行身份：
+
+Use an account with administrator access.
+请使用具有管理员权限的账户。
+
+Review the steps before making changes.
+更改前请检查各个步骤。
+
+Working folder:
+工作文件夹：
+
+Permissions
+权限
+
+Codex runs as the host account without a sandbox.
+Codex 使用主机账户运行，不使用沙盒。
+
+Auto mode checks only what Codex sends to its reviewer. Full Permissions skips those checks.
+自动模式只检查 Codex 提交审核的内容。授予完全权限后将跳过这些检查。
+
+{} gets these reminders each time it shortens its context.
+{} 每次压缩上下文时都会收到这些提醒。
+
+Add a reminder to keep an instruction across summaries.
+添加提醒，让指令在每次摘要后得以保留。
+
+An empty field uses the default message.
+留空则使用默认消息。
+
+Automatic answers
+自动应答
+
+Automatically answer eligible prompts with Yes
+对符合条件的提示自动回答“是”
+
+Armada answers without a countdown.
+Armada 会立即回答，不进行倒计时。
+
+Press Stop or type in the terminal to answer a prompt yourself.
+按“停止”或在终端中输入即可自行回答。
+
+Only the prompt identified by the hook can receive an answer.
+只有钩子识别出的提示才能收到回答。
+
+If a person must decide:
+需要人工决定时：
+
+Answer No
+回答“否”
+
+The command won’t run. Only a person can choose Yes.
+命令不会运行。只有人可以选择“是”。
+
+The command runs without asking. Only a person can choose Yes.
+命令将直接运行，不再询问。只有人可以选择“是”。
+
+Claude Code waits for you to answer. Only a person can choose Yes.
+Claude Code 会等待您回答。只有人可以选择“是”。
+
+Changing these settings won’t restart {}.
+更改这些设置不会重启 {}。
+
+{} resumes the marked conversation at its next start.
+{} 下次启动时会继续标记的对话。
+
+Recorded conversation
+记录的对话

@@ -32634,3 +32634,93 @@ Aqui você só pode alterar habilidades importadas.
 
 Only a person can manage shared entries or sign in.
 Só uma pessoa pode gerenciar entradas compartilhadas ou entrar na conta.
+
+Operator Identity
+Identidade do operador
+
+This identity appears in activity and audit logs on every host.
+Esta identidade aparece nos registros de atividades e de auditoria de todos os hosts.
+
+Find a host…
+Buscar host…
+
+Containers
+Contêineres
+
+More Actions
+Mais ações
+
+Podman is off. Agents can’t run containers here.
+O Podman está desativado. Os agentes não podem executar contêineres aqui.
+
+Agent account
+Conta dos agentes
+
+Run as:
+Executar como:
+
+Use an account with administrator access.
+Use uma conta com privilégios de administrador.
+
+Review the steps before making changes.
+Confira as etapas antes de fazer alterações.
+
+Working folder:
+Pasta de trabalho:
+
+Permissions
+Permissões
+
+Codex runs as the host account without a sandbox.
+O Codex é executado com a conta do host, sem sandbox.
+
+Auto mode checks only what Codex sends to its reviewer. Full Permissions skips those checks.
+O modo automático verifica apenas o que o Codex envia para revisão. Com permissões totais, essas verificações são ignoradas.
+
+{} gets these reminders each time it shortens its context.
+{} recebe estes lembretes sempre que reduz o contexto.
+
+Add a reminder to keep an instruction across summaries.
+Adicione um lembrete para manter uma instrução entre resumos.
+
+An empty field uses the default message.
+Se o campo estiver vazio, será usada a mensagem padrão.
+
+Automatic answers
+Respostas automáticas
+
+Automatically answer eligible prompts with Yes
+Responder Sim automaticamente às solicitações permitidas
+
+Armada answers without a countdown.
+O Armada responde sem contagem regressiva.
+
+Press Stop or type in the terminal to answer a prompt yourself.
+Pressione Parar ou digite no terminal para responder pessoalmente.
+
+Only the prompt identified by the hook can receive an answer.
+Só a solicitação identificada pelo hook pode receber uma resposta.
+
+If a person must decide:
+Se uma pessoa deve decidir:
+
+Answer No
+Responder Não
+
+The command won’t run. Only a person can choose Yes.
+O comando não será executado. Só uma pessoa pode escolher Sim.
+
+The command runs without asking. Only a person can choose Yes.
+O comando é executado sem perguntar. Só uma pessoa pode escolher Sim.
+
+Claude Code waits for you to answer. Only a person can choose Yes.
+O Claude Code aguarda sua resposta. Só uma pessoa pode escolher Sim.
+
+Changing these settings won’t restart {}.
+Estas alterações não reiniciam {}.
+
+{} resumes the marked conversation at its next start.
+Na próxima inicialização, {} retomará a conversa marcada.
+
+Recorded conversation
+Conversa registrada

@@ -32629,3 +32629,93 @@ Hier können Sie nur importierte Skills ändern.
 
 Only a person can manage shared entries or sign in.
 Nur Personen können gemeinsame Einträge verwalten oder sich anmelden.
+
+Operator Identity
+Operatoridentität
+
+This identity appears in activity and audit logs on every host.
+Diese Identität erscheint in den Aktivitäts- und Prüfprotokollen aller Hosts.
+
+Find a host…
+Host suchen …
+
+Containers
+Container
+
+More Actions
+Weitere Aktionen
+
+Podman is off. Agents can’t run containers here.
+Podman ist aus. Agenten können hier keine Container starten.
+
+Agent account
+Agentenkonto
+
+Run as:
+Ausführen als:
+
+Use an account with administrator access.
+Verwenden Sie ein Konto mit Administratorrechten.
+
+Review the steps before making changes.
+Prüfen Sie die Schritte, bevor Sie Änderungen vornehmen.
+
+Working folder:
+Arbeitsordner:
+
+Permissions
+Berechtigungen
+
+Codex runs as the host account without a sandbox.
+Codex läuft ohne Sandbox mit den Rechten des Hostkontos.
+
+Auto mode checks only what Codex sends to its reviewer. Full Permissions skips those checks.
+Der Automatikmodus prüft nur, was Codex zur Prüfung vorlegt. Mit vollen Rechten entfallen diese Prüfungen.
+
+{} gets these reminders each time it shortens its context.
+{} erhält diese Erinnerungen bei jeder Kontextkürzung.
+
+Add a reminder to keep an instruction across summaries.
+Fügen Sie eine Erinnerung hinzu, damit eine Anweisung nach der Zusammenfassung erhalten bleibt.
+
+An empty field uses the default message.
+Bei leerem Feld gilt die Standardnachricht.
+
+Automatic answers
+Automatische Antworten
+
+Automatically answer eligible prompts with Yes
+Geeignete Rückfragen automatisch mit Ja beantworten
+
+Armada answers without a countdown.
+Armada antwortet ohne Countdown.
+
+Press Stop or type in the terminal to answer a prompt yourself.
+Drücken Sie Stopp oder tippen Sie im Terminal, um selbst zu antworten.
+
+Only the prompt identified by the hook can receive an answer.
+Nur die vom Hook erkannte Rückfrage erhält eine Antwort.
+
+If a person must decide:
+Bei manueller Entscheidung:
+
+Answer No
+Nein antworten
+
+The command won’t run. Only a person can choose Yes.
+Der Befehl wird nicht ausgeführt. Nur eine Person kann Ja wählen.
+
+The command runs without asking. Only a person can choose Yes.
+Der Befehl läuft ohne Rückfrage. Nur eine Person kann Ja wählen.
+
+Claude Code waits for you to answer. Only a person can choose Yes.
+Claude Code wartet auf Ihre Antwort. Nur eine Person kann Ja wählen.
+
+Changing these settings won’t restart {}.
+Diese Änderungen starten {} nicht neu.
+
+{} resumes the marked conversation at its next start.
+{} setzt beim nächsten Start das markierte Gespräch fort.
+
+Recorded conversation
+Gespeicherte Unterhaltung

@@ -15,7 +15,7 @@
 
 use olo_armada_proto::{CliKind, ConversationChange, ConversationInfo, Request, ResponseData};
 use olo_kit::widgets::{Button, Cell, Column, ColumnListView, ListModel, StringView};
-use olo_kit::{Cx, Element, FontWeight, IntoElement as _, Painter, ParentElement as _, Styled as _, div, metrics as m, px, style, theme};
+use olo_kit::{Cx, Element, FontWeight, IntoElement as _, Painter, ParentElement as _, Styled as _, div, metrics as m, px, style};
 
 use super::{AdvancedMsg, AdvancedWindow, Failure, Section, is_older, now_secs};
 
@@ -96,10 +96,12 @@ fn said_of(agent: &olo_armada_proto::AgentView) -> String {
     format!("{}|{:?}|{}|{unsure}", agent.cli.as_str(), l.conversation_id, left.join(","))
 }
 
-/// How a conversation stands to the agent, in a row's second line.
-fn standing(c: &ConversationInfo, now: i64, h24: bool) -> String {
+/// The list and the selection detail describe the same record.
+fn standing(c: &ConversationInfo, unsure: bool, now: i64, h24: bool) -> String {
     let at = |ms: i64| olo_kit::when::day_at(ms / 1000, now, h24);
-    let how = if c.current {
+    let how = if c.current && unsure {
+        olo_kit::tr!("Recorded conversation").to_owned()
+    } else if c.current {
         olo_kit::tr!("Resumes at its next start").to_owned()
     } else if c.reported {
         olo_kit::tr!("Its harness says it is in this one").to_owned()
@@ -273,9 +275,9 @@ impl AdvancedWindow {
     pub(super) fn conversation_pane(&mut self, width: f32, cx: &mut Cx<Self>) -> Element {
         let handle = self.agent.handle.clone();
         let running = self.agent.state.is_live();
-        let mut pane = div().size_full().flex().flex_col().gap(px(m::SPACING));
+        let mut pane = div().w_full().flex().flex_col().gap(px(m::SPACING));
         if self.conversation.older {
-            return pane
+            return pane.h(px(super::WELL_H))
                 .child(crate::armada_empty_well(
                     "software-update",
                     match self.host_label.in_sentence() {
@@ -299,9 +301,9 @@ impl AdvancedWindow {
             // of them its own, afresh chosen, it begins a new one: it said "resumes the first
             // of these" over a list with none first.)
             let said = if list.iter().any(|c| c.current) {
-                olo_kit::tr!("{} resumes the first of these at its next start. Choose another, or start afresh, while it is stopped.", handle)
+                olo_kit::tr!("{} resumes the marked conversation at its next start.", handle)
             } else {
-                olo_kit::tr!("{} begins a new conversation at its next start. Choose one of these to resume it instead, while it is stopped.", handle)
+                olo_kit::tr!("{} begins a new conversation at its next start.", handle)
             };
             pane = pane.child(StringView::new(said).wrap(true));
         }
@@ -321,32 +323,34 @@ impl AdvancedWindow {
                 let col_w = width - 4.0 - olo_kit::widgets::SCROLL_BAR;
                 let now = now_secs();
                 let h24 = olo_kit::when::twenty_four_hour();
-                ColumnListView::new(cx, "armada-conversations", &self.conversation.list, vec![Column::new("Conversation", col_w)], count, move |this: &Self, cell: &mut Cell, g: &mut Painter| {
+                let status = olo_kit::widgets::divider_for(&["Next start", "Resume"]) + m::WINDOW_INSET;
+                let columns = vec![Column::new("Conversation", col_w - status), Column::new("Next start", status)];
+                let unsure = self.agent.lineage.unsure.is_some();
+                ColumnListView::new(cx, "armada-conversations", &self.conversation.list, columns, count, move |this: &Self, cell: &mut Cell, g: &mut Painter| {
                     let Some(c) = this.conversation.listed.as_ref().and_then(|l| l.get(cell.row)) else { return };
-                    let p = theme::palette();
-                    let quiet = if cell.selected { cell.text_color } else { style::secondary_text(&p) };
-                    let left = cell.bounds.left() + px(m::CELL_INSET);
-                    let line = cell.bounds.size.height / 2.0;
-                    let room = cell.bounds.size.width - px(2.0 * m::CELL_INSET);
-                    // (The words a person typed first in it, on one line; what it resumes in
-                    // bold, as a list's default is.)
+                    if cell.column == 1 {
+                        if c.current && !unsure {
+                            cell.text(g, olo_kit::tr!("Resume"));
+                        }
+                        return;
+                    }
                     let words = match (&c.first_words, c.there) {
-                        (Some(w), _) => format!("“{}”", w.split_whitespace().collect::<Vec<_>>().join(" ")),
+                        (Some(w), _) => w.split_whitespace().collect::<Vec<_>>().join(" "),
                         (None, true) => olo_kit::tr!("Nothing typed in it yet").to_owned(),
                         (None, false) => c.id.clone(),
                     };
-                    let weight = if c.current { FontWeight::BOLD } else { FontWeight::NORMAL };
-                    style::label_fit(g, left, cell.bounds.top() + line / 2.0 + px(2.0), style::Align::Left, words.clone(), style::PLAIN_SIZE, style::ui_font(weight), cell.text_color, room);
-                    let under = standing(c, now, h24);
-                    style::label_fit(g, left, cell.bounds.top() + line * 1.5 - px(2.0), style::Align::Left, under.clone(), style::SMALL_SIZE, style::ui_font(FontWeight::NORMAL), quiet, room);
-                    cell.say(format!("{words} ({under}; {})", c.id));
+                    let weight = if cell.selected { FontWeight::BOLD } else { FontWeight::NORMAL };
+                    cell.text_with(g, words, style::ui_font(weight), cell.text_color);
+                    cell.say(format!("{} · {}", standing(c, unsure, now, h24), c.id));
                 })
-                .no_header()
-                .row_height(2.0 * m::LIST_ROW - 4.0)
+                .row_height(m::LIST_ROW + m::SPACING)
                 .into_element()
             }
         };
-        pane = pane.child(div().w_full().flex_1().min_h_0().child(body));
+        pane = pane.child(div().w_full().h(px(super::WELL_H)).child(body));
+        if let Some(c) = self.conversation_selected() {
+            pane = pane.child(StringView::new(standing(c, self.agent.lineage.unsure.is_some(), now_secs(), olo_kit::when::twenty_four_hour())).small(true).dim(true).wrap(true));
+        }
         let foreign = self.conversation_selected().and_then(|c| c.cli).filter(|cli| *cli != self.agent.cli);
         let chosen = foreign.is_none() && self.conversation_selected().is_some_and(|c| !c.current && c.there);
         let recorded = self.agent.lineage.conversation_id.is_some() || self.agent.lineage.unsure.is_some();
@@ -369,7 +373,7 @@ impl AdvancedWindow {
         if running {
             pane = pane.child(StringView::new(olo_kit::tr!("Stop {} to choose its conversation.", handle)).dim(true).wrap(true));
         }
-        buttons = buttons.child(div().flex_1()).child(Button::new(olo_kit::tr!("Start Afresh")).enabled(can && recorded).on_click(cx.msg(AdvancedMsg::Conversation(ConversationMsg::Fresh))));
+        buttons = buttons.child(Button::new(olo_kit::tr!("Start Afresh")).enabled(can && recorded).on_click(cx.msg(AdvancedMsg::Conversation(ConversationMsg::Fresh))));
         pane.child(buttons).into_element()
     }
 }

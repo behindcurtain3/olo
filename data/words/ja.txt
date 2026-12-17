@@ -32340,3 +32340,93 @@ Only imported skills can be changed here.
 
 Only a person can manage shared entries or sign in.
 共有項目の管理とサインインは人のみが行えます。
+
+Operator Identity
+オペレーター情報
+
+This identity appears in activity and audit logs on every host.
+すべてのホストのアクティビティログと監査ログにこの情報が表示されます。
+
+Find a host…
+ホストを検索…
+
+Containers
+コンテナ
+
+More Actions
+その他の操作
+
+Podman is off. Agents can’t run containers here.
+Podman がオフのため、ここではエージェントがコンテナを実行できません。
+
+Agent account
+エージェントのアカウント
+
+Run as:
+実行ユーザー:
+
+Use an account with administrator access.
+管理者権限のあるアカウントを使用してください。
+
+Review the steps before making changes.
+変更を加える前に手順を確認してください。
+
+Working folder:
+作業フォルダー:
+
+Permissions
+権限
+
+Codex runs as the host account without a sandbox.
+Codex はホストのアカウントでサンドボックスを使わずに実行されます。
+
+Auto mode checks only what Codex sends to its reviewer. Full Permissions skips those checks.
+自動モードでは Codex がレビュアーに送った内容だけを確認します。すべての権限を与えると確認は行われません。
+
+{} gets these reminders each time it shortens its context.
+{} はコンテキストを短縮するたびにこれらのリマインダーを受け取ります。
+
+Add a reminder to keep an instruction across summaries.
+要約後も指示を残すにはリマインダーを追加します。
+
+An empty field uses the default message.
+空欄の場合は既定のメッセージを使用します。
+
+Automatic answers
+自動応答
+
+Automatically answer eligible prompts with Yes
+対象の確認に自動的に「はい」と答える
+
+Armada answers without a countdown.
+Armada はカウントダウンせずに応答します。
+
+Press Stop or type in the terminal to answer a prompt yourself.
+自分で答えるには「停止」を押すかターミナルに入力します。
+
+Only the prompt identified by the hook can receive an answer.
+フックが特定した確認にだけ応答できます。
+
+If a person must decide:
+人の判断が必要な場合：
+
+Answer No
+「いいえ」と答える
+
+The command won’t run. Only a person can choose Yes.
+コマンドは実行されません。「はい」を選べるのは人だけです。
+
+The command runs without asking. Only a person can choose Yes.
+コマンドは確認なしで実行されます。「はい」を選べるのは人だけです。
+
+Claude Code waits for you to answer. Only a person can choose Yes.
+Claude Code は応答を待ちます。「はい」を選べるのは人だけです。
+
+Changing these settings won’t restart {}.
+設定を変更しても {} は再起動しません。
+
+{} resumes the marked conversation at its next start.
+次回起動時に {} は印の付いた会話を再開します。
+
+Recorded conversation
+記録された会話

@@ -10778,3 +10778,33 @@ The saved skill has changed. Import it again.
 Choose programs that read skills.
 Only imported skills can be changed here.
 Only a person can manage shared entries or sign in.
+Operator Identity
+This identity appears in activity and audit logs on every host.
+Find a host…
+Containers
+More Actions
+Podman is off. Agents can’t run containers here.
+Agent account
+Run as:
+Use an account with administrator access.
+Review the steps before making changes.
+Working folder:
+Permissions
+Codex runs as the host account without a sandbox.
+Auto mode checks only what Codex sends to its reviewer. Full Permissions skips those checks.
+{} gets these reminders each time it shortens its context.
+Add a reminder to keep an instruction across summaries.
+An empty field uses the default message.
+Automatic answers
+Automatically answer eligible prompts with Yes
+Armada answers without a countdown.
+Press Stop or type in the terminal to answer a prompt yourself.
+Only the prompt identified by the hook can receive an answer.
+If a person must decide:
+Answer No
+The command won’t run. Only a person can choose Yes.
+The command runs without asking. Only a person can choose Yes.
+Claude Code waits for you to answer. Only a person can choose Yes.
+Changing these settings won’t restart {}.
+{} resumes the marked conversation at its next start.
+Recorded conversation

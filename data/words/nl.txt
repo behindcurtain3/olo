@@ -32629,3 +32629,93 @@ Hier kun je alleen geïmporteerde Skills wijzigen.
 
 Only a person can manage shared entries or sign in.
 Alleen een persoon kan gedeelde items beheren of inloggen.
+
+Operator Identity
+Operatoridentiteit
+
+This identity appears in activity and audit logs on every host.
+Deze identiteit verschijnt op elke host in het activiteitenlogboek en het auditlogboek.
+
+Find a host…
+Host zoeken…
+
+Containers
+Containers
+
+More Actions
+Meer acties
+
+Podman is off. Agents can’t run containers here.
+Podman staat uit. Agenten kunnen hier geen containers starten.
+
+Agent account
+Agentaccount
+
+Run as:
+Uitvoeren als:
+
+Use an account with administrator access.
+Gebruik een account met beheerdersrechten.
+
+Review the steps before making changes.
+Controleer de stappen voordat u iets wijzigt.
+
+Working folder:
+Werkmap:
+
+Permissions
+Rechten
+
+Codex runs as the host account without a sandbox.
+Codex draait onder het hostaccount zonder sandbox.
+
+Auto mode checks only what Codex sends to its reviewer. Full Permissions skips those checks.
+De automatische modus controleert alleen wat Codex ter beoordeling verstuurt. Met volledige rechten vervallen deze controles.
+
+{} gets these reminders each time it shortens its context.
+{} krijgt deze herinneringen bij elke verkorting van de context.
+
+Add a reminder to keep an instruction across summaries.
+Voeg een herinnering toe om een instructie na elke samenvatting te bewaren.
+
+An empty field uses the default message.
+Als dit veld leeg is, wordt het standaardbericht gebruikt.
+
+Automatic answers
+Automatische antwoorden
+
+Automatically answer eligible prompts with Yes
+Toegestane vragen automatisch met Ja beantwoorden
+
+Armada answers without a countdown.
+Armada antwoordt zonder aftellen.
+
+Press Stop or type in the terminal to answer a prompt yourself.
+Druk op Stop of typ in de terminal om zelf te antwoorden.
+
+Only the prompt identified by the hook can receive an answer.
+Alleen de vraag die de hook herkent kan een antwoord krijgen.
+
+If a person must decide:
+Als iemand moet beslissen:
+
+Answer No
+Nee antwoorden
+
+The command won’t run. Only a person can choose Yes.
+De opdracht wordt niet uitgevoerd. Alleen een persoon kan Ja kiezen.
+
+The command runs without asking. Only a person can choose Yes.
+De opdracht wordt zonder bevestiging uitgevoerd. Alleen een persoon kan Ja kiezen.
+
+Claude Code waits for you to answer. Only a person can choose Yes.
+Claude Code wacht op uw antwoord. Alleen een persoon kan Ja kiezen.
+
+Changing these settings won’t restart {}.
+Deze wijzigingen herstarten {} niet.
+
+{} resumes the marked conversation at its next start.
+{} hervat bij de volgende start het gemarkeerde gesprek.
+
+Recorded conversation
+Vastgelegd gesprek

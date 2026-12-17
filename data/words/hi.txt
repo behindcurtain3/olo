@@ -32632,3 +32632,93 @@ Only imported skills can be changed here.
 
 Only a person can manage shared entries or sign in.
 केवल कोई व्यक्ति ही साझा प्रविष्टियाँ प्रबंधित कर सकता है या साइन इन कर सकता है।
+
+Operator Identity
+संचालक की पहचान
+
+This identity appears in activity and audit logs on every host.
+यह पहचान हर होस्ट की गतिविधि और ऑडिट लॉग में दिखती है।
+
+Find a host…
+होस्ट खोजें…
+
+Containers
+कंटेनर
+
+More Actions
+और कार्रवाइयाँ
+
+Podman is off. Agents can’t run containers here.
+Podman बंद है। एजेंट यहाँ कंटेनर नहीं चला सकते।
+
+Agent account
+एजेंट खाता
+
+Run as:
+इस रूप में चलाएँ:
+
+Use an account with administrator access.
+व्यवस्थापक अधिकारों वाला खाता इस्तेमाल करें।
+
+Review the steps before making changes.
+बदलाव करने से पहले चरणों की समीक्षा करें।
+
+Working folder:
+कार्य फ़ोल्डर:
+
+Permissions
+अनुमतियाँ
+
+Codex runs as the host account without a sandbox.
+Codex होस्ट खाते से बिना सैंडबॉक्स के चलता है।
+
+Auto mode checks only what Codex sends to its reviewer. Full Permissions skips those checks.
+स्वचालित मोड सिर्फ़ वही जाँचता है जो Codex समीक्षक को भेजता है। पूरी अनुमतियाँ देने से ये जाँच नहीं होतीं।
+
+{} gets these reminders each time it shortens its context.
+हर बार संदर्भ छोटा करने पर {} को ये रिमाइंडर मिलते हैं।
+
+Add a reminder to keep an instruction across summaries.
+सारांश के बाद भी निर्देश बनाए रखने के लिए रिमाइंडर जोड़ें।
+
+An empty field uses the default message.
+खाली छोड़ने पर डिफ़ॉल्ट संदेश भेजा जाता है।
+
+Automatic answers
+स्वचालित उत्तर
+
+Automatically answer eligible prompts with Yes
+अनुमत सवालों का जवाब अपने आप हाँ में दें
+
+Armada answers without a countdown.
+Armada बिना उलटी गिनती के जवाब देता है।
+
+Press Stop or type in the terminal to answer a prompt yourself.
+खुद जवाब देने के लिए रोकें दबाएँ या टर्मिनल में टाइप करें।
+
+Only the prompt identified by the hook can receive an answer.
+हुक जिस सवाल को पहचानता है सिर्फ़ उसे जवाब मिल सकता है।
+
+If a person must decide:
+अगर किसी व्यक्ति को तय करना हो:
+
+Answer No
+नहीं में जवाब दें
+
+The command won’t run. Only a person can choose Yes.
+कमांड नहीं चलेगी। सिर्फ़ व्यक्ति हाँ चुन सकता है।
+
+The command runs without asking. Only a person can choose Yes.
+कमांड बिना पूछे चलेगी। सिर्फ़ व्यक्ति हाँ चुन सकता है।
+
+Claude Code waits for you to answer. Only a person can choose Yes.
+Claude Code आपके जवाब का इंतज़ार करता है। सिर्फ़ व्यक्ति हाँ चुन सकता है।
+
+Changing these settings won’t restart {}.
+ये सेटिंग बदलने से {} फिर से शुरू नहीं होगा।
+
+{} resumes the marked conversation at its next start.
+अगली बार शुरू होने पर {} चिह्नित बातचीत जारी रखेगा।
+
+Recorded conversation
+दर्ज बातचीत

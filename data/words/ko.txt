@@ -32340,3 +32340,93 @@ Only imported skills can be changed here.
 
 Only a person can manage shared entries or sign in.
 사람만 공유 항목을 관리하거나 로그인할 수 있습니다.
+
+Operator Identity
+운영자 정보
+
+This identity appears in activity and audit logs on every host.
+모든 호스트의 활동 및 감사 로그에 이 정보가 표시됩니다.
+
+Find a host…
+호스트 찾기…
+
+Containers
+컨테이너
+
+More Actions
+기타 작업
+
+Podman is off. Agents can’t run containers here.
+Podman이 꺼져 있어 여기서는 에이전트가 컨테이너를 실행할 수 없습니다.
+
+Agent account
+에이전트 계정
+
+Run as:
+실행 계정:
+
+Use an account with administrator access.
+관리자 권한이 있는 계정을 사용하세요.
+
+Review the steps before making changes.
+변경하기 전에 단계를 검토하세요.
+
+Working folder:
+작업 폴더:
+
+Permissions
+권한
+
+Codex runs as the host account without a sandbox.
+Codex는 호스트 계정으로 샌드박스 없이 실행됩니다.
+
+Auto mode checks only what Codex sends to its reviewer. Full Permissions skips those checks.
+자동 모드는 Codex가 검토자에게 보낸 항목만 확인합니다. 전체 권한을 부여하면 이 확인을 건너뜁니다.
+
+{} gets these reminders each time it shortens its context.
+{} 에이전트는 컨텍스트를 줄일 때마다 이 알림을 받습니다.
+
+Add a reminder to keep an instruction across summaries.
+요약 후에도 지시를 유지하려면 알림을 추가하세요.
+
+An empty field uses the default message.
+비워 두면 기본 메시지를 사용합니다.
+
+Automatic answers
+자동 응답
+
+Automatically answer eligible prompts with Yes
+허용된 질문에 자동으로 예라고 응답
+
+Armada answers without a countdown.
+Armada가 카운트다운 없이 응답합니다.
+
+Press Stop or type in the terminal to answer a prompt yourself.
+직접 답하려면 중지를 누르거나 터미널에 입력하세요.
+
+Only the prompt identified by the hook can receive an answer.
+훅이 식별한 질문에만 응답할 수 있습니다.
+
+If a person must decide:
+사람이 결정해야 할 때:
+
+Answer No
+아니요로 응답
+
+The command won’t run. Only a person can choose Yes.
+명령을 실행하지 않습니다. 사람만 예를 선택할 수 있습니다.
+
+The command runs without asking. Only a person can choose Yes.
+묻지 않고 명령을 실행합니다. 사람만 예를 선택할 수 있습니다.
+
+Claude Code waits for you to answer. Only a person can choose Yes.
+Claude Code가 답을 기다립니다. 사람만 예를 선택할 수 있습니다.
+
+Changing these settings won’t restart {}.
+이 설정을 바꿔도 {} 에이전트가 다시 시작되지 않습니다.
+
+{} resumes the marked conversation at its next start.
+{} 에이전트는 다음 시작 시 표시된 대화를 재개합니다.
+
+Recorded conversation
+기록된 대화

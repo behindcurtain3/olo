@@ -184,6 +184,8 @@ const FILES_LINGER: std::time::Duration = std::time::Duration::from_secs(20);
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct SavedWindowState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    manage_hosts: Option<host_dialog::Draft>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     navigation: Option<navigation::Saved>,
     host_id: Option<String>,
     tree_id: Option<String>,
@@ -1397,7 +1399,12 @@ impl ArmadaApp {
         // the layout lint, which looks at the windows an app starts with and can't press its
         // way to one: Manage Hosts' row of buttons ran out of its window for a release,
         // unseen.)
-        if let Some(dialog) = cli_args.windows(2).find(|w| w[0] == "--open").map(|w| w[1].as_str()) {
+        if let Some(draft) = saved.as_ref().and_then(|s| s.manage_hosts.clone()) {
+            app.message(Msg::OpenManageHosts, cx);
+            if let Some(dialog) = &app.hosts_dialog {
+                dialog.update(move |d, cx| d.restore(draft, cx));
+            }
+        } else if let Some(dialog) = cli_args.windows(2).find(|w| w[0] == "--open").map(|w| w[1].as_str()) {
             let open = match dialog {
                 "hosts" => Some(Msg::OpenManageHosts),
                 "setup" => Some(Msg::OpenSetupWizard(false)),
@@ -4696,6 +4703,7 @@ impl View for ArmadaApp {
     fn save_state(&mut self, cx: &mut Cx<Self>) -> Option<String> {
         self.note_place(cx, true);
         let saved = SavedWindowState {
+            manage_hosts: None,
             navigation: if self.settings_unread.is_none() { self.navigation.saved() } else { None },
             host_id: self.config.active_host_id.clone(),
             // (The project shown, of the host it was shown on: none while another is being
@@ -5371,7 +5379,7 @@ impl ArmadaApp {
             states: self.connections.states(),
             // (Agents there can't run containers: the account's podman service isn't on, as
             // its daemon says; a daemon from before says nothing.)
-            containers_off: self.conn.is_some() && self.status.as_ref().and_then(|st| st.containers.as_ref()).is_some_and(|c| !c.on),
+            containers: self.status.as_ref().and_then(|st| st.containers.as_ref()).map(|c| c.on),
             settings_held: self.settings_unread.is_some(),
         }
     }
@@ -9324,6 +9332,14 @@ fn main() {
         None
     };
 
+    olo_kit::on_upgrade(|windows| {
+        if windows.len() == 1 {
+            return windows.into_iter().next();
+        }
+        let mut main = windows.iter().find_map(|s| serde_json::from_str::<SavedWindowState>(s).ok())?;
+        main.manage_hosts = windows.iter().find_map(|s| serde_json::from_str(s).ok());
+        serde_json::to_string(&main).ok()
+    });
     let restored: Option<SavedWindowState> = olo_kit::restored_state().and_then(|s| serde_json::from_str(&s).ok());
 
     olo_kit::run(APP_ID, move |_app| {
@@ -10843,7 +10859,7 @@ mod tree_rows {
             let (tx, rx) = mpsc::channel::<Vec<HostEntry>>();
             let tx = std::sync::Mutex::new(tx);
             let states = [(id.into(), host_dialog::HostState::Connected)].into();
-            let connection = crate::host_dialog::HostsConnection { active_host_id: Some(id.into()), connected_host_id: Some(id.into()), states, containers_off: false, settings_held: false };
+            let connection = crate::host_dialog::HostsConnection { active_host_id: Some(id.into()), connected_host_id: Some(id.into()), states, containers: None, settings_held: false };
             let user = LocalUserConfig { handle: "dana".into(), email: String::new(), display_name: "dana".into() };
             let dialog = crate::host_dialog::ManageHostsDialog::open(hosts.clone(), connection, user, Arc::new(move |hosts, _, _, _| {
                 let _ = tx.lock().unwrap().send(hosts);
@@ -10853,8 +10869,8 @@ mod tree_rows {
             ask(&dialog, |_, _| ());
             let nodes = olo_kit::lint::nodes(&dialog);
             let room = nodes.iter().find(|n| n.role == "Window").map(|n| n.width).unwrap_or_default() - m::WINDOW_INSET - m::BOX_INSET;
-            let last = nodes.iter().find(|n| n.role == "Button" && n.name.as_deref() == Some(olo_kit::words::tr("Reconnect"))).map(|n| n.x + n.width);
-            assert!(last.is_some_and(|right| right <= room + 0.01), "{id}: Reconnect ends at {last:?}, past the box's room, {room}");
+            let last = nodes.iter().find(|n| n.role == "Button" && n.name.as_deref() == Some(olo_kit::words::tr("More Actions"))).map(|n| n.x + n.width);
+            assert!(last.is_some_and(|right| right <= room + 0.01), "{id}: More Actions ends at {last:?}, past the box's room, {room}");
             ask(&dialog, |d, cx| d.message(crate::host_dialog::ManageHostsMsg::StartEdit, cx));
             ask(&dialog, |_, _| ());
             let values: Vec<String> = olo_kit::lint::nodes(&dialog).into_iter().filter(|n| n.role == "TextInput").filter_map(|n| n.value).collect();
@@ -11028,12 +11044,12 @@ mod tree_rows {
             containers_declined: false,
         };
         let states = [(here.id.clone(), host_dialog::HostState::Disconnected)].into();
-        let connection = crate::host_dialog::HostsConnection { active_host_id: None, connected_host_id: None, states, containers_off: false, settings_held: false };
+        let connection = crate::host_dialog::HostsConnection { active_host_id: None, connected_host_id: None, states, containers: None, settings_held: false };
         let user = LocalUserConfig { handle: "dana".into(), email: String::new(), display_name: "Dana".into() };
         let dialog = crate::host_dialog::ManageHostsDialog::open(vec![here], connection, user, Arc::new(|_, _, _, _| {}));
         ask(&dialog, |_, _| ());
         shows_in(&dialog, "Getrennt");
-        shows_in(&dialog, "local · Lokaler Unix-Socket");
+        shows_in(&dialog, "Lokaler Socket");
         dialog.close();
         fn shows_in<V: View>(window: &WindowHandle<V>, words: &str) {
             let said = seen(window);
@@ -11108,13 +11124,13 @@ mod tree_rows {
             active_host_id: Some("here".into()),
             connected_host_id: None,
             states: std::collections::HashMap::from([("here".into(), host_dialog::HostState::Unreachable(failed))]),
-            containers_off: false,
+            containers: None,
             settings_held: false,
         };
         let dialog = crate::host_dialog::ManageHostsDialog::open(vec![here], connection, user, Arc::new(|_, _, _, _| {}));
         ask(&dialog, |_, _| ());
         let said = read(olo_kit::lint::nodes(&dialog));
-        assert!(said.iter().any(|s| s.contains(&format!("local — {shown}"))), "the row isn't in German: {said:?}");
+        assert!(said.iter().any(|s| s.contains(&shown)), "the row isn't in German: {said:?}");
         dialog.close();
     }
 
@@ -12829,14 +12845,14 @@ mod tree_rows {
             let until = std::time::Instant::now() + WAIT;
             let nodes = loop {
                 let nodes = olo_kit::lint::nodes(&advanced);
-                if nodes.iter().any(|n| n.role == "CheckBox" && n.name.as_deref() == Some("Auto Approve a’s boxes")) {
+                if nodes.iter().any(|n| n.role == "CheckBox" && n.name.as_deref() == Some("Automatically answer eligible prompts with Yes")) {
                     break nodes;
                 }
                 assert!(std::time::Instant::now() < until, "{cli:?}: its Auto Approve pane never shown: {:?}", nodes.into_iter().map(|n| (n.role, n.name)).collect::<Vec<_>>());
                 std::thread::sleep(Duration::from_millis(20));
             };
             let enabled = |role: &str, name: &str| nodes.iter().find(|n| n.role == role && n.name.as_deref() == Some(name)).map(|n| n.enabled);
-            assert_eq!(enabled("CheckBox", "Auto Approve a’s boxes"), Some(answers), "{cli:?}: Advanced's box");
+            assert_eq!(enabled("CheckBox", "Automatically answer eligible prompts with Yes"), Some(answers), "{cli:?}: Advanced's box");
             assert_eq!(enabled("ComboBox", "Answer after"), Some(answers), "{cli:?}: its countdown");
             assert_eq!(nodes.iter().any(|n| n.name.as_deref() == Some(why)), !answers, "{cli:?}: why, said");
             advanced.close();
@@ -13091,10 +13107,10 @@ mod tree_rows {
             ask(&advanced, |_, _| ());
             olo_kit::lint::nodes(&advanced)
                 .into_iter()
-                .find(|n| n.role == "ComboBox" && n.name.as_deref() == Some("When Claude Code keeps a command for a person after Auto Approve allowed it:"))
+                .find(|n| n.role == "ComboBox" && n.name.as_deref() == Some("If a person must decide"))
                 .and_then(|n| n.value)
         };
-        assert_eq!(kept_menu().as_deref(), Some("Answer No: it isn’t run; the agent is told why and goes on"), "the menu doesn't show what stood");
+        assert_eq!(kept_menu().as_deref(), Some("Answer No"), "the menu doesn't show what stood");
         ask(&advanced, |w, cx| w.message(advanced::AdvancedMsg::KeptYes(true), cx));
         let yes = loop {
             if let Some(set) = advanced_sets(&asked.recv_timeout(WAIT).expect("the host is asked to set Yes")) {
