@@ -33397,6 +33397,45 @@ Operator Identity
 This identity appears in activity and audit logs on every host.
 すべてのホストのアクティビティログと監査ログにこの情報が表示されます。
 
+(this computer) or
+（このコンピュータ）または
+
+Agent Screens on this host run through it.
+このホストのエージェント画面が使用します。
+
+Always matches this Olo.
+常にこの Olo と同じバージョンです。
+
+An agent can say otherwise:
+エージェントが指定する場合：
+
+Apply Selected…
+選択項目を適用…
+
+Apply Suggested…
+推奨設定を適用…
+
+Ask to run commands on this computer
+このコンピュータでコマンドの実行を申請する
+
+Both ways
+双方向
+
+Brush shell
+Brush シェル
+
+Component
+コンポーネント
+
+Desktop commands
+デスクトップコマンド
+
+Direction
+方向
+
+Fails
+失敗したとき
+
 Find a host…
 ホストを検索…
 
@@ -33423,6 +33462,51 @@ Review the steps before making changes.
 
 Working folder:
 作業フォルダー:
+
+Finishes
+完了したとき
+
+Host Actions
+ホストの操作
+
+Host Settings…
+ホスト設定…
+
+Keeps working with this computer off. You can’t watch it from here.
+このコンピュータがオフでも動作します。ここからは見られません。
+
+Last sync
+前回の同期
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+各ペインにセッションを割り当てます。SSH の既定は接続ごとに 10 件です。
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+xdg-open、notify-send、op、クリップボードのコマンドをここで実行します。
+
+Look at Screen
+画面を見る
+
+Needs my attention
+対応が必要なとき
+
+No matching hosts
+一致するホストがありません
+
+No screens yet. Agents on the host start them.
+まだ画面はありません。ホストのエージェントが起動します。
+
+Notify me when a background agent
+バックグラウンドのエージェントの通知
+
+Off in this host’s permissions.
+ホストの権限で無効です。
+
+On the host itself
+ホスト上
+
+Only allow this for hosts you trust as much as this computer.
+このコンピュータと同じくらい信頼できるホストにのみ許可してください。
 
 Permissions
 権限
@@ -33480,3 +33564,84 @@ Changing these settings won’t restart {}.
 
 Recorded conversation
 記録された会話
+
+Proposed change
+変更案
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+エージェント画面のためにホストに Olo と Chrome をインストールします。
+
+Remove the desktop commands, skill and typing helper?
+デスクトップコマンド、スキル、入力ヘルパーを削除しますか？
+
+Rex checks what you type against the host’s reply.
+Rex は入力内容をホストの応答と照合します。
+
+Rex installs the helper on each host to send keystrokes in order.
+Rex は各ホストにヘルパーをインストールし、キー入力を順番に送信します。
+
+Rex server limits
+Rex サーバーの上限
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Rex はターンが終わり、ペインの動きが止まるまで待ちます。手動入力が優先されます。
+
+Runs from this computer over Rex (nothing installed on the host).
+このコンピュータから Rex 経由で動作し、ホストには何もインストールしません。
+
+Runs persistent sessions and shells on this host.
+このホストでセッションとシェルを維持します。
+
+Screens on this host
+このホストの画面
+
+Sessions used in:
+使用した期間:
+
+Set Up Account…
+アカウントを設定…
+
+Speeds up typing and powers remote files, sync and activity.
+入力を高速化し、リモートファイル、同期、アクティビティを利用できるようにします。
+
+Temporary files
+一時ファイル
+
+Tweaks
+詳細設定
+
+Updates automatically when you connect.
+接続時に自動更新します。
+
+Updates only when you choose (needs root).
+手動で更新します（root 権限が必要）。
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+手動更新です。ダウンロードは 600 MB、ホスト上で 2.2 GB です。
+
+Where screens open by default
+画面を開く既定の場所
+
+You can watch it and take over. Needs this computer on and connected.
+表示や操作ができます。このコンピュータの電源と接続が必要です。
+
+in memory
+メモリ上
+
+not installed
+未インストール
+
+on disk
+ディスク上
+
+{n} forwarded ports
+other: 転送ポート {n} 件
+
+{} of {} settings to change
+変更 {} 件（計 {} 件）
+
+{} settings to change
+{} 件の設定を変更
+
+{} tabs
+{} 個のタブ

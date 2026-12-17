@@ -1413,4 +1413,6 @@
 ,{"time": "2026-12-17T00:24:27", "title": "Sharing a window in Browser", "caption": "Stop Capture ends sharing for the selected window.", "image": "2026-12-17/002427-sharing-a-window-in-browser.png"}
 ,{"time": "2026-12-17T00:24:28", "title": "Print preview in Browser", "caption": "Browser previews the printed article and offers to open its PDF in Viewer.", "image": "2026-12-17/002428-print-preview-in-browser.png"}
 ,{"time": "2026-12-17T00:24:29", "title": "Playing selected camera feeds", "caption": "Only the selected cameras play. The other feeds keep their posters.", "image": "2026-12-17/002429-playing-selected-camera-feeds.png"}
+,{"time": "2026-12-17T01:09:38", "title": "Find a host in Olo Rex Client", "caption": "Search by name or address. Failed connections appear first, and the selected host shows its address and forwarded ports.", "image": "2026-12-17/010938-find-a-host-in-olo-rex-client.png"}
+,{"time": "2026-12-17T01:09:39", "title": "Choose what a Rex host may do", "caption": "Permissions names the host above the choices. All Hosts takes you back to the same search and selection.", "image": "2026-12-17/010939-choose-what-a-rex-host-may-do.png"}
 ]

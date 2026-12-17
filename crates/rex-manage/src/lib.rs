@@ -264,6 +264,12 @@ pub struct Hosts {
 /// and the same in words), and what can be done to it now.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct HostRow {
+    /// Older clients report counts only in the translated status line.
+    /// A disconnected host has no current session count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forwards: Option<usize>,
     /// What the app knows it by: `local` for this computer's own
     /// server, else the host's id in the settings (`RexHost::id`).
     pub key: String,

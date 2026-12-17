@@ -404,6 +404,11 @@ pub fn diagnostics() -> Option<Diagnostics> {
     live().diagnostics.clone()
 }
 
+/// The sidebar and the host page change together when Rex sends the host.
+pub fn has_page(key: &str) -> bool {
+    matches!(&live().host, Of::Said(page) if page.shown.key == key)
+}
+
 /// The page of the far host `key`, as the app last said it: nothing
 /// until it has, and while its page is of another host.
 pub fn host(key: &str) -> Of<HostPage> {
@@ -950,32 +955,39 @@ fn as_of_now(mut said: serde_json::Value) -> serde_json::Value {
 /// Made-up pages (`OLO_PREFS_DEMO_REX`): what an app would say of a few
 /// hosts and ports. Nothing is asked of anybody.
 fn made_up(live: &mut Live, named: &str) {
+    use olo_kit::words::of_said;
     use olo_rex_manage::{HostRow, Light, PortKind, PortRow, Step};
     let host = |key: &str, name: &str, address: &str, light: Light, state: &str, line: &str, trouble: Option<&str>| HostRow {
+        sessions: (key == "dev-box").then_some(3),
+        forwards: matches!(key, "dev-box" | "build").then_some(1),
         key: key.into(),
         name: name.into(),
         address: address.into(),
         light,
-        state: state.into(),
+        state: of_said(state),
         trouble: trouble.map(str::to_owned),
         local: key == "local",
         connects: matches!(light, Light::Off | Light::Down),
         disconnects: matches!(light, Light::On | Light::Waiting),
         far: key != "local",
         managed: key != "local",
-        line: line.into(),
+        line: if key == "dev-box" {
+            format!("{} {}", olo_kit::words::count(3, "1 session there.", "{n} sessions there."), olo_kit::words::count(1, "1 port forwarded here.", "{n} ports forwarded here."))
+        } else {
+            of_said(line)
+        },
     };
     let port = |kind: PortKind, port: &str, here: &str, program: &str, host: &str, made: &str, kept: bool, light: Light, state: &str, line: &str| PortRow {
         kind,
         port: port.into(),
         here: here.into(),
         program: program.into(),
-        host: host.into(),
-        made: made.into(),
+        host: if host == "This computer" { of_said(host) } else { host.into() },
+        made: of_said(made),
         kept,
         light,
-        state: state.into(),
-        line: line.into(),
+        state: of_said(state),
+        line: of_said(line),
         trouble: None,
     };
     if named == "away" {
@@ -1002,7 +1014,7 @@ fn made_up(live: &mut Live, named: &str) {
     live.hosts = Some(Hosts {
         rows: vec![
             host("local", "This computer", "Local", Light::On, "Connected", "Rex’s own server. It can’t be disconnected or removed.", None),
-            host("dev-box", "dev-box", "you@dev-box.example", Light::On, "Connected", "3 sessions there. 1 port forwarded here.", None),
+            host("dev-box", "dev-box", "you@dev-box.example", Light::On, "Connected", "", None),
             host("build", "build", "you@build.example", Light::Waiting, "Connecting…", "1 forwarded port is waiting.", None),
             host("nas", "nas", "nas.ts.net", Light::Off, "Disconnected", "Sessions there keep running.", None),
             host("staging", "staging", "deploy@staging.example:2222", Light::Down, "Failed", "", Some("Permission denied: the host rejected all the keys your SSH agent offered.")),
@@ -1061,7 +1073,7 @@ fn made_up(live: &mut Live, named: &str) {
         ],
         from: vec![("dev-box".into(), "dev-box".into())],
     });
-    let access = |on: bool, light: Light, stands: &str, step: Step| Access { known: true, on, light, stands: stands.into(), step };
+    let access = |on: bool, light: Light, stands: &str, step: Step| Access { known: true, on, light, stands: of_said(stands), step };
     live.access = Some(match named {
         "signin" => access(true, Light::Waiting, "Waiting for you to sign in…", Step::SignIn(Some("https://login.tailscale.example/a/1f2e3d4c5b6a".into()))),
         "paired" => access(true, Light::On, "Your other devices on Tailscale can reach these sessions.", Step::Pair("https://this-computer.tail1234.ts.example".into())),

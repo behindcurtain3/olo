@@ -33397,6 +33397,45 @@ Operator Identity
 This identity appears in activity and audit logs on every host.
 所有主机的活动日志和审计日志都会显示此身份。
 
+(this computer) or
+（此电脑）或
+
+Agent Screens on this host run through it.
+此主机上的智能体屏幕通过它运行。
+
+Always matches this Olo.
+始终与本机的 Olo 版本一致。
+
+An agent can say otherwise:
+智能体可以指定：
+
+Apply Selected…
+应用所选项…
+
+Apply Suggested…
+应用建议…
+
+Ask to run commands on this computer
+请求在此电脑上运行命令
+
+Both ways
+双向
+
+Brush shell
+Brush 终端
+
+Component
+组件
+
+Desktop commands
+桌面命令
+
+Direction
+方向
+
+Fails
+任务失败
+
 Find a host…
 查找主机…
 
@@ -33423,6 +33462,51 @@ Review the steps before making changes.
 
 Working folder:
 工作文件夹：
+
+Finishes
+完成任务
+
+Host Actions
+主机操作
+
+Host Settings…
+主机设置…
+
+Keeps working with this computer off. You can’t watch it from here.
+此电脑关机后仍可运行，无法从此处观看。
+
+Last sync
+上次同步
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+每个窗格使用独立会话。SSH 默认每个连接允许十个会话。
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+在此处执行 xdg-open、notify-send、op 和剪贴板命令。
+
+Look at Screen
+查看屏幕
+
+Needs my attention
+需要我处理
+
+No matching hosts
+没有匹配的主机
+
+No screens yet. Agents on the host start them.
+暂无屏幕。主机上的智能体会启动屏幕。
+
+Notify me when a background agent
+后台智能体在以下情况下通知我
+
+Off in this host’s permissions.
+已在主机权限中关闭。
+
+On the host itself
+在主机上
+
+Only allow this for hosts you trust as much as this computer.
+请仅对与本机同样可信的主机授予这些权限。
 
 Permissions
 权限
@@ -33480,3 +33564,84 @@ Changing these settings won’t restart {}.
 
 Recorded conversation
 记录的对话
+
+Proposed change
+建议的更改
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+在主机上安装 Olo 和 Chrome，以运行智能体屏幕。
+
+Remove the desktop commands, skill and typing helper?
+移除桌面命令、技能和输入助手？
+
+Rex checks what you type against the host’s reply.
+Rex 会将输入内容与主机的回复进行比对。
+
+Rex installs the helper on each host to send keystrokes in order.
+Rex 会在每台主机上安装助手，按顺序发送按键。
+
+Rex server limits
+Rex 服务器限制
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Rex 会等到本轮结束且窗格空闲。您的输入优先。
+
+Runs from this computer over Rex (nothing installed on the host).
+在本机上通过 Rex 运行，无需在主机上安装。
+
+Runs persistent sessions and shells on this host.
+在此主机上保持会话和 Shell 运行。
+
+Screens on this host
+此主机上的屏幕
+
+Sessions used in:
+会话使用时间：
+
+Set Up Account…
+设置账户…
+
+Speeds up typing and powers remote files, sync and activity.
+加快输入，并支持远程文件、同步和活动查看。
+
+Temporary files
+临时文件
+
+Tweaks
+微调
+
+Updates automatically when you connect.
+连接时自动更新。
+
+Updates only when you choose (needs root).
+仅在您选择时更新（需要 root 权限）。
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+手动更新。下载 600 MB，在主机上占用 2.2 GB。
+
+Where screens open by default
+默认打开屏幕的位置
+
+You can watch it and take over. Needs this computer on and connected.
+可以观看和接管。此电脑须保持开机和连接。
+
+in memory
+在内存中
+
+not installed
+未安装
+
+on disk
+在磁盘上
+
+{n} forwarded ports
+other: {n} 个转发端口
+
+{} of {} settings to change
+需更改 {} 项，共 {} 项
+
+{} settings to change
+需更改 {} 项设置
+
+{} tabs
+{} 个标签页

@@ -34282,6 +34282,45 @@ Operator Identity
 This identity appears in activity and audit logs on every host.
 Эти данные видны в журналах действий и аудита на всех хостах.
 
+(this computer) or
+(этот компьютер) или
+
+Agent Screens on this host run through it.
+Через него работают экраны агентов на хосте.
+
+Always matches this Olo.
+Всегда соответствует местной версии Olo.
+
+An agent can say otherwise:
+Агент может выбрать:
+
+Apply Selected…
+Применить выбранное…
+
+Apply Suggested…
+Применить рекомендации…
+
+Ask to run commands on this computer
+Запрашивать запуск команд на этом компьютере
+
+Both ways
+В обе стороны
+
+Brush shell
+Оболочка Brush
+
+Component
+Компонент
+
+Desktop commands
+Команды рабочего стола
+
+Direction
+Направление
+
+Fails
+Произошла ошибка
+
 Find a host…
 Найти хост…
 
@@ -34308,6 +34347,51 @@ Review the steps before making changes.
 
 Working folder:
 Рабочая папка:
+
+Finishes
+Работа завершена
+
+Host Actions
+Действия с хостом
+
+Host Settings…
+Настройки хоста…
+
+Keeps working with this computer off. You can’t watch it from here.
+Работает и при выключенном компьютере. Отсюда экран не виден.
+
+Last sync
+Синхронизация
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+У каждой панели свой сеанс. По умолчанию SSH допускает десять сеансов на подключение.
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+Выполняет здесь xdg-open, notify-send, op и команды буфера обмена.
+
+Look at Screen
+Показать экран
+
+Needs my attention
+Требуется моё внимание
+
+No matching hosts
+Подходящих хостов нет
+
+No screens yet. Agents on the host start them.
+Экранов пока нет. Их запускают агенты на хосте.
+
+Notify me when a background agent
+Уведомлять о фоновом агенте
+
+Off in this host’s permissions.
+Отключено в разрешениях хоста.
+
+On the host itself
+На самом хосте
+
+Only allow this for hosts you trust as much as this computer.
+Разрешайте это только хостам, которым доверяете так же, как этому компьютеру.
 
 Permissions
 Разрешения
@@ -34365,3 +34449,87 @@ Changing these settings won’t restart {}.
 
 Recorded conversation
 Записанный разговор
+
+Proposed change
+Предлагаемое изменение
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+Устанавливает Olo и Chrome на хост для экранов агентов.
+
+Remove the desktop commands, skill and typing helper?
+Удалить команды рабочего стола, навык и помощника ввода?
+
+Rex checks what you type against the host’s reply.
+Rex сверяет ввод с ответом хоста.
+
+Rex installs the helper on each host to send keystrokes in order.
+Rex устанавливает на каждом хосте помощника для отправки нажатий клавиш по порядку.
+
+Rex server limits
+Лимиты сервера Rex
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Rex ждёт конца хода и затишья в панели. Ваш ввод имеет приоритет.
+
+Runs from this computer over Rex (nothing installed on the host).
+Работает здесь через Rex без установки на хост.
+
+Runs persistent sessions and shells on this host.
+Поддерживает работу сеансов и оболочек на хосте.
+
+Screens on this host
+Экраны на этом хосте
+
+Sessions used in:
+Сеансы за период:
+
+Set Up Account…
+Настроить учётную запись…
+
+Speeds up typing and powers remote files, sync and activity.
+Ускоряет ввод, обеспечивает доступ к файлам, синхронизацию и просмотр активности.
+
+Temporary files
+Временные файлы
+
+Tweaks
+Тонкая настройка
+
+Updates automatically when you connect.
+Обновляется автоматически при подключении.
+
+Updates only when you choose (needs root).
+Обновляется вручную (нужны права root).
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+Обновление вручную. Загрузка 600 МБ, на хосте 2,2 ГБ.
+
+Where screens open by default
+Где по умолчанию открывать экраны
+
+You can watch it and take over. Needs this computer on and connected.
+Можно смотреть и управлять. Компьютер должен быть включён и подключён.
+
+in memory
+в памяти
+
+not installed
+не установлена
+
+on disk
+на диске
+
+{n} forwarded ports
+one: {n} перенаправленный порт
+few: {n} перенаправленных порта
+many: {n} перенаправленных портов
+other: {n} перенаправленных портов
+
+{} of {} settings to change
+Изменить {} из {} настроек
+
+{} settings to change
+Настроек к изменению: {}
+
+{} tabs
+Вкладок: {}

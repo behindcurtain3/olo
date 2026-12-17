@@ -33718,6 +33718,93 @@ Prüfen Sie die Schritte, bevor Sie Änderungen vornehmen.
 Working folder:
 Arbeitsordner:
 
+(this computer) or
+(dieser Computer) oder
+
+Agent Screens on this host run through it.
+Die Agenten-Bildschirme auf diesem Host nutzen sie.
+
+Always matches this Olo.
+Entspricht immer der hiesigen Olo-Version.
+
+An agent can say otherwise:
+Agenten können wählen:
+
+Apply Selected…
+Auswahl anwenden…
+
+Apply Suggested…
+Vorschläge anwenden…
+
+Ask to run commands on this computer
+Anfragen, ob Befehle auf diesem Computer ausgeführt werden dürfen
+
+Both ways
+Beide Richtungen
+
+Brush shell
+Brush-Shell
+
+Component
+Komponente
+
+Desktop commands
+Desktopbefehle
+
+Direction
+Richtung
+
+Fails
+Ist fehlgeschlagen
+
+Find a host…
+Host suchen…
+
+Finishes
+Ist fertig
+
+Host Actions
+Hostaktionen
+
+Host Settings…
+Hosteinstellungen…
+
+Keeps working with this computer off. You can’t watch it from here.
+Läuft auch ohne diesen Computer. Sie können hier nicht zusehen.
+
+Last sync
+Letzter Abgleich
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+Jeder Bereich erhält eine Sitzung. SSH erlaubt normalerweise zehn pro Verbindung.
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+Führt xdg-open, notify-send, op und Befehle für die Zwischenablage hier aus.
+
+Look at Screen
+Bildschirm ansehen
+
+Needs my attention
+Benötigt meine Aufmerksamkeit
+
+No matching hosts
+Keine passenden Hosts
+
+No screens yet. Agents on the host start them.
+Noch keine Bildschirme. Agenten starten sie auf dem Host.
+
+Notify me when a background agent
+Bei einem Agenten im Hintergrund benachrichtigen
+
+Off in this host’s permissions.
+In den Berechtigungen dieses Hosts deaktiviert.
+
+On the host itself
+Auf dem Host selbst
+
+Only allow this for hosts you trust as much as this computer.
+Erteilen Sie diese Rechte nur Hosts, denen Sie ebenso vertrauen wie diesem Computer.
+
 Permissions
 Berechtigungen
 
@@ -33774,3 +33861,85 @@ Diese Änderungen starten {} nicht neu.
 
 Recorded conversation
 Gespeicherte Unterhaltung
+
+Proposed change
+Vorgeschlagene Änderung
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+Installiert Olo und Chrome auf dem Host für Agenten-Bildschirme.
+
+Remove the desktop commands, skill and typing helper?
+Desktopbefehle, Skill und Eingabehilfe entfernen?
+
+Rex checks what you type against the host’s reply.
+Rex vergleicht Ihre Eingabe mit der Antwort des Hosts.
+
+Rex installs the helper on each host to send keystrokes in order.
+Rex installiert auf jedem Host ein Hilfsprogramm, das Tastendrücke der Reihe nach sendet.
+
+Rex server limits
+Grenzen des Rex-Servers
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Rex wartet, bis der Agent fertig ist und im Bereich nichts mehr passiert. Ihre Eingabe hat Vorrang.
+
+Runs from this computer over Rex (nothing installed on the host).
+Läuft hier über Rex. Auf dem Host wird nichts installiert.
+
+Runs persistent sessions and shells on this host.
+Hält Sitzungen und Shells auf diesem Host am Laufen.
+
+Screens on this host
+Bildschirme auf diesem Host
+
+Sessions used in:
+Sitzungen aus:
+
+Set Up Account…
+Konto einrichten…
+
+Speeds up typing and powers remote files, sync and activity.
+Beschleunigt die Eingabe und ermöglicht Dateizugriff, Abgleich und Aktivitätsanzeige.
+
+Temporary files
+Temporäre Dateien
+
+Tweaks
+Feineinstellungen
+
+Updates automatically when you connect.
+Wird beim Verbinden automatisch aktualisiert.
+
+Updates only when you choose (needs root).
+Sie starten Updates selbst (root erforderlich).
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+Manuelles Update. 600 MB Download, 2,2 GB auf dem Host.
+
+Where screens open by default
+Wo Bildschirme normalerweise geöffnet werden
+
+You can watch it and take over. Needs this computer on and connected.
+Sie können zusehen und übernehmen. Dieser Computer muss verbunden bleiben.
+
+in memory
+im Speicher
+
+not installed
+nicht installiert
+
+on disk
+auf der Festplatte
+
+{n} forwarded ports
+one: {n} weitergeleiteter Port
+other: {n} weitergeleitete Ports
+
+{} of {} settings to change
+{} von {} Einstellungen ändern
+
+{} settings to change
+{} Änderungen
+
+{} tabs
+{} Tabs

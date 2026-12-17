@@ -33397,6 +33397,45 @@ Operator Identity
 This identity appears in activity and audit logs on every host.
 所有主機的活動和稽核記錄都會顯示此身分。
 
+(this computer) or
+（此電腦）或
+
+Agent Screens on this host run through it.
+此主機上的代理程式螢幕透過它運作。
+
+Always matches this Olo.
+一律與本機的 Olo 版本相符。
+
+An agent can say otherwise:
+代理程式可指定：
+
+Apply Selected…
+套用所選項目…
+
+Apply Suggested…
+套用建議…
+
+Ask to run commands on this computer
+要求在此電腦上執行指令
+
+Both ways
+雙向
+
+Brush shell
+Brush 殼層
+
+Component
+元件
+
+Desktop commands
+桌面指令
+
+Direction
+方向
+
+Fails
+工作失敗
+
 Find a host…
 尋找主機…
 
@@ -33423,6 +33462,51 @@ Review the steps before making changes.
 
 Working folder:
 工作檔案夾：
+
+Finishes
+完成工作
+
+Host Actions
+主機操作
+
+Host Settings…
+主機設定…
+
+Keeps working with this computer off. You can’t watch it from here.
+此電腦關機後仍可運作，無法從此處觀看。
+
+Last sync
+上次同步
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+每個窗格使用獨立工作階段。SSH 預設每個連線允許十個工作階段。
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+在此執行 xdg-open、notify-send、op 和剪貼簿指令。
+
+Look at Screen
+檢視螢幕
+
+Needs my attention
+需要我處理
+
+No matching hosts
+找不到符合的主機
+
+No screens yet. Agents on the host start them.
+尚無螢幕。主機上的代理程式會啟動螢幕。
+
+Notify me when a background agent
+背景代理程式在以下情況下通知我
+
+Off in this host’s permissions.
+已在主機權限中關閉。
+
+On the host itself
+在主機上
+
+Only allow this for hosts you trust as much as this computer.
+請僅對與本機同樣可信的主機授予這些權限。
 
 Permissions
 權限
@@ -33480,3 +33564,84 @@ Changing these settings won’t restart {}.
 
 Recorded conversation
 記錄的對話
+
+Proposed change
+建議的變更
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+在主機上安裝 Olo 與 Chrome，以執行代理程式螢幕。
+
+Remove the desktop commands, skill and typing helper?
+移除桌面指令、技能和輸入輔助程式？
+
+Rex checks what you type against the host’s reply.
+Rex 會比對輸入內容與主機的回應。
+
+Rex installs the helper on each host to send keystrokes in order.
+Rex 會在每部主機上安裝輔助程式，依序傳送按鍵。
+
+Rex server limits
+Rex 伺服器限制
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Rex 會等到本輪結束且窗格閒置。您的輸入優先。
+
+Runs from this computer over Rex (nothing installed on the host).
+在本機上透過 Rex 運作，無須在主機上安裝。
+
+Runs persistent sessions and shells on this host.
+在此主機上維持工作階段與 Shell 運作。
+
+Screens on this host
+此主機上的螢幕
+
+Sessions used in:
+工作階段使用時間：
+
+Set Up Account…
+設定帳號…
+
+Speeds up typing and powers remote files, sync and activity.
+加快輸入，並支援遠端檔案、同步和活動檢視。
+
+Temporary files
+暫存檔
+
+Tweaks
+微調
+
+Updates automatically when you connect.
+連線時自動更新。
+
+Updates only when you choose (needs root).
+僅在您選擇時更新（需要 root 權限）。
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+手動更新。下載 600 MB，在主機上佔用 2.2 GB。
+
+Where screens open by default
+預設開啟螢幕的位置
+
+You can watch it and take over. Needs this computer on and connected.
+可以觀看及接管。此電腦須保持開機和連線。
+
+in memory
+在記憶體中
+
+not installed
+未安裝
+
+on disk
+在磁碟上
+
+{n} forwarded ports
+other: {n} 個轉送連接埠
+
+{} of {} settings to change
+需變更 {} 項，共 {} 項
+
+{} settings to change
+需變更 {} 項設定
+
+{} tabs
+{} 個分頁

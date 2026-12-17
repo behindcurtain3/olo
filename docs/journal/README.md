@@ -6,6 +6,18 @@ Olo's visual evolution, newest first. Added with `tools/journal.py`
 
 ## 2026-12-17
 
+### Choose what a Rex host may do
+
+*01:09* — Permissions names the host above the choices. All Hosts takes you back to the same search and selection.
+
+![Choose what a Rex host may do](2026-12-17/010939-choose-what-a-rex-host-may-do.png)
+
+### Find a host in Olo Rex Client
+
+*01:09* — Search by name or address. Failed connections appear first, and the selected host shows its address and forwarded ports.
+
+![Find a host in Olo Rex Client](2026-12-17/010938-find-a-host-in-olo-rex-client.png)
+
 ### Playing selected camera feeds
 
 *00:24* — Only the selected cameras play. The other feeds keep their posters.

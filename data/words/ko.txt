@@ -33397,6 +33397,45 @@ Operator Identity
 This identity appears in activity and audit logs on every host.
 모든 호스트의 활동 및 감사 로그에 이 정보가 표시됩니다.
 
+(this computer) or
+(이 컴퓨터) 또는
+
+Agent Screens on this host run through it.
+이 호스트의 에이전트 화면에서 사용합니다.
+
+Always matches this Olo.
+항상 이 Olo와 같은 버전입니다.
+
+An agent can say otherwise:
+에이전트가 선택 가능:
+
+Apply Selected…
+선택 항목 적용…
+
+Apply Suggested…
+권장 설정 적용…
+
+Ask to run commands on this computer
+이 컴퓨터에서 명령 실행 요청
+
+Both ways
+양방향
+
+Brush shell
+Brush 셸
+
+Component
+구성 요소
+
+Desktop commands
+데스크톱 명령
+
+Direction
+방향
+
+Fails
+실패할 때
+
 Find a host…
 호스트 찾기…
 
@@ -33423,6 +33462,51 @@ Review the steps before making changes.
 
 Working folder:
 작업 폴더:
+
+Finishes
+완료될 때
+
+Host Actions
+호스트 작업
+
+Host Settings…
+호스트 설정…
+
+Keeps working with this computer off. You can’t watch it from here.
+이 컴퓨터가 꺼져도 작동합니다. 여기서는 볼 수 없습니다.
+
+Last sync
+마지막 동기화
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+창마다 별도 세션을 씁니다. SSH는 기본적으로 연결당 10개를 허용합니다.
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+xdg-open, notify-send, op 및 클립보드 명령을 여기서 실행합니다.
+
+Look at Screen
+화면 보기
+
+Needs my attention
+확인이 필요할 때
+
+No matching hosts
+일치하는 호스트 없음
+
+No screens yet. Agents on the host start them.
+아직 화면이 없습니다. 호스트의 에이전트가 시작합니다.
+
+Notify me when a background agent
+백그라운드 에이전트 알림
+
+Off in this host’s permissions.
+호스트 권한에서 꺼져 있습니다.
+
+On the host itself
+호스트에서
+
+Only allow this for hosts you trust as much as this computer.
+이 컴퓨터만큼 신뢰하는 호스트에만 허용하세요.
 
 Permissions
 권한
@@ -33480,3 +33564,84 @@ Changing these settings won’t restart {}.
 
 Recorded conversation
 기록된 대화
+
+Proposed change
+제안된 변경 사항
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+에이전트 화면용으로 호스트에 Olo와 Chrome을 설치합니다.
+
+Remove the desktop commands, skill and typing helper?
+데스크톱 명령, 스킬, 입력 도우미를 제거할까요?
+
+Rex checks what you type against the host’s reply.
+Rex가 입력 내용과 호스트의 응답을 비교합니다.
+
+Rex installs the helper on each host to send keystrokes in order.
+Rex가 각 호스트에 도우미를 설치해 키 입력을 순서대로 보냅니다.
+
+Rex server limits
+Rex 서버 한도
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Rex는 차례가 끝나고 창이 조용해질 때까지 기다립니다. 직접 입력한 내용이 우선입니다.
+
+Runs from this computer over Rex (nothing installed on the host).
+여기서 Rex를 통해 실행합니다. 호스트에 설치하는 항목은 없습니다.
+
+Runs persistent sessions and shells on this host.
+이 호스트에서 세션과 셸을 유지합니다.
+
+Screens on this host
+이 호스트의 화면
+
+Sessions used in:
+세션 사용 기간:
+
+Set Up Account…
+계정 설정…
+
+Speeds up typing and powers remote files, sync and activity.
+입력 속도를 높이고 원격 파일, 동기화 및 활동을 지원합니다.
+
+Temporary files
+임시 파일
+
+Tweaks
+세부 설정
+
+Updates automatically when you connect.
+연결 시 자동으로 업데이트합니다.
+
+Updates only when you choose (needs root).
+직접 업데이트합니다(root 필요).
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+직접 업데이트합니다. 다운로드 600MB, 호스트에서 2.2GB.
+
+Where screens open by default
+화면을 열 기본 위치
+
+You can watch it and take over. Needs this computer on and connected.
+보고 제어할 수 있습니다. 이 컴퓨터를 켜고 연결해 두세요.
+
+in memory
+메모리에
+
+not installed
+설치 안 됨
+
+on disk
+디스크에
+
+{n} forwarded ports
+other: 전달된 포트 {n}개
+
+{} of {} settings to change
+{}개 변경(총 {}개)
+
+{} settings to change
+설정 {}개 변경
+
+{} tabs
+탭 {}개

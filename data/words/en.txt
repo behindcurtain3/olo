@@ -11158,3 +11158,58 @@ Claude Code waits for you to answer. Only a person can choose Yes.
 Changing these settings won’t restart {}.
 {} resumes the marked conversation at its next start.
 Recorded conversation
+(this computer) or
+Agent Screens on this host run through it.
+Always matches this Olo.
+An agent can say otherwise:
+Apply Selected…
+Apply Suggested…
+Ask to run commands on this computer
+Both ways
+Brush shell
+Component
+Desktop commands
+Direction
+Fails
+Finishes
+Host Actions
+Host Settings…
+Keeps working with this computer off. You can’t watch it from here.
+Last sync
+Lets each pane have its own session; SSH’s default is ten per connection.
+Lets xdg-open, notify-send, op and clipboard commands act here.
+Look at Screen
+Needs my attention
+No matching hosts
+No screens yet. Agents on the host start them.
+Notify me when a background agent
+Off in this host’s permissions.
+On the host itself
+Only allow this for hosts you trust as much as this computer.
+Proposed change
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+Remove the desktop commands, skill and typing helper?
+Rex checks what you type against the host’s reply.
+Rex installs the helper on each host to send keystrokes in order.
+Rex server limits
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Runs from this computer over Rex (nothing installed on the host).
+Runs persistent sessions and shells on this host.
+Screens on this host
+Sessions used in:
+Set Up Account…
+Speeds up typing and powers remote files, sync and activity.
+Temporary files
+Tweaks
+Updates automatically when you connect.
+Updates only when you choose (needs root).
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+Where screens open by default
+You can watch it and take over. Needs this computer on and connected.
+in memory
+not installed
+on disk
+{n} forwarded ports
+{} of {} settings to change
+{} settings to change
+{} tabs

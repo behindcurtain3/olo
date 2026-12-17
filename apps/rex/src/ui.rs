@@ -3700,7 +3700,7 @@ impl RexWindow {
             c if c.starts_with("host.move:") => open_move(&hub, c.trim_start_matches("host.move:")),
             // (What the pane's host may do here: Preferences ▸ Rex, on
             // Hosts, at that host; as its window's Permissions… does.)
-            "host.permissions" => olo_kit::app_menu::open_settings(&format!("rex/host:{}", self.active_host)),
+            "host.permissions" => olo_kit::app_menu::open_settings(&format!("rex/host:{}:permissions", self.active_host)),
             // (A host named by its key: for agents, and the page's pictures.)
             // (`host.manage:KEY`, or `host.manage:KEY:TAB` on a tab of it by
             // name, `rex`, `olo`, `files`, `screens` or `tweaks`: agents

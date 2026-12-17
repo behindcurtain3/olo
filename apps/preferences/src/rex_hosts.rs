@@ -37,6 +37,8 @@ use crate::{
 /// list (by what it is, so it stays chosen as others come and go), the
 /// port being typed to forward, and the code to scan as last made.
 pub struct Kept {
+    pub footer: Option<Element>,
+    choices: host_panel::Choices,
     pub ports_list: ListModel,
     pub port: Option<PortKind>,
     forward_port: Option<Child<TextField>>,
@@ -45,9 +47,6 @@ pub struct Kept {
     /// The code made for what is to be scanned: what it says, and the
     /// code once it is made (off the window's thread).
     code: Option<(String, Option<Arc<qrcode::QrCode>>)>,
-    /// A far host's own page: its own tab (the host's settings here) is
-    /// the one shown, not one of the app's five.
-    pub own_tab: bool,
     /// The tab of the host's page asked for by name (`host:ID:TAB`),
     /// until the app has been asked for it.
     pub tab_wanted: Option<String>,
@@ -73,13 +72,14 @@ pub struct Kept {
 impl Default for Kept {
     fn default() -> Self {
         Kept {
+            footer: None,
+            choices: Default::default(),
             ports_list: ListModel::new(false),
             port: None,
             forward_port: None,
             forward_from: None,
             forward_keep: false,
             code: None,
-            own_tab: true,
             tab_wanted: None,
             host_lines: Rc::new(Vec::new()),
             host_screens: ListModel::new(false),
@@ -97,6 +97,17 @@ impl Default for Kept {
 }
 
 impl Kept {
+    pub fn reset_host(&mut self) {
+        self.choices = Default::default();
+        self.host_screen = None;
+        self.backup_list = ListModel::new(true);
+        self.backup_sub_tab = 0;
+        self.backup_drive_account = 0;
+        self.backup_add_path = None;
+        self.backup_patterns = None;
+        self.backup_patterns_synced = Default::default();
+    }
+
     /// The busy bar's step (`PanelMsg::RexTick`): a turn there and back
     /// in two seconds.
     pub fn ticked(&mut self) {
@@ -118,7 +129,7 @@ impl Kept {
     }
 }
 
-fn lit(light: olo_rex_manage::Light) -> olo_kit::widgets::Light {
+pub(super) fn lit(light: olo_rex_manage::Light) -> olo_kit::widgets::Light {
     use olo_kit::widgets::Light;
     match light {
         olo_rex_manage::Light::On => Light::On,
@@ -239,36 +250,15 @@ pub fn connection(ui: &mut Ui, st: &State) {
     ui.add(div().w_full().flex().flex_col().gap(px(m::TIGHT)).child(stands).child(under));
 }
 
-/// What the chosen host's own tab is called, among its page's.
-const OWN_TAB: &str = "Settings";
-
-/// The chosen host's whole page, beside the list: its head, and in tabs
-/// its own settings here (`settings`, what `rex::hosts` built: its name
-/// and address, how its connection stands, what its sessions may ask of
-/// this computer) and, for a far host while Olo Rex Client runs,
-/// everything of Olo's on it as the app says it (`rex_live::host`):
-/// its Rex server, Olo's integration, its files kept in step, its
-/// screens, the machine's own settings. They were the app's Host window
-/// (Ben, 2026-12-02: "all the host management etc for olo rex client
-/// should have moved under preferences too"), and are drawn by the code
-/// that drew it (`olo_rex_panels::host_panel`).
-///
-/// This computer's own server, a host with no address yet and any host
-/// while no app runs have the head and the one tab, in the same places.
+/// Preferences supplies the editable settings. Rex supplies the live sections.
 pub fn host_page(ui: &mut Ui, st: &mut State, far: bool, settings: Vec<Element>) -> Element {
     let key = key_of(&st.selected).to_owned();
     let row = rex_live::hosts().and_then(|hosts| hosts.rows.into_iter().find(|h| h.key == key));
-    let tab = st.live.tab_wanted.take();
-    rex_live::show_host(far.then_some(key.as_str()), tab.as_deref().filter(|_| far));
-    // (Its own tab's page: the panel's inset round what the pane built.)
-    let own = div().w_full().p(px(m::SPACING)).flex().flex_col().gap(px(m::STACK)).children(settings).into_any_element();
-    let show_own = ui.on_view(|v: &mut PanelView, _: &(), cx| {
-        if let panel::State::Rex(st) = &mut v.state {
-            st.live.own_tab = true;
-            cx.notify();
-        }
-    });
-    let lead = |shown: bool| Lead { name: words::of_text(OWN_TAB), page: own, shown, on_show: Rc::new(move |cx| show_own(&(), cx)) };
+    if !far {
+        rex_live::show_host(None, None);
+    }
+    let own = div().w_full().flex().flex_col().gap(px(m::STACK)).children(settings).into_any_element();
+    let lead = Lead { page: own, section: st.detail.unwrap_or_default(), width: ui.width() - 2. * m::WINDOW_INSET };
     let said = if far { rex_live::host(&key) } else { Of::Nothing };
     let Of::Said(page) = said else {
         st.live.rest(ui.cx);
@@ -298,7 +288,7 @@ pub fn host_page(ui: &mut Ui, st: &mut State, far: bool, settings: Vec<Element>)
             Selection::Host(_) if name.is_empty() => None,
             Selection::Host(_) => Some(olo_kit::tr!("What’s installed on {} isn’t known until it’s connected.", name)),
         };
-        return host_panel::render_plain_host(name, lamp, state, &address, why, lead(true));
+        return host_panel::render_plain_host(name, lamp, state, &address, why, lead);
     };
 
     // The host's screens for the Screens tab's list to draw from; the one
@@ -318,7 +308,7 @@ pub fn host_page(ui: &mut Ui, st: &mut State, far: bool, settings: Vec<Element>)
     // wait for root's look at the host or a change of its settings, and
     // ended with it.)
     use olo_rex_panels::records::Stage;
-    let waited_for = !st.live.own_tab && matches!(page.tweaks.as_ref().map(|t| &t.stage), Some(Stage::Looking | Stage::Working { .. }));
+    let waited_for = st.detail == Some(6) && matches!(page.tweaks.as_ref().map(|t| &t.stage), Some(Stage::Looking | Stage::Working { .. }));
     match (waited_for, st.live.tick) {
         (true, None) => {
             st.live.phase = 0.0;
@@ -336,88 +326,95 @@ pub fn host_page(ui: &mut Ui, st: &mut State, far: bool, settings: Vec<Element>)
         }
     });
     let (lines, list, for_list) = (st.live.host_lines.clone(), st.live.host_screens.clone(), asked.clone());
-    let screens = host_panel::screens_section(ui.cx, &list, &lines, &page.stands, &page.shown, page.live, move |what, cx| for_list(what, cx), chose);
-
-    // Lazily initialize Backups tab text inputs and keep custom exclude patterns
-    // in sync when switching hosts or receiving an updated settings snapshot.
-    if st.live.backup_patterns.is_none() {
-        let f = olo_kit::widgets::text_field(ui.cx, |f| f.name("Also leave out").hint("*.tmp, ~/scratch, **/cache"));
-        ui.cx.subscribe(&f, |v: &mut PanelView, e: &TextFieldEvent, cx| {
-            if matches!(e, TextFieldEvent::Changed)
-                && let panel::State::Rex(st) = &mut v.state
-                && let Some(field) = &st.live.backup_patterns
-            {
-                let patterns: Vec<String> = field.read(cx).text().split(',').map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned).collect();
-                let key = key_of(&st.selected).to_owned();
-                if st.live.backup_patterns_synced != (key.clone(), patterns.clone()) {
-                    st.live.backup_patterns_synced = (key, patterns.clone());
-                    rex_live::host_do(&HostDo::Backup(olo_diskbackup_ui::BackupAct::SetExcludes { patterns }));
-                }
-            }
-        });
-        st.live.backup_patterns = Some(f);
-    }
-    if st.live.backup_add_path.is_none() {
-        let f = olo_kit::widgets::text_field(ui.cx, |f| f.name("Folder path").hint("~/projects or /etc"));
-        ui.cx.subscribe(&f, |v: &mut PanelView, e: &TextFieldEvent, cx| match e {
-            TextFieldEvent::Changed => cx.notify(),
-            TextFieldEvent::Entered => {
-                if let panel::State::Rex(st) = &mut v.state
-                    && let Some(field) = &st.live.backup_add_path
+    let screens = if lead.section == 5 { host_panel::screens_section(ui.cx, &list, &lines, &page.stands, &page.shown, page.live, move |what, cx| for_list(what, cx), chose) } else { None };
+    let backups = if lead.section == 7 {
+        // Lazily initialize Backups tab text inputs and keep custom exclude patterns
+        // in sync when switching hosts or receiving an updated settings snapshot.
+        if st.live.backup_patterns.is_none() {
+            let f = olo_kit::widgets::text_field(ui.cx, |f| f.name("Also leave out").hint("*.tmp, ~/scratch, **/cache"));
+            ui.cx.subscribe(&f, |v: &mut PanelView, e: &TextFieldEvent, cx| {
+                if matches!(e, TextFieldEvent::Changed)
+                    && let panel::State::Rex(st) = &mut v.state
+                    && let Some(field) = &st.live.backup_patterns
                 {
-                    let path = field.read(cx).text().trim().to_owned();
-                    if !path.is_empty() {
-                        field.update(cx, |f, cx| f.set_text(String::new(), cx));
-                        rex_live::host_do(&HostDo::Backup(olo_diskbackup_ui::BackupAct::AddPath { path }));
-                        cx.notify();
+                    let patterns: Vec<String> = field.read(cx).text().split(',').map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned).collect();
+                    let key = key_of(&st.selected).to_owned();
+                    if st.live.backup_patterns_synced != (key.clone(), patterns.clone()) {
+                        st.live.backup_patterns_synced = (key, patterns.clone());
+                        rex_live::host_do(&HostDo::Backup(olo_diskbackup_ui::BackupAct::SetExcludes { patterns }));
                     }
                 }
+            });
+            st.live.backup_patterns = Some(f);
+        }
+        if st.live.backup_add_path.is_none() {
+            let f = olo_kit::widgets::text_field(ui.cx, |f| f.name("Folder path").hint("~/projects or /etc"));
+            ui.cx.subscribe(&f, |v: &mut PanelView, e: &TextFieldEvent, cx| match e {
+                TextFieldEvent::Changed => cx.notify(),
+                TextFieldEvent::Entered => {
+                    if let panel::State::Rex(st) = &mut v.state
+                        && let Some(field) = &st.live.backup_add_path
+                    {
+                        let path = field.read(cx).text().trim().to_owned();
+                        if !path.is_empty() {
+                            field.update(cx, |f, cx| f.set_text(String::new(), cx));
+                            rex_live::host_do(&HostDo::Backup(olo_diskbackup_ui::BackupAct::AddPath { path }));
+                            cx.notify();
+                        }
+                    }
+                }
+                TextFieldEvent::Typed(_) => {}
+            });
+            st.live.backup_add_path = Some(f);
+        }
+        if let Some(view) = page.backup_page.as_ref().and_then(|bp| bp.view.as_ref()) {
+            let desired = (key.clone(), view.settings.excludes.clone());
+            if st.live.backup_patterns_synced != desired {
+                st.live.backup_patterns_synced = desired;
+                if let Some(field) = &st.live.backup_patterns {
+                    let text = view.settings.excludes.join(", ");
+                    field.update(ui.cx, |f, cx| f.set_text(text, cx));
+                }
             }
-            TextFieldEvent::Typed(_) => {}
-        });
-        st.live.backup_add_path = Some(f);
-    }
-    if let Some(view) = page.backup_page.as_ref().and_then(|bp| bp.view.as_ref()) {
-        let desired = (key.clone(), view.settings.excludes.clone());
-        if st.live.backup_patterns_synced != desired {
-            st.live.backup_patterns_synced = desired;
-            if let Some(field) = &st.live.backup_patterns {
-                let text = view.settings.excludes.join(", ");
-                field.update(ui.cx, |f, cx| f.set_text(text, cx));
+        }
+        let on_backup_sub: host_panel::OnIndex = Rc::new(ui.on_view(|v: &mut PanelView, i: &usize, cx| {
+            if let panel::State::Rex(st) = &mut v.state {
+                st.live.backup_sub_tab = *i;
+                cx.notify();
             }
+        }));
+        let on_backup_acct: host_panel::OnIndex = Rc::new(ui.on_view(|v: &mut PanelView, i: &usize, cx| {
+            if let panel::State::Rex(st) = &mut v.state {
+                st.live.backup_drive_account = *i;
+                cx.notify();
+            }
+        }));
+        let on_backup_sel: host_panel::OnUnit = Rc::new(ui.on_view(|_: &mut PanelView, _: &(), cx| cx.notify()));
+        let for_backups = asked.clone();
+        if let (Some(patterns), Some(add_path)) = (&st.live.backup_patterns, &st.live.backup_add_path) {
+            let backup_ui = BackupPanelState {
+                sub_tab: st.live.backup_sub_tab,
+                drive_account: st.live.backup_drive_account,
+                backups_list: &st.live.backup_list,
+                patterns,
+                add_path,
+                on_sub_tab: on_backup_sub,
+                on_drive_account: on_backup_acct,
+                on_select_backup: on_backup_sel,
+            };
+            Some(host_panel::backups_section(ui.cx, &page.stands, lead.width, page.backup_page.as_ref(), &backup_ui, move |what, cx| for_backups(what, cx)))
+        } else {
+            None
         }
-    }
-    let on_backup_sub: host_panel::OnIndex = Rc::new(ui.on_view(|v: &mut PanelView, i: &usize, cx| {
-        if let panel::State::Rex(st) = &mut v.state {
-            st.live.backup_sub_tab = *i;
-            cx.notify();
-        }
-    }));
-    let on_backup_acct: host_panel::OnIndex = Rc::new(ui.on_view(|v: &mut PanelView, i: &usize, cx| {
-        if let panel::State::Rex(st) = &mut v.state {
-            st.live.backup_drive_account = *i;
-            cx.notify();
-        }
-    }));
-    let on_backup_sel: host_panel::OnUnit = Rc::new(ui.on_view(|_: &mut PanelView, _: &(), cx| cx.notify()));
-    let for_backups = asked.clone();
-    let backups = if let (Some(patterns), Some(add_path)) = (&st.live.backup_patterns, &st.live.backup_add_path) {
-        let backup_ui = BackupPanelState {
-            sub_tab: st.live.backup_sub_tab,
-            drive_account: st.live.backup_drive_account,
-            backups_list: &st.live.backup_list,
-            patterns,
-            add_path,
-            on_sub_tab: on_backup_sub,
-            on_drive_account: on_backup_acct,
-            on_select_backup: on_backup_sel,
-        };
-        Some(host_panel::backups_section(ui.cx, &page.stands, page.backup_page.as_ref(), &backup_ui, move |what, cx| for_backups(what, cx)))
     } else {
         None
     };
-
-    host_panel::render_host_panel(&page.stands, &page.shown, page.managed, screens, page.tweaks.as_ref(), backups, st.live.phase, lead(st.live.own_tab), move |what, cx| asked(what, cx))
+    let (body, footer) =
+        host_panel::render_host_panel(ui.cx, &mut st.live.choices, &page.stands, &page.shown, page.managed, screens, page.tweaks.as_ref(), backups, st.live.phase, lead, move |what, cx| {
+            asked(what, cx)
+        });
+    st.live.footer = Some(footer);
+    body
 }
 
 /// What a button of a host's page asks: what is this window's own to do
@@ -427,12 +424,8 @@ fn host_do(v: &mut PanelView, what: &HostDo, cx: &mut olo_kit::Cx<PanelView>) {
     let panel::State::Rex(st) = &mut v.state else { return };
     let key = key_of(&st.selected).to_owned();
     match what {
-        HostDo::Tab(_) => {
-            st.live.own_tab = false;
-            rex_live::host_do(what);
-        }
-        // (Its permissions are on its own tab here.)
-        HostDo::Permissions => st.live.own_tab = true,
+        HostDo::Tab(i) => st.open(*i + 2),
+        HostDo::Permissions => st.open(1),
         HostDo::Copy(text) => olo_kit::clipboard::write(olo_kit::ClipboardItem::new_string(text.clone())),
         HostDo::Server => crate::rex_server::open(&key, false),
         HostDo::UpdateServer => crate::rex_server::open(&key, true),
@@ -587,13 +580,6 @@ fn kept_cell(g: &mut olo_kit::Painter, cell: &mut olo_kit::widgets::Cell) {
     cell.say(words::tr("Kept").to_owned());
 }
 
-/// Each host's light and the word for it ("Connected"), by the key the
-/// app knows it by: what it last said of the hosts (none: no app, or it
-/// hasn't said yet).
-pub fn lights() -> std::collections::HashMap<String, (olo_kit::widgets::Light, String)> {
-    rex_live::hosts().map(|hosts| hosts.rows.into_iter().map(|h| (h.key, (lit(h.light), h.state))).collect()).unwrap_or_default()
-}
-
 /// A light and the words beside it, in a list's cell. (The kit's light,
 /// with its shapes: a ring for one that waits, a square for one that is
 /// down, so neither is told from the one on by its hue alone.)
@@ -640,9 +626,22 @@ pub fn ports(ui: &mut Ui, st: &mut State) {
         Column::new("Kept", KEPT).center().fits_title(),
         Column::new("Status", STATUS).fits_title(),
     ];
+    let mut visible = vec![0, 1, 2, 4, 5, 6];
+    let available = inside - olo_kit::widgets::SCROLL_BAR - 2.0 * list_rim(ui) - 2.;
+    for redundant in [4, 5, 2] {
+        if columns.iter().map(|c| c.width).sum::<f32>() + 100. <= available {
+            break;
+        }
+        if let Some(i) = visible.iter().position(|c| *c == redundant) {
+            visible.remove(i);
+            columns.remove(i);
+        }
+    }
     let others: f32 = columns.iter().map(|c| c.width).sum();
     let host = (inside - others - olo_kit::widgets::SCROLL_BAR - 2.0 * list_rim(ui) - 2.0).floor().max(60.0);
-    columns.insert(3, Column::new("Host", host));
+    let at = visible.partition_point(|c| *c < 3);
+    visible.insert(at, 3);
+    columns.insert(at, Column::new("Host", host));
     let (cells, keys, picked) = (rows.clone(), rows.clone(), rows.clone());
     let list = ColumnListView::new(ui.cx, "rex-ports", &st.live.ports_list, columns, rows.len(), move |_: &PanelView, cell, g| {
         let Some(p) = cells.get(cell.row) else { return };
@@ -650,7 +649,7 @@ pub fn ports(ui: &mut Ui, st: &mut State) {
             let ink = if cell.selected { cell.text_color } else { style::secondary_text(&theme::palette()) };
             cell.text_with(g, "–", style::ui_font(olo_kit::FontWeight::NORMAL), ink)
         };
-        match cell.column {
+        match visible[cell.column] {
             0 => cell.text(g, p.port.clone()),
             1 if p.here.is_empty() => dash(cell, g),
             1 => cell.text(g, p.here.clone()),
@@ -724,25 +723,24 @@ pub fn ports(ui: &mut Ui, st: &mut State) {
                 }
             })),
     );
-    // One line under them, always: what the chosen one is, or what went
-    // wrong with it, or with what was last asked.
+    // Keep room for the selected port or the last error.
     let row = style::line_row(style::PLAIN_SIZE);
     let line = match (said_line(Live::Ports), port.and_then(|p| p.trouble.clone()), port) {
         (Some(asked), ..) => asked,
         (None, Some(why), _) => div()
             .w_full()
-            .h(px(row))
+            .min_h(px(row))
             .flex()
             .flex_row()
             .items_center()
             .gap(px(m::TIGHT))
             .child(light(olo_kit::widgets::Light::Down))
-            .child(div().flex_1().min_w_0().child(StringView::new(why).cut_words(true).height(row)))
+            .child(div().flex_1().min_w_0().child(StringView::new(why).wrap(true)))
             .into_any_element(),
-        (None, None, Some(p)) => StringView::new(p.line.clone()).dim(true).cut_words(true).height(row).into_any_element(),
-        (None, None, None) => StringView::new("Choose a port to open it, or a forward to stop or keep it.").dim(true).cut_words(true).height(row).into_any_element(),
+        (None, None, Some(p)) => StringView::new(p.line.clone()).dim(true).wrap(true).into_any_element(),
+        (None, None, None) => StringView::new("Choose a port to open it, or a forward to stop or keep it.").dim(true).wrap(true).into_any_element(),
     };
-    ui.add(div().w_full().h(px(row)).child(line));
+    ui.add(div().w_full().min_h(px(row)).child(line));
 
     forward(ui, st, &said.from);
 }
@@ -751,7 +749,7 @@ pub fn ports(ui: &mut Ui, st: &mut State) {
 /// whether it is kept.
 fn forward(ui: &mut Ui, st: &mut State, from: &[(String, String)]) {
     if st.live.forward_port.is_none() {
-        st.live.forward_port = Some(crate::form::text_field(ui.cx, |f| f.name("Port").hint("8080")));
+        st.live.forward_port = Some(crate::form::text_field(ui.cx, |f| f.name("Port").hint(8080.to_string())));
     }
     let Some(field) = st.live.forward_port.as_ref() else { return };
     let chosen = st.live.forward_from.as_ref().and_then(|key| from.iter().position(|(k, _)| k == key)).unwrap_or(0);
@@ -787,7 +785,8 @@ fn forward(ui: &mut Ui, st: &mut State, from: &[(String, String)]) {
         ui.enabled_if(can, |ui| {
             let port = TextControl::new(ui.cx, field).label("Port:").divider(divider).width(divider + 96.0);
             let menu = MenuField::new("rex-forward-from", names, chosen).label("From:").divider(divider).enabled(enabled && can).on_change(on_from);
-            ui.add(div().w_full().flex().flex_row().items_center().gap(px(2.0 * m::SPACING)).child(port).child(div().flex_1().min_w_0().child(menu)));
+            ui.add(menu);
+            ui.add(port);
             ui.add(
                 div()
                     .w_full()
@@ -916,7 +915,10 @@ pub fn access(ui: &mut Ui, st: &mut State) {
     ui.add(div().w_full().flex().flex_col().gap(px(m::TIGHT)).child(check).child(stands));
 
     let (title, says, address, button): (&'static str, &'static str, Option<String>, Option<Element>) = match &said.step {
-        Step::Off => ("Pair a Device", "Turn on remote access, then scan the code with Rex on your phone.", None, None),
+        Step::Off => {
+            ui.note("Turn on remote access, then scan the code with Rex on your phone.");
+            return;
+        }
         Step::SignIn(link) => {
             let button = match link {
                 Some(page) => {

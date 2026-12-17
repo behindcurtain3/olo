@@ -753,11 +753,8 @@ fn ui_lint_command_suggestions() {
     assert_clean("Terminal's command suggestions", &found);
 }
 
-/// Olo Rex Client's Hosts: a host's own settings (its fields and
-/// grants, at the tallest: the missing address note and the trust
-/// caution both), and beside the list a far host's whole page at each of
-/// its tabs, drawn from what the app's demo says of its made-up hosts
-/// (`fixtures/rex-hosts.json`); its Rex server's window.
+/// Exercise the host list, local and offline permissions, and the sections
+/// supplied by a connected Rex Client in the window an agent sees.
 #[ignore = "live: rendering, headless windows"]
 #[test]
 fn ui_lint_rex_host() {
@@ -765,6 +762,7 @@ fn ui_lint_rex_host() {
 
     let mut lint = Lint::new();
     let mut settings = Settings::default();
+    settings.rex.local.passwords = false;
     for i in 1..=4 {
         settings.rex.hosts.push(RexHost {
             id: format!("host-{i}"),
@@ -782,19 +780,17 @@ fn ui_lint_rex_host() {
     crate::set_for_tests(Prefs { settings: Some(settings.clone()), ..fresh_prefs() });
     let hosts = Panel::Rex.section_called("Hosts").unwrap();
     let (w, h) = Panel::Rex.design();
-    // (As designed, the host's whole page beside the list; in a window
-    // too narrow for that, the list beside the chosen host's settings;
-    // and at the narrowest it is laid out, the list over them.)
     for width in [w, 880.0, Panel::Rex.narrowest().unwrap()] {
         let options = WindowOptions::new("Olo Rex Client", width, h).fits_content();
-        let view_at = |selection: crate::rex::Selection, tab: Option<&'static str>| {
+        let view_at = |selection: crate::rex::Selection, section: Option<usize>| {
             let settings = settings.clone();
             move |cx: &mut olo_kit::Cx<PanelView>| {
                 let mut view = PanelView::at(Panel::Rex, hosts, settings.clone(), cx);
                 if let crate::panel::State::Rex(st) = &mut view.state {
                     st.selected = selection.clone();
-                    st.live.own_tab = tab.is_none();
-                    st.live.tab_wanted = tab.map(str::to_owned);
+                    if let Some(at) = section {
+                        st.open(at);
+                    }
                 }
                 view
             }
@@ -805,39 +801,34 @@ fn ui_lint_rex_host() {
             let settings = settings.clone();
             move |cx: &mut olo_kit::Cx<PanelView>| PanelView::new(Panel::Rex, settings.clone(), cx)
         };
-        // (Hosts, at This computer, keeps the room of the caution a
-        // remote host shows under its ticks, so the window keeps its
-        // height from one to another.)
-        lint.keeps_room(2.0 + 2.0 * olo_kit::style::line_row(olo_kit::style::SMALL_SIZE), "the caution under a host's grants, kept at This computer");
         assert_clean(&format!("Rex’s General at {width} points"), &lint.window(&options, general));
-        let remote = crate::rex::Selection::Host("host-4".into());
-        let found = lint.window(&options, view(remote.clone()));
-        assert_clean(&format!("Rex’s remote hosts at {width} points"), &found);
-        // Selecting a host never moves the fields, grants or Revert,
-        // even when both the address hint and trust caution appear.
-        let mut positions = |selection| {
-            let trees = lint.trees(&options, view(selection));
-            let nodes = &trees[0].1;
-            ["Name", "Address", "Connect when Olo Rex Client starts", "Open links on this computer", "Revert"].map(|name| {
-                let want = olo_kit::words::tr(name);
-                let n = nodes.iter().find(|n| n.name.as_deref() == Some(want)).unwrap();
-                (n.x, n.y, n.width, n.height)
-            })
-        };
-        assert_eq!(positions(crate::rex::Selection::Local), positions(remote));
-        // A far host's whole page, where the window has room for it:
-        // connected, connecting, disconnected and failed. (Each of its
-        // tabs: the lint chooses them in turn. One opened at a tab by
-        // its name, as the app's commands open it.)
+        use crate::rex::Selection::{Host, Local};
+        assert_clean("Rex Hosts", &lint.window(&options, view(Local)));
+        for (key, remote) in [("local", false), ("host-4", true)] {
+            let mut nodes = |page| {
+                let tab = Some(format!("host:{key}:{page}"));
+                lint.tree_after(&options, view(Local), move |v, cx| {
+                    olo_kit::View::message(v, crate::PanelMsg::Show { tab, group: None, name: None }, cx);
+                })
+            };
+            let fields = nodes("settings");
+            let grants = nodes("permissions");
+            let named = |node: &olo_kit::commands::UiNode, text: &'static str| node.name.as_deref().is_some_and(|s| s.trim_end_matches(':') == olo_kit::words::tr(text));
+            assert_eq!(fields.iter().find(|n| named(n, "Address") && n.role == "TextInput").map(|n| n.enabled), Some(remote), "{key}: {fields:?}");
+            assert!(!fields.iter().any(|n| named(n, "Open links on this computer")));
+            assert!(!grants.iter().any(|n| named(n, "Address")));
+            assert_eq!(grants.iter().find(|n| named(n, "Get items from Passwords")).and_then(|n| n.checked), Some(remote));
+            assert_eq!(grants.iter().any(|n| named(n, "Sign in to other hosts with your SSH keys")), remote);
+        }
+        for (key, _) in far {
+            for (at, name) in crate::rex::SECTIONS.iter().enumerate() {
+                let found = lint.window(&options, view_at(Host(key.into()), Some(at)));
+                assert_clean(&format!("Rex {key}, {name} at {width} points"), &found);
+            }
+        }
         if width < w {
             continue;
         }
-        for (key, _) in far {
-            let found = lint.window(&options, view_at(crate::rex::Selection::Host(key.into()), None));
-            assert_clean(&format!("Rex’s host {key}"), &found);
-        }
-        let found = lint.window(&options, view_at(crate::rex::Selection::Host("dev-box".into()), Some("screens")));
-        assert_clean("Rex’s host dev-box, opened at Screens", &found);
         // Backups tab: each of its five sub-tabs (Schedule, Files, Backups, Speed, Destination).
         for (sub_idx, sub_name) in olo_diskbackup_ui::words::COMPACT_TABS.iter().enumerate() {
             let settings = settings.clone();
@@ -845,8 +836,7 @@ fn ui_lint_rex_host() {
                 let mut view = PanelView::at(Panel::Rex, hosts, settings.clone(), cx);
                 if let crate::panel::State::Rex(st) = &mut view.state {
                     st.selected = crate::rex::Selection::Host("dev-box".into());
-                    st.live.own_tab = false;
-                    st.live.tab_wanted = Some("backups".into());
+                    st.open(7);
                     st.live.backup_sub_tab = sub_idx;
                 }
                 view
@@ -1090,6 +1080,19 @@ fn ui_lint_settings_index() {
                 }
                 continue;
             }
+            if panel == Panel::Rex && section.is_some_and(|s| s.name == "Hosts") {
+                // Index the controls behind the host list without naming a saved host.
+                for tab in &crate::rex::SECTIONS[..2] {
+                    let nodes = lint.tree_after(
+                        &options,
+                        move |cx| PanelView::at(panel, at, Settings::default(), cx),
+                        move |v, cx| {
+                            olo_kit::View::message(v, crate::PanelMsg::Show { tab: Some((*tab).into()), group: None, name: None }, cx);
+                        },
+                    );
+                    trees.push((Some((*tab).to_owned()), nodes));
+                }
+            }
             for asus in [false, true].into_iter().take(if panel == Panel::Keyboard { 2 } else { 1 }) {
                 crate::keyboard::ASUS_DEMO.store(asus, std::sync::atomic::Ordering::Relaxed);
                 for (tab, nodes) in lint.trees(&options, move |cx| PanelView::at(panel, at, Settings::default(), cx)) {
@@ -1123,6 +1126,7 @@ fn ui_lint_settings_index() {
                 // sight.)
                 if (n.role == "Button" && (name.starts_with("Scroll ") || matches!(name.as_str(), "Defaults" | "Revert" | "Use Default" | "Searching…" | "Fix in Olo Doctor…" | "Test")))
                     || (panel == Panel::Ai && name == "Collapse")
+                    || (panel == Panel::Rex && matches!(name.as_str(), "All Hosts" | "Close"))
                     || (panel == Panel::Deskbar && name == "Find a widget…")
                     || this_machines(&name)
                 {

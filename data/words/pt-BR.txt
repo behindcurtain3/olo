@@ -33723,6 +33723,93 @@ Confira as etapas antes de fazer alterações.
 Working folder:
 Pasta de trabalho:
 
+(this computer) or
+(este computador) ou
+
+Agent Screens on this host run through it.
+As telas dos agentes deste host usam esse recurso.
+
+Always matches this Olo.
+Sempre corresponde à versão local do Olo.
+
+An agent can say otherwise:
+O agente pode escolher:
+
+Apply Selected…
+Aplicar seleção…
+
+Apply Suggested…
+Aplicar sugestões…
+
+Ask to run commands on this computer
+Pedir para executar comandos neste computador
+
+Both ways
+Nos dois sentidos
+
+Brush shell
+Shell Brush
+
+Component
+Componente
+
+Desktop commands
+Comandos da área de trabalho
+
+Direction
+Direção
+
+Fails
+Falhar
+
+Find a host…
+Buscar um host…
+
+Finishes
+Terminar
+
+Host Actions
+Ações do host
+
+Host Settings…
+Ajustes do host…
+
+Keeps working with this computer off. You can’t watch it from here.
+Funciona com este computador desligado. Não dá para ver daqui.
+
+Last sync
+Última sincronização
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+Cada painel tem sua sessão. O SSH permite dez por conexão por padrão.
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+Executa aqui xdg-open, notify-send, op e comandos da área de transferência.
+
+Look at Screen
+Ver tela
+
+Needs my attention
+Precisar da minha atenção
+
+No matching hosts
+Nenhum host encontrado
+
+No screens yet. Agents on the host start them.
+Ainda não há telas. Os agentes do host as iniciam.
+
+Notify me when a background agent
+Avisar quando um agente em segundo plano
+
+Off in this host’s permissions.
+Desativado nas permissões do host.
+
+On the host itself
+No próprio host
+
+Only allow this for hosts you trust as much as this computer.
+Permita apenas para hosts tão confiáveis quanto este computador.
+
 Permissions
 Permissões
 
@@ -33779,3 +33866,85 @@ Na próxima inicialização, {} retomará a conversa marcada.
 
 Recorded conversation
 Conversa registrada
+
+Proposed change
+Alteração proposta
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+Instala Olo e Chrome no host para as telas dos agentes.
+
+Remove the desktop commands, skill and typing helper?
+Remover os comandos da área de trabalho, a habilidade e o auxiliar de digitação?
+
+Rex checks what you type against the host’s reply.
+O Rex compara o que você digita com a resposta do host.
+
+Rex installs the helper on each host to send keystrokes in order.
+O Rex instala um auxiliar em cada host para enviar as teclas na ordem certa.
+
+Rex server limits
+Limites do servidor Rex
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+O Rex espera o turno terminar e o painel ficar inativo. Sua entrada tem prioridade.
+
+Runs from this computer over Rex (nothing installed on the host).
+Funciona aqui pelo Rex. Nada é instalado no host.
+
+Runs persistent sessions and shells on this host.
+Mantém sessões e shells ativos neste host.
+
+Screens on this host
+Telas neste host
+
+Sessions used in:
+Sessões usadas em:
+
+Set Up Account…
+Configurar conta…
+
+Speeds up typing and powers remote files, sync and activity.
+Acelera a digitação e permite acessar arquivos remotos, sincronizar e ver a atividade.
+
+Temporary files
+Arquivos temporários
+
+Tweaks
+Ajustes avançados
+
+Updates automatically when you connect.
+Atualiza automaticamente ao conectar.
+
+Updates only when you choose (needs root).
+Você inicia as atualizações (requer root).
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+Atualização manual. Download de 600 MB, 2,2 GB no host.
+
+Where screens open by default
+Onde abrir telas por padrão
+
+You can watch it and take over. Needs this computer on and connected.
+Você pode ver e assumir o controle. Mantenha o computador ligado e conectado.
+
+in memory
+na memória
+
+not installed
+não instalado
+
+on disk
+no disco
+
+{n} forwarded ports
+one: {n} porta encaminhada
+other: {n} portas encaminhadas
+
+{} of {} settings to change
+Alterar {} de {} ajustes
+
+{} settings to change
+{} ajustes a alterar
+
+{} tabs
+{} abas

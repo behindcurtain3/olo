@@ -322,6 +322,8 @@ pub fn hosts(hub: &RexHub, waits_for_agent: &dyn Fn(&str) -> bool) -> Hosts {
             .into_iter()
             .map(|h| olo_rex_manage::HostRow {
                 far: !h.local,
+                sessions: h.sessions,
+                forwards: Some(h.forwards),
                 key: h.key,
                 name: h.name,
                 address: h.address,

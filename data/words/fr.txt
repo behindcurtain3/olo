@@ -33695,6 +33695,45 @@ Identité de l’opérateur
 This identity appears in activity and audit logs on every host.
 Cette identité figure dans les journaux d’activité et d’audit de tous les hôtes.
 
+(this computer) or
+(cet ordinateur) ou
+
+Agent Screens on this host run through it.
+Les écrans des agents sur cet hôte passent par cet outil.
+
+Always matches this Olo.
+Suit toujours la version locale d’Olo.
+
+An agent can say otherwise:
+L’agent peut choisir :
+
+Apply Selected…
+Appliquer la sélection…
+
+Apply Suggested…
+Appliquer les suggestions…
+
+Ask to run commands on this computer
+Demander à exécuter des commandes sur cet ordinateur
+
+Both ways
+Dans les deux sens
+
+Brush shell
+Shell Brush
+
+Component
+Composant
+
+Desktop commands
+Commandes du bureau
+
+Direction
+Sens
+
+Fails
+Échoue
+
 Find a host…
 Rechercher un hôte…
 
@@ -33721,6 +33760,51 @@ Vérifiez les étapes avant toute modification.
 
 Working folder:
 Dossier de travail :
+
+Finishes
+A terminé
+
+Host Actions
+Actions sur l’hôte
+
+Host Settings…
+Réglages de l’hôte…
+
+Keeps working with this computer off. You can’t watch it from here.
+Fonctionne même si cet ordinateur est éteint. Invisible d’ici.
+
+Last sync
+Dernière synchro
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+Chaque volet a sa session. SSH en autorise dix par connexion par défaut.
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+Exécute ici xdg-open, notify-send, op et les commandes du presse-papiers.
+
+Look at Screen
+Voir l’écran
+
+Needs my attention
+Demande mon attention
+
+No matching hosts
+Aucun hôte correspondant
+
+No screens yet. Agents on the host start them.
+Aucun écran. Les agents de l’hôte les démarrent.
+
+Notify me when a background agent
+Me prévenir quand un agent en arrière-plan
+
+Off in this host’s permissions.
+Désactivé dans les autorisations de l’hôte.
+
+On the host itself
+Sur l’hôte lui-même
+
+Only allow this for hosts you trust as much as this computer.
+N’accordez ces droits qu’aux hôtes aussi fiables que cet ordinateur.
 
 Permissions
 Autorisations
@@ -33778,3 +33862,85 @@ Ces changements ne redémarrent pas {}.
 
 Recorded conversation
 Conversation enregistrée
+
+Proposed change
+Modification proposée
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+Installe Olo et Chrome sur l’hôte pour les écrans des agents.
+
+Remove the desktop commands, skill and typing helper?
+Supprimer les commandes du bureau, la compétence et l’assistant de saisie ?
+
+Rex checks what you type against the host’s reply.
+Rex compare votre saisie à la réponse de l’hôte.
+
+Rex installs the helper on each host to send keystrokes in order.
+Rex installe sur chaque hôte un outil qui envoie les frappes dans l’ordre.
+
+Rex server limits
+Limites du serveur Rex
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Rex attend la fin du tour et l’inactivité du volet. Votre saisie a priorité.
+
+Runs from this computer over Rex (nothing installed on the host).
+Fonctionne ici via Rex. Rien ne s’installe sur l’hôte.
+
+Runs persistent sessions and shells on this host.
+Maintient les sessions et les shells actifs sur cet hôte.
+
+Screens on this host
+Écrans sur cet hôte
+
+Sessions used in:
+Sessions utilisées sur :
+
+Set Up Account…
+Configurer le compte…
+
+Speeds up typing and powers remote files, sync and activity.
+Accélère la saisie et permet l’accès aux fichiers, la synchronisation et le suivi d’activité.
+
+Temporary files
+Fichiers temporaires
+
+Tweaks
+Réglages avancés
+
+Updates automatically when you connect.
+Se met à jour automatiquement à la connexion.
+
+Updates only when you choose (needs root).
+Vous lancez les mises à jour (accès root requis).
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+Mise à jour manuelle. 600 Mo à télécharger, 2,2 Go sur l’hôte.
+
+Where screens open by default
+Où ouvrir les écrans par défaut
+
+You can watch it and take over. Needs this computer on and connected.
+Gardez cet ordinateur allumé et connecté pour voir l’écran et prendre la main.
+
+in memory
+en mémoire
+
+not installed
+non installé
+
+on disk
+sur disque
+
+{n} forwarded ports
+one: {n} port redirigé
+other: {n} ports redirigés
+
+{} of {} settings to change
+Modifier {} réglages sur {}
+
+{} settings to change
+{} réglages à modifier
+
+{} tabs
+{} onglets

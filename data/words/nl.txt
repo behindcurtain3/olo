@@ -33691,6 +33691,45 @@ Operatoridentiteit
 This identity appears in activity and audit logs on every host.
 Deze identiteit verschijnt op elke host in het activiteitenlogboek en het auditlogboek.
 
+(this computer) or
+(deze computer) of
+
+Agent Screens on this host run through it.
+De agentschermen op deze host gebruiken deze hulp.
+
+Always matches this Olo.
+Past altijd bij deze versie van Olo.
+
+An agent can say otherwise:
+Een agent kan kiezen:
+
+Apply Selected…
+Selectie toepassen…
+
+Apply Suggested…
+Voorstellen toepassen…
+
+Ask to run commands on this computer
+Vragen om opdrachten op deze computer uit te voeren
+
+Both ways
+Beide richtingen
+
+Brush shell
+Brush-shell
+
+Component
+Onderdeel
+
+Desktop commands
+Bureaubladopdrachten
+
+Direction
+Richting
+
+Fails
+Mislukt
+
 Find a host…
 Host zoeken…
 
@@ -33717,6 +33756,51 @@ Controleer de stappen voordat u iets wijzigt.
 
 Working folder:
 Werkmap:
+
+Finishes
+Klaar is
+
+Host Actions
+Hostacties
+
+Host Settings…
+Hostinstellingen…
+
+Keeps working with this computer off. You can’t watch it from here.
+Werkt ook als deze computer uitstaat. U kunt hier niet meekijken.
+
+Last sync
+Laatst bijgewerkt
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+Elk paneel krijgt een sessie. SSH staat er standaard tien per verbinding toe.
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+Voert xdg-open, notify-send, op en klembordopdrachten hier uit.
+
+Look at Screen
+Scherm bekijken
+
+Needs my attention
+Mijn aandacht nodig heeft
+
+No matching hosts
+Geen overeenkomende hosts
+
+No screens yet. Agents on the host start them.
+Nog geen schermen. Agents op de host starten ze.
+
+Notify me when a background agent
+Meld het als een agent op de achtergrond
+
+Off in this host’s permissions.
+Uit in de rechten van deze host.
+
+On the host itself
+Op de host zelf
+
+Only allow this for hosts you trust as much as this computer.
+Sta dit alleen toe voor hosts die u net zo vertrouwt als deze computer.
 
 Permissions
 Rechten
@@ -33774,3 +33858,85 @@ Deze wijzigingen herstarten {} niet.
 
 Recorded conversation
 Vastgelegd gesprek
+
+Proposed change
+Voorgestelde wijziging
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+Installeert Olo en Chrome op de host voor agentschermen.
+
+Remove the desktop commands, skill and typing helper?
+Bureaubladopdrachten, vaardigheid en typhulp verwijderen?
+
+Rex checks what you type against the host’s reply.
+Rex vergelijkt uw invoer met het antwoord van de host.
+
+Rex installs the helper on each host to send keystrokes in order.
+Rex installeert op elke host een hulpprogramma dat toetsaanslagen op volgorde verstuurt.
+
+Rex server limits
+Limieten van de Rex-server
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Rex wacht tot de beurt voorbij is en het paneel stil is. Uw invoer gaat voor.
+
+Runs from this computer over Rex (nothing installed on the host).
+Draait hier via Rex. Er wordt niets op de host geïnstalleerd.
+
+Runs persistent sessions and shells on this host.
+Houdt sessies en shells op deze host actief.
+
+Screens on this host
+Schermen op deze host
+
+Sessions used in:
+Sessies gebruikt in:
+
+Set Up Account…
+Account instellen…
+
+Speeds up typing and powers remote files, sync and activity.
+Versnelt het typen en verzorgt externe bestanden, synchronisatie en activiteit.
+
+Temporary files
+Tijdelijke bestanden
+
+Tweaks
+Fijnafstemming
+
+Updates automatically when you connect.
+Werkt zichzelf bij zodra u verbinding maakt.
+
+Updates only when you choose (needs root).
+U start updates zelf (root vereist).
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+Handmatige update. Download van 600 MB, 2,2 GB op de host.
+
+Where screens open by default
+Waar schermen standaard openen
+
+You can watch it and take over. Needs this computer on and connected.
+U kunt meekijken en overnemen. Laat deze computer aan en verbonden.
+
+in memory
+in geheugen
+
+not installed
+niet geïnstalleerd
+
+on disk
+op schijf
+
+{n} forwarded ports
+one: {n} doorgestuurde poort
+other: {n} doorgestuurde poorten
+
+{} of {} settings to change
+{} van {} instellingen wijzigen
+
+{} settings to change
+{} instellingen wijzigen
+
+{} tabs
+{} tabbladen

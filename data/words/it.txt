@@ -33696,6 +33696,45 @@ Identità operatore
 This identity appears in activity and audit logs on every host.
 Questa identità compare nei registri delle attività e di audit di tutti gli host.
 
+(this computer) or
+(questo computer) o
+
+Agent Screens on this host run through it.
+Gli schermi degli agenti su questo host lo usano.
+
+Always matches this Olo.
+Corrisponde sempre alla versione locale di Olo.
+
+An agent can say otherwise:
+L’agente può scegliere:
+
+Apply Selected…
+Applica selezione…
+
+Apply Suggested…
+Applica suggerimenti…
+
+Ask to run commands on this computer
+Chiedere di eseguire comandi su questo computer
+
+Both ways
+Entrambi i sensi
+
+Brush shell
+Shell Brush
+
+Component
+Componente
+
+Desktop commands
+Comandi del desktop
+
+Direction
+Direzione
+
+Fails
+Non riesce
+
 Find a host…
 Cerca un host…
 
@@ -33722,6 +33761,51 @@ Controlla i passaggi prima di apportare modifiche.
 
 Working folder:
 Cartella di lavoro:
+
+Finishes
+Termina
+
+Host Actions
+Azioni host
+
+Host Settings…
+Impostazioni host…
+
+Keeps working with this computer off. You can’t watch it from here.
+Funziona anche a computer spento. Non puoi vederlo da qui.
+
+Last sync
+Ultima sincronizzazione
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+Ogni riquadro ha una sessione. SSH ne consente dieci per connessione di norma.
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+Esegue qui xdg-open, notify-send, op e i comandi degli appunti.
+
+Look at Screen
+Mostra schermo
+
+Needs my attention
+Richiede attenzione
+
+No matching hosts
+Nessun host corrispondente
+
+No screens yet. Agents on the host start them.
+Nessuno schermo. Li avviano gli agenti sull’host.
+
+Notify me when a background agent
+Avvisami quando un agente in background
+
+Off in this host’s permissions.
+Disattivato nei permessi dell’host.
+
+On the host itself
+Sull’host stesso
+
+Only allow this for hosts you trust as much as this computer.
+Consenti l’accesso solo agli host di cui ti fidi quanto di questo computer.
 
 Permissions
 Permessi
@@ -33779,3 +33863,85 @@ Al prossimo avvio {} riprenderà la conversazione contrassegnata.
 
 Recorded conversation
 Conversazione registrata
+
+Proposed change
+Modifica proposta
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+Installa Olo e Chrome sull’host per gli schermi degli agenti.
+
+Remove the desktop commands, skill and typing helper?
+Rimuovere i comandi del desktop, la competenza e l’assistente di digitazione?
+
+Rex checks what you type against the host’s reply.
+Rex confronta il testo digitato con la risposta dell’host.
+
+Rex installs the helper on each host to send keystrokes in order.
+Rex installa su ogni host un assistente che invia i tasti in ordine.
+
+Rex server limits
+Limiti del server Rex
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Rex attende la fine del turno e che il riquadro sia inattivo. Il tuo testo ha la precedenza.
+
+Runs from this computer over Rex (nothing installed on the host).
+Funziona da qui tramite Rex. Non installa nulla sull’host.
+
+Runs persistent sessions and shells on this host.
+Mantiene attive le sessioni e le shell su questo host.
+
+Screens on this host
+Schermi su questo host
+
+Sessions used in:
+Sessioni usate in:
+
+Set Up Account…
+Configura account…
+
+Speeds up typing and powers remote files, sync and activity.
+Velocizza la digitazione e consente accesso ai file remoti, sincronizzazione e attività.
+
+Temporary files
+File temporanei
+
+Tweaks
+Ottimizzazioni
+
+Updates automatically when you connect.
+Si aggiorna automaticamente alla connessione.
+
+Updates only when you choose (needs root).
+Avvii tu gli aggiornamenti (richiedono root).
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+Aggiornamento manuale. Scarica 600 MB, occupa 2,2 GB sull’host.
+
+Where screens open by default
+Dove aprire gli schermi di norma
+
+You can watch it and take over. Needs this computer on and connected.
+Puoi vedere e intervenire. Tieni il computer acceso e connesso.
+
+in memory
+in memoria
+
+not installed
+non installata
+
+on disk
+su disco
+
+{n} forwarded ports
+one: {n} porta inoltrata
+other: {n} porte inoltrate
+
+{} of {} settings to change
+Modifica {} impostazioni su {}
+
+{} settings to change
+{} impostazioni da modificare
+
+{} tabs
+{} schede

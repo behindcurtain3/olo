@@ -1,14 +1,5 @@
-//! The Account window: a far host's account made ready for work with
-//! agents. A head as the Host window's (whose account, how much of it
-//! is ready), then what it is given in groups, each a heading and its
-//! rows (`account::GROUPS`): a row is a light, a name, how it stands
-//! and the button that does it, with a line under it that says what it
-//! is, or, while it is being done, what its installer wrote last, or
-//! what the host said when it couldn't be. Check Again and the one
-//! button for all that is left are at the foot. (Both reviewers saw it
-//! early, 2026-11-23: it had a paragraph for a head, the button for
-//! all of it among the rows' own, an installer's line where a row's
-//! standing is said, and no groups to grow by.)
+//! Account setup aligns components with their status and action.
+//! The selected time range controls which sessions will be copied.
 
 use std::rc::Rc;
 
@@ -25,7 +16,7 @@ use crate::{
 };
 
 /// The window's width: the Host window's, which opens it.
-pub const ACCOUNT_WIDTH: f32 = crate::host_panel::HOST_WIDTH;
+pub const ACCOUNT_WIDTH: f32 = 660.;
 
 /// The head's sizes: the Host window's.
 const ICON: f32 = 32.0;
@@ -357,7 +348,7 @@ fn account_name(host: &HostStands, shown: &Shown) -> String {
     // (Who the person is here is the app's to say, which is where SSH
     // signs in from: `Shown::here`.)
     let here = || if shown.here.is_empty() { host.name.clone() } else { shown.here.clone() };
-    host.address.split_once('@').map(|(user, _)| user.to_owned()).filter(|user| !user.is_empty()).unwrap_or_else(here)
+    if host.address.contains('@') { host.address.clone() } else { here() }
 }
 
 /// The head's line under the name: its light, and how the account
@@ -455,7 +446,7 @@ pub fn render_account_panel(host: &HostStands, shown: &Shown, on_do: impl Fn(&Ac
                     .gap(px(m::TIGHT))
                     .child(lamp(head_lamp))
                     .child(StringView::new(state).size(style::SMALL_SIZE).height(STATE_ROW))
-                    .child(div().flex_1().min_w_0().child(StringView::new(format!("·  {}", host.address)).size(style::SMALL_SIZE).dim(true).cut(true).height(STATE_ROW))),
+                    .child(div().flex_1().min_w_0().child(StringView::new(format!("·  {}", host.name)).size(style::SMALL_SIZE).dim(true).cut(true).height(STATE_ROW))),
             ),
         );
     // (What is promised of all of it, once, under the head. For a
@@ -476,40 +467,31 @@ pub fn render_account_panel(host: &HostStands, shown: &Shown, on_do: impl Fn(&Ac
         olo_kit::words::en("Installed in your home folder there, as you; nothing runs as root.")
     };
     let on_host = on_do.clone();
-    // (A space between its parts, as between words: a wider gap read as a
-    // hole, Opus's second look.)
-    let space = f32::from(style::text_width(" ", style::SMALL_SIZE, style::ui_font(olo_kit::FontWeight::NORMAL)));
-    let link = div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(space))
-        // (In the link's row, not a control's: a line, not a button's.)
-        .child(StringView::new(olo_kit::words::tr("Rex and Olo there:").to_string()).size(style::SMALL_SIZE).dim(true).height(m::LABEL_ROW))
-        // (In the size of the words it ends: the detail size read a size
-        // larger.)
-        .child(olo_kit::widgets::LinkButton::new(olo_kit::words::tr("Manage Host…").to_string()).size(style::SMALL_SIZE).id("account-host").on_click(move |_, cx| on_host(&AccountDo::Host, cx)));
-    let promise = div()
-        .w_full()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap(px(space))
-        // (As wide as its words, narrower and wrapped only where the line
-        // is too short: a wrapping view alone is as wide as the line.)
-        .child(div().child(StringView::new(olo_kit::words::tr(promise).to_string()).size(style::SMALL_SIZE).dim(true).wrap(true)))
-        .child(link);
+    let head = head.child(Button::new("Manage Host…").id("account-host").on_click(move |_, cx| on_host(&AccountDo::Host, cx)));
+    let promise = StringView::new(olo_kit::words::tr(promise)).small(true).dim(true).wrap(true);
 
     let under = parts::LIGHT + m::TIGHT;
-    let mut page = vec![div().w_full().flex().flex_col().gap(px(m::SPACING)).child(head).child(promise).into_element()];
-    let plain_font = style::ui_font(olo_kit::FontWeight::NORMAL);
-    for (title, items) in GROUPS {
-        // Align each group's status text to one column (widest item title in
-        // the group) so sibling rows like "Agent settings" and "Agent sessions"
-        // don't stagger by a few pixels (`near-edge`).
-        let title_w = items.iter().map(|item| f32::from(style::text_width(olo_kit::words::tr(item.title()).to_string(), style::PLAIN_SIZE, plain_font.clone()))).fold(0.0_f32, f32::max).ceil();
-        let mut rows = Vec::new();
+    let mut page = vec![head.into_element()];
+    let font = style::ui_font(olo_kit::FontWeight::NORMAL);
+    let title_w = GROUPS
+        .iter()
+        .flat_map(|(_, items)| items.iter())
+        .map(|item| f32::from(style::text_width(olo_kit::words::tr(item.title()).to_string(), style::PLAIN_SIZE, font.clone())))
+        .fold(0.0_f32, f32::max)
+        .ceil()
+        .max(142.);
+    let heading = div()
+        .w_full()
+        .pl(px(under))
+        .flex()
+        .flex_row()
+        .gap(px(m::TIGHT))
+        .child(div().w(px(title_w)).child(StringView::new("Component").bold(true)))
+        .child(div().flex_1().child(StringView::new("Status").bold(true)))
+        .child(div().w(px(wide)).child(StringView::new("Action").bold(true)));
+    let mut rows = vec![heading.into_element(), separator().into_element()];
+    let mut range = None;
+    for (_, items) in GROUPS {
         for &item in items {
             let r = row(host, shown, item);
             let words = div()
@@ -521,12 +503,11 @@ pub fn render_account_panel(host: &HostStands, shown: &Shown, on_do: impl Fn(&Ac
                 .gap(px(m::TIGHT))
                 .child(lamp(r.lamp))
                 .child(div().w(px(title_w)).flex_shrink_0().child(StringView::new(olo_kit::words::tr(item.title()).to_string())))
-                .child(StringView::new("·").dim(true))
                 .child(div().flex_1().min_w_0().child(StringView::new(r.said.clone()).dim(true).cut_words(true)));
             // (A row as tall with a button as without: what is under
             // it never moves when its button goes.)
             let line = div().w_full().h(px(m::CONTROL_HEIGHT + 2.0)).flex().flex_row().items_center().gap(px(m::SPACING)).child(words);
-            let mut line = match r.button {
+            let line = match r.button {
                 Some((label, press, can)) => {
                     let what = match press {
                         Press::Run => AccountDo::Run(vec![item]),
@@ -540,20 +521,15 @@ pub fn render_account_panel(host: &HostStands, shown: &Shown, on_do: impl Fn(&Ac
                 }
                 None => line,
             };
-            // (The sessions' time, chosen on the same line after Copy, in
-            // the buttons' column: "Copy · Last 7 days". Stacked under
-            // Copy it was the window's only control of two storeys, its
-            // label two button-widths from it: both looks.)
             if item == Item::Sessions {
                 let windows = olo_rex_client::sessions::Window::ALL;
                 let chosen = windows.iter().position(|w| *w == host.sessions_window).unwrap_or(1);
                 let on_do = on_do.clone();
                 let field = MenuField::new("account-sessions-window", windows.iter().map(|w| SharedString::from(olo_kit::words::tr(w.label()).to_string())).collect(), chosen)
-                    .name("Sessions used in")
-                    .width(wide)
+                    .label("Sessions used in:")
                     .enabled(!shown.busy())
                     .on_change(move |i: &usize, cx| on_do(&AccountDo::Window(windows[*i]), cx));
-                line = line.child(field);
+                range = Some(field);
             }
             // (Under it, begun where its name begins and run to the
             // column's right edge: what it is; or what the host wrote, in
@@ -575,6 +551,10 @@ pub fn render_account_panel(host: &HostStands, shown: &Shown, on_do: impl Fn(&Ac
                     StringView::new(text).size(style::SMALL_SIZE).dim(true).cut(true).height(row_h)
                 }
             };
+            if r.host_said.is_none() && r.note.is_none() && r.bar.is_none() && !failing {
+                rows.push(line.into_element());
+                continue;
+            }
             let note = match (&r.host_said, &r.note) {
                 (Some(said), _) => words_under(said.clone(), true).into_element(),
                 // (How far a copy is: a bar, and how much of how much.)
@@ -621,19 +601,12 @@ pub fn render_account_panel(host: &HostStands, shown: &Shown, on_do: impl Fn(&Ac
             let note = div().w_full().pl(px(under)).child(note);
             rows.push(div().w_full().flex().flex_col().gap(px(2.0)).child(line).child(note).into_element());
         }
-        page.push(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .child(StringView::new(olo_kit::words::tr(title).to_string()).bold(true).height(m::LABEL_ROW))
-                .child(div().h(px(2.0)).flex_shrink_0())
-                .child(separator())
-                .child(div().h(px(m::TIGHT)).flex_shrink_0())
-                .child(div().w_full().flex().flex_col().gap(px(m::TIGHT)).children(rows))
-                .into_element(),
-        );
     }
+    page.push(div().w_full().flex().flex_col().gap(px(m::TIGHT)).children(rows).into_element());
+    if let Some(range) = range {
+        page.push(range.into_element());
+    }
+    page.push(promise.into_element());
 
     // The foot: the host asked again, at its left; at its right the
     // one button for all that is left, which says how many they are,
@@ -796,7 +769,7 @@ mod tests {
         );
         assert_eq!(row(&h, &shown, Item::Carry), Row { lamp: Lamp::Light(Light::On), said: "As on this computer".into(), host_said: None, note: None, button: None, bar: None });
         assert_eq!(left(&lacking, &shown), [CODEX, AGY, Item::Carry, Item::Skill]);
-        assert_eq!(account_name(&h, &shown), "you");
+        assert_eq!(account_name(&h, &shown), "you@dev-box.example");
 
         // One being done, others waiting: no buttons, nothing else begun meanwhile.
         let busy = Shown { doing: Some(Doing { item: CODEX, line: "Downloading…  40%".into(), removing: false, of: None }), queue: vec![AGY], ran: 1, ..shown.clone() };

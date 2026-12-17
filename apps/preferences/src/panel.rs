@@ -159,7 +159,7 @@ impl Page {
     pub fn size(self) -> (u32, u32) {
         match self {
             Page::Whole(panel) => panel.size(),
-            Page::Rex(_) => rex::SIZE,
+            Page::Rex(page) => page.size(),
             Page::Terminal(_) => terminal::SIZE,
             // (As wide as Default Apps beside it in its pane, so the
             // window is one width.)
@@ -1050,10 +1050,44 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
     }
     // A pane's sections, down its left: the chosen one's page is what
     // the rest of the window shows.
-    let (rows, sidebar_width) = panel.sidebar();
+    let inspector = match (&mut v.state, &settings) {
+        (State::Rex(st), Some(s)) if page == Page::Rex(rex::Page::Hosts) => st.inspector(&s.rex.hosts),
+        _ => None,
+    };
+    if panel == Panel::Rex {
+        cx.set_window_title(inspector.as_ref().map_or_else(|| panel.window_title(), |(_, name, _)| format!("{} · {}", name, olo_kit::words::tr(panel.title()))));
+    }
+    let inspecting = inspector.is_some();
+    let (rows, sidebar_width, selected) = if let Some((at, _, count)) = inspector {
+        let rows: Vec<_> = rex::SECTIONS[..count].iter().map(|&name| Row::new("", name)).collect();
+        let width = SIDEBAR_MIN.max(olo_kit::widgets::sidebar::width(&rows));
+        (rows, width, at)
+    } else {
+        let (rows, width) = panel.sidebar();
+        (rows, width, v.section)
+    };
     let side = panel.has_sidebar().then(|| {
-        let choose = cx.listener(|v: &mut PanelView, at: &usize, cx| v.show_section(*at, cx));
-        div().w(px(sidebar_width)).h_full().flex_shrink_0().child(Sidebar::new("pane-sections", rows, v.section).sections().on_choose(choose).build(cx))
+        let choose = cx.listener(move |v: &mut PanelView, at: &usize, cx| {
+            if inspecting && let State::Rex(st) = &mut v.state {
+                st.open(*at);
+                cx.notify();
+            } else {
+                v.show_section(*at, cx);
+            }
+        });
+        let id = if inspecting { "rex-host-sections" } else { "pane-sections" };
+        let sidebar = Sidebar::new(id, rows, selected).sections().on_choose(choose).build(cx);
+        let side = div().w(px(sidebar_width)).h_full().flex_shrink_0();
+        if !inspecting {
+            return side.child(sidebar);
+        }
+        let back = Button::new("All Hosts").on_click(cx.listener(|v: &mut PanelView, _, cx| {
+            if let State::Rex(st) = &mut v.state {
+                st.back();
+                cx.notify();
+            }
+        }));
+        side.flex().flex_col().child(div().flex_1().min_h_0().child(sidebar)).child(div().flex().p(px(m::WINDOW_INSET)).child(back))
     });
     let framed = |content: Element| match side {
         Some(side) => div().size_full().flex().flex_row().child(side).child(content.flex_1().min_w_0()),
@@ -1150,7 +1184,20 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
     } else {
         root.child(div().flex_1().flex().flex_col().gap(px(m::SPACING)).p(px(m::WINDOW_INSET)).children(items))
     };
+    let close = || Button::new("Close").on_click(|_, cx| cx.request_close());
     if !resettable || page.places_revert() {
+        if panel == Panel::Rex {
+            let mut footer = div().flex().flex_row().px(px(m::WINDOW_INSET)).pb(px(m::WINDOW_INSET));
+            if inspecting
+                && let State::Rex(st) = &mut v.state
+                && let Some(actions) = st.live.footer.take()
+            {
+                footer = footer.gap(px(m::SPACING)).items_center().child(div().flex_1().min_w_0().child(actions));
+            } else {
+                footer = footer.child(div().flex_1());
+            }
+            return framed(root.child(footer.child(close())));
+        }
         return framed(root);
     }
 
@@ -1181,6 +1228,7 @@ pub fn render(v: &mut PanelView, cx: &mut Cx<PanelView>) -> Element {
         .pb(px(m::WINDOW_INSET))
         .child(Button::new("Defaults").min_width(m::BUTTON_MIN_WIDTH).enabled(to_defaults).on_click(move |_, _| page.reset_pressed("Defaults", &Settings::default())))
         .child(Button::new("Revert").min_width(m::BUTTON_MIN_WIDTH).enabled(to_opened).on_click(move |_, _| page.reset_pressed("Revert", &opened)));
+    let footer = if panel == Panel::Rex { footer.child(div().flex_1()).child(close()) } else { footer };
     framed(root.child(footer))
 }
 

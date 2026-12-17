@@ -33721,6 +33721,93 @@ Review the steps before making changes.
 Working folder:
 कार्य फ़ोल्डर:
 
+(this computer) or
+(यह कंप्यूटर) या
+
+Agent Screens on this host run through it.
+इस होस्ट की एजेंट स्क्रीन इसके ज़रिए चलती हैं।
+
+Always matches this Olo.
+इस Olo के संस्करण से हमेशा मेल खाता है।
+
+An agent can say otherwise:
+एजेंट चुन सकता है:
+
+Apply Selected…
+चयन लागू करें…
+
+Apply Suggested…
+सुझाव लागू करें…
+
+Ask to run commands on this computer
+इस कंप्यूटर पर कमांड चलाने की अनुमति माँगें
+
+Both ways
+दोनों ओर
+
+Brush shell
+Brush शेल
+
+Component
+घटक
+
+Desktop commands
+डेस्कटॉप कमांड
+
+Direction
+दिशा
+
+Fails
+काम विफल हुआ
+
+Find a host…
+होस्ट ढूँढें…
+
+Finishes
+काम पूरा हुआ
+
+Host Actions
+होस्ट की कार्रवाइयाँ
+
+Host Settings…
+होस्ट सेटिंग…
+
+Keeps working with this computer off. You can’t watch it from here.
+कंप्यूटर बंद हो तब भी चलता है। यहाँ से देख नहीं सकते।
+
+Last sync
+पिछला सिंक
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+हर पैन की अपनी सत्र सुविधा है। SSH आम तौर पर हर कनेक्शन पर दस सत्र देता है।
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+xdg-open, notify-send, op और क्लिपबोर्ड कमांड यहाँ चलाता है।
+
+Look at Screen
+स्क्रीन देखें
+
+Needs my attention
+मेरा ध्यान चाहिए
+
+No matching hosts
+कोई होस्ट मेल नहीं खाता
+
+No screens yet. Agents on the host start them.
+अभी कोई स्क्रीन नहीं है। होस्ट के एजेंट इन्हें शुरू करते हैं।
+
+Notify me when a background agent
+बैकग्राउंड एजेंट के लिए सूचना दें
+
+Off in this host’s permissions.
+होस्ट की अनुमतियों में बंद है।
+
+On the host itself
+होस्ट पर ही
+
+Only allow this for hosts you trust as much as this computer.
+सिर्फ़ उन्हीं होस्ट को अनुमति दें जिन पर आपको इस कंप्यूटर जितना भरोसा है।
+
 Permissions
 अनुमतियाँ
 
@@ -33777,3 +33864,85 @@ Changing these settings won’t restart {}.
 
 Recorded conversation
 दर्ज बातचीत
+
+Proposed change
+प्रस्तावित बदलाव
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+एजेंट स्क्रीन के लिए इस होस्ट पर Olo और Chrome इंस्टॉल करता है।
+
+Remove the desktop commands, skill and typing helper?
+डेस्कटॉप कमांड, स्किल और टाइपिंग सहायक हटाएँ?
+
+Rex checks what you type against the host’s reply.
+Rex आपकी टाइप की हुई बात को होस्ट के जवाब से मिलाता है।
+
+Rex installs the helper on each host to send keystrokes in order.
+Rex हर होस्ट पर एक सहायक इंस्टॉल करता है जो कुंजियाँ क्रम से भेजता है।
+
+Rex server limits
+Rex सर्वर की सीमाएँ
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Rex बारी खत्म होने और पैनल शांत होने तक रुकता है। आपके इनपुट को प्राथमिकता मिलती है।
+
+Runs from this computer over Rex (nothing installed on the host).
+इस कंप्यूटर से Rex पर चलता है। होस्ट पर कुछ इंस्टॉल नहीं होता।
+
+Runs persistent sessions and shells on this host.
+इस होस्ट पर सत्र और शेल चालू रखता है।
+
+Screens on this host
+इस होस्ट पर स्क्रीन
+
+Sessions used in:
+सत्र की अवधि:
+
+Set Up Account…
+खाता सेट अप करें…
+
+Speeds up typing and powers remote files, sync and activity.
+टाइपिंग तेज़ करता है और दूरस्थ फ़ाइलें, सिंक और गतिविधि उपलब्ध कराता है।
+
+Temporary files
+अस्थायी फ़ाइलें
+
+Tweaks
+उन्नत सेटिंग
+
+Updates automatically when you connect.
+कनेक्ट होने पर अपने आप अपडेट होता है।
+
+Updates only when you choose (needs root).
+आपके कहने पर ही अपडेट होता है (root ज़रूरी है)।
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+मैन्युअल अपडेट। 600 MB डाउनलोड, होस्ट पर 2.2 GB।
+
+Where screens open by default
+स्क्रीन डिफ़ॉल्ट रूप से कहाँ खुलें
+
+You can watch it and take over. Needs this computer on and connected.
+देख और संभाल सकते हैं। यह कंप्यूटर चालू और कनेक्टेड रहे।
+
+in memory
+मेमोरी में
+
+not installed
+इंस्टॉल नहीं है
+
+on disk
+डिस्क पर
+
+{n} forwarded ports
+one: {n} फ़ॉरवर्ड किया गया पोर्ट
+other: {n} फ़ॉरवर्ड किए गए पोर्ट
+
+{} of {} settings to change
+{} सेटिंग बदलें (कुल {})
+
+{} settings to change
+{} सेटिंग बदलनी हैं
+
+{} tabs
+{} टैब

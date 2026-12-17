@@ -33723,6 +33723,93 @@ Revise los pasos antes de hacer cambios.
 Working folder:
 Carpeta de trabajo:
 
+(this computer) or
+(este equipo) o
+
+Agent Screens on this host run through it.
+Las pantallas de agentes de este host lo usan.
+
+Always matches this Olo.
+Siempre coincide con la versión local de Olo.
+
+An agent can say otherwise:
+El agente puede elegir:
+
+Apply Selected…
+Aplicar selección…
+
+Apply Suggested…
+Aplicar sugerencias…
+
+Ask to run commands on this computer
+Pedir permiso para ejecutar comandos en este equipo
+
+Both ways
+Ambos sentidos
+
+Brush shell
+Intérprete Brush
+
+Component
+Componente
+
+Desktop commands
+Comandos del escritorio
+
+Direction
+Dirección
+
+Fails
+Falle
+
+Find a host…
+Buscar un equipo…
+
+Finishes
+Termine
+
+Host Actions
+Acciones del equipo
+
+Host Settings…
+Ajustes del equipo…
+
+Keeps working with this computer off. You can’t watch it from here.
+Sigue si apaga este equipo. No puede verlo desde aquí.
+
+Last sync
+Última sincronización
+
+Lets each pane have its own session; SSH’s default is ten per connection.
+Cada panel tiene su sesión. SSH permite diez por conexión de forma predeterminada.
+
+Lets xdg-open, notify-send, op and clipboard commands act here.
+Ejecuta aquí xdg-open, notify-send, op y los comandos del portapapeles.
+
+Look at Screen
+Ver pantalla
+
+Needs my attention
+Necesite mi atención
+
+No matching hosts
+No hay equipos que coincidan
+
+No screens yet. Agents on the host start them.
+Aún no hay pantallas. Las inician los agentes del host.
+
+Notify me when a background agent
+Avisarme cuando un agente en segundo plano
+
+Off in this host’s permissions.
+Desactivado en los permisos del host.
+
+On the host itself
+En el propio host
+
+Only allow this for hosts you trust as much as this computer.
+Concédalo solo a equipos en los que confíe tanto como en este.
+
 Permissions
 Permisos
 
@@ -33779,3 +33866,85 @@ Estos cambios no reiniciarán {}.
 
 Recorded conversation
 Conversación registrada
+
+Proposed change
+Cambio propuesto
+
+Puts Olo and Chrome on this host so agents’ screens can run on it.
+Instala Olo y Chrome en este host para las pantallas de agentes.
+
+Remove the desktop commands, skill and typing helper?
+¿Quitar los comandos de escritorio, la habilidad y el asistente de escritura?
+
+Rex checks what you type against the host’s reply.
+Rex compara lo que escribe con la respuesta del equipo.
+
+Rex installs the helper on each host to send keystrokes in order.
+Rex instala un asistente en cada equipo para enviar las pulsaciones en orden.
+
+Rex server limits
+Límites del servidor Rex
+
+Rex waits until the turn ends and the pane is quiet. Your own input takes priority.
+Rex espera a que termine el turno y el panel quede inactivo. Lo que escriba tiene prioridad.
+
+Runs from this computer over Rex (nothing installed on the host).
+Se ejecuta aquí mediante Rex. No se instala nada en el host.
+
+Runs persistent sessions and shells on this host.
+Mantiene activas las sesiones y los intérpretes en este host.
+
+Screens on this host
+Pantallas de este host
+
+Sessions used in:
+Sesiones usadas en:
+
+Set Up Account…
+Configurar cuenta…
+
+Speeds up typing and powers remote files, sync and activity.
+Agiliza la escritura y permite acceder a archivos, sincronizar y ver la actividad.
+
+Temporary files
+Archivos temporales
+
+Tweaks
+Ajustes avanzados
+
+Updates automatically when you connect.
+Se actualiza al conectar.
+
+Updates only when you choose (needs root).
+Se actualiza cuando usted lo decide (requiere root).
+
+Updates when you choose: a 600 MB download, 2.2 GB on the host.
+Actualización manual. Descarga de 600 MB, 2,2 GB en el host.
+
+Where screens open by default
+Dónde se abren las pantallas de forma predeterminada
+
+You can watch it and take over. Needs this computer on and connected.
+Puede verlo y tomar el control. Mantenga este equipo encendido y conectado.
+
+in memory
+en memoria
+
+not installed
+sin instalar
+
+on disk
+en disco
+
+{n} forwarded ports
+one: {n} puerto reenviado
+other: {n} puertos reenviados
+
+{} of {} settings to change
+Cambiar {} de {} ajustes
+
+{} settings to change
+{} ajustes por cambiar
+
+{} tabs
+{} pestañas

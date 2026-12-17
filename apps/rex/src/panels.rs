@@ -36,6 +36,8 @@ pub use olo_rex_panels::parts::{host_state, light_for};
 /// computer's own server (which isn't removed).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostRow {
+    pub sessions: Option<usize>,
+    pub forwards: usize,
     pub key: String,
     pub name: String,
     /// Its address; "Local" for this computer's own server; empty where
@@ -156,8 +158,11 @@ pub fn host_rows(hub: &RexHub, waits_for_agent: &dyn Fn(&str) -> bool) -> Vec<Ho
         .map(|h| {
             let named = !h.label.is_empty() && h.label != h.endpoint_raw;
             let forwards = st.forwards.iter().filter(|f| f.host_key == h.key).count() + demo_forwards().iter().filter(|row| row.3 == h.key).count();
+            let sessions = h.session_summaries.len().max(h.sessions.len());
             HostRow {
-                line: host_line(&h.conn_state, h.is_local, waits_for_agent(&h.endpoint_raw), h.session_summaries.len().max(h.sessions.len()), forwards),
+                sessions: (h.conn_state == HostConnState::Connected).then_some(sessions),
+                forwards,
+                line: host_line(&h.conn_state, h.is_local, waits_for_agent(&h.endpoint_raw), sessions, forwards),
                 key: h.key.clone(),
                 name: if h.label.is_empty() { h.endpoint_raw.clone() } else { h.label.clone() },
                 // (This computer's own server has no address a person

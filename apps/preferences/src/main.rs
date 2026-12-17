@@ -645,7 +645,7 @@ impl View for PanelView {
                 panel::State::Power(st) if self.panel == Panel::Power => power = Some(st.saved()),
                 // (`rex_tab`: whether Hosts was showing, for a build from
                 // before the pane's sections.)
-                panel::State::Rex(st) => rex = Some(rex::Saved { rex_tab: usize::from(self.page() == panel::Page::Rex(rex::Page::Hosts)), rex_selected: st.selected.clone() }),
+                panel::State::Rex(st) => rex = Some(st.save(self.page() == panel::Page::Rex(rex::Page::Hosts))),
                 _ => {}
             }
         }
@@ -696,7 +696,7 @@ impl View for PanelView {
             }
             PanelMsg::RestoreRex(saved) => {
                 if let panel::State::Rex(st) = &mut self.state {
-                    st.selected = saved.rex_selected;
+                    st.restore(saved.clone());
                 }
                 // (Kept by a build from before the pane's sections, with
                 // Hosts showing: there. A build since keeps the section
@@ -721,8 +721,14 @@ impl View for PanelView {
             PanelMsg::Show { tab, group, name } => {
                 // A section of its pane, by its name (`rex --tab Agents`;
                 // a setting's own, from the palette); or, of Olo Rex
-                // Client's, a host's permissions (`rex --tab host:ID`).
+                // Client's, a host's settings (`rex --tab host:ID`).
                 let section = tab.as_deref().and_then(|tab| {
+                    if self.panel.section_called(tab).is_some()
+                        && let panel::State::Rex(st) = &mut self.state
+                        && st.detail.is_some()
+                    {
+                        st.back();
+                    }
                     self.panel.section_called(tab).or_else(|| match &mut self.state {
                         panel::State::Rex(st) => rex::show(st, tab).and_then(|page| self.panel.sections().iter().position(|s| s.page == panel::Page::Rex(page))),
                         _ => None,
@@ -811,7 +817,7 @@ fn restored(s: &str) -> Option<Restored> {
         .or_else(|| {
             serde_json::from_str::<(Vec<String>, Option<power::Saved>, Option<rex::Selection>)>(s)
                 .ok()
-                .map(|(open, saved, rex)| (open, saved, rex.map(|rex_selected| rex::Saved { rex_tab: 1, rex_selected }), Vec::new()))
+                .map(|(open, saved, rex)| (open, saved, rex.map(|rex_selected| rex::Saved { rex_tab: 1, rex_selected, ..Default::default() }), Vec::new()))
         })
         .or_else(|| serde_json::from_str::<(Vec<String>, Option<power::Saved>)>(s).ok().map(|(open, saved)| (open, saved, None, Vec::new())))
         .or_else(|| serde_json::from_str::<Vec<String>>(s).ok().map(|open| (open, None, None, Vec::new())))
@@ -1259,7 +1265,8 @@ fn main() {
                                 w.messenger().send(PanelMsg::RestoreRex(selected));
                             }
                             // Its pane's section, as it was left.
-                            if let Some((_, section)) = sections.iter().find(|(pane, _)| *pane == name)
+                            if !(name == "rex" && rex.as_ref().is_some_and(|s| s.rex_tab == 1))
+                                && let Some((_, section)) = sections.iter().find(|(pane, _)| *pane == name)
                                 && let Some(w) = Panel::from_arg(&name).and_then(|panel| p.window_of(panel))
                             {
                                 w.messenger().send(PanelMsg::Show { tab: Some(section.clone()), group: None, name: None });
@@ -1323,14 +1330,14 @@ mod kept_tests {
         let (open, power, rex, sections) = restored(r#"[["rex","terminal",""],null,{"rex_tab":0,"rex_selected":{"Host":"far"}},[["rex","Hosts"],["terminal","Appearance"]]]"#).unwrap();
         assert_eq!(open, ["rex", "terminal", ""]);
         assert!(power.is_none());
-        assert_eq!(rex, Some(rex::Saved { rex_tab: 0, rex_selected: far.clone() }));
+        assert_eq!(rex, Some(rex::Saved { rex_tab: 0, rex_selected: far.clone(), ..Default::default() }));
         assert_eq!(sections, [("rex".to_owned(), "Hosts".to_owned()), ("terminal".to_owned(), "Appearance".to_owned())]);
         // Before the panes had sections: Olo Rex Client's tab, with its host.
         let (open, power, rex, sections) = restored(r#"[["rex","power"],{"tab":1,"hardware":true,"idle_options":false},{"rex_tab":1,"rex_selected":"Local"}]"#).unwrap();
         assert_eq!((open.len(), power.is_some(), rex.map(|r| r.rex_tab), sections.len()), (2, true, Some(1), 0));
         // Before its tabs: its host alone, on what is Hosts now.
         let (_, _, rex, _) = restored(r#"[["rex"],null,{"Host":"far"}]"#).unwrap();
-        assert_eq!(rex, Some(rex::Saved { rex_tab: 1, rex_selected: far }));
+        assert_eq!(rex, Some(rex::Saved { rex_tab: 1, rex_selected: far, ..Default::default() }));
         // Before either kept anything; and before that, the windows alone.
         assert_eq!(restored(r#"[["sound","display"],null]"#).unwrap().0, ["sound", "display"]);
         assert_eq!(restored(r#"["sound"]"#).unwrap().0, ["sound"]);

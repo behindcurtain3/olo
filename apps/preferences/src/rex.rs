@@ -18,7 +18,7 @@
 //!   then).
 //! - **Hosts**: the hosts it knows, how the connection to each stands
 //!   (and Connect, Disconnect), and what the sessions of each may ask
-//!   this computer to do; the local server always the first row.
+//!   this computer to do; failed connections first.
 //! - **Ports**, **Remote Access**, **Diagnostics**: what stands now, not
 //!   what is set: the ports forwarded here and listened on, this
 //!   computer's server reached from the person's other devices, and what
@@ -28,21 +28,15 @@
 //!   should have moved under preferences too everything should be in
 //!   there").
 //!
-//! On Hosts, beside the list, the chosen host's whole page
-//! (`rex_hosts::host_page`): its own settings in the first of its tabs,
-//! and for a far host everything of Olo's on it as the app says it (its
-//! Rex server, Olo's integration, its files, its screens, the machine's
-//! settings), which was the app's Host window; a host's Rex server, as
-//! root, is a window of this pane's (`rex_server`).
-//!
-//! What is still the app's own, in windows it opens from that page and
-//! from its Hosts menu: a host's account, and moving its sessions to
-//! another host.
+//! Hosts keeps the search and selected ID while one host's sections
+//! replace the app sidebar. Only the selected host supplies live details.
 
 use std::{collections::HashSet, rc::Rc};
 
 use olo_kit::{
-    ClickEvent, IntoElement as _, ParentElement as _, SharedString, Styled as _, WindowCx, div, metrics as m, px, style,
+    Child, ClickEvent, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, WindowCx, div, metrics as m, px,
+    search::{SearchEvent, SearchField, search_field},
+    style,
     widgets::{Button, Column, ColumnListView, ListModel, StringView},
     words,
 };
@@ -64,6 +58,21 @@ pub enum Page {
 }
 
 impl Page {
+    /// Appearance needs the most height. The sidebar stays in place
+    /// when a shorter page opens beside it.
+    pub fn size(self) -> (u32, u32) {
+        let height = match self {
+            Page::General => 438,
+            Page::Appearance => SIZE.1,
+            Page::Agents => 366,
+            Page::Hosts => 312,
+            Page::Ports => 440,
+            Page::Access => 270,
+            Page::Diagnostics => 424,
+        };
+        (SIZE.0, height)
+    }
+
     /// Whether it shows settings (and so has Revert): not what stands
     /// now, which the app says.
     pub fn is_settings(self) -> bool {
@@ -71,23 +80,12 @@ impl Page {
     }
 }
 
-/// Every page of the pane, one size (nothing moves from one section to
-/// the next): Hosts' list beside the chosen host's whole page, which is
-/// as wide and as tall as the app's Host window was inside its insets
-/// (it is drawn by the same code, to the same measure).
-pub const SIZE: (u32, u32) = (WITH_HOST as u32, 734);
-/// How wide a host's page is: the app's Host window's, less a window's
-/// insets (the pane has its own).
-const HOST: f32 = olo_rex_panels::host_panel::HOST_WIDTH - 2.0 * m::WINDOW_INSET;
-/// From how wide a page a host's whole page is beside the list. In less
-/// room its own settings alone are, as the pane had them before.
-const WITH_HOST: f32 = 2.0 * m::WINDOW_INSET + LIST + crate::form::COLUMN_GAP + HOST;
-/// The narrowest a page is laid out: Hosts' list over the chosen host's
-/// settings, on a screen with less room.
-pub const LEAST_WIDTH: f32 = 420.0;
-/// From how wide a page Hosts has its list beside the chosen one's
-/// settings.
-const SIDE_BY_SIDE: f32 = 600.0;
+/// Ports sets the width. A host's details can grow taller.
+pub const SIZE: (u32, u32) = (602, 460);
+pub const LEAST_WIDTH: f32 = 450.0;
+
+/// The six sections after Permissions keep the server's existing tab indices.
+pub const SECTIONS: [&str; 8] = ["Connection", "Permissions", "Rex", "Olo Integration", "Files", "Screens", "Tweaks", "Backups"];
 
 /// What the pane keeps over a reload: the row chosen on Hosts (and, for
 /// a build from before its sections, whether Hosts was showing; its
@@ -99,9 +97,13 @@ const SIDE_BY_SIDE: f32 = 600.0;
 pub struct Saved {
     pub rex_tab: usize,
     pub rex_selected: Selection,
+    #[serde(default)]
+    pub detail: Option<usize>,
+    #[serde(default)]
+    pub query: String,
 }
 
-/// `host:ID` (a host's Permissions, asked for by name): that host chosen
+/// `host:ID` opens Connection and `host:ID:permissions` opens Permissions
 /// on Hosts, which is then the page to show. Any other name: not this
 /// pane's own to place (a section's, by `Panel::section_called`).
 ///
@@ -119,7 +121,10 @@ pub fn show(st: &mut State, name: &str) -> Option<Page> {
     // over Hosts: Add Host; the move under way; the repositories, and
     // their form for a new one (`repos:add`) or the one at a place in the
     // list (`repos:edit:N`).
+    // Palette links keep the host already selected in Preferences.
     match name {
+        "Connection" => st.open(0),
+        "Permissions" => st.open(1),
         "add-host" => crate::rex_windows::open_add_host(),
         "move" => crate::rex_windows::open_move(None),
         "repos" => crate::rex_windows::open_repos(),
@@ -137,7 +142,6 @@ fn show_host(st: &mut State, name: &str) -> Option<Page> {
     let rest = name.strip_prefix("host:")?;
     let (id, tab) = rest.split_once(':').map_or((rest, None), |(id, tab)| (id, Some(tab.trim())));
     st.selected = if id.is_empty() || id == "local" { Selection::Local } else { Selection::Host(id.to_owned()) };
-    st.editing = None;
     // (Its server is looked after from the page's Rex tab: shown behind
     // the window. Its account, its agent settings and its move are
     // windows over its page too.)
@@ -162,9 +166,12 @@ fn show_host(st: &mut State, name: &str) -> Option<Page> {
         }
         tab => (tab, None),
     };
-    let tab = tab.filter(|tab| !tab.is_empty() && !tab.eq_ignore_ascii_case("settings"));
-    st.live.own_tab = tab.is_none();
-    st.live.tab_wanted = tab.map(str::to_owned);
+    let section = match tab {
+        Some(t) if t.eq_ignore_ascii_case("permissions") => 1,
+        Some(t) if st.selected != Selection::Local => olo_rex_panels::records::tab_named(t).map_or(0, |i| i + 2),
+        _ => 0,
+    };
+    st.open(section);
     if let (Some(update), Selection::Host(id)) = (server, &st.selected) {
         crate::rex_server::open(id, update);
     }
@@ -246,6 +253,12 @@ impl Selection {
 }
 
 pub struct State {
+    pub detail: Option<usize>,
+    message: Option<Child<olo_kit::widgets::TextField>>,
+    scroll: olo_kit::ScrollHandle,
+    search: Option<Child<SearchField>>,
+    query: String,
+    refocus: bool,
     list: ListModel,
     pub selected: Selection,
     editing: Option<String>,
@@ -260,7 +273,67 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { list: ListModel::new(false), selected: Selection::Local, editing: None, focus_name: false, edited_addresses: HashSet::new(), reverts: false, live: Default::default() }
+        Self {
+            detail: None,
+            message: None,
+            scroll: olo_kit::ScrollHandle::new(),
+            search: None,
+            query: String::new(),
+            refocus: false,
+            list: ListModel::new(false),
+            selected: Selection::Local,
+            editing: None,
+            focus_name: false,
+            edited_addresses: HashSet::new(),
+            reverts: false,
+            live: Default::default(),
+        }
+    }
+}
+
+impl State {
+    pub fn inspector(&mut self, hosts: &[RexHost]) -> Option<(usize, String, usize)> {
+        let at = self.detail?;
+        let (name, count) = match &self.selected {
+            Selection::Local => (words::tr("This computer").to_owned(), 2),
+            Selection::Host(id) => {
+                let Some(host) = hosts.iter().find(|h| &h.id == id) else {
+                    self.back();
+                    self.selected = Selection::Local;
+                    return None;
+                };
+                let label = if host.label.is_empty() { &host.endpoint } else { &host.label };
+                crate::rex_live::show_host(Some(id), self.live.tab_wanted.take().as_deref());
+                let known = crate::rex_live::has_page(id);
+                (label.clone(), if known { SECTIONS.len() } else { 2 })
+            }
+        };
+        Some((if at < count { at } else { 0 }, name, count))
+    }
+
+    pub fn open(&mut self, section: usize) {
+        let section = if section >= SECTIONS.len() || (self.selected == Selection::Local && section > 1) { 0 } else { section };
+        self.detail = Some(section);
+        self.live.tab_wanted = (section >= 2).then(|| SECTIONS[section].to_owned());
+    }
+
+    pub fn back(&mut self) {
+        self.detail = None;
+        self.live.tab_wanted = None;
+        self.refocus = true;
+    }
+
+    pub fn save(&self, hosts: bool) -> Saved {
+        Saved { rex_tab: usize::from(hosts), rex_selected: self.selected.clone(), detail: self.detail, query: self.query.clone() }
+    }
+
+    pub fn restore(&mut self, saved: Saved) {
+        self.detail = None;
+        self.selected = saved.rex_selected;
+        self.query = saved.query;
+        if let Some(at) = saved.detail {
+            self.open(at);
+        }
     }
 }
 
@@ -293,7 +366,7 @@ pub fn ui(ui: &mut Ui, page: Page, st: &mut State) {
             typing(ui);
         }
         Page::Appearance => crate::term_look::ui(ui, olo_protocol::REX_TEXT_SIZE, &olo_protocol::REX_TEXT_SIZES, |s| &mut s.rex.look),
-        Page::Agents => keep_going(ui),
+        Page::Agents => keep_going(ui, st),
         Page::Hosts => hosts(ui, st),
         Page::Ports => crate::rex_hosts::ports(ui, st),
         Page::Access => crate::rex_hosts::access(ui, st),
@@ -328,51 +401,78 @@ fn offered(usual: &[u32], now: u32) -> Vec<u32> {
 /// on for every agent. Each in force as it is chosen: the app follows
 /// them. (Ben, 2026-12-01: its own window in the app, Agents ▸
 /// Settings…, the same day it came here with the rest.)
-fn keep_going(ui: &mut Ui) {
+fn keep_going(ui: &mut Ui, st: &mut State) {
     use olo_kit::words::count;
     let rex = ui.s.rex.clone();
-    let divider = crate::form::divider_for(&["Message:", "Send after:", "In a row, at most:", "In a session, at most:"]);
+    let divider = crate::form::divider_for(&["Send after:", "In a row, at most:", "In a session, at most:"]);
     ui.bbox("Keep It Going", |ui| {
         let default = olo_protocol::REX_KEEP_GOING_SAYS;
-        let field = ui.field("rex-keep-going-says", &rex.keep_going_says, |f| f.hint(default).name("Message"), |s, v| s.rex.keep_going_says = v);
+        use olo_kit::widgets::{ScrollView, TextFieldEvent};
+        let field = st.message.get_or_insert_with(|| {
+            let field = olo_kit::widgets::text_field(ui.cx, |f| f.hint(default).name("Message").multiline(false).scrolled_by(&st.scroll));
+            ui.cx.subscribe(&field, |v: &mut PanelView, event: &TextFieldEvent, cx| {
+                if matches!(event, TextFieldEvent::Changed)
+                    && let panel::State::Rex(st) = &v.state
+                    && let Some(f) = &st.message
+                {
+                    let text = f.read(cx).text().to_owned();
+                    prefs().edit_as("field:rex-keep-going-says", words::tr("Message"), |s| s.rex.keep_going_says = text);
+                    cx.notify();
+                }
+            });
+            field
+        });
+        let focused = field.is_focused(ui.cx);
+        let enabled = ui.enabled();
+        field.update(ui.cx, |f, cx| {
+            if !focused && f.text() != rex.keep_going_says {
+                f.set_text(rex.keep_going_says.clone(), cx);
+            }
+            f.set_enabled(enabled, cx);
+        });
         let changed = rex.keep_going_says.trim() != default;
         let set_default = ui.edit_click(move |s| s.rex.keep_going_says = default.into());
         // (The field too: it keeps what's typed while it has the keyboard.)
+        let editor = field.downgrade();
         let use_default = move |e: &ClickEvent, cx: &mut WindowCx| {
-            field.update(cx, |f, cx| f.set_text(default.to_owned(), cx));
+            editor.update(cx, |f, cx| f.set_text(default.to_owned(), cx));
             set_default(e, cx);
         };
-        let enabled = ui.enabled();
         ui.add(
             div()
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(px(m::SPACING))
-                .child(div().flex_1().min_w_0().child(ui.control_of("rex-keep-going-says").label("Message:").divider(divider)))
+                .child(div().flex_1().child(StringView::new("Message")))
                 .child(Button::new("Use Default").id("rex-keep-going-default").enabled(enabled && changed).on_click(use_default)),
         );
+        let height = style::line_row(style::PLAIN_SIZE) * 3.0 + m::SPACING;
+        ui.add(div().w_full().h(px(height)).child(
+            ScrollView::new(&st.scroll).auto_hide(true).focused(focused).background(olo_kit::theme::palette().document_background).child(div().min_h(px(height - 4.0)).p(px(m::TIGHT)).child(&*field)),
+        ));
         let minutes = |m: u32| if m.is_multiple_of(60) { count(u64::from(m / 60), "1 hour", "{n} hours") } else { count(u64::from(m), "1 minute", "{n} minutes") };
         let times = |n: u32| count(u64::from(n), "1 time", "{n} times");
         let mut menu = |id: &str, label: &'static str, values: Vec<u32>, now: u32, said: &dyn Fn(u32) -> String, set: fn(&mut RexSettings, u32)| {
             let options: Vec<SharedString> = values.iter().map(|v| said(*v).into()).collect();
             let chosen = values.iter().position(|v| *v == now).unwrap_or(0);
-            ui.menu(id, options, chosen, |f| f.label(label).divider(divider), move |s, i| {
-                if let Some(v) = values.get(i) {
-                    set(&mut s.rex, *v);
-                }
-            });
+            ui.menu(
+                id,
+                options,
+                chosen,
+                |f| f.label(label).divider(divider),
+                move |s, i| {
+                    if let Some(v) = values.get(i) {
+                        set(&mut s.rex, *v);
+                    }
+                },
+            );
         };
         menu("rex-keep-going-after", "Send after:", offered(&GOING_MINUTES, rex.keep_going_after_minutes), rex.keep_going_after_minutes, &minutes, |r, v| r.keep_going_after_minutes = v);
         menu("rex-keep-going-row", "In a row, at most:", offered(&GOING_ROW, rex.keep_going_in_a_row), rex.keep_going_in_a_row, &times, |r, v| r.keep_going_in_a_row = v);
         menu("rex-keep-going-session", "In a session, at most:", offered(&GOING_SESSION, rex.keep_going_a_session), rex.keep_going_a_session, &times, |r, v| r.keep_going_a_session = v);
-        // (Under the pop-ups, beginning where they do.)
-        let every = ui.collect(|ui| ui.check("On for every agent, and the agents they start", rex.keep_going_every_agent, |s, v| s.rex.keep_going_every_agent = v));
-        ui.add(div().pl(px(divider)).children(every));
-        ui.note(
-            "Typed to a coding agent once its turn is over and its pane has been quiet that long. An agent that does no work for it is told only so many times in a row, and no agent more than so many times a session. Nothing is typed after words of your own in its field.",
-        );
-        ui.note("For one agent, turn it on in Olo Rex Client’s Agents menu, or in a pane’s, a tab’s or an Activity row’s menu.");
+        ui.check_wrapped("On for every agent, and the agents they start", rex.keep_going_every_agent, |s, v| s.rex.keep_going_every_agent = v);
+        ui.note("Rex waits until the turn ends and the pane is quiet. Your own input takes priority.");
     });
 }
 
@@ -380,157 +480,207 @@ fn keep_going(ui: &mut Ui) {
 fn typing(ui: &mut Ui) {
     ui.bbox("Typing on Hosts", |ui| {
         ui.check("Show typing immediately", ui.s.rex.show_typing_at_once, |s, v| s.rex.show_typing_at_once = v);
-        ui.note("On a slow link, what you type appears at once and is checked against the host’s echo when it comes back.");
+        ui.note("Rex checks what you type against the host’s reply.");
         ui.check("Use Olo’s typing helper on hosts", ui.s.rex.typing_helper, |s, v| s.rex.typing_helper = v);
-        ui.note("A small program of Olo’s, put on each host by Olo Rex Client, sends what you type there in order and at once. A host’s page in Hosts says whether it has it.");
+        ui.note("Rex installs the helper on each host to send keystrokes in order.");
     });
 }
 
 fn notifications(ui: &mut Ui) {
     ui.bbox("Notifications", |ui| {
-        ui.add(StringView::new("Tell me when an agent whose pane isn’t in front:").wrap(true));
-        let triggers = ui.collect(|ui| {
-            ui.check("Is waiting for me", ui.s.rex.notify_blocked, |s, v| s.rex.notify_blocked = v);
-            ui.check("Has finished", ui.s.rex.notify_done, |s, v| s.rex.notify_done = v);
-            ui.check("Has failed", ui.s.rex.notify_failed, |s, v| s.rex.notify_failed = v);
+        ui.label("Notify me when a background agent");
+        ui.check("Needs my attention", ui.s.rex.notify_blocked, |s, v| s.rex.notify_blocked = v);
+        ui.check("Finishes", ui.s.rex.notify_done, |s, v| s.rex.notify_done = v);
+        ui.check("Fails", ui.s.rex.notify_failed, |s, v| s.rex.notify_failed = v);
+        ui.enabled_if(ui.s.rex.notify_blocked || ui.s.rex.notify_done || ui.s.rex.notify_failed, |ui| {
+            ui.check_wrapped("Also for subagents watched by a minder", ui.s.rex.notify_minded_subagents, |s, v| s.rex.notify_minded_subagents = v);
         });
-        let any_notice = ui.s.rex.notify_blocked || ui.s.rex.notify_done || ui.s.rex.notify_failed;
-        let minded = ui.collect(|ui| {
-            ui.enabled_if(any_notice, |ui| {
-                ui.check("Also for subagents watched by a minder", ui.s.rex.notify_minded_subagents, |s, v| s.rex.notify_minded_subagents = v);
-            });
-        });
-        // Keep the baseline-to-baseline pitch from the event row to "Also…"
-        // equal to the intro-to-event pitch (27 pt) so it continues the same
-        // thought rather than sitting 3 pt looser (Opus's look, 2026-11-28).
-        // (The three on one row where they fit; where they don't, one over
-        // another, as the check box under them is: wrapped, "Has failed"
-        // stood alone under the other two, as if one of the next group:
-        // both looks, 2026-11-29.)
-        let inside = ui.width() - 2.0 * m::WINDOW_INSET - 2.0 * m::BOX_INSET;
-        let font = olo_kit::style::ui_font(olo_kit::FontWeight::NORMAL);
-        let w = |s: &'static str, size: f32| f32::from(olo_kit::style::text_width(olo_kit::words::of_text(s), size, font.clone()));
-        let row_of_three = ["Is waiting for me", "Has finished", "Has failed"].iter().map(|s| m::MARK_SIZE + m::MARK_GAP + w(s, olo_kit::style::PLAIN_SIZE)).sum::<f32>() + 4.0 * m::STACK;
-        let triggers = if row_of_three <= inside {
-            div().flex().flex_row().items_center().gap_x(px(2.0 * m::STACK)).children(triggers)
-        } else {
-            div().flex().flex_col().gap(px(m::STACK - 3.0)).children(triggers)
-        };
-        ui.add(div().flex().flex_col().gap(px(m::STACK - 3.0)).child(triggers).children(minded));
-        // Where they look and sound as they do, and the way there: a note
-        // in the detail size as the pane's others are, a stack under the
-        // check boxes as its button is a control (4 points further, in the
-        // panel's size, it floated 35 points under them: "The help line in
-        // the Notifications group floats", Opus's look, 2026-11-28);
-        // `BBox` supplies the bottom inset. Where it and its button don't
-        // fit on one line, it's the box's width and the button under it, at
-        // the right (beside it, a narrow window squeezed it to three lines,
-        // a word alone on the last: both looks, 2026-11-29).
-        const HELP: &str = "Choose how these alerts look and sound in Notifications.";
-        let button = olo_kit::widgets::button_width("Open Notifications", false);
-        let help = div().flex_1().min_w_0().child(StringView::new(HELP).size(olo_kit::style::DETAIL_SIZE).dim(true).wrap(true));
-        let open = Button::new("Open Notifications").on_click(|_, _| prefs().open("notifications"));
-        if w(HELP, olo_kit::style::DETAIL_SIZE) + m::SPACING + button <= inside {
-            ui.add(div().flex().flex_row().items_center().gap(px(m::SPACING)).child(help).child(open));
-        } else {
-            ui.add(div().flex().flex_col().gap(px(m::TIGHT)).child(help).child(div().flex().flex_row().justify_end().child(open)));
-        }
+        ui.button("Open Notifications", |_, _| prefs().open("notifications"));
     });
 }
 
 fn hosts(ui: &mut Ui, st: &mut State) {
     let rex = &ui.s.rex;
-    // Follow the ID through reorders. If a selected host goes away
-    // (Undo, Defaults or an edit elsewhere), select This computer.
-    let chosen = st.selected.row(&rex.hosts).unwrap_or(0);
-    if chosen == 0 {
+    if st.selected.row(&rex.hosts).is_none() {
         st.selected = Selection::Local;
+        st.back();
     }
-    if st.list.state().single() != Some(chosen) {
-        st.list.state_mut().select(chosen);
-        st.list.reveal(ui.cx, chosen);
-    }
-    let host = chosen.checked_sub(1).and_then(|i| rex.hosts.get(i));
+    use olo_rex_manage::Page as Live;
+    let Some(section) = st.detail else {
+        crate::rex_live::showing(&[Live::Hosts]);
+        crate::rex_live::show_host(None, None);
+        st.live.rest(ui.cx);
+        host_list(ui, st);
+        return;
+    };
+    let host = st.selected.row(&rex.hosts).and_then(|n| n.checked_sub(1)).and_then(|i| rex.hosts.get(i));
     let changed_host = st.editing.as_deref() != host.map(|h| h.id.as_str());
     if changed_host {
+        if st.editing.is_some() {
+            st.live.reset_host();
+        }
         ui.clear_fields();
         st.editing = host.map(|h| h.id.clone());
-        // (What was said of something asked of the host before isn't
-        // this one's.)
-        crate::rex_live::forget(olo_rex_manage::Page::Hosts);
+        crate::rex_live::forget(Live::Hosts);
     }
-
-    let wide = ui.width() >= SIDE_BY_SIDE;
-    // (Room for the chosen host's whole page beside the list.)
-    let whole = ui.width() >= WITH_HOST;
-    // What the app is asked to say for this page: how every host's
-    // connection stands, and the chosen far host's own page where there
-    // is room for it.
-    use olo_rex_manage::Page as Live;
-    crate::rex_live::showing(if whole && host.is_some() { &[Live::Hosts, Live::Host] } else { &[Live::Hosts] });
-    // (No box: the page is the hosts' alone, and a box named as its
-    // section is was one more frame round them. Their edges are where the
-    // other pages' boxes have theirs, so nothing moves from one section
-    // to the next; and the list as tall as the page, its rows at least:
-    // Opus's review, 2026-11-24.)
-    let picker = ui.collect(|ui| host_picker(ui, st, host.is_some(), wide));
+    crate::rex_live::showing(if host.is_some() { &[Live::Hosts, Live::Host] } else { &[Live::Hosts] });
     let details = ui.collect(|ui| {
-        fields(ui, host, st, changed_host);
-        crate::rex_hosts::connection(ui, st);
-        grants(ui, &st.selected, host.map(|h| if h.label.is_empty() { h.endpoint.as_str() } else { h.label.as_str() }), host.map_or(rex.local, |h| h.grants));
+        if section == 1 {
+            grants(ui, &st.selected, host.map(|h| if h.label.is_empty() { h.endpoint.as_str() } else { h.label.as_str() }), host.map_or(rex.local, |h| h.grants));
+        } else {
+            ui.add(StringView::new("Connection").bold(true));
+            fields(ui, host, st, changed_host);
+            crate::rex_hosts::connection(ui, st);
+        }
     });
-    let picker = div().flex().flex_col().gap(px(m::STACK)).children(picker);
-    if whole {
-        // The list, and beside it the chosen host's page: its settings
-        // here the first of its tabs. (The list's buttons and the page's
-        // own, Revert, stand at the list's foot, level with the foot of
-        // the host's page: `panel::render` gives this page no row of its
-        // own for them, which the page has no room for on the smallest
-        // screen.)
-        let page = crate::rex_hosts::host_page(ui, st, host.is_some(), details);
-        let row = div().flex_1().flex().flex_row().gap(px(crate::form::COLUMN_GAP));
-        ui.add(row.child(picker.w(px(LIST)).flex_shrink_0()).child(div().w(px(HOST)).flex_shrink_0().flex().flex_col().child(page)));
-        return;
-    }
-    // In less room: the host's own settings alone, and where the rest is.
-    crate::rex_live::show_host(None, None);
-    st.live.rest(ui.cx);
-    let mut details = details;
-    if host.is_some() {
-        details.push(
-            StringView::new("The rest of this host’s page (its Rex server, Olo’s integration, its files, screens, tweaks and backups) shows in a wider window.")
-                .size(style::DETAIL_SIZE)
-                .dim(true)
-                .wrap(true)
-                .into_any_element(),
-        );
-    }
-    let details = div().flex().flex_col().gap(px(m::STACK)).children(details);
-    if wide {
-        let row = div().flex_1().flex().flex_row().gap(px(crate::form::COLUMN_GAP));
-        ui.add(row.child(picker.w(px(LIST)).flex_shrink_0()).child(details.flex_1().min_w_0()));
-    } else {
-        // (A section down from the list's own buttons, Revert the last
-        // of them: the host's settings are another group.)
-        ui.add(div().flex().flex_col().gap(px(m::SECTION)).child(picker).child(details));
-    }
+    let page = crate::rex_hosts::host_page(ui, st, host.is_some(), details);
+    ui.add(page);
 }
 
-/// How wide the hosts' list is beside the chosen one's settings.
-const LIST: f32 = 220.0;
+struct HostLine {
+    id: Selection,
+    name: String,
+    address: String,
+    light: olo_kit::widgets::Light,
+    status: String,
+    sessions: Option<usize>,
+    summary: String,
+}
 
-fn host_picker(ui: &mut Ui, st: &State, removable: bool, wide: bool) {
-    host_list(ui, st, wide);
+fn results(hosts: &[RexHost], live: olo_rex_manage::Hosts, query: &str) -> Vec<HostLine> {
+    let mut by_key: std::collections::HashMap<_, _> = live.rows.into_iter().map(|row| (row.key.clone(), row)).collect();
+    let filter = query.trim().to_lowercase();
+    let mut rows = Vec::new();
+    for (i, host) in std::iter::once(None).chain(hosts.iter().map(Some)).enumerate() {
+        let name = match host {
+            None => words::tr("This computer"),
+            Some(h) if !h.label.is_empty() => &h.label,
+            Some(h) if !h.endpoint.is_empty() => &h.endpoint,
+            _ => words::tr("New host"),
+        };
+        let address = host.map_or("", |h| h.endpoint.as_str());
+        if !filter.is_empty() && !name.to_lowercase().contains(&filter) && !address.to_lowercase().contains(&filter) {
+            continue;
+        }
+        let row = by_key.remove(host.map_or("local", |h| h.id.as_str()));
+        let (light, status, sessions, summary) = match row {
+            Some(row) => {
+                let summary = row.trouble.unwrap_or_else(|| match row.forwards {
+                    Some(n) if n > 0 => words::count(n as u64, "1 forwarded port", "{n} forwarded ports").to_string(),
+                    Some(_) => String::new(),
+                    None => row.line,
+                });
+                (crate::rex_hosts::lit(row.light), row.state, row.sessions, summary)
+            }
+            None => (olo_kit::widgets::Light::Off, words::tr("Not connected").to_owned(), None, String::new()),
+        };
+        rows.push(HostLine { id: Selection::at(hosts, i), name: name.to_owned(), address: address.trim_start_matches("ssh://").to_owned(), light, status, sessions, summary });
+    }
+    // Only the view changes order. The saved host order drives Rex's menus.
+    rows.sort_by_key(|row| row.light != olo_kit::widgets::Light::Down);
+    rows
+}
+
+fn host_list(ui: &mut Ui, st: &mut State) {
+    if st.search.is_none() {
+        let search = search_field(ui.cx, "Find a host…");
+        search.update(ui.cx, |f, cx| f.set_text(st.query.clone(), cx));
+        ui.cx.subscribe(&search, |v: &mut PanelView, event: &SearchEvent, cx| {
+            let panel::State::Rex(st) = &mut v.state else { return };
+            match event {
+                SearchEvent::Changed => {
+                    if let Some(f) = &st.search {
+                        st.query = f.read(cx).text(cx).to_owned();
+                    }
+                }
+                SearchEvent::Entered if st.list.state().single().is_some() => st.open(0),
+                _ => return,
+            }
+            cx.notify();
+        });
+        st.search = Some(search);
+    }
+    let search = st.search.as_ref().unwrap();
+    let rows = Rc::new(results(&ui.s.rex.hosts, crate::rex_live::hosts().unwrap_or_default(), &st.query));
+    let chosen = rows.iter().position(|r| r.id == st.selected).or_else(|| (!rows.is_empty()).then_some(0));
+    if let Some(i) = chosen {
+        st.selected = rows[i].id.clone();
+        if st.list.state().single() != chosen || st.refocus {
+            st.list.state_mut().select(i);
+            let list = st.list.clone();
+            ui.cx.on_next_frame(move |cx| list.reveal(cx, i));
+        }
+    } else {
+        st.list.state_mut().selected.clear();
+    }
+    if std::mem::take(&mut st.refocus) {
+        let list = st.list.clone();
+        ui.cx.on_next_frame(move |cx| list.focus(cx));
+    }
+    let keys = rows.clone();
+    let field = div().w_full().child(search).capture_key_down(ui.on_view(move |v, e: &olo_kit::KeyDownEvent, cx| {
+        let panel::State::Rex(st) = &mut v.state else { return };
+        let Some(i) = chosen else { return };
+        let next = match e.keystroke.key.as_str() {
+            "up" => i.saturating_sub(1),
+            "down" => (i + 1).min(keys.len() - 1),
+            _ => return,
+        };
+        st.selected = keys[next].id.clone();
+        cx.notify();
+        cx.stop_propagation();
+    }));
+    ui.add(field);
+    let status = Column::new("Status", 148.).fits_title();
+    let sessions = Column::new("Sessions", 96.).fits_title().right();
+    let width = ui.width() - 2. * (m::WINDOW_INSET + list_rim(ui)) - olo_kit::widgets::SCROLL_BAR - status.width - sessions.width - 2.;
+    let columns = vec![Column::new("Host", width.max(80.)), status, sessions];
+    let (cells, picked, opened) = (rows.clone(), rows.clone(), rows.clone());
+    let list = ColumnListView::new(ui.cx, "rex-hosts", &st.list, columns, rows.len(), move |_: &PanelView, cell, g| {
+        let Some(row) = cells.get(cell.row) else { return };
+        match cell.column {
+            0 => cell.text(g, row.name.clone()),
+            1 => crate::rex_hosts::lit_cell(g, cell, row.light, &row.status),
+            _ => {
+                if let Some(n) = row.sessions {
+                    cell.text(g, n.to_string())
+                }
+            }
+        }
+    })
+    .empty_text("No matching hosts")
+    .on_select(ui.on_view(move |v, _: &(), cx| {
+        if let panel::State::Rex(st) = &mut v.state
+            && let Some(r) = st.list.state().single().and_then(|i| picked.get(i))
+        {
+            st.selected = r.id.clone();
+            cx.notify();
+        }
+    }))
+    .on_open(ui.on_view(move |v, i: &usize, cx| {
+        if let panel::State::Rex(st) = &mut v.state
+            && let Some(row) = opened.get(*i)
+        {
+            st.selected = row.id.clone();
+            st.open(0);
+            cx.notify();
+        }
+    }));
+    let find = search.downgrade();
+    ui.add(div().w_full().h(px(olo_kit::widgets::list_height(6, m::LIST_ROW, true))).child(list).on_window_key_down(move |e, cx| {
+        let k = &e.keystroke;
+        if k.key == "f" && (k.modifiers.platform || k.modifiers.control) && !k.modifiers.alt {
+            find.update(cx, |f, cx| f.focus(cx));
+            cx.stop_propagation();
+        }
+    }));
     let add = ui.on_click_view(|v, cx| {
-        // (With Olo Rex Client running, its Add Host: the host is set up
-        // to run Rex where it needs it, added and connected to. With
-        // none, a host is added here to be filled in, and connected to
-        // when the app next runs.)
         if crate::rex_live::there() {
             crate::rex_windows::open_add_host();
         } else if let panel::State::Rex(st) = &mut v.state {
             prefs().edit_as("", words::tr("Add Host"), |s| st.selected = add_host(&mut s.rex.hosts));
             st.focus_name = true;
+            st.open(0);
             cx.notify();
         }
     });
@@ -540,84 +690,40 @@ fn host_picker(ui: &mut Ui, st: &State, removable: bool, wide: bool) {
             cx.notify();
         }
     });
-    ui.row(|ui| {
-        ui.button("Add", add);
-        ui.enabled_if(removable, |ui| ui.button("Remove", remove));
-    });
-    // The page's Revert, which the other pages have in a row of their
-    // own along the bottom: here the host's page beside the list reaches
-    // the window's foot, and the row was 40 points the smallest screen
-    // doesn't have. (No Defaults: the hosts have none to go back to.)
     let revert = ui.on_click_view(|v, cx| {
-        let opened = v.opened.clone();
-        panel::Page::Rex(Page::Hosts).reset_pressed("Revert", &opened);
+        panel::Page::Rex(Page::Hosts).reset_pressed("Revert", &v.opened);
         cx.notify();
     });
-    let enabled = st.reverts && ui.enabled();
-    ui.add(div().flex().flex_row().child(Button::new("Revert").id("rex-hosts-revert").min_width(m::BUTTON_MIN_WIDTH).enabled(enabled).on_click(revert)));
-}
-
-fn host_list(ui: &mut Ui, st: &State, wide: bool) {
-    let hosts = &ui.s.rex.hosts;
-    // (A host by its name alone: its address is in the field beside the
-    // list, whole. In a second column here every address was cut short,
-    // "ssh://dev@build.…", which read as broken: both design reviews.)
-    // (Before each name, how its connection stands, as the app says it:
-    // the light of its row in the app's sidebar. Grey where the app has
-    // said nothing of it, and while no app runs: not connected.)
-    let lights = crate::rex_hosts::lights();
-    // (And the word for it, "Connected", which the row says to an agent:
-    // the light alone says it only to who sees it.)
-    let lit = |key: &str| lights.get(key).cloned().unwrap_or((olo_kit::widgets::Light::Off, String::new()));
-    let rows: Rc<Vec<(SharedString, (olo_kit::widgets::Light, String))>> = Rc::new(
-        std::iter::once((words::of_text("This computer"), lit("local")))
-            .chain(hosts.iter().map(|h| {
-                let name = if !h.label.is_empty() {
-                    h.label.clone().into()
-                } else if !h.endpoint.is_empty() {
-                    h.endpoint.clone().into()
-                } else {
-                    words::of_text("New host")
-                };
-                (name, lit(&h.id))
-            }))
-            .collect(),
-    );
-    let ids: Vec<_> = hosts.iter().map(|h| h.id.clone()).collect();
-    let (cells, names) = (rows.clone(), rows.clone());
-    let list = ColumnListView::new(ui.cx, "rex-hosts", &st.list, vec![Column::new("Name", if wide { LIST - 42.0 } else { 216.0 })], rows.len(), move |_: &PanelView, cell, g| {
-        let (name, (light, stands)) = &cells[cell.row];
-        crate::rex_hosts::lit_cell(g, cell, *light, name);
-        if !stands.is_empty() {
-            cell.say(stands.clone());
-        }
-    })
-    .no_header()
-    .type_select(move |_, i| names[i].0.clone())
-    .on_select(ui.on_view(move |v, _: &(), cx| {
+    let open = ui.on_click_view(|v, cx| {
         if let panel::State::Rex(st) = &mut v.state {
-            st.selected = match st.list.state().single() {
-                Some(0) => Selection::Local,
-                Some(i) => ids.get(i - 1).map_or(Selection::Local, |id| Selection::Host(id.clone())),
-                None => Selection::Local,
-            };
+            st.open(0);
             cx.notify();
         }
-    }));
-    // Whole rows inside the two-line rim, including at fractional scales:
-    // beside the details as tall as the tab lets it, those rows at least;
-    // above them, in a narrow window, those rows (the window there is as
-    // tall as what it shows: nothing for the list to take).
-    let lines = if wide { 17.0 } else { 4.0 };
-    let least = px(m::LIST_ROW * lines + 2.0 * list_rim(ui));
-    if wide {
-        ui.add(div().flex_1().min_h(least).flex().flex_col().child(div().flex_1().min_h_0().child(list)));
+    });
+    let enabled = ui.enabled();
+    let selected = chosen.map(|i| &rows[i]);
+    ui.add(
+        div()
+            .w_full()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(px(m::SPACING))
+            .child(Button::new("Add…").enabled(enabled).on_click(add))
+            .child(Button::new("Remove").enabled(enabled && selected.is_some_and(|r| r.id != Selection::Local)).on_click(remove))
+            .child(Button::new("Revert").id("rex-hosts-revert").enabled(st.reverts && enabled).on_click(revert))
+            .child(div().flex_1())
+            .child(Button::new("Host Settings…").id("rex-host-open").enabled(selected.is_some()).on_click(open)),
+    );
+    if let Some(row) = selected {
+        let info = [row.name.as_str(), &row.address, &row.summary].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  ·  ");
+        ui.add(StringView::new(info).small(true).dim(true).wrap(true));
     } else {
-        ui.add(div().h(least).child(list));
+        // Keep the window still when the search no longer matches a host.
+        ui.add(div().h(px(style::SMALL_SIZE * style::LINE_HEIGHT)));
     }
 }
 
-/// The inset from the host list’s outside edge to its first row.
 fn list_rim(ui: &Ui) -> f32 {
     let scale = ui.cx.scale_factor();
     2.0 * style::line_pixels(scale) / scale
@@ -713,11 +819,14 @@ fn grants(ui: &mut Ui, selected: &Selection, name: Option<&str>, grants: RexGran
         Some(name) => olo_kit::tr!("Sessions on {} may:", name).into(),
         None => words::of_text("Its sessions may:"),
     };
-    ui.add(div().mt(px(m::TIGHT)).child(StringView::new(heading).height(m::LABEL_ROW)));
+    ui.add(StringView::new(heading).bold(true).wrap(true));
+    if !local {
+        ui.note("Only allow this for hosts you trust as much as this computer.");
+    }
     let checks = ui.collect(|ui| {
         let mut check = |label, on, field: fn(&mut RexGrants) -> &mut bool| {
             let selected = selected.clone();
-            ui.check(label, on, move |s, v| {
+            ui.check_wrapped(label, on, move |s, v| {
                 if let Some(g) = selected.grants_mut(&mut s.rex) {
                     *field(g) = v;
                 }
@@ -730,70 +839,31 @@ fn grants(ui: &mut Ui, selected: &Selection, name: Option<&str>, grants: RexGran
         check(if local { "Reach their local servers" } else { "Reach its local servers" }, grants.forward_ports, |g| &mut g.forward_ports);
         check("Use Agent Screens", grants.agent_screens, |g| &mut g.agent_screens);
         check("Get items from Passwords", grants.passwords, |g| &mut g.passwords);
-        // (Not this computer's own: they have Passwords' agent as every
-        // program here has. Its room is kept at the bottom and unseen on
-        // This computer, so that choosing a host moves nothing.)
-        // ("to other hosts": under the host's own address, "Sign in
-        // with your SSH keys" read as how Rex signs in to it.)
         if !local {
             check("Sign in to other hosts with your SSH keys", grants.ssh_keys, |g| &mut g.ssh_keys);
         }
         check("Read and set the clipboard", grants.clipboard, |g| &mut g.clipboard);
-        // Last visible grant so the trust caution hangs directly underneath it.
         check("Ask to run commands on this computer", grants.run_commands, |g| &mut g.run_commands);
-        if local {
-            check("Sign in to other hosts with your SSH keys", false, |g| &mut g.ssh_keys);
-        }
     });
-    let rows = checks.len();
-    let checks = checks.into_iter().enumerate().map(|(i, row)| if local && i + 1 == rows { div().invisible().child(row) } else { div().child(row) });
-    ui.add(div().mt(px(m::TIGHT - m::STACK)).flex().flex_col().gap(px(m::STACK)).children(checks));
-    // Caution directly under "Ask to run commands on this computer": warning
-    // colour stays on the 12 pt mark in the checkbox column while the words
-    // align on the label column in calm small secondary text, full column width.
-    // Always shown for remote hosts (advice before ticking as well as after);
-    // kept invisible on This computer so choosing a host never moves anything.
-    let sensitive: Vec<&str> = [(grants.passwords, "passwords"), (grants.ssh_keys, "SSH keys"), (grants.clipboard, "clipboard"), (grants.run_commands, "commands")]
-        .into_iter()
-        .filter_map(|(on, w)| on.then_some(w))
-        .collect();
-    let words: String = match sensitive.as_slice() {
-        [] | ["commands"] => "Only allow this for hosts you trust as much as this computer.".to_owned(),
-        ["passwords"] => "Give your passwords only to a host you trust as much as this computer.".to_owned(),
-        ["SSH keys"] => "Give your SSH keys only to a host you trust as much as this computer.".to_owned(),
-        ["clipboard"] => "Give your clipboard only to a host you trust as much as this computer.".to_owned(),
-        [other, "commands"] => format!("Give your {other} and command access only to a host you trust as much as this computer."),
-        [a, b] => format!("Give your {a} and {b} only to a host you trust as much as this computer."),
-        _ => "Give this level of access only to a host you trust as much as this computer.".to_owned(),
-    };
-    let caution_min_h = 2.0 * style::line_row(style::SMALL_SIZE);
-    // Cancel `details`'s `m::STACK` (10 pt) flex gap down to 2 pt below the last
-    // checkbox so the caution's baseline sits ~18 pt below "Ask to run commands
-    // on this computer" (visibly bound to it rather than farther than sibling rows).
-    let caution = div()
-        .w_full()
-        .mt(px(2.0 - m::STACK))
-        .min_h(px(caution_min_h))
-        .flex()
-        .flex_row()
-        .items_start()
-        .gap(px(m::MARK_GAP))
-        .child(olo_kit::widgets::caution_mark())
-        .child(div().flex_1().min_w_0().child(StringView::new(words).small(true).dim(true).wrap(true)));
-    ui.add(if !local { caution } else { caution.invisible() });
+    ui.add(div().flex().flex_col().gap(px(m::STACK)).children(checks));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A host's Permissions, asked for by the host (`rex --tab host:ID`,
-    /// from the app's own windows): Hosts, at that host. Any other name
-    /// is a section's, and not placed here.
     #[test]
     fn a_host_asked_for_is_chosen_on_hosts() {
         let mut st = State::default();
         assert_eq!((show(&mut st, "host:far"), &st.selected), (Some(Page::Hosts), &Selection::Host("far".into())));
+        assert_eq!(st.detail, Some(0));
+        show(&mut st, "host:far:permissions");
+        assert_eq!(st.detail, Some(1));
+        for (i, tab) in ["Connection", "Permissions"].into_iter().enumerate() {
+            assert_eq!(show(&mut st, tab), Some(Page::Hosts));
+            assert_eq!(st.detail, Some(i));
+            assert_eq!(st.selected, Selection::Host("far".into()));
+        }
         assert_eq!((show(&mut st, "host:local"), &st.selected), (Some(Page::Hosts), &Selection::Local));
         assert_eq!((show(&mut st, "Agents"), &st.selected), (None, &Selection::Local));
     }
@@ -835,8 +905,48 @@ mod tests {
     }
 
     #[test]
+    fn an_older_rex_can_send_status_without_counts() {
+        use olo_rex_manage::{HostRow, Hosts, Light};
+        let hosts = [RexHost { id: "a".into(), label: "Amber".into(), ..Default::default() }];
+        let older = Hosts { rows: vec![HostRow { key: "a".into(), light: Light::Down, line: "Waiting".into(), ..Default::default() }] };
+        let wire = serde_json::to_string(&older).unwrap();
+        assert!(!wire.contains("sessions"));
+        let rows = results(&hosts, serde_json::from_str(&wire).unwrap(), "");
+        assert_eq!(rows[0].summary, "Waiting");
+        assert_eq!(rows[0].sessions, None);
+        let selected = rows[0].id.clone();
+        let updated = Hosts { rows: vec![HostRow { key: "a".into(), sessions: Some(0), forwards: Some(0), light: Light::On, ..Default::default() }] };
+        let rows = results(&hosts, updated, "");
+        assert_eq!(rows[1].id, selected);
+        assert_eq!(rows[1].sessions, Some(0));
+    }
+
+    #[test]
+    fn host_search_and_permissions_survive_reload_but_not_removal() {
+        let mut st = State { query: "EXAMPLE".into(), ..Default::default() };
+        let mut hosts = vec![
+            RexHost { id: "a".into(), label: "Amber".into(), endpoint: "ssh://sam@example.org".into(), ..Default::default() },
+            RexHost { id: "b".into(), label: "Blue".into(), ..Default::default() },
+        ];
+        show(&mut st, "host:a:permissions");
+        let saved = serde_json::to_string(&st.save(true)).unwrap();
+        let mut reopened = State::default();
+        reopened.restore(serde_json::from_str(&saved).unwrap());
+        hosts.reverse();
+        let rows = results(&hosts, Default::default(), &reopened.query);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, reopened.selected);
+        assert_eq!(reopened.inspector(&hosts).unwrap().0, 1);
+        hosts.pop();
+        assert!(reopened.inspector(&hosts).is_none());
+        assert_eq!(reopened.detail, None);
+        assert_eq!(reopened.selected, Selection::Local);
+        assert!(results(&hosts, Default::default(), &reopened.query).is_empty());
+    }
+
+    #[test]
     fn kept_state_is_its_own() {
-        let kept = serde_json::to_string(&Saved { rex_tab: 1, rex_selected: Selection::Host("far".into()) }).unwrap();
+        let kept = serde_json::to_string(&Saved { rex_tab: 1, rex_selected: Selection::Host("far".into()), ..Default::default() }).unwrap();
         assert_eq!(serde_json::from_str::<Saved>(&kept).unwrap().rex_selected, Selection::Host("far".into()));
         // Not the pane's kept state from before it had tabs (read as such,
         // by the app), nor Power's, nor a pane's section (`crate::Kept`).
