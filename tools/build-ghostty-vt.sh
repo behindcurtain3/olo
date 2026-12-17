@@ -52,7 +52,7 @@ case "$TARGET_DIR" in
         ;;
 esac
 
-WORK="$(mktemp -d /var/tmp/olo-build-ghostty-vt.XXXXXX 2>/dev/null || mktemp -d)"
+WORK="$(mktemp -d "${TMPDIR:-/var/tmp}/olo-build-ghostty-vt.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 echo "Downloading Zig ${ZIG_VERSION} (${ZIG_HOST})..."
@@ -75,13 +75,42 @@ git -C "$WORK/ghostty" checkout -q FETCH_HEAD
 echo "Building libghostty-vt.a for ${ZIG_TARGET} (ReleaseFast, SIMD, stripped)..."
 (
     cd "$WORK/ghostty"
+    # Zig records the path to compiler_rt.o in the archive.
+    export ZIG_GLOBAL_CACHE_DIR=.zig-cache/global
+    # Even with an explicit target, Zig can use the build machine's CPU.
+    # Leave faster instructions to libraries that select them at runtime.
     "$ZIG" build \
         -Dtarget="$ZIG_TARGET" \
+        -Dcpu=baseline \
         -Demit-lib-vt=true \
         -Doptimize=ReleaseFast \
         -Dstrip=true \
         --prefix "$WORK/out"
 )
+
+if [[ "$ZIG_TARGET" == x86_64-linux-* ]]; then
+    # Ghostty's strip option leaves build paths in its dependencies' debug sections.
+    llvm-objcopy --strip-debug "$WORK/out/lib/libghostty-vt.a"
+    # Check the archive before replacing the vendored copy. Highway needs
+    # both versions even if this machine can run the faster one (#117).
+    LC_ALL=C "${OBJDUMP:-objdump}" -d -C --no-show-raw-insn "$WORK/out/lib/libghostty-vt.a" | awk '
+        /^[[:xdigit:]]+ <.*>:/ {
+            symbol = $0
+            if (/ghostty::N_SSE2::IndexOf\(/) baseline = 1
+            if (/ghostty::N_AVX2::IndexOf\(/) fast = 1
+            dispatched = /::N_AVX[23]|simdutf::(icelake|haswell)::|wuffs_.*_(x86_avx2|bmi2)>/
+        }
+        # objdump also calls the backwards-compatible REP BSF encoding tzcnt.
+        /^[[:space:]]*[[:xdigit:]]+:/ && !dispatched && $2 ~ /^(v[a-z0-9]+|andn|bextr|blsi|blsmsk|blsr|bzhi|mulx|pdep|pext|rorx|sarx|shlx|shrx|lzcnt)[lq]?$/ {
+            if (++bad <= 5) print symbol, $0
+        }
+        END {
+            if (!baseline || !fast) print "Missing SSE2 or AVX2 IndexOf implementation"
+            if (bad) print bad, "instructions outside runtime-selected functions"
+            if (bad || !baseline || !fast) exit 1
+        }
+    ' >&2
+fi
 
 mkdir -p "vendor/ghostty-vt/include" "vendor/ghostty-vt/lib/${TARGET_DIR}"
 rm -rf vendor/ghostty-vt/include/ghostty

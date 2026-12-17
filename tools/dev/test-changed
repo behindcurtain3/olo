@@ -142,6 +142,10 @@ if [ "$1" = build ] && [ "$FAIL" = yes ]; then exit 1; fi"""
         # A removed program has no package to select by its file.
         changed[:] = ["crates/gone/src/main.rs"]
         check(["jato test --no-fail-fast -p olo-crash"])
+        # A Ghostty rebuild can change the linked code without a Rust edit.
+        for path in ["vendor/ghostty-vt/lib/x86_64-linux-gnu/libghostty-vt.a", "tools/build-ghostty-vt.sh"]:
+            changed[:] = [path]
+            check(["jato test --no-fail-fast -p olo-armada -p olo-armada-pty -p olo-rex -p olo-rex-vt"])
         # A translation alone can push a button past the edge of a window.
         # Select readers in both kinds of tests, without the live host cases.
         changed[:] = ["data/words/ru.txt"]
@@ -259,6 +263,12 @@ workspaces: dict[Path, dict[str, list[str]]] = {}
 live_tests: dict[Path, list[tuple[str, str, str, str]]] = {}   # package, test, why, path
 skipped: list[str] = []
 for rel in changed:
+    # The terminal archive has no Cargo manifest. Exercise its Rust wrapper,
+    # the PTY that feeds it and both programs that link it.
+    if rel.startswith("vendor/ghostty-vt/") or rel == "tools/build-ghostty-vt.sh":
+        for user in ("olo-rex-vt", "olo-armada-pty", "olo-armada", "olo-rex"):
+            workspaces.setdefault(repo, {}).setdefault(user, []).append(rel)
+        continue
     if rel.startswith("data/words/"):
         for reader in catalog_readers():
             workspaces.setdefault(repo, {}).setdefault(reader, []).append(rel)

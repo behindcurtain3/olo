@@ -8,7 +8,7 @@ Kitty graphics protocol, search, selection, and key/mouse encoding in Olo Rex.
 - **Upstream:** https://github.com/ghostty-org/ghostty
 - **Commit:** `6d244209978e599277904ff3ced7b8a2ebcc528d` (`libghostty-vt` `1.0.2-dev`)
 - **Compiler:** Zig `0.17.1`
-- **Build flags:** `-Demit-lib-vt=true -Doptimize=ReleaseFast -Dstrip=true` (SIMD enabled)
+- **Build flags:** `-Dcpu=baseline -Demit-lib-vt=true -Doptimize=ReleaseFast -Dstrip=true` (SIMD enabled)
 - **Runtime link dependencies:** `libc`, `libm` only (fully self-contained static archive).
 
 To rebuild `lib/<arch>-linux-gnu/libghostty-vt.a` (or build for `aarch64`), run:
@@ -16,6 +16,13 @@ To rebuild `lib/<arch>-linux-gnu/libghostty-vt.a` (or build for `aarch64`), run:
 ```bash
 tools/build-ghostty-vt.sh
 ```
+
+Keep `-Dcpu=baseline` even when building for the host. Otherwise Zig can
+use the builder's AVX2 instructions in ordinary terminal code. Highway,
+simdutf and Wuffs still select faster paths at runtime. For x86-64 Linux
+the script uses `llvm-objcopy` to remove debug paths and `objdump` to
+check the archive before installing it.
+Set `OBJDUMP` to a compatible disassembler when cross-compiling.
 
 `lib/x86_64-linux-musl` and `lib/aarch64-linux-musl` hold the same library
 built for musl: what a program built static links (Olo Agent Armada's
