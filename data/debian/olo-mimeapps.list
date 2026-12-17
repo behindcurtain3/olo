@@ -1,0 +1,10 @@
+# Installed by tools/install-session.sh on Debian: web pages and links
+# open in Firefox ESR (Debian's own, installed by Olo Doctor). A browser
+# chosen in Preferences ▸ Default Apps or ~/.config/mimeapps.list wins,
+# and this list is read before Olo's Chrome offer in
+# ~/.local/share/applications (crates/xdg/src/open.rs, mimeapps_files).
+[Default Applications]
+x-scheme-handler/http=firefox-esr.desktop;
+x-scheme-handler/https=firefox-esr.desktop;
+text/html=firefox-esr.desktop;
+application/xhtml+xml=firefox-esr.desktop;

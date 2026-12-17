@@ -184,6 +184,12 @@ for other in /usr/local/share/wayland-sessions /usr/share/wayland-sessions; do
         as_root rm -f "$other/olo.desktop"
     fi
 done
+# On Debian, web pages and links open in Firefox ESR unless the person
+# chose another browser. An existing list is left alone, in case the
+# administrator edited it.
+if [ -r /etc/os-release ] && case " $(. /etc/os-release && echo "${ID:-} ${ID_LIKE:-}") " in *" debian "*) true ;; *) false ;; esac; then
+    [ -e /etc/xdg/olo-mimeapps.list ] || as_root install -D -m 644 data/debian/olo-mimeapps.list /etc/xdg/olo-mimeapps.list
+fi
 # Brightness of USB-controlled monitors (Studio Display and the like).
 as_root install -D -m 644 data/udev/70-olo-displays.rules /etc/udev/rules.d/70-olo-displays.rules
 as_root install -D -m 644 data/udev/95-olo-input.rules /etc/udev/rules.d/95-olo-input.rules

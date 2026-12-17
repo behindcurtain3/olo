@@ -86,6 +86,10 @@ pub const DEBIAN_PACKAGES: &[&str] = &[
     "libxcomposite1",
     "libxdamage1",
     "libxrandr2",
+    // The web browser on Debian: links open in it
+    // (data/debian/olo-mimeapps.list). Debian packages Firefox only as
+    // its ESR.
+    "firefox-esr",
 ];
 
 /// The same, by the names Arch Linux and the systems made from it
