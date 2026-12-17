@@ -12,6 +12,7 @@ ed25519-dalek = "3"
 hex = "0.4"
 getrandom = "0.4"
 libloading = "0.8"
+olo-crash.workspace = true
 olo-xdg.workspace = true
 rustix = { version = "1.1", features = ["net", "process", "fs"] }
 serde.workspace = true

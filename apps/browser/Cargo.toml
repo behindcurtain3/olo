@@ -15,6 +15,7 @@ futures-lite = "2"
 accesskit = "0.25.2"
 accesskit_unix = "0.24.2"
 olo-browser-engine = { path = "../../crates/browser-engine" }
+olo-crash.workspace = true
 olo-kit.workspace = true
 olo-kit-base.workspace = true
 olo-xdg.workspace = true

@@ -1003,6 +1003,7 @@ impl View for Browser {
 }
 
 fn main() {
+    olo_crash::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let home = match profile::Home::current() {
         Ok(home) => home,

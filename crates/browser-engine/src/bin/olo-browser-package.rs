@@ -6,6 +6,7 @@ use std::{env, fs::File, io::Write, path::PathBuf};
 use zeroize::Zeroizing;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    olo_crash::install();
     let mut args = env::args_os().skip(1);
     let op = args.next().ok_or("Expected prepare, develop, verify or activate")?;
     let root = PathBuf::from(args.next().ok_or("Expected a package directory")?);
