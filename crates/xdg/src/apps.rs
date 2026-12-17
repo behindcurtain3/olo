@@ -37,20 +37,21 @@ pub const OUR_APPS: &[(&str, &str, &str)] = &[
 ];
 
 /// Our apps made for the systems whose packages they keep: OS Updates
-/// knows Fedora's (the DNF5 service) and Arch's (pacman's own files).
-/// Other systems do not offer these apps ([`offered`]).
-pub const FEDORA_OR_ARCH_ONLY: &[&str] = &["olo-updates"];
+/// knows Fedora's (the DNF5 service), Arch's (pacman's own files) and
+/// Debian's (PackageKit's apt). Other systems do not offer these apps
+/// ([`offered`]).
+pub const KNOWN_SYSTEMS_ONLY: &[&str] = &["olo-updates"];
 
 /// Whether our app `bin` is installed ([`crate::find_program`]) and
-/// this system offers it (one of [`FEDORA_OR_ARCH_ONLY`] only on Fedora
-/// or Arch): what Deskbar's menu and the palette show.
+/// this system offers it (one of [`KNOWN_SYSTEMS_ONLY`] only on Fedora,
+/// Arch or Debian): what Deskbar's menu and the palette show.
 pub fn offered(bin: &str) -> bool {
     static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::find_program(bin).is_some()
-        && (!FEDORA_OR_ARCH_ONLY.contains(&bin)
+        && (!KNOWN_SYSTEMS_ONLY.contains(&bin)
             || *KNOWN.get_or_init(|| {
                 let root = std::path::Path::new("/");
-                is_fedora(root) || is_arch(root)
+                is_fedora(root) || is_arch(root) || is_debian(root)
             }))
 }
 

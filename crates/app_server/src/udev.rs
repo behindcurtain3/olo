@@ -196,6 +196,21 @@ fn test_seat() -> Option<String> {
     std::env::var("OLO_TEST_SEAT").ok().filter(|s| !s.is_empty())
 }
 
+/// Whether a GPU that renders only in software (Mesa's llvmpipe on a
+/// display with no render node: a virtual machine's std VGA or plain
+/// virtio-gpu) may drive the person's screens. In a virtual machine, yes,
+/// where it's all there is, else the screen stays black; elsewhere a
+/// software device is a stand-in a real GPU should be chosen over, so no.
+/// `OLO_SOFTWARE_RENDERING=1` or `=0` says so either way.
+fn software_rendering() -> bool {
+    static ALLOWED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ALLOWED.get_or_init(|| match std::env::var("OLO_SOFTWARE_RENDERING").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => std::fs::read_to_string("/proc/cpuinfo").is_ok_and(|c| c.lines().any(|l| l.starts_with("flags") && l.split_whitespace().any(|f| f == "hypervisor"))),
+    })
+}
+
 impl UdevData {
     /// The seat: the session's, or a test's.
     fn seat(&self) -> String {
@@ -633,9 +648,10 @@ impl Backend for UdevData {
     const HAS_GESTURES: bool = true;
     const IS_SESSION: bool = true;
     /// (A display of a GPU on the session's seat; never a test seat's,
-    /// whose virtual display vkms draws in software.)
+    /// whose virtual display vkms draws in software. A software GPU on the
+    /// person's own seat is theirs where it's allowed: a virtual machine's.)
     fn output_local(&self, output: &Output) -> bool {
-        test_seat().is_none() && output.user_data().get::<UdevOutputId>().and_then(|id| self.backends.get(&id.device_id)).is_some_and(|device| !device.software)
+        test_seat().is_none() && output.user_data().get::<UdevOutputId>().and_then(|id| self.backends.get(&id.device_id)).is_some_and(|device| !device.software || software_rendering())
     }
     fn output_on(&self, output: &Output) -> bool {
         !self.outputs_off.contains(&output.name())
@@ -2244,7 +2260,9 @@ impl AnvilState<UdevData> {
 
             // (A test app_server's virtual display renders in software:
             // vkms has no GPU, and the person's isn't on its seat.)
-            if egl_device.is_software() && test_seat().is_none() {
+            // (In a virtual machine with no GPU of its own, the person's
+            // screen renders in software too: `software_rendering`.)
+            if egl_device.is_software() && test_seat().is_none() && !software_rendering() {
                 return Err(DeviceAddError::NoRenderNode);
             }
 

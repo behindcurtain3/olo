@@ -22004,7 +22004,7 @@ names in its programs, release v2026.12.10.2).
 `OLO_SETUP_DEMO_SYSTEM=arch` with `OLO_SETUP_DEMO` shows the window for
 a made-up CachyOS. OS Updates runs on Arch from pacman's own files
 ("OS Updates on Arch"), so Deskbar's menu and the command palette offer
-it on Fedora and Arch alike (`olo_xdg::apps::FEDORA_OR_ARCH_ONLY`,
+it on Fedora and Arch alike (`olo_xdg::apps::KNOWN_SYSTEMS_ONLY`,
 `offered`, `is_arch`: os-release's ID or ID_LIKE says `arch`). On a
 system that is neither,
 Olo Doctor says what it finds but offers no fix that needs the system's
