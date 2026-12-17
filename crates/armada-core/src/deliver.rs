@@ -225,6 +225,10 @@ const WAKE_WRITTEN_WITHIN: Duration = Duration::from_secs(1);
 /// its own thread the one that writes it.
 pub(super) const WAKE_WRITTEN: &str = "wake written";
 
+/// The hook has finished its initial inbox check and reached the receive call.
+#[cfg(test)]
+pub(super) const HOOK_WAIT: &str = "waiting hook";
+
 /// The most of a hook's `additionalContext` Claude Code 2.1.339 gives its model, in UTF-16
 /// units (JavaScript's `length`): past it the model is given "Output too large", a path
 /// under the account's `~/.claude` and 2 KB of the start, and isn't asked to read the file.
@@ -1547,6 +1551,8 @@ impl ArmadaEngine {
         drop(ep);
         // (Not waiting for it to be written: this thread writes it, once this returns.)
         self.offer_waiter_then(tree, handle, false);
+        #[cfg(test)]
+        self.clock_wait_set(HOOK_WAIT);
         match rx.recv() {
             Ok(WaitEnd::Give { text, ids, written }) => {
                 let items = self.db.list_inbox_ids(&ids).unwrap_or_default();

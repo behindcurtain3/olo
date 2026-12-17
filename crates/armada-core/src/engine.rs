@@ -17111,21 +17111,9 @@ for i in range(0, len(args), 2):
         refused_again("its turn's end");
         assert_eq!(hook(&eng, serde_json::json!({ "hook_event_name": "Stop" })), None, "a stop held with nothing kept");
         eng.request_answered(true);
-        let waiting = {
-            let (theirs, caller) = (eng.clone(), agent_caller(&eng, "site", "b-1"));
-            std::thread::spawn(move || {
-                let reply = theirs.handle(RpcEnvelope { id: 5, caller, request: Request::AgentHookWait { harness: CliKind::Claude } });
-                theirs.request_answered(true);
-                matches!(reply.data, Some(ResponseData::HookAnswer { stdout: Some(_) }))
-            })
-        };
-        let until = Instant::now() + Duration::from_secs(5);
-        while eng.endpoints.get("site", "b-1").is_none_or(|ep| ep.waiter.lock().unwrap().is_none()) {
-            assert!(Instant::now() < until, "its waiting hook never held");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let waiting = waiting_hook(&eng, agent_caller(&eng, "site", "b-1"));
         assert_eq!(send_to(&eng, "b-1", "waking it").via, Some(olo_armada_proto::DeliveryRoad::IdleWake));
-        assert!(waiting.join().unwrap(), "its waiting hook wasn't given the message");
+        assert!(waiting.join().unwrap().is_some(), "its waiting hook wasn't given the message");
         refused_again("its waiting hook");
         send_to(&eng, "b-1", "with the fixed line");
         assert!(hook(&eng, serde_json::json!({ "hook_event_name": "UserPromptSubmit", "prompt": deliver::FIXED_LINE })).is_some(), "not given with the fixed line");
@@ -20183,6 +20171,24 @@ mv "$OLO_ARMADA_AGENT.part" "$OLO_ARMADA_AGENT.env"
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The hook publishes its slot before checking the inbox. If we send during that
+    /// check, the hook can take the message itself and the sender gets no write receipt.
+    fn waiting_hook(eng: &Arc<ArmadaEngine>, caller: CallerContext) -> std::thread::JoinHandle<Option<String>> {
+        let waits = eng.clock_waits(deliver::HOOK_WAIT);
+        let theirs = eng.clone();
+        let held = std::thread::spawn(move || {
+            let reply = theirs.handle(RpcEnvelope { id: 5, caller, request: Request::AgentHookWait { harness: CliKind::Claude } });
+            theirs.request_answered(true);
+            match reply.data {
+                Some(ResponseData::HookAnswer { stdout }) => stdout,
+                other => panic!("{other:?} {:?}", reply.error),
+            }
+        });
+        until("hook waiting for a new message", 30, &|| eng.clock_waits(deliver::HOOK_WAIT) > waits);
+        assert!(eng.endpoints.get("site", "b-1").unwrap().waiter.lock().unwrap().is_some());
+        held
+    }
+
     /// Claude Code's waiting hook is held while its run isn't at rest, and given what is kept
     /// the moment it is (its session begun, a turn's end let go), or the moment something is
     /// sent while it is: that send's receipt says "delivered", by the idle wake; so too after
@@ -20194,25 +20200,7 @@ mv "$OLO_ARMADA_AGENT.part" "$OLO_ARMADA_AGENT.env"
         let (eng, dir) = test_engine();
         with_fake_claude(&eng, &dir, "exec cat", Default::default(), Vec::new());
         let caller = agent_caller(&eng, "site", "b-1");
-        let wait = || {
-            let (theirs, caller) = (eng.clone(), caller.clone());
-            let held = std::thread::spawn(move || {
-                let reply = theirs.handle(RpcEnvelope { id: 5, caller, request: Request::AgentHookWait { harness: CliKind::Claude } });
-                // (As its connection does once it has written the answer.)
-                theirs.request_answered(true);
-                match reply.data {
-                    Some(ResponseData::HookAnswer { stdout }) => stdout,
-                    other => panic!("{other:?} {:?}", reply.error),
-                }
-            });
-            // (Held before anything else is asked: 30 s is only a busy computer's.)
-            let until = Instant::now() + Duration::from_secs(30);
-            while eng.endpoints.get("site", "b-1").is_none_or(|ep| ep.waiter.lock().unwrap().is_none()) {
-                assert!(Instant::now() < until, "never held");
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            held
-        };
+        let wait = || waiting_hook(&eng, caller.clone());
         let first = wait();
         send_to(&eng, "b-1", "while it works");
         std::thread::sleep(Duration::from_millis(300));
@@ -22720,6 +22708,40 @@ exec cat > "$PWD/keys""#;
         std::fs::rename(&part, work.join(format!("show{n}"))).unwrap();
     }
 
+    /// Wait for the hook's request before drawing its box. If the watch sees the box
+    /// first, it can leave the command for a person. Once drawn, wait for the same
+    /// request over that box before advancing the clock or stopping the countdown.
+    fn bash_countdown(eng: &ArmadaEngine, command: &str, request: Option<u64>) -> olo_armada_proto::AutoAnswer {
+        let end = Instant::now() + Duration::from_secs(30);
+        let words = format!("Bash: {command}");
+        loop {
+            let view = eng.view_of(&eng.db.get_agent("site", "b-1").unwrap());
+            if let Some(count) = &view.auto_answer
+                && count.words == words
+                && count.request.is_some()
+            {
+                let ready = match (&view.state, request) {
+                    (_, None) => count.approval_id.is_empty(),
+                    (AgentState::WaitingApproval(b), Some(_)) => {
+                        count.request == request && !count.approval_id.is_empty() && count.approval_id == b.approval_id && b.command.as_deref() == Some(command)
+                    }
+                    _ => false,
+                };
+                if ready {
+                    return count.clone();
+                }
+            }
+            assert!(Instant::now() < end, "{command} countdown for {request:?}: {:?}, {:?}", view.state, view.auto_answer);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn held_bash(eng: &Arc<ArmadaEngine>, command: &str) -> (std::thread::JoinHandle<Option<String>>, olo_armada_proto::AutoAnswer) {
+        let (theirs, report) = (eng.clone(), bash_asked(command));
+        let answer = std::thread::spawn(move || hook(&theirs, report));
+        (answer, bash_countdown(eng, command, None))
+    }
+
     /// Auto Approve's countdown on its hook's road: Claude Code's `PermissionRequest` hook is
     /// held until the countdown ends (10 s as it comes), the countdown shown from the hold by
     /// the request's own words, box or none, then over the box it shows; then answered allow,
@@ -22735,24 +22757,9 @@ exec cat > "$PWD/keys""#;
         let work = with_fake_claude(&eng, &dir, SHOWS, olo_armada_proto::AgentPolicy { auto_approve: true, ..Default::default() }, Vec::new());
         let started = ask(&eng, &CallerContext::operator(), Request::AgentStart { tree_id: "site".into(), handle: "b-1".into() });
         assert!(started.ok, "{:?}", started.error);
-        let held = |command: &str| {
-            let (eng, report) = (eng.clone(), bash_asked(command));
-            std::thread::spawn(move || hook(&eng, report))
-        };
         let view = || eng.view_of(&eng.db.get_agent("site", "b-1").unwrap());
         let keys = || std::fs::read_to_string(work.join("keys")).unwrap_or_default();
         let raised = || events_of(&eng, EventKind::ApprovalNeeded).len();
-        let counting = |command: &str| {
-            until(command, 30, &|| {
-                matches!(&view().state, AgentState::WaitingApproval(b) if b.command.as_deref().is_some_and(|c| c.contains(command))) && view().auto_answer.is_some_and(|a| !a.approval_id.is_empty())
-            });
-            view().auto_answer.unwrap()
-        };
-        // (A request held that no box is read as: shown by its words.)
-        let shown_held = |command: &str| {
-            until(command, 30, &|| view().auto_answer.is_some_and(|a| a.approval_id.is_empty() && a.request.is_some() && a.words == format!("Bash: {command}")));
-            view().auto_answer.unwrap()
-        };
         let stop = |caller: &CallerContext, count: &olo_armada_proto::AutoAnswer| {
             ask(&eng, caller, Request::AgentAutoAnswerHold { tree_id: "site".into(), handle: "b-1".into(), approval_id: count.approval_id.clone(), request: count.request })
         };
@@ -22761,11 +22768,10 @@ exec cat > "$PWD/keys""#;
             assert!(typed.ok, "{:?}", typed.error);
         };
 
-        let first = held("make deploy-everything");
-        shown_held("make deploy-everything");
+        let (first, held) = held_bash(&eng, "make deploy-everything");
         assert!(!view().state.on_box());
         show(&work, 0, &bash_box("make deploy-everything"));
-        let count = counting("make deploy-everything");
+        let count = bash_countdown(&eng, "make deploy-everything", held.request);
         assert!(count.yes && (5_000..=10_000).contains(&count.left_ms), "{count:?}");
         std::thread::sleep(Duration::from_secs(1));
         assert!(!first.is_finished(), "answered before its countdown ended");
@@ -22778,9 +22784,9 @@ exec cat > "$PWD/keys""#;
         assert_eq!(raised(), 0, "a box Auto Approve answered was raised");
 
         // Stop: a person's alone; the box then raised.
-        let second = held("make deploy-again");
+        let (second, held) = held_bash(&eng, "make deploy-again");
         show(&work, 2, &bash_box("make deploy-again"));
-        let count = counting("make deploy-again");
+        let count = bash_countdown(&eng, "make deploy-again", held.request);
         let by_lead = stop(&agent_caller(&eng, "site", "lead"), &count);
         assert!(!by_lead.ok && by_lead.error.as_ref().is_some_and(|e| e.contains("a person’s")), "{by_lead:?}");
         assert_eq!(raised(), 0);
@@ -22792,11 +22798,12 @@ exec cat > "$PWD/keys""#;
         std::thread::sleep(Duration::from_secs(2));
         assert!(view().state.on_box() && keys().is_empty(), "a stopped box was answered: {:?}", keys());
         show(&work, 3, CLAUDE_IDLE);
+        until("stopped box gone", 30, &|| !view().state.on_box());
 
         // A person's keys in its terminal stop it too.
-        let third = held("make deploy-third");
+        let (third, held) = held_bash(&eng, "make deploy-third");
         show(&work, 4, &bash_box("make deploy-third"));
-        counting("make deploy-third");
+        bash_countdown(&eng, "make deploy-third", held.request);
         type_x();
         assert_eq!(third.join().unwrap(), None, "the hook answered over a person's keys");
         assert!(view().auto_answer.is_none());
@@ -22805,12 +22812,10 @@ exec cat > "$PWD/keys""#;
         until("idle", 30, &|| !view().state.on_box());
 
         // A request held that no box is read as: stopped by its name, or by a key.
-        let fourth = held("make deploy-fourth");
-        let count = shown_held("make deploy-fourth");
+        let (fourth, count) = held_bash(&eng, "make deploy-fourth");
         assert!(stop(&person("zoe"), &count).ok);
         assert_eq!(fourth.join().unwrap(), None, "a request stopped by its name was allowed");
-        let fifth = held("make deploy-fifth");
-        shown_held("make deploy-fifth");
+        let (fifth, _) = held_bash(&eng, "make deploy-fifth");
         type_x();
         assert_eq!(fifth.join().unwrap(), None, "a request held over a person's key was allowed");
         assert!(view().auto_answer.is_none());
@@ -25324,10 +25329,9 @@ exec cat > "$PWD/keys""#;
         // (Allowed by its hook as its countdown ends; its box, its mark on answer `mark`,
         // then stays, past the moment a box allowed is going: one Claude Code keeps.)
         let kept = |n: usize, command: &str, mark: usize| {
-            let (eng2, report) = (eng.clone(), bash_asked(command));
-            let answered = std::thread::spawn(move || hook(&eng2, report));
+            let (answered, held) = held_bash(&eng, command);
             show(&work, n, &bash_box_at(command, mark));
-            until("its countdown", 30, &|| view().auto_answer.is_some());
+            bash_countdown(&eng, command, held.request);
             eng.turn_clock(10_000);
             assert!(answered.join().unwrap().is_some(), "its hook didn't allow it");
             eng.turn_clock(2_000);
