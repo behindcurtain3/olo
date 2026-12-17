@@ -896,13 +896,14 @@ fn needs_the_systems_tools(step: &Step) -> bool {
 /// On Debian, packages (PackageKit's apt backend, by Debian's names:
 /// `crate::distro::package`), its start-up images (initramfs-tools'
 /// update-initramfs) and the kernel's command line (GRUB's defaults, then
-/// update-grub's grub-mkconfig); not yet its PAM stacks or its
-/// repositories. On another system, none of a system's own.
+/// update-grub's grub-mkconfig) and its PAM stacks (`data/pam/debian`,
+/// as its GDM's); not yet its repositories. On another system, none of a
+/// system's own.
 pub fn made_on(step: &Step, system: crate::distro::System) -> bool {
     use crate::distro::System;
     match system {
         System::Fedora | System::Arch => true,
-        System::Debian => !matches!(step, Step::InstallRepository { .. }) && !(needs_the_systems_tools(step) && matches!(step, Step::WriteFile { .. })),
+        System::Debian => !matches!(step, Step::InstallRepository { .. }),
         System::Other => !needs_the_systems_tools(step),
     }
 }

@@ -22,8 +22,14 @@ pub const PAM_ARCH: &[(&str, &str)] = &[("olo-login", include_str!("../../../dat
 /// The PAM services for the system under `fs`: Fedora's stacks are
 /// nowhere else, and a service that includes one that isn't there lets
 /// no one in.
+pub const PAM_DEBIAN: &[(&str, &str)] = &[("olo-login", include_str!("../../../data/pam/debian/olo-login")), ("olo-login-greeter", include_str!("../../../data/pam/debian/olo-login-greeter"))];
+
 pub fn pam(fs: &Path) -> &'static [(&'static str, &'static str)] {
-    if crate::distro::of(fs) == crate::distro::System::Arch { PAM_ARCH } else { PAM }
+    match crate::distro::of(fs) {
+        crate::distro::System::Arch => PAM_ARCH,
+        crate::distro::System::Debian => PAM_DEBIAN,
+        _ => PAM,
+    }
 }
 /// Its PAM services no longer: the login screen logs in by the password
 /// alone (it opens the keyring; a face or a fingerprint left it locked).
@@ -83,7 +89,7 @@ pub fn steps(bin: &Path, share: &Path, instead: Option<&str>) -> Vec<Step> {
     }
     // The login password opens Olo's keyring (olo-login's PAM names it).
     if let Some(from) = pam_module(bin) {
-        steps.push(Step::CopyFile { from, to: PathBuf::from(PAM_MODULE), mode: 0o755 });
+        steps.push(Step::CopyFile { from, to: pam_module_path(Path::new("/")), mode: 0o755 });
     }
     steps.push(Step::WriteFile { path: "/etc/sysusers.d/olo-greeter.conf".into(), content: SYSUSERS.to_owned(), mode: 0o644 });
     steps.push(Step::WriteFile { path: "/etc/tmpfiles.d/olo-greeter.conf".into(), content: TMPFILES.to_owned(), mode: 0o644 });
@@ -121,6 +127,17 @@ pub fn steps(bin: &Path, share: &Path, instead: Option<&str>) -> Vec<Step> {
 
 /// Where PAM loads the module that opens Olo's keyring.
 pub const PAM_MODULE: &str = "/usr/lib64/security/pam_olo_keyring.so";
+
+/// Where PAM loads it on the system under `fs`: Debian's in its multiarch
+/// directory (/usr/lib/x86_64-linux-gnu/security), which is all its PAM
+/// looks in for a module named without a path; elsewhere `PAM_MODULE`
+/// (Arch's /usr/lib64 is /usr/lib).
+pub fn pam_module_path(fs: &Path) -> PathBuf {
+    if crate::distro::of(fs) == crate::distro::System::Debian {
+        return PathBuf::from(format!("/usr/lib/{}-linux-gnu/security/pam_olo_keyring.so", std::env::consts::ARCH));
+    }
+    PathBuf::from(PAM_MODULE)
+}
 
 /// The PAM module that opens Olo's keyring, as it comes with the
 /// programs in `bin`: beside them in a release's bundle, or in the
@@ -220,7 +237,7 @@ pub fn stale(fs: &Path, bin: &Path) -> Vec<&'static str> {
         })
         .collect();
     if let Some(ours) = pam_module(bin) {
-        match (written(&ours), written(&fs.join(PAM_MODULE.trim_start_matches('/')))) {
+        match (written(&ours), written(&fs.join(pam_module_path(fs).strip_prefix("/").unwrap_or(Path::new(PAM_MODULE))))) {
             (Some(new), Some(old)) if new <= old => {}
             (Some(_), _) => old.push("pam_olo_keyring.so"),
             _ => {}
@@ -284,6 +301,48 @@ mod tests {
         assert_eq!(pam(&fs), PAM);
     }
 
+    /// On Debian (and Ubuntu), the PAM services are Debian's, as its
+    /// GDM's: its common-* stacks (Fedora's password-auth and postlogin,
+    /// Arch's system-local-login, aren't there and would let no one in),
+    /// and the keyring's module in its multiarch directory, where its PAM
+    /// looks.
+    #[test]
+    fn debian_gets_pam_services_of_its_own() {
+        let tmp = crate::test_dir::new("olo-doctor-pam-debian-");
+        let base = tmp.path().to_path_buf();
+        let (fs, bin) = (base.join("fs"), base.join("bin"));
+        std::fs::create_dir_all(fs.join("etc/pam.d")).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        for release in ["ID=debian\n", "ID=ubuntu\nID_LIKE=debian\n"] {
+            std::fs::write(fs.join("etc/os-release"), release).unwrap();
+            assert_eq!(pam(&fs), PAM_DEBIAN);
+            assert_eq!(pam_module_path(&fs), PathBuf::from(format!("/usr/lib/{}-linux-gnu/security/pam_olo_keyring.so", std::env::consts::ARCH)));
+        }
+        for (name, text) in PAM_DEBIAN {
+            assert!(!text.contains("password-auth") && !text.contains("postlogin") && !text.contains("system-local-login") && !text.contains("system-auth"), "{name}");
+            assert!(text.lines().any(|l| l == "@include common-session"), "{name}");
+        }
+        let login = PAM_DEBIAN[0].1;
+        assert!(login.lines().any(|l| l == "@include common-auth") && login.contains("-auth   optional        pam_olo_keyring.so"));
+        assert!(PAM_DEBIAN[1].1.lines().any(|l| l.split_whitespace().collect::<Vec<_>>() == ["password", "required", "pam_deny.so"]), "the greeter's user has no password to change");
+        for (name, text) in PAM {
+            std::fs::write(fs.join("etc/pam.d").join(name), text).unwrap();
+        }
+        assert_eq!(stale(&fs, &bin), ["its PAM services"], "Fedora's on Debian");
+        for (name, text) in PAM_DEBIAN {
+            std::fs::write(fs.join("etc/pam.d").join(name), text).unwrap();
+        }
+        assert!(stale(&fs, &bin).is_empty());
+        // The module, where Debian's PAM loads it.
+        std::fs::create_dir_all(base.join("lib/olo")).unwrap();
+        std::fs::write(base.join("lib/olo/pam_olo_keyring.so"), b"module").unwrap();
+        assert_eq!(stale(&fs, &bin), ["pam_olo_keyring.so"]);
+        let installed = fs.join(pam_module_path(&fs).strip_prefix("/").unwrap());
+        std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
+        std::fs::write(&installed, b"module").unwrap();
+        assert!(stale(&fs, &bin).is_empty());
+    }
+
     /// The module that opens the keyring with the login password, as an
     /// upgrade keeps it (`lib/olo`), and not where PAM loads it: stale,
     /// and the fix copies it there (a person's install never had it, so
@@ -312,7 +371,8 @@ mod tests {
         std::fs::write(fs.join("etc/pam.d/olo-login-face"), b"auth required pam_olo_face.so\n").unwrap();
         assert_eq!(stale(&fs, &bin), ["its PAM services"]);
         let steps = steps(&bin, &base.join("share"), None);
-        assert!(steps.iter().any(|s| matches!(s, Step::CopyFile { to, .. } if to == Path::new(PAM_MODULE))));
+        // (Where this computer's PAM loads it: the steps are for its root.)
+        assert!(steps.iter().any(|s| matches!(s, Step::CopyFile { to, .. } if *to == pam_module_path(Path::new("/")))));
         assert!(steps.iter().any(|s| matches!(s, Step::RemoveFile { path } if path == Path::new("/etc/pam.d/olo-login-face"))));
     }
 }

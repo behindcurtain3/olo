@@ -36,6 +36,7 @@ Restart=always
 RestartPreventExitStatus=75
 IgnoreSIGPIPE=no
 EnvironmentFile=-/etc/locale.conf
+EnvironmentFile=-/etc/default/locale
 KeyringMode=shared
 
 [Install]

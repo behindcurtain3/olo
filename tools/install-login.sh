@@ -48,16 +48,23 @@ command -v jato >/dev/null 2>&1 && BUILD=jato
 # Arch, or a system made from it (os-release's ID or ID_LIKE), as Olo
 # Doctor tells them apart (apps/doctor/src/distro.rs).
 ARCH=0
+DEBIAN=0
 if [ -r /etc/os-release ]; then
     case " $(. /etc/os-release && echo "${ID:-} ${ID_LIKE:-}") " in
     *" arch "*) ARCH=1 ;;
+    *" debian "*) DEBIAN=1 ;;
     esac
 fi
 PAM_DIR=data/pam
 [ $ARCH = 1 ] && PAM_DIR=data/pam/arch
+[ $DEBIAN = 1 ] && PAM_DIR=data/pam/debian
+# Where PAM loads a module named without a path: Debian's multiarch
+# directory (login_screen.rs, pam_module_path).
+PAM_LIB=/usr/lib64/security
+[ $DEBIAN = 1 ] && PAM_LIB="/usr/lib/$(uname -m)-linux-gnu/security"
 # The start-up images made again, by the tool the system has, in the
 # order Olo Doctor's fix looks for them (apps/doctor/src/fix.rs,
-# rebuild_initramfs): dracut, then Limine's mkinitcpio, then mkinitcpio.
+# rebuild_initramfs): dracut, then Limine's mkinitcpio, then mkinitcpio, then Debian's update-initramfs.
 remake_initramfs() {
     if command -v dracut >/dev/null 2>&1; then
         as_root dracut --force --regenerate-all
@@ -65,8 +72,10 @@ remake_initramfs() {
         as_root limine-mkinitcpio
     elif command -v mkinitcpio >/dev/null 2>&1; then
         as_root mkinitcpio -P
+    elif command -v update-initramfs >/dev/null 2>&1; then
+        as_root update-initramfs -u -k all
     else
-        echo "Neither dracut nor mkinitcpio is installed: the start-up image wasn't made again." >&2
+        echo "Neither dracut, mkinitcpio nor update-initramfs is installed: the start-up image wasn't made again." >&2
         exit 1
     fi
 }
@@ -154,7 +163,7 @@ for theme in data/themes/*/; do
     as_root cp -r "$theme/icons" "$SHARE/themes/${theme##*/}/"
 done
 # The login password unlocks Olo's keyring (olo-login's PAM service names it).
-as_root install -D -m 755 target/release/libpam_olo_keyring.so /usr/lib64/security/pam_olo_keyring.so
+as_root install -D -m 755 target/release/libpam_olo_keyring.so "$PAM_LIB/pam_olo_keyring.so"
 for service in olo-login olo-login-greeter; do
     as_root install -D -m 644 "$PAM_DIR/$service" "/etc/pam.d/$service"
 done

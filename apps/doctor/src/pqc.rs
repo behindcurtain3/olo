@@ -836,6 +836,11 @@ mod tests {
 
     #[test]
     fn audit_detects_os_pqc_gaps_and_clears_when_hardened() {
+        // (Its settings written as on Fedora, not group-writable, before
+        // any test's stand-ins set it: Debian gives a person the umask
+        // 002, and Doctor refuses group-writable SSH settings.)
+        // SAFETY: umask only sets the process's file-creation mask.
+        unsafe { libc::umask(0o022) };
         let scratch = crate::test_dir::new("doctor-pqc-test-");
         let dir = scratch.path().to_owned();
         std::fs::create_dir_all(dir.join("etc/crypto-policies/back-ends")).unwrap();
