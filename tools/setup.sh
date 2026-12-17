@@ -420,7 +420,9 @@ else
     fi
     # (No toolchain named: the one rust-toolchain.toml pins, with its
     # components. rustup lives in ~/.cargo, which a toolbox shares.)
-    in_build rustup toolchain install
+    # (Before rustup 1.28, Debian 13's, `toolchain install` takes no file:
+    # there `rustup show` installs the file's toolchain by itself.)
+    in_build rustup toolchain install 2> /dev/null || in_build rustup show > /dev/null
     ok "rustc $(in_build rustc --version | awk '{print $2}') ($PINNED, rustup, in ~/.cargo)"
 fi
 # Jato caches whole Cargo builds, scripts and tests (and shares rust-analyzer
