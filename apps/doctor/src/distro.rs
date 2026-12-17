@@ -94,7 +94,10 @@ fn debian_package(fs: &Path, fedora: &str) -> Option<String> {
             Some(format!("linux-headers-{}", release.trim()))
         }
         "kernel" | "kernel-core" => same("linux-image-amd64"),
-        "akmod-nvidia" => same("nvidia-open-kernel-dkms"),
+        // (Debian 13's: NVIDIA's libraries and its DKMS module,
+        // nvidia-kernel-dkms, as akmod-nvidia brings Fedora's; non-free.
+        // Its open module's package came after it.)
+        "akmod-nvidia" => same("nvidia-driver"),
         "intel-media-driver" => same("intel-media-va-driver-non-free"),
         "alsa-sof-firmware" => same("firmware-sof-signed"),
         "plymouth-plugin-two-step" => same("plymouth-themes"),
@@ -122,7 +125,9 @@ pub fn packages(fs: &Path, names: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for name in names {
         let Some(here) = package(fs, name) else { continue };
-        if here.ends_with("-dkms")
+        // (A module DKMS builds needs the running kernel's headers: a
+        // -dkms package's, and Debian's nvidia-driver, which has one.)
+        if (here.ends_with("-dkms") || here == "nvidia-driver")
             && let Some(headers) = package(fs, "kernel-devel-matched")
             && !out.contains(&headers)
         {
@@ -133,6 +138,132 @@ pub fn packages(fs: &Path, names: &[&str]) -> Vec<String> {
         }
     }
     out
+}
+
+/// The steps that give Debian's own sources the `components` they lack
+/// (`non-free`, `non-free-firmware`: NVIDIA's driver, Intel's full media
+/// driver), then read the package lists again: each sources file under
+/// `fs` with a line or stanza for this release (its VERSION_CODENAME, and
+/// its -updates, -security and -backports) that has `main`, written
+/// again with the components added, everything else as it was. Not on
+/// Ubuntu and the others made from Debian, whose components are named
+/// otherwise (restricted, multiverse). None when Debian's sources aren't
+/// found (they're the person's to set); no steps when every one has them.
+pub fn debian_components(fs: &Path, components: &[&str]) -> Option<Vec<crate::fix::Step>> {
+    let release = std::fs::read_to_string(fs.join("etc/os-release")).or_else(|_| std::fs::read_to_string(fs.join("usr/lib/os-release"))).ok()?;
+    let value = |key: &str| release.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(|v| v.trim().trim_matches('"').to_owned());
+    if value("ID").as_deref() != Some("debian") {
+        return None;
+    }
+    let codename = value("VERSION_CODENAME").filter(|c| !c.is_empty())?;
+    let ours = |suite: &str| suite.trim_end_matches('/').split('-').next() == Some(codename.as_str());
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(fs.join("etc/apt/sources.list.d"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "sources" || x == "list"))
+        .collect();
+    files.sort();
+    files.insert(0, fs.join("etc/apt/sources.list"));
+    let mut found = false;
+    let mut steps = Vec::new();
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+        let deb822 = file.extension().is_some_and(|x| x == "sources");
+        let (new, here) = if deb822 { with_components_822(&text, components, &ours) } else { with_components_list(&text, components, &ours) };
+        found |= here;
+        if new != text {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&file).map(|m| m.permissions().mode() & 0o7777).unwrap_or(0o644);
+            let path = Path::new("/").join(file.strip_prefix(fs).unwrap_or(&file));
+            steps.push(crate::fix::Step::WriteFile { path, content: new, mode });
+        }
+    }
+    if !found {
+        return None;
+    }
+    if !steps.is_empty() {
+        steps.push(crate::fix::Step::RefreshPackages);
+    }
+    Some(steps)
+}
+
+/// A deb822 sources file (stanzas apart by blank lines) with
+/// `components` added to each stanza of Debian's own (`ours`: a suite of
+/// this release, and `main`, not turned off with `Enabled: no`); and
+/// whether it had one.
+fn with_components_822(text: &str, components: &[&str], ours: &dyn Fn(&str) -> bool) -> (String, bool) {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut found = false;
+    let mut start = 0;
+    while start < lines.len() {
+        let end = (start..lines.len()).find(|&i| lines[i].trim().is_empty()).unwrap_or(lines.len());
+        let stanza = &lines[start..end];
+        let field = |name: &str| {
+            stanza.iter().find_map(|l| {
+                let (k, v) = l.split_once(':')?;
+                (!l.starts_with([' ', '\t', '#']) && k.trim().eq_ignore_ascii_case(name)).then(|| v.trim().to_owned())
+            })
+        };
+        let enabled = field("Enabled").is_none_or(|v| !v.eq_ignore_ascii_case("no"));
+        let suites = field("Suites").unwrap_or_default();
+        let has = field("Components").unwrap_or_default();
+        let debian = enabled && suites.split_whitespace().any(ours) && has.split_whitespace().any(|c| c == "main");
+        found |= debian;
+        for l in stanza {
+            match l.split_once(':') {
+                Some((k, v)) if debian && !l.starts_with([' ', '\t', '#']) && k.trim().eq_ignore_ascii_case("Components") => {
+                    let mut all: Vec<&str> = v.split_whitespace().collect();
+                    all.extend(components.iter().filter(|c| !v.split_whitespace().any(|h| h == **c)));
+                    out.push_str(&format!("{k}: {}{}", all.join(" "), if l.ends_with('\n') { "\n" } else { "" }));
+                }
+                _ => out.push_str(l),
+            }
+        }
+        // (The blank lines between, as they were.)
+        let next = (end..lines.len()).find(|&i| !lines[i].trim().is_empty()).unwrap_or(lines.len());
+        lines[end..next].iter().for_each(|l| out.push_str(l));
+        start = next;
+    }
+    (out, found)
+}
+
+/// A one-line sources file (`deb [options] URI SUITE COMPONENT…`) with
+/// `components` added to each line of Debian's own; and whether it had
+/// one.
+fn with_components_list(text: &str, components: &[&str], ours: &dyn Fn(&str) -> bool) -> (String, bool) {
+    let mut found = false;
+    let out: Vec<String> = text
+        .split_inclusive('\n')
+        .map(|l| {
+            let body = l.trim_end_matches('\n');
+            let (code, comment) = body.split_once('#').map_or((body, None), |(c, rest)| (c, Some(rest)));
+            let mut words: Vec<&str> = code.split_whitespace().collect();
+            if !matches!(words.first(), Some(&"deb" | &"deb-src")) {
+                return l.to_owned();
+            }
+            // (Options in brackets, one word or several.)
+            let mut at = 1;
+            if words.get(1).is_some_and(|w| w.starts_with('[')) {
+                at = words.iter().position(|w| w.ends_with(']')).map_or(words.len(), |i| i + 1);
+            }
+            let (Some(suite), comps) = (words.get(at + 1).copied(), words.get(at + 2..).unwrap_or_default().to_vec()) else { return l.to_owned() };
+            if !ours(suite) || !comps.contains(&"main") {
+                return l.to_owned();
+            }
+            found = true;
+            for c in components {
+                if !comps.contains(c) {
+                    words.push(c);
+                }
+            }
+            let comment = comment.map(|c| format!(" #{c}")).unwrap_or_default();
+            format!("{}{comment}{}", words.join(" "), if l.ends_with('\n') { "\n" } else { "" })
+        })
+        .collect();
+    (out.concat(), found)
 }
 
 #[cfg(test)]
@@ -159,6 +290,8 @@ mod tests {
         assert_eq!(of(&fs), System::Debian);
         assert_eq!(packages(&fs, &["kernel-devel-matched", "gcc", "make"]), ["linux-headers-6.12.122+deb13-amd64", "gcc", "make"]);
         assert_eq!(packages(&fs, &["plymouth-plugin-two-step", "policycoreutils-python-utils", "NetworkManager"]), ["plymouth-themes", "network-manager"]);
+        // NVIDIA's driver, built by DKMS for this kernel: its headers too.
+        assert_eq!(packages(&fs, &["akmod-nvidia"]), ["linux-headers-6.12.122+deb13-amd64", "nvidia-driver"]);
         w("etc/os-release", "ID=ubuntu\nID_LIKE=debian\n");
         assert_eq!(of(&fs), System::Debian);
         w("etc/os-release", "NAME=\"CachyOS Linux\"\nID=cachyos\nID_LIKE=arch\n");
@@ -177,5 +310,62 @@ mod tests {
         assert_eq!(of(&fs), System::Debian);
         w("etc/os-release", "ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"\n");
         assert_eq!(of(&fs), System::Other);
+    }
+
+    /// Debian's own sources get `non-free` added (deb822 and one-line,
+    /// the release's suites with `main`), others' are left; Ubuntu's
+    /// aren't touched; none needed, no steps.
+    #[test]
+    fn debian_sources_get_the_components_they_lack() {
+        // (Files made 0644, as a system's are, under Debian's umask 002 too:
+        // Doctor writes a sources file again with its own mode.)
+        // SAFETY: umask only sets the process's file-creation mask.
+        unsafe { libc::umask(0o022) };
+        use crate::fix::Step;
+        let tmp = crate::test_dir::new("olo-doctor-sources-");
+        let fs = tmp.path().to_path_buf();
+        let w = |p: &str, t: &str| {
+            let p = fs.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, t).unwrap();
+        };
+        w("etc/os-release", "ID=debian\nVERSION_CODENAME=trixie\n");
+        w(
+            "etc/apt/sources.list.d/debian.sources",
+            "Types: deb deb-src\nURIs: mirror+file:///etc/apt/mirrors/debian.list\nSuites: trixie trixie-updates trixie-backports\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: mirror+file:///etc/apt/mirrors/debian-security.list\nSuites: trixie-security\nComponents: main contrib\n",
+        );
+        w("etc/apt/sources.list.d/docker.sources", "Types: deb\nURIs: https://download.docker.com/linux/debian\nSuites: trixie\nComponents: stable\n");
+        w("etc/apt/sources.list", "# deb cdrom:[Debian]/ trixie main\ndeb [arch=amd64 signed-by=/k.gpg] http://deb.debian.org/debian trixie main # the mirror\ndeb http://example.com/x bookworm main\n");
+        let steps = debian_components(&fs, &["non-free", "non-free-firmware"]).expect("Debian's sources found");
+        assert_eq!(
+            steps,
+            [
+                Step::WriteFile {
+                    path: "/etc/apt/sources.list".into(),
+                    content: "# deb cdrom:[Debian]/ trixie main\ndeb [arch=amd64 signed-by=/k.gpg] http://deb.debian.org/debian trixie main non-free non-free-firmware # the mirror\ndeb http://example.com/x bookworm main\n".into(),
+                    mode: 0o644,
+                },
+                Step::WriteFile {
+                    path: "/etc/apt/sources.list.d/debian.sources".into(),
+                    content: "Types: deb deb-src\nURIs: mirror+file:///etc/apt/mirrors/debian.list\nSuites: trixie trixie-updates trixie-backports\nComponents: main non-free non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: mirror+file:///etc/apt/mirrors/debian-security.list\nSuites: trixie-security\nComponents: main contrib non-free non-free-firmware\n".into(),
+                    mode: 0o644,
+                },
+                Step::RefreshPackages,
+            ]
+        );
+        // Written so: nothing more to do.
+        for s in &steps {
+            if let Step::WriteFile { path, content, .. } = s {
+                w(path.strip_prefix("/").unwrap().to_str().unwrap(), content);
+            }
+        }
+        assert_eq!(debian_components(&fs, &["non-free"]), Some(vec![]));
+        // A stanza turned off isn't Debian's source.
+        w("etc/apt/sources.list", "");
+        w("etc/apt/sources.list.d/debian.sources", "Enabled: no\nTypes: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie\nComponents: main\n");
+        assert_eq!(debian_components(&fs, &["non-free"]), None);
+        // Ubuntu's components are its own.
+        w("etc/os-release", "ID=ubuntu\nID_LIKE=debian\nVERSION_CODENAME=noble\n");
+        assert_eq!(debian_components(&fs, &["non-free"]), None);
     }
 }

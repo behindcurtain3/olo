@@ -149,6 +149,10 @@ pub enum Step {
     /// Put PackageKit and dnf's service in place where they aren't (a
     /// minimal Fedora), with Fedora's own dnf: `packages::bootstrap`.
     InstallPackageServices,
+    /// The package lists read again from the repositories (PackageKit's
+    /// refresh): after Debian's sources were given another component
+    /// (`non-free`), so its packages can be installed.
+    RefreshPackages,
     /// Update these packages (those of them with an update waiting).
     UpdatePackages {
         names: Vec<String>,
@@ -364,6 +368,7 @@ impl Step {
             Step::SetLoginShell { user, shell } => format!("Making {} {user}'s login shell", shell.display()),
             Step::InstallPackages { names } => format!("Installing {}", short_list(names)),
             Step::RemovePackages { names } => format!("Removing {}", short_list(names)),
+            Step::RefreshPackages => "Reading the package lists again".into(),
             Step::InstallPackageServices => {
                 if olo_system::packages::dnf_installed() { "Installing PackageKit and dnf's service" } else { "Installing PackageKit" }.into()
             }
@@ -427,13 +432,14 @@ impl Step {
         }
         // (A system with no PackageKit yet, a minimal Fedora: put in place
         // first, so a package step works there too.)
-        if matches!(self, Step::InstallPackages { .. } | Step::RemovePackages { .. } | Step::UpdatePackages { .. } | Step::InstallRepository { .. } | Step::InstallPackageServices)
+        if matches!(self, Step::InstallPackages { .. } | Step::RemovePackages { .. } | Step::UpdatePackages { .. } | Step::InstallRepository { .. } | Step::InstallPackageServices | Step::RefreshPackages)
             && !olo_system::packages::missing_services().is_empty()
         {
             olo_system::packages::bootstrap(&mut said).map_err(|e| format!("{}: {e}", Step::InstallPackageServices.describe()))?;
         }
         match self {
             Step::InstallPackageServices => Ok(()),
+            Step::RefreshPackages => olo_system::packages::refresh(&mut said).map_err(|e| format!("{}: {e}", self.describe())),
             Step::InstallPackages { names } => {
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
                 olo_system::packages::install(&names, &mut said).map_err(|e| format!("{}: {e}", self.describe()))
@@ -558,7 +564,7 @@ impl Step {
             Step::RemoveKernelArgument { key, root } => remove_kernel_argument(root, key).map_err(failed),
             Step::TryShell { path } => try_shell(path),
             Step::SetLoginShell { user, shell } => set_login_shell(user, shell).map_err(|e| format!("{}: {e}", self.describe())),
-            Step::InstallPackages { .. } | Step::RemovePackages { .. } | Step::UpdatePackages { .. } | Step::InstallRelease { .. } | Step::InstallRepository { .. } | Step::InstallPackageServices => {
+            Step::InstallPackages { .. } | Step::RemovePackages { .. } | Step::UpdatePackages { .. } | Step::InstallRelease { .. } | Step::InstallRepository { .. } | Step::InstallPackageServices | Step::RefreshPackages => {
                 self.run_with(&mut |_| {})
             }
             Step::CopyTree { from, to, mode } => copy_tree(from, to, *mode).map_err(failed),
@@ -876,6 +882,9 @@ impl Step {
             Step::FstabSwapOff => put_back(Path::new("/etc/fstab")).map(Inverse::restore).unwrap_or_default(),
             // What can't be put back, said.
             Step::UpdatePackages { .. } => cant("The packages stay updated: an update can't be taken back."),
+            // (Nothing to take back: the lists follow the sources, which
+            // their own steps put back.)
+            Step::RefreshPackages => Inverse::default(),
             Step::InstallPackageServices => cant(if olo_system::packages::dnf_installed() { "PackageKit and dnf's service stay installed." } else { "PackageKit stays installed." }),
             Step::InstallRepository { name, .. } => cant(&format!("The {name} repository stays added (its release package can be removed in OS Updates).")),
             Step::AllowThunderbolt { .. } => cant("The Thunderbolt device stays let in (boltctl forget takes it out)."),

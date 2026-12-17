@@ -880,6 +880,7 @@ fn needs_the_systems_tools(step: &Step) -> bool {
     match step {
         Step::InstallPackages { .. }
         | Step::InstallPackageServices
+        | Step::RefreshPackages
         | Step::UpdatePackages { .. }
         | Step::InstallRepository { .. }
         | Step::RebuildInitramfs
@@ -897,8 +898,9 @@ fn needs_the_systems_tools(step: &Step) -> bool {
 /// `crate::distro::package`), its start-up images (initramfs-tools'
 /// update-initramfs) and the kernel's command line (GRUB's defaults, then
 /// update-grub's grub-mkconfig) and its PAM stacks (`data/pam/debian`,
-/// as its GDM's); not yet its repositories. On another system, none of a
-/// system's own.
+/// as its GDM's). Its repositories are its own sources' components
+/// (`distro::debian_components`, written as files), never Fedora's
+/// release packages. On another system, none of a system's own.
 pub fn made_on(step: &Step, system: crate::distro::System) -> bool {
     use crate::distro::System;
     match system {
@@ -4455,7 +4457,9 @@ fn gpu_driver(roots: &Roots, pcis: &[Pci], boot: Option<&Pci>, r: &mut Report) {
     // DKMS on Arch: again for each new one), from the system's
     // repositories (Fedora's NVIDIA repository, RPM Fusion's; Arch's
     // own), by the name it has there.
-    let arch = crate::distro::of(&roots.fs) == crate::distro::System::Arch;
+    // (Debian's is DKMS too, from its own repositories: said as Arch's.)
+    let system = crate::distro::of(&roots.fs);
+    let arch = matches!(system, crate::distro::System::Arch | crate::distro::System::Debian);
     let driver = crate::distro::package(&roots.fs, NVIDIA_DRIVER).unwrap_or_else(|| NVIDIA_DRIVER.to_owned());
     let found = (roots.packages)(&[driver.as_str()]);
     let package = found.as_ref().and_then(|ps| ps.iter().find(|(n, _)| *n == driver));
@@ -4493,8 +4497,24 @@ fn gpu_driver(roots: &Roots, pcis: &[Pci], boot: Option<&Pci>, r: &mut Report) {
                 parts.push(Phrase(en!("Doctor could not check whether the driver package ({}) is installed."), vec![Data(driver.clone())]));
                 None
             }
+            // On Debian it's in the non-free component, its firmware in
+            // non-free-firmware and its installer's helpers
+            // (nvidia-support) in contrib: given to Debian's own sources,
+            // then installed.
+            None if system == crate::distro::System::Debian
+                && let Some(mut steps) = crate::distro::debian_components(&roots.fs, &DEBIAN_NVIDIA_COMPONENTS) =>
+            {
+                parts.push(Phrase(
+                    en!("The fix adds the contrib and non-free components to Debian's sources (where NVIDIA's driver is) and installs it ({}, with the kernel's headers to build it), built for this kernel; restart when it's done."),
+                    vec![Data(driver.clone())],
+                ));
+                steps.push(Step::InstallPackages { names: crate::distro::packages(&roots.fs, &[NVIDIA_DRIVER]) });
+                Some(Fix { label: en!("Install NVIDIA's Driver").into(), root: true, steps })
+            }
             None => {
-                let manual = if arch {
+                let manual = if system == crate::distro::System::Debian {
+                    en!("NVIDIA's driver isn't in any repository this computer uses: add the contrib, non-free and non-free-firmware components to Debian's sources (/etc/apt/sources.list.d/debian.sources), and Olo Doctor can install it.")
+                } else if arch {
                     en!("NVIDIA's driver isn't in any repository this computer uses: turn on Arch's extra repository in /etc/pacman.conf, and Olo Doctor can install it.")
                 } else {
                     en!("NVIDIA's driver isn't in any repository this computer uses: on Fedora, turn on the third-party NVIDIA repository (or add RPM Fusion's), and Olo Doctor can install it.")
@@ -4529,6 +4549,8 @@ pub(crate) fn nvidia_demo(r: &mut Report) {
 
 /// NVIDIA's driver, as Fedora's repositories name it.
 const NVIDIA_DRIVER: &str = "akmod-nvidia";
+/// The components of Debian's sources its NVIDIA driver comes from.
+const DEBIAN_NVIDIA_COMPONENTS: [&str; 3] = ["contrib", "non-free", "non-free-firmware"];
 
 /// The swap areas in use, as the kernel lists them.
 const SWAPS_PATH: &str = "proc/swaps";
@@ -5399,6 +5421,10 @@ fn intel_video(roots: &Roots, pcis: &[Pci], r: &mut Report) {
         });
         return;
     }
+    if crate::distro::of(&roots.fs) == crate::distro::System::Debian {
+        debian_intel_video(roots, r);
+        return;
+    }
     let (ids, version) = os_release(&roots.fs);
     if !ids.iter().any(|i| i == "fedora") {
         return;
@@ -5433,6 +5459,43 @@ fn intel_video(roots: &Roots, pcis: &[Pci], r: &mut Report) {
         }
     };
     fedora_video(r, install);
+}
+
+/// Intel's full video driver on Debian: Debian's own
+/// (intel-media-va-driver) leaves out H.264 and HEVC, as Fedora's does;
+/// the full one (intel-media-va-driver-non-free, which takes its place)
+/// is in Debian's non-free component, added to Debian's sources first
+/// where it isn't there (`distro::debian_components`).
+const DEBIAN_INTEL_MEDIA: &str = "intel-media-va-driver-non-free";
+
+fn debian_intel_video(roots: &Roots, r: &mut Report) {
+    let found = (roots.packages)(&[DEBIAN_INTEL_MEDIA]);
+    let package = found.as_ref().and_then(|ps| ps.iter().find(|(n, _)| *n == DEBIAN_INTEL_MEDIA));
+    if matches!(package, Some((_, true))) {
+        r.fine.push(Fine { title: en!("Intel graphics decodes every video").into(), detail: en!("Intel's full video driver ({}) is installed: H.264, HEVC, VP9 and AV1 play on the Intel GPU.", DEBIAN_INTEL_MEDIA) });
+        return;
+    }
+    let install = Step::InstallPackages { names: vec![DEBIAN_INTEL_MEDIA.into()] };
+    let (how, steps) = match package {
+        Some(_) => (en!("The fix installs it ({}, from Debian's non-free component); videos opened afterwards use it.", DEBIAN_INTEL_MEDIA), Some(vec![install])),
+        None => match found.is_some().then(|| crate::distro::debian_components(&roots.fs, &["non-free"])).flatten() {
+            Some(mut steps) => {
+                steps.push(install);
+                (en!("The fix adds the non-free component to Debian's sources and installs it ({}); videos opened afterwards use it.", DEBIAN_INTEL_MEDIA), Some(steps))
+            }
+            None => (en!("Add the non-free component to Debian's sources and install {}.", DEBIAN_INTEL_MEDIA), None),
+        },
+    };
+    r.findings.push(Finding {
+        id: "video:intel".into(),
+        severity: Severity::Advice,
+        title: en!("Intel graphics can't decode every video").into(),
+        detail: format!(
+            "{} {how}",
+            en!("Debian's driver for the Intel graphics leaves out H.264 and HEVC (for their patents), so those videos are decoded by the processor (a whole core for 4K at 60 frames a second) or by waking the NVIDIA card. Intel's full driver decodes them on the Intel GPU, with a quarter of a core.")
+        ),
+        fix: steps.map(|steps| Fix { label: en!("Install the Full Video Driver").into(), root: true, steps }),
+    });
 }
 
 /// The demo uses the same offer with an empty list of steps. The flag
@@ -10152,6 +10215,10 @@ WantedBy=multi-user.target
     /// do once it's there, or on another system.
     #[test]
     fn intel_graphics_decode_every_video() {
+        // (Files made 0644, as a system's are, under Debian's umask 002 too:
+        // Doctor writes a sources file again with its own mode.)
+        // SAFETY: umask only sets the process's file-creation mask.
+        unsafe { libc::umask(0o022) };
         let (fs, roots) = machine("intel-video");
         let w = |p: &str, c: &str| {
             let path = fs.join(p);
@@ -10217,9 +10284,33 @@ WantedBy=multi-user.target
         w("usr/lib/dri/iHD_drv_video.so", "");
         let r = scan(&roots);
         assert!(r.find("video:intel").is_none() && r.fine.iter().any(|f| f.title == "Intel graphics decodes every video"));
-        // Another system: nothing.
-        w("etc/os-release", "ID=debian\n");
         std::fs::remove_file(fs.join("usr/lib/dri/iHD_drv_video.so")).unwrap();
+        // Debian: its full driver is in non-free, added to Debian's
+        // sources first, the lists read again, then the driver.
+        w("etc/os-release", "ID=debian\nVERSION_CODENAME=trixie\n");
+        w("etc/apt/sources.list.d/debian.sources", "Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main\n");
+        let roots = Roots { packages: Box::new(|_| Some(Vec::new())), ..roots };
+        let fix = scan(&roots).find("video:intel").expect("offered on Debian").fix.clone().expect("with its fix");
+        assert_eq!(
+            fix.steps,
+            vec![
+                Step::WriteFile {
+                    path: "/etc/apt/sources.list.d/debian.sources".into(),
+                    content: "Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main non-free\n".into(),
+                    mode: 0o644
+                },
+                Step::RefreshPackages,
+                Step::InstallPackages { names: vec!["intel-media-va-driver-non-free".into()] },
+            ]
+        );
+        // non-free there: only the driver; installed: fine.
+        let roots = Roots { packages: Box::new(|_| Some(vec![("intel-media-va-driver-non-free".into(), false)])), ..roots };
+        assert_eq!(scan(&roots).find("video:intel").unwrap().fix.clone().unwrap().steps, vec![Step::InstallPackages { names: vec!["intel-media-va-driver-non-free".into()] }]);
+        let roots = Roots { packages: Box::new(|_| Some(vec![("intel-media-va-driver-non-free".into(), true)])), ..roots };
+        let r = scan(&roots);
+        assert!(r.find("video:intel").is_none() && r.fine.iter().any(|f| f.title == "Intel graphics decodes every video"));
+        // Another system: nothing.
+        w("etc/os-release", "ID=opensuse-tumbleweed\n");
         assert!(scan(&roots).find("video:intel").is_none());
     }
 
@@ -10433,6 +10524,9 @@ WantedBy=multi-user.target
 
     #[test]
     fn thinkpad_graphics_and_sound() {
+        // (Its files made 0644 under Debian's umask 002 too.)
+        // SAFETY: umask only sets the process's file-creation mask.
+        unsafe { libc::umask(0o022) };
         let (fs, roots) = machine("thinkpad");
         let w = |p: &str, c: &str| {
             let path = fs.join(p);
@@ -10486,6 +10580,25 @@ WantedBy=multi-user.target
         let r = scan(&roots);
         let fix = r.find("gpu:driver:0000:01:00.0").unwrap().fix.clone().expect("an install");
         assert_eq!((fix.label.as_str(), fix.steps), ("Install NVIDIA's Driver", vec![Step::InstallPackages { names: vec!["akmod-nvidia".into()] }]));
+        // On Debian, in no repository its sources have: contrib, non-free
+        // and non-free-firmware added to Debian's own, the lists read
+        // again, then its nvidia-driver with this kernel's headers.
+        w("etc/os-release", "ID=debian\nVERSION_CODENAME=trixie\n");
+        w("proc/sys/kernel/osrelease", "6.12.122+deb13-amd64\n");
+        w("etc/apt/sources.list", "deb http://deb.debian.org/debian trixie main\n");
+        let debian = scan(&roots).find("gpu:driver:0000:01:00.0").unwrap().clone();
+        assert!(debian.detail.contains("contrib and non-free components"), "{}", debian.detail);
+        assert_eq!(
+            debian.fix.expect("an install").steps,
+            vec![
+                Step::WriteFile { path: "/etc/apt/sources.list".into(), content: "deb http://deb.debian.org/debian trixie main contrib non-free non-free-firmware\n".into(), mode: 0o644 },
+                Step::RefreshPackages,
+                Step::InstallPackages { names: vec!["linux-headers-6.12.122+deb13-amd64".into(), "nvidia-driver".into()] },
+            ]
+        );
+        for f in ["etc/os-release", "proc/sys/kernel/osrelease", "etc/apt/sources.list"] {
+            std::fs::remove_file(fs.join(f)).unwrap();
+        }
         let sound = r.find("sound:builtin").unwrap();
         assert!(sound.detail.contains("installs kernel, cirrus-audio-firmware; restart afterwards"), "{}", sound.detail);
         assert_eq!(sound.fix.as_ref().unwrap().steps, vec![Step::UpdatePackages { names: vec!["kernel".into(), "cirrus-audio-firmware".into()] }]);
