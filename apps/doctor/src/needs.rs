@@ -73,6 +73,19 @@ pub const DEBIAN_PACKAGES: &[&str] = &[
     "upower",
     "accountsservice",
     "fonts-noto-cjk",
+    // Google Chrome, which olo-chrome unpacks from Google's rpm without
+    // its dependencies. Fedora Workstation has these libraries already. A
+    // Debian install without a desktop doesn't, and Chrome stopped at
+    // "libnspr4.so: cannot open shared object file" (2026-12-17).
+    "libnss3",
+    "libnspr4",
+    "libatk1.0-0t64",
+    "libatk-bridge2.0-0t64",
+    "libatspi2.0-0t64",
+    "libcups2t64",
+    "libxcomposite1",
+    "libxdamage1",
+    "libxrandr2",
 ];
 
 /// The same, by the names Arch Linux and the systems made from it
