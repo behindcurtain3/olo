@@ -420,6 +420,69 @@ fn one_attach_waits_at_a_time_whatever_is_pushed_meanwhile() {
     window.close();
 }
 
+/// The host resizes before taking the snapshot. Even a resize corrected
+/// as soon as the snapshot arrives makes the program reflow twice.
+#[test]
+fn switching_terminals_attaches_at_the_new_panes_size() {
+    use crate::message_row::{MessageFrom::Agent, MessageMsg};
+
+    let _lint = olo_kit::lint::Lint::new();
+    let (window, mut host, _dir) = window("term-switch", &["a", "b", "shell"]);
+    ask(&window, |app, _| app.agents[2].cli = CliKind::Command);
+    let grid = || ask(&window, |app, cx| app.terminal.read(cx).grid().unwrap());
+    let draft = |text: &'static str| {
+        ask(&window, move |app, cx| {
+            app.agent_message.field.update(cx, |field, cx| field.set_text(text, cx));
+            app.message(Msg::Message(MessageMsg::Typed(Agent)), cx);
+        });
+    };
+    // Only the window resize while the shell is showing should need a resize RPC.
+    host.answer(false, 0, Ok(ResponseData::Ok));
+    let mut visit = |handle: &'static str, n| {
+        ask(&window, move |app, cx| app.message(Msg::ShowAgent(handle.into()), cx));
+        assert_eq!(host.attaches(n), n);
+        let (who, cols, rows) = host.seen.iter().rev().find_map(|r| match r {
+            Request::PtyAttach { handle, cols, rows, .. } => Some((handle, *cols, *rows)),
+            _ => None,
+        }).unwrap();
+        assert_eq!(who, handle);
+        let (w, h) = if (cols, rows) == (0, 0) { grid() } else { (cols, rows) };
+        let snapshot = GhosttyTerminal::new(w, h).unwrap().encode_snapshot().unwrap();
+        host.answer(true, n - 1, Ok(ResponseData::PtyAttached { pty_id: handle.into(), snapshot, cols: w, rows: h, seq: Some(1) }));
+        answered_all(&window);
+        (cols, rows)
+    };
+
+    visit("b", 1);
+    let agent = grid();
+    let peer = visit("a", 2);
+    let shell = visit("shell", 3);
+    let command = grid();
+    assert!(command.1 > agent.1);
+    let empty = visit("a", 4);
+    draft("first\nsecond\nthird");
+    visit("shell", 5);
+    let multiline = visit("a", 6);
+    assert!(grid().1 < agent.1, "the draft should borrow rows locally");
+
+    visit("shell", 7);
+    ask(&window, |_, cx| cx.resize_window(olo_kit::size(px(980.0), px(620.0))));
+    let until = Instant::now() + WAIT;
+    while grid() == command {
+        assert!(Instant::now() < until, "the Command pane never resized");
+    }
+    let smaller_command = grid();
+    let resized = visit("a", 8);
+    draft("");
+    let smaller = grid();
+    assert!(smaller.0 < agent.0 && smaller.1 < agent.1);
+    assert_eq!([peer, empty, multiline, resized], [agent, agent, agent, smaller]);
+    assert_eq!(shell, command);
+    assert_eq!(host.resizes(1, WAIT), [smaller_command]);
+    assert_eq!(ask(&window, |app, _| app.resize_asks), 1);
+    window.close();
+}
+
 #[test]
 fn attaching_a_picture_to_a_draft_leaves_the_hosts_terminal_alone() {
     use crate::attachments::{AttachFor, AttachMsg};

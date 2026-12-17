@@ -2647,9 +2647,19 @@ impl ArmadaApp {
                 t.empty(cx);
             }
         });
-        if let Some(n) = self.term_sync.ask() {
+        let Some(n) = self.term_sync.ask() else { return };
+        if !another {
             self.attach(n, &agent, cx);
+            return;
         }
+        // The shared terminal still has the previous pane's grid. Let the
+        // message bar take or give back its rows before the host resizes.
+        let attach = cx.listener(move |app, agent, cx| {
+            if app.term_sync.asking(n) {
+                app.attach(n, agent, cx);
+            }
+        });
+        cx.after_flush(move |cx| attach(&agent, cx));
     }
 
     /// Ask `n` for `agent`'s terminal (attach), on a worker: its answer comes as
