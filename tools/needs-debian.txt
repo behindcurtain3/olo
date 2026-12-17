@@ -49,6 +49,7 @@ pc:libelf libelf-dev
 glob:/usr/lib64/dri/*.so libgl1-mesa-dri glob:/usr/lib/*-linux-gnu/dri/*.so
 lib:libvulkan.so.1 libvulkan1
 glob:/usr/share/vulkan/icd.d/*.json mesa-vulkan-drivers
+cmd:fc-list fontconfig
 font:Nimbus_Sans fonts-urw-base35
 font:Noto_Sans fonts-noto-core
 font:Noto_Sans_Mono fonts-noto-mono
@@ -66,7 +67,7 @@ lib:spa-0.2/alsa/libspa-alsa.so libspa-0.2-modules
 cmd:wireplumber wireplumber
 file:/usr/libexec/xdg-desktop-portal xdg-desktop-portal
 cmd:pkexec pkexec
-cmd:NetworkManager network-manager
+cmd:NetworkManager network-manager file:/usr/sbin/NetworkManager
 file:/usr/libexec/bluetooth/bluetoothd bluez
 
 py:PIL python3-pil

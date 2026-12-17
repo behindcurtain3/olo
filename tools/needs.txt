@@ -71,6 +71,9 @@ pc:libelf elfutils-libelf-devel
 glob:/usr/lib64/dri/*.so mesa-dri-drivers
 lib:libvulkan.so.1 vulkan-loader
 glob:/usr/share/vulkan/icd.d/*.json mesa-vulkan-drivers
+# (fc-list, which the font: checks below ask: Debian leaves it out of a
+# minimal install.)
+cmd:fc-list fontconfig
 font:Nimbus_Sans urw-base35-nimbus-sans-fonts
 font:Noto_Sans google-noto-sans-fonts
 font:Noto_Sans_Mono google-noto-sans-mono-fonts

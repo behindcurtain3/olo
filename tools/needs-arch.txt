@@ -57,6 +57,7 @@ file:/usr/libexec/xdg-desktop-portal xdg-desktop-portal file:/usr/lib/xdg-deskto
 cmd:pkexec polkit
 cmd:NetworkManager networkmanager
 file:/usr/libexec/bluetooth/bluetoothd bluez file:/usr/lib/bluetooth/bluetoothd
+cmd:fc-list fontconfig
 font:Nimbus_Sans gsfonts
 font:Noto_Sans noto-fonts
 font:Noto_Sans_Mono noto-fonts
