@@ -41,6 +41,7 @@
 mod arch;
 mod care;
 mod check;
+mod debian;
 mod helper;
 mod history;
 mod release;
@@ -124,9 +125,17 @@ pub enum Section {
 impl Section {
     const FEDORA: [Section; 4] = [Section::Updates, Section::Repos, Section::History, Section::Upgrade];
     const ARCH: [Section; 4] = [Section::Updates, Section::Repos, Section::History, Section::Care];
+    /// Debian's: no release upgrade yet, no Maintenance.
+    const DEBIAN: [Section; 3] = [Section::Updates, Section::Repos, Section::History];
     /// The sections this system has, in order.
     pub fn shown() -> &'static [Section] {
-        if arch::active() { &Section::ARCH } else { &Section::FEDORA }
+        if arch::active() {
+            &Section::ARCH
+        } else if debian::active() {
+            &Section::DEBIAN
+        } else {
+            &Section::FEDORA
+        }
     }
     pub fn name(self) -> &'static str {
         match self {
@@ -169,6 +178,7 @@ pub struct Loaded {
     pub offline: Offline,
     pub session: Option<Arc<Session>>,
     pub arch: Option<Arc<arch::Arch>>,
+    pub debian: Option<Arc<debian::Debian>>,
 }
 
 /// A load under way: its number and what it's doing.
@@ -218,6 +228,8 @@ pub struct OsUpdates {
     pub session: Option<Arc<Session>>,
     /// What was read of Arch's (on Arch, where `session` is None).
     pub arch: Option<Arc<arch::Arch>>,
+    /// What was read through PackageKit (on Debian).
+    pub debian: Option<Arc<debian::Debian>>,
     pub updates: Rc<dnf::Updates>,
     pub repos: Rc<Vec<Repo>>,
     pub history: Rc<Vec<Transaction>>,
@@ -248,6 +260,7 @@ impl OsUpdates {
             section,
             session: None,
             arch: None,
+            debian: None,
             updates: Rc::default(),
             repos: Rc::default(),
             history: Rc::default(),
@@ -266,16 +279,17 @@ impl OsUpdates {
             care: care::State::default(),
         };
         app.load(false, cx);
-        if !arch::active() {
+        if !arch::active() && !debian::active() {
             release::check(&mut app, cx);
         }
         app
     }
 
     /// Whether the packages have been read (on Fedora by the package
-    /// service, on Arch from pacman's files).
+    /// service, on Arch from pacman's files, on Debian through
+    /// PackageKit).
     pub fn read(&self) -> bool {
-        self.session.is_some() || self.arch.is_some()
+        self.session.is_some() || self.arch.is_some() || self.debian.is_some()
     }
 
     /// Read everything again, on a worker (`fresh`: the repositories'
@@ -299,7 +313,25 @@ impl OsUpdates {
                     to.send(Msg::Progress(n, what, f));
                 };
                 let loaded = if arch::active() {
-                    arch::load(fresh, &mut progress).map(|(updates, repos, history, a)| Loaded { updates, repos, history, offline: Offline::default(), session: None, arch: Some(Arc::new(a)) })
+                    arch::load(fresh, &mut progress).map(|(updates, repos, history, a)| Loaded {
+                        updates,
+                        repos,
+                        history,
+                        offline: Offline::default(),
+                        session: None,
+                        arch: Some(Arc::new(a)),
+                        debian: None,
+                    })
+                } else if debian::active() {
+                    debian::load(fresh, &mut progress).map(|(updates, repos, history, d)| Loaded {
+                        updates,
+                        repos,
+                        history,
+                        offline: Offline::default(),
+                        session: None,
+                        arch: None,
+                        debian: Some(Arc::new(d)),
+                    })
                 } else {
                     load(fresh, &mut progress)
                 };
@@ -343,6 +375,10 @@ impl OsUpdates {
         }
         let restart = self.offline.pending || self.arch.as_ref().is_some_and(|a| a.care.kernel_replaced);
         let file = Menu::new("File").app_items(Some("updates")).item("Check for Updates", "check").key("r").enabled(!busy).separator().item("Restart Now…", "restart").enabled(restart).close_quit();
+        if debian::active() {
+            let repos = Menu::new("Repositories").item("Show File in Tracker", "repo-file");
+            return vec![file, edit, update, repos, history, view];
+        }
         if on_arch {
             let c = self.arch.as_ref().map(|a| &a.care);
             let repos = Menu::new("Repositories").item("Show File in Tracker", "repo-file");
@@ -360,12 +396,18 @@ impl OsUpdates {
 
     /// The sidebar: the sections, each with its count.
     fn sidebar(&mut self, cx: &mut Cx<Self>) -> Element {
-        let heading = if arch::active() { arch::system_name() } else { "Fedora".to_owned() };
+        let heading = if arch::active() {
+            arch::system_name()
+        } else if debian::active() {
+            debian::system_name()
+        } else {
+            "Fedora".to_owned()
+        };
         let mut rows: Vec<Row> = vec![Row::heading(heading)];
         for s in Section::shown().iter().copied() {
             let value = match s {
                 Section::Updates if self.read() => self.updates.updates.len().to_string(),
-                Section::Repos if self.arch.is_some() => self.repos.len().to_string(),
+                Section::Repos if self.arch.is_some() || self.debian.is_some() => self.repos.len().to_string(),
                 Section::Repos if self.session.is_some() => format!("{} on", self.repos.iter().filter(|r| r.enabled).count()),
                 Section::Care if self.arch.is_some() => match care::State::needing(self) {
                     0 => String::new(),
@@ -470,6 +512,7 @@ impl OsUpdates {
             }
             "restart" => self.restart(cx),
             "repo-file" if arch::active() => arch::show_file(self),
+            "repo-file" if debian::active() => debian::show_file(self),
             "close" | "quit" => olo_kit::quit(),
             c if c.starts_with("section:") => match Section::of(&c[8..]) {
                 Some(s) => {
@@ -481,6 +524,9 @@ impl OsUpdates {
             c => {
                 if arch::active() {
                     return updates::command(self, c, cx) || care::command(self, c, cx);
+                }
+                if debian::active() {
+                    return updates::command(self, c, cx);
                 }
                 return updates::command(self, c, cx) || repos::command(self, c, cx) || history::command(self, c, cx) || release::command(self, c, cx);
             }
@@ -507,7 +553,7 @@ fn status_words(note: Option<&(String, bool)>, error: Option<&str>, read: bool, 
 /// can't be done and why, in words, not D-Bus's (its errors' names, its
 /// specification's address, which wrapped mid-word in the list's place:
 /// QA, 2026-11-28). What it said itself goes to the log.
-fn plainly(e: &olo_system::Error) -> String {
+pub(crate) fn plainly(e: &olo_system::Error) -> String {
     let said = dnf::error_text(e);
     tracing::warn!("the package service: {said}");
     plain_words(&said, matches!(e, olo_system::Error::InputOutput(_) | olo_system::Error::Address(_) | olo_system::Error::Handshake(_)))
@@ -574,7 +620,7 @@ fn load(fresh: bool, progress: &mut dyn FnMut(String, Option<f32>)) -> Result<Lo
     let repos = s.repos().map_err(text)?;
     let history = s.history(500).map_err(text)?;
     let offline = s.offline().map_err(text)?;
-    Ok(Loaded { updates, repos, history, offline, session: Some(Arc::new(s)), arch: None })
+    Ok(Loaded { updates, repos, history, offline, session: Some(Arc::new(s)), arch: None, debian: None })
 }
 
 /// A sunken well of `background` with `content` inside its lines.
@@ -629,6 +675,7 @@ impl View for OsUpdates {
                         self.offline = loaded.offline;
                         self.session = loaded.session;
                         self.arch = loaded.arch;
+                        self.debian = loaded.debian;
                         self.u.took(&self.updates, cx);
                         self.r.took(&self.repos);
                         self.ar.took(&self.repos);
@@ -658,7 +705,7 @@ impl View for OsUpdates {
                     self.u.chosen = olo_kit::chosen::Chosen::default();
                 }
                 self.load(false, cx);
-                if !arch::active() {
+                if !arch::active() && !debian::active() {
                     release::check(self, cx);
                 }
             }
@@ -678,6 +725,7 @@ impl View for OsUpdates {
         let content = match self.section {
             Section::Updates => updates::body(self, cx),
             Section::Repos if arch::active() => arch::repos_body(self, cx),
+            Section::Repos if debian::active() => debian::repos_body(self, cx),
             Section::Repos => repos::body(self, cx),
             Section::History => history::body(self, cx),
             Section::Upgrade => release::body(self, cx),
@@ -762,6 +810,7 @@ fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("--list") if arch::active() => return arch::list(),
+        Some("--list") if debian::active() => return debian::list(),
         Some("--list") => return list(),
         Some("--helper") => return helper::serve(),
         Some("--check") => return check::run(),

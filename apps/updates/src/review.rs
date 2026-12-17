@@ -37,7 +37,10 @@ use olo_kit::{
     widgets::{Banner, Button, Column, ColumnListView, ListModel, ScrollView, StatusBar, StringView, Tone, button_row},
 };
 use olo_pacman::alpm::{self, Heard, Question, Step};
-use olo_system::dnf::{self, Event, KeyRequest, Open, Resolved, Session};
+use olo_system::{
+    dnf::{self, Event, KeyRequest, Open, Resolved, Session},
+    packages::kit,
+};
 
 use crate::{Msg as AppMsg, arch, helper, words};
 
@@ -236,6 +239,9 @@ pub enum Msg {
     Asked(Asked),
     Answer(i32),
     Downloaded(u64, u64),
+    /// On Debian: what PackageKit's simulation comes to, and the change
+    /// (with its ids) to make.
+    KitResolved(Result<(Arc<Resolved>, kit::Change, Vec<String>), String>),
     Go(bool),
     Stop,
     Trust(bool),
@@ -265,6 +271,9 @@ pub struct Review {
     arch: Option<ArchSession>,
     asked: Option<Asked>,
     providers: ListModel,
+    /// On Debian, once reviewed: the change PackageKit makes, to which
+    /// packages (its ids).
+    kit: Option<(kit::Change, Vec<String>)>,
 }
 
 struct ArchSession {
@@ -297,6 +306,8 @@ impl Review {
                 );
                 session = Some(ArchSession { go: None, answers });
             }
+        } else if crate::debian::active() {
+            cx.work(move || crate::debian::review(&p).map(|(r, c, ids)| (Arc::new(r), c, ids)), Msg::KitResolved);
         } else {
             cx.work(move || resolve(&p), |r| Msg::Resolved(r.map(|(s, r, left)| (s, Arc::new(r), left))));
         }
@@ -319,6 +330,7 @@ impl Review {
             arch: session,
             asked: None,
             providers: ListModel::new(false),
+            kit: None,
         }
     }
 
@@ -459,7 +471,7 @@ impl Review {
                 } else {
                     dnf::size_words(p.download_size)
                 };
-                let name = if p.arch.is_empty() || arch::active() { p.name.clone() } else { format!("{}.{}", p.name, p.arch) };
+                let name = if p.arch.is_empty() || arch::active() || crate::debian::active() { p.name.clone() } else { format!("{}.{}", p.name, p.arch) };
                 [action.to_owned(), name, version, if p.repo_id == "@System" { p.from_repo_id.clone() } else { p.repo_id.clone() }, size, why.to_owned()]
             })
             .collect()
@@ -503,6 +515,10 @@ impl Review {
     fn go(&mut self, offline: bool, cx: &mut Cx<Self>) {
         if self.plan.arch.is_some() {
             self.go_arch();
+            return;
+        }
+        if self.kit.is_some() {
+            self.go_kit(cx);
             return;
         }
         let Some(session) = self.session.clone() else { return };
@@ -552,6 +568,45 @@ impl Review {
             return;
         }
         self.stage = Stage::Running(Box::new(Run { now: olo_kit::words::tr("Starting…").into(), packages: (0, total), stoppable: false, ..Default::default() }));
+    }
+
+    /// Run it on Debian: PackageKit makes the change reviewed (polkit
+    /// asking for an administrator's password as it starts), each step
+    /// told as libalpm's are.
+    fn go_kit(&mut self, cx: &mut Cx<Self>) {
+        let Some((change, ids)) = self.kit.clone() else { return };
+        let Stage::Resolved(r) = &self.stage else { return };
+        if !crate::debian::may_change() {
+            return;
+        }
+        self.restart = r.items.iter().any(|i| i.action != "Replaced" && i.action != "Remove" && crate::debian::needs_restart(&i.package.name));
+        let total = r.items.iter().filter(|i| i.action != "Replaced").count() as u64;
+        // (PackageKit says how far in hundredths: as bytes of the download.)
+        let bytes: u64 = r.items.iter().filter(|i| i.action != "Replaced" && i.action != "Remove").map(|i| i.package.download_size).sum();
+        self.stage = Stage::Running(Box::new(Run { now: olo_kit::words::tr("Starting…").into(), packages: (0, total), stoppable: false, ..Default::default() }));
+        let said = cx.messenger();
+        let to_main = self.to_main.clone();
+        cx.work(
+            move || {
+                let mut last = Instant::now() - Duration::from_secs(1);
+                let r = crate::debian::apply(
+                    change,
+                    &ids,
+                    &mut |s| {
+                        said.send(Msg::Step(s));
+                    },
+                    &mut |p, of| {
+                        if bytes > 0 && (last.elapsed() >= Duration::from_millis(50) || p >= of) {
+                            last = Instant::now();
+                            said.send(Msg::Downloaded(bytes * p / of.max(1), bytes));
+                        }
+                    },
+                );
+                to_main.send(AppMsg::Changed(r.is_ok()));
+                r.map(|()| (Vec::new(), false))
+            },
+            Msg::ArchRan,
+        );
     }
 
     /// A step libalpm took, into how it's going.
@@ -747,7 +802,7 @@ impl Review {
             Column::new("Size", widest.ceil() + 2.0 * m::CELL_INSET + 1.0).right().no_sort().fits_title(),
             Column::new("Why", 104.0),
         ];
-        if self.plan.arch.is_some() {
+        if self.plan.arch.is_some() || crate::debian::active() {
             // A short version can leave room for the whole repository
             // name. Measure once, with a limit on work for large updates.
             for (i, usual, limit) in [(0, 100.0, 100.0), (1, 168.0, 200.0), (2, 144.0, 200.0), (3, 144.0, 176.0), (5, 150.0, 200.0)] {
@@ -778,7 +833,7 @@ impl Review {
         // still gives the total download and disk space.
         let room = list_room(f32::from(cx.viewport_size().width));
         let total: f32 = self.columns.iter().map(|c| c.width).sum();
-        let compact = self.plan.arch.is_some() && self.columns.len() == 6 && total > room && total - self.columns[4].width <= room;
+        let compact = (self.plan.arch.is_some() || crate::debian::active()) && self.columns.len() == 6 && total > room && total - self.columns[4].width <= room;
         let columns = if compact {
             let mut columns = self.columns.to_vec();
             columns.remove(4);
@@ -845,7 +900,7 @@ fn done_words(changed: &[(String, String)]) -> String {
             "Reinstall" => "reinstalled",
             _ => "removed",
         };
-        let name = if arch::active() { name.as_str() } else { name.rsplit_once('.').map(|(n, _)| n).unwrap_or(name) };
+        let name = if arch::active() || crate::debian::active() { name.as_str() } else { name.rsplit_once('.').map(|(n, _)| n).unwrap_or(name) };
         return format!("{name} was {done}.");
     }
     let did = |verb: &str| changed.iter().filter(|(v, _)| v == verb).count();
@@ -930,6 +985,15 @@ impl View for Review {
             Msg::ArchResolved(Ok(r)) => {
                 self.set_items(&r);
                 self.stage = Stage::Resolved(Arc::try_unwrap(r).unwrap_or_else(|r| (*r).clone()));
+            }
+            Msg::KitResolved(Ok((r, change, ids))) => {
+                self.set_items(&r);
+                self.kit = Some((change, ids));
+                self.stage = Stage::Resolved(Arc::try_unwrap(r).unwrap_or_else(|r| (*r).clone()));
+            }
+            Msg::KitResolved(Err(e)) => {
+                tracing::warn!("os updates: {} couldn't be worked out: {e}", self.plan.title);
+                self.stage = Stage::Failed(e);
             }
             Msg::ArchResolved(Err(e)) => {
                 tracing::warn!("os updates: {} couldn't be worked out: {e}", self.plan.title);
@@ -1134,7 +1198,7 @@ impl View for Review {
                 }
                 let can = may && r.ok() && !self.rows.is_empty();
                 let mut buttons = button_row().child(Button::new("Cancel").on_click(cx.msg(Msg::Close)));
-                if self.plan.arch.is_some() {
+                if self.plan.arch.is_some() || crate::debian::active() {
                     let label = if self.plan.ops.iter().any(|(op, _)| *op == Op::Remove) { "Remove Now" } else { "Install Now" };
                     buttons = buttons.child(Button::new(label).id("install-now").default(can).enabled(can).on_click(cx.msg(Msg::Go(false))));
                 } else if self.plan.offline_only {

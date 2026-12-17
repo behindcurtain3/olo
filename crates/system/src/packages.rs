@@ -3,6 +3,7 @@
 //! reports progress as it goes.
 
 pub mod arch;
+pub mod kit;
 
 use std::{collections::HashMap, path::Path};
 

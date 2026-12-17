@@ -616,6 +616,15 @@ impl Default for Repos {
 }
 
 impl Repos {
+    /// The list's model and the details' scroll (Debian's sources use
+    /// this section's state).
+    pub fn list(&self) -> &ListModel {
+        &self.list
+    }
+    pub fn scroll(&self) -> &ScrollHandle {
+        &self.scroll
+    }
+
     pub fn took(&mut self, repos: &[dnf::Repo]) {
         let row = self.selected.as_ref().and_then(|id| repos.iter().position(|r| r.id == *id));
         let mut st = self.list.state_mut();

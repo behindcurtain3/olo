@@ -225,6 +225,9 @@ pub struct Details {
     pub obsoletes: Vec<String>,
     pub conflicts: Vec<String>,
     pub recommends: Vec<String>,
+    /// What it fixes where its update's advisory doesn't say (Debian's:
+    /// the CVEs PackageKit gives with its changelog).
+    pub fixes: Vec<Reference>,
 }
 
 /// One changelog entry.
@@ -860,6 +863,7 @@ impl Session {
             obsoletes: strs("obsoletes"),
             conflicts: strs("conflicts"),
             recommends: strs("recommends"),
+            fixes: Vec::new(),
         })
     }
 

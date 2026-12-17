@@ -43,7 +43,7 @@ fn now() -> u64 {
 
 /// `olo-updates --check`.
 pub fn run() -> ExitCode {
-    if !olo_system::packages::automatic_checks() || (!arch::active() && !olo_system::dnf::real()) {
+    if !olo_system::packages::automatic_checks() || (!arch::active() && !crate::debian::active() && !olo_system::dnf::real()) {
         return ExitCode::SUCCESS;
     }
     let path = kept_path();
@@ -51,7 +51,13 @@ pub fn run() -> ExitCode {
     if now().saturating_sub(kept.looked) < EVERY.as_secs() {
         return ExitCode::SUCCESS;
     }
-    let waiting = if arch::active() { arch::waiting() } else { crate::load(false, &mut |_, _| {}).map(|l| l.updates) };
+    let waiting = if arch::active() {
+        arch::waiting()
+    } else if crate::debian::active() {
+        crate::debian::waiting()
+    } else {
+        crate::load(false, &mut |_, _| {}).map(|l| l.updates)
+    };
     let updates = match waiting {
         Ok(u) => u,
         Err(e) => {
@@ -60,7 +66,7 @@ pub fn run() -> ExitCode {
         }
     };
     let looked = now();
-    let version = arch::version;
+    let version = if crate::debian::active() { crate::debian::version } else { arch::version };
     let mut what: Vec<String> = updates.updates.iter().map(|u| format!("{} {}", u.new.name, version(&u.new))).collect();
     what.sort();
     what.dedup();

@@ -39,14 +39,21 @@ pub const PACKAGE: chosen::Kind = chosen::Kind { verb: "Update", one: "Package",
 /// Whether updates are of one kind here: Arch's, none fixing anything
 /// its tracker knows of.
 fn one_kind(advisories: &HashMap<String, Advisory>) -> bool {
-    arch::active() && advisories.is_empty()
+    two_kinds() && advisories.is_empty()
+}
+
+/// Whether updates are security updates and the rest here: Arch's (its
+/// tracker's) and Debian's (its security archive's), with no word on bug
+/// fixes or enhancements.
+fn two_kinds() -> bool {
+    arch::active() || crate::debian::active()
 }
 
 /// The kinds updates are of, here, with `advisories` those they fix.
 fn kinds(advisories: &HashMap<String, Advisory>) -> &'static [&'static chosen::Kind] {
     if one_kind(advisories) {
         &[&PACKAGE]
-    } else if arch::active() {
+    } else if two_kinds() {
         &ARCH_KINDS
     } else {
         &KINDS
@@ -57,7 +64,7 @@ fn kinds(advisories: &HashMap<String, Advisory>) -> &'static [&'static chosen::K
 fn kind_codes(advisories: &HashMap<String, Advisory>) -> &'static [&'static str] {
     if one_kind(advisories) {
         &["other"]
-    } else if arch::active() {
+    } else if two_kinds() {
         &["security", "other"]
     } else {
         &["security", "bugfix", "enhancement", "other"]
@@ -115,7 +122,7 @@ fn kind_of(u: &Update, advisories: &HashMap<String, Advisory>) -> usize {
     if one_kind(advisories) {
         return 0;
     }
-    if arch::active() {
+    if two_kinds() {
         return usize::from(u.kind(advisories) != "security");
     }
     match u.kind(advisories) {
@@ -306,7 +313,15 @@ impl State {
         let chosen = Facet::new("chosen", tr("Chosen")).any(tr("Chosen or Not")).value("yes", tr("Chosen"), None).value("no", tr("Not Chosen"), None);
         // (One kind, on Arch with nothing its tracker knows of: neither
         // filter would have anything to tell apart.)
-        let facets = Rc::new(if one_kind(a) { vec![repo, chosen] } else { vec![kind, severity, repo, chosen] });
+        // (Nor Severity where no update says one: Debian's mostly don't.)
+        let severities = a.values().any(|adv| !words::severity(&adv.severity).is_empty());
+        let facets = Rc::new(if one_kind(a) {
+            vec![repo, chosen]
+        } else if !severities && crate::debian::active() {
+            vec![kind, repo, chosen]
+        } else {
+            vec![kind, severity, repo, chosen]
+        });
         self.facets = Some((language, facets.clone()));
         let shown = facets.clone();
         self.search.update(cx, |s, cx| s.set_facets(shown, cx));
@@ -357,7 +372,8 @@ impl State {
                 }
             }
         }
-        let specs = if plan_arch.is_some() { names } else { specs };
+        // (On Debian, by name too: PackageKit's ids are found from them.)
+        let specs = if plan_arch.is_some() || crate::debian::active() { names } else { specs };
         review::open(Plan { title, ops: vec![(op, specs)], release: None, offline_only: false, comment, arch: plan_arch }, cx.messenger());
     }
 }
@@ -370,7 +386,7 @@ fn cell_text(u: &Update, a: &HashMap<String, Advisory>, c: usize) -> String {
         3 => u.new.evr.clone(),
         // (On Arch the column is Security, and says how severe: the rest
         // has no word.)
-        4 if arch::active() => match severity_of(u, a) {
+        4 if two_kinds() => match severity_of(u, a) {
             _ if u.advisories.is_empty() => String::new(),
             "" => olo_kit::words::tr("Yes").to_owned(),
             s => s.to_owned(),
@@ -473,6 +489,23 @@ pub fn details_for_selected(app: &mut OsUpdates, cx: &mut Cx<OsUpdates>) {
         app.u.changes_asked.insert(u.new.nevra.clone());
         return;
     }
+    // On Debian: its details at once, its changelog and what it fixes
+    // when PackageKit has fetched them from Debian's servers.
+    if let Some(d) = app.debian.clone() {
+        let mut details = d.details(&u.new.name);
+        let Some(id) = d.updates.get(&u.new.name).map(|i| i.id.clone()) else { return };
+        app.u.details.insert(nevra.clone(), Err(String::new()));
+        cx.work(
+            move || {
+                let (changelog, fixes) = crate::debian::update_detail(&id)?;
+                details.changelog = changelog;
+                details.fixes = fixes;
+                Ok(Arc::new(details))
+            },
+            move |r| AppMsg::Updates(Msg::Details(nevra, r)),
+        );
+        return;
+    }
     let Some(session) = app.session.clone() else { return };
     app.u.details.insert(nevra.clone(), Err(String::new()));
     let n = nevra.clone();
@@ -546,6 +579,7 @@ pub fn body(app: &mut OsUpdates, cx: &mut Cx<OsUpdates>) -> Element {
         let (title, detail) = match (&app.error, &app.loading) {
             (Some(e), _) => (olo_kit::words::tr("The packages can’t be read").to_owned(), e.clone()),
             (None, Some(l)) if arch::active() => (l.what.clone(), olo_kit::words::tr("OS Updates reads what’s installed and what each repository has.").to_owned()),
+            (None, Some(l)) if crate::debian::active() => (l.what.clone(), olo_kit::words::tr("PackageKit reads what’s installed and what each source has.").to_owned()),
             (None, Some(l)) => (l.what.clone(), olo_kit::words::tr("The package service reads what’s installed and what each repository has.").to_owned()),
             _ => (olo_kit::words::tr("Nothing read yet").to_owned(), String::new()),
         };
@@ -629,7 +663,7 @@ fn list_view(app: &mut OsUpdates, cx: &mut Cx<OsUpdates>) -> Element {
         columns.remove(4);
         columns[1] = Column::new("Package", 180.0);
         columns[4] = Column::new("Repository", 150.0);
-    } else if arch::active() {
+    } else if two_kinds() {
         columns[1] = Column::new("Package", 144.0);
         columns[2] = Column::new("Installed", 100.0);
         columns[3] = Column::new("New Version", 100.0);
@@ -811,7 +845,7 @@ fn details_view(app: &mut OsUpdates, cx: &mut Cx<OsUpdates>) -> Element {
         (None, _) => StringView::new(if app.updates.updates.is_empty() {
             String::new()
         } else {
-            olo_kit::words::tr(if arch::active() {
+            olo_kit::words::tr(if arch::active() || crate::debian::active() {
                 "Select an update to read about it: its versions, what changed, what it needs."
             } else {
                 "Select an update to read about it: its versions, why it came out, what changed."
@@ -847,8 +881,15 @@ fn update_details(app: &mut OsUpdates, u: &Update, cx: &mut Cx<OsUpdates>) -> El
         col = col.child(tags);
     }
     col = col.child(heading("Versions"));
-    col = col.child(field("Installed", text(if u.installed.evr.is_empty() { "—".to_owned() } else { format!("{} ({})", u.installed.evr, words::date(u.installed.install_time)) })));
-    col = col.child(field("New Version", text(olo_kit::tr!("{} (built {})", u.new.evr, words::date(u.new.buildtime)))));
+    // (Each with its date where there is one: Debian's packages have none.)
+    let installed = match (u.installed.evr.is_empty(), u.installed.install_time) {
+        (true, _) => "—".to_owned(),
+        (false, 0) => u.installed.evr.clone(),
+        (false, t) => format!("{} ({})", u.installed.evr, words::date(t)),
+    };
+    col = col.child(field("Installed", text(installed)));
+    let new = if u.new.buildtime == 0 { u.new.evr.clone() } else { olo_kit::tr!("{} (built {})", u.new.evr, words::date(u.new.buildtime)) };
+    col = col.child(field("New Version", text(new)));
     col = col.child(field("Architecture", text(u.new.arch.clone())));
     col = col.child(field("Repository", text(u.new.repo_id.clone())));
     col = col.child(field("Download", text(dnf::size_words(u.new.download_size))));
@@ -994,6 +1035,14 @@ fn update_details(app: &mut OsUpdates, u: &Update, cx: &mut Cx<OsUpdates>) -> El
             for c in shown {
                 col = col.child(div().pt(px(m::TIGHT)).child(StringView::new(format!("{} · {}", words::date(c.when), c.author)).dim(true).small(true).wrap(true)));
                 col = col.child(text(c.text.trim().to_owned()));
+            }
+            // (Debian's: the CVEs it fixes, each to read about.)
+            if !d.fixes.is_empty() {
+                col = col.child(heading("Fixes"));
+                for r in d.fixes.iter().take(24) {
+                    let label = if r.kind == "bugzilla" { format!("Bug {}", r.id) } else { r.id.clone() };
+                    col = col.child(if r.url.is_empty() { text(label) } else { link(label, r.url.clone()) });
+                }
             }
             if !d.requires.is_empty() {
                 col = col.child(heading("Needs"));

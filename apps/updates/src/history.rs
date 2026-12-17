@@ -49,7 +49,8 @@ impl OsUpdates {
     /// Whether the selected transaction can be undone now (on Arch, from
     /// what pacman's cache keeps).
     pub fn can_undo(&self) -> bool {
-        self.loading.is_none() && self.h.selected(&self.history).is_some_and(undoable) && (self.arch.is_none() || matches!(self.h.undo, Some(Ok(_))))
+        // (Not on Debian: apt keeps no older packages to put back.)
+        self.loading.is_none() && self.debian.is_none() && self.h.selected(&self.history).is_some_and(undoable) && (self.arch.is_none() || matches!(self.h.undo, Some(Ok(_))))
     }
 }
 
@@ -123,6 +124,9 @@ pub fn message(app: &mut OsUpdates, msg: Msg, cx: &mut Cx<OsUpdates>) {
         }
         Msg::Undo => {
             let Some(t) = app.h.selected(&app.history).filter(|t| undoable(t)) else { return };
+            if !app.can_undo() {
+                return;
+            }
             if app.arch.is_none() {
                 review::open(undo_plan(t), cx.messenger());
                 return;
@@ -194,12 +198,12 @@ pub fn body(app: &mut OsUpdates, cx: &mut Cx<OsUpdates>) -> Element {
     }))
     .on_open(cx.listener(|v: &mut OsUpdates, _: &usize, cx| message(v, Msg::Undo, cx)));
     let can = app.can_undo();
-    let foot = div()
-        .flex()
-        .items_center()
-        .gap(px(m::SPACING))
-        .child(Button::new("Undo…").id("undo").enabled(can).on_click(cx.listener(|v: &mut OsUpdates, _: &ClickEvent, cx| message(v, Msg::Undo, cx))))
-        .child(div().flex_1().min_w_0().child(app.status(cx)));
+    let mut foot = div().flex().items_center().gap(px(m::SPACING));
+    // (None on Debian: apt keeps nothing to undo with.)
+    if app.debian.is_none() {
+        foot = foot.child(Button::new("Undo…").id("undo").enabled(can).on_click(cx.listener(|v: &mut OsUpdates, _: &ClickEvent, cx| message(v, Msg::Undo, cx))));
+    }
+    let foot = foot.child(div().flex_1().min_w_0().child(app.status(cx)));
     let list = list.into_element();
     let at = app.details_at(cx);
     div().size_full().flex().flex_col().gap(px(m::SPACING)).child(crate::list_and_details(at, list, || details_view(app, cx))).child(foot).into_element()
