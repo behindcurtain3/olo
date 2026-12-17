@@ -112,6 +112,13 @@ fn get<T: TryFrom<OwnedValue>>(props: &HashMap<String, OwnedValue>, key: &str) -
 /// The first adapter and every device BlueZ knows about. Ok with no
 /// adapter when there's no Bluetooth; Err when BlueZ isn't running.
 pub fn status() -> Result<Status> {
+    // No adapter in the kernel: BlueZ isn't asked. Its service starts
+    // only where there is one (bluetooth.service's condition), and asking
+    // starts it: dbus-broker (Fedora's) refuses at once, but dbus-daemon
+    // (Debian's) waits out its activation timeout, 25 s a call.
+    if !std::path::Path::new("/sys/class/bluetooth").is_dir() {
+        return Ok(Status::default());
+    }
     let objects: Objects = bus::call(bus::system()?, DEST, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", &())?;
     let mut paths: Vec<&OwnedObjectPath> = objects.keys().collect();
     paths.sort_by(|a, b| a.as_str().cmp(b.as_str()));
